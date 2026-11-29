@@ -1,189 +1,124 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Pressable, Text, View } from 'react-native';
 
-import { ActivityHeatmap, dayTitle } from '@/components/study/activity-heatmap';
-import { WeeklyChart } from '@/components/study/weekly-chart';
-import { Button, EmptyState, Icon, plural, SectionHeader, useColors, type IconName } from '@/components/ui';
-import { listActivity, type DayActivity } from '@/data/activity';
-import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
-import { formatStudyTotal } from '@/hooks/use-study-timer';
-import { addDays, currentStreak, fromDayKey, longestStreak } from '@/lib/dates';
-import { bestDay, monthlyTotals, sumDays, sumRange, weekdayCounts, weeklyTotals } from '@/lib/study-stats';
+import { ActivityViews } from '@/components/stats/activity-views';
+import { GoalsSection } from '@/components/stats/goals-section';
+import { Meter, Row, Section, StatsScreen, Tile, Tiles } from '@/components/stats/parts';
+import { ReminderSection } from '@/components/stats/reminder-section';
+import { StudyCalendar } from '@/components/stats/study-calendar';
+import { plural } from '@/components/ui';
+import type { StudyData } from '@/data/analytics';
+import { useStudyData } from '@/hooks/use-study-data';
+import { challengeProgress, consistencyScore, SCORE_WEIGHTS } from '@/lib/consistency';
+import { addDays, dayKey, fromDayKey, shortDate } from '@/lib/dates';
+import { DAYS_PER_FREEZE, MAX_FREEZES, streaks } from '@/lib/streaks';
 
-const WEEKS_SHOWN = 8;
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-/** Everything about the study habit: streaks, totals, weeks, months and records. */
+/** The study habit: streaks and freezes, score, goals, calendar, challenges and reminders. */
 export default function ConsistencyScreen() {
-  const colors = useColors();
-  const db = useSQLiteContext();
-  const [activity, setActivity] = useState<Map<string, DayActivity> | null>(null); // null = loading
+  const { db, data, failed, reload } = useStudyData();
+  return (
+    <StatsScreen data={data} failed={failed} reload={reload} emptyText="Study a card to start a streak. Your stats will build up here.">
+      {(loaded) => <Consistency data={loaded} db={db} reload={reload} />}
+    </StatsScreen>
+  );
+}
 
-  const load = useCallback(() => {
-    listActivity(db).then((rows) => setActivity(new Map(rows.map((r) => [r.day, r]))));
-  }, [db]);
-  useFocusEffect(load);
-  useReloadAfterSync(load);
+const dateText = (key: string, today: Date) => {
+  const date = fromDayKey(key);
+  return date.getFullYear() === today.getFullYear() ? shortDate(date) : `${shortDate(date)}, ${date.getFullYear()}`;
+};
 
-  if (activity === null) return <View className="flex-1 bg-page" />;
-
-  if (activity.size === 0) {
-    return (
-      <View className="flex-1 bg-page">
-        <EmptyState
-          icon="flame-outline"
-          title="No study yet"
-          text="Study a card to start a streak. Your stats will build up here."
-          action={<Button label="Go to flashcards" onPress={() => router.navigate('/flashcards')} />}
-        />
-      </View>
-    );
-  }
-
+function Consistency({ data, db, reload }: { data: StudyData; db: ReturnType<typeof useStudyData>['db']; reload: () => void }) {
   const today = new Date();
-  const studiedDays = new Set(activity.keys());
-  const streak = currentStreak(studiedDays, today);
-  const best = longestStreak(studiedDays);
-  const total = sumDays(activity.values());
-  const week = sumRange(activity, today, 7);
-  const weekBefore = sumRange(activity, addDays(today, -7), 7);
-  const month = sumRange(activity, today, 30);
-  const mostTime = bestDay(activity, 'seconds');
-  const mostCards = bestDay(activity, 'cards');
-  const weekdays = weekdayCounts(activity);
-  const usualWeekday = weekdays.indexOf(Math.max(...weekdays));
-  const dateOf = (entry: DayActivity) => {
-    const date = fromDayKey(entry.day);
-    const title = dayTitle(date, today);
-    return date.getFullYear() === today.getFullYear() ? title : `${title}, ${date.getFullYear()}`;
-  };
+  const { activity, goals } = data;
+  const streak = streaks(new Set(activity.keys()), today);
+  const score = consistencyScore(activity, goals, today);
+  const studied = (length: number) =>
+    Array.from({ length }, (_, i) => dayKey(addDays(today, -i))).filter((day) => activity.has(day)).length;
+  const week = studied(7);
+  const month = studied(30);
+  const challenges = challengeProgress(activity, today);
 
   return (
-    <ScrollView className="flex-1 bg-page" contentContainerClassName="px-5 pb-10 pt-3">
-      <View className="flex-row gap-3">
-        <Stat icon="flame" color={streak > 0 ? colors.cta : colors.faint} label="Current streak" value={plural(streak, 'day')} />
-        <Stat icon="trophy-outline" color={colors.warning} label="Best streak" value={plural(best, 'day')} />
-      </View>
+    <>
+      <Tiles>
+        <Tile highlight icon="fire" label="Current streak" value={plural(streak.current, 'day')} />
+        <Tile icon="trophy-outline" label="Best streak" value={plural(streak.longest, 'day')} />
+      </Tiles>
+
+      <Section
+        title="Streak freezes"
+        note={`A study day is one with a card rated or study time. Every ${DAYS_PER_FREEZE} study days in a streak earn a freeze (you can hold ${MAX_FREEZES}). A missed day uses one by itself, if you hold enough to cover every day missed.`}
+      >
+        <Row label="Freezes ready" value={`${streak.freezes} of ${MAX_FREEZES}`} />
+        <Row
+          label="Freezes used"
+          detail={streak.frozen.length > 0 ? `Last on ${dateText(streak.frozen[streak.frozen.length - 1], today)}` : undefined}
+          value={String(streak.frozen.length)}
+        />
+      </Section>
+
+      {score ? (
+        <Section
+          title="Consistency score"
+          note={`${SCORE_WEIGHTS.regular} points for how many of the last ${score.days} days you studied, ${SCORE_WEIGHTS.goal} for how many met your daily goal. Studying longer than your goal adds nothing.`}
+        >
+          <Meter label="Score" value={`${score.score} of 100`} percent={score.score} />
+          <Row label="Days studied" value={`${score.studied} of ${score.days}`} />
+          <Row label="Daily goal met" value={`${score.goalMet} of ${score.days}`} />
+        </Section>
+      ) : null}
+
+      <GoalsSection db={db} data={data} today={today} onChange={reload} />
 
       <Section title="How regular you are">
-        <Meter label="Last 7 days" studied={week.days} of={7} />
-        <Meter label="Last 30 days" studied={month.days} of={30} />
-        <Text className="text-sm text-muted">{compareWeeks(week.days, weekBefore.days)}</Text>
+        <Meter label="Last 7 days" value={`${week} of 7 days`} percent={(week / 7) * 100} accessibilityLabel={`Last 7 days: studied ${week} of 7 days`} />
+        <Meter label="Last 30 days" value={`${month} of 30 days`} percent={(month / 30) * 100} accessibilityLabel={`Last 30 days: studied ${month} of 30 days`} />
       </Section>
 
-      <Section title="All time">
-        <Row label="Days studied" value={plural(total.days, 'day')} />
-        <Row label="Study time" value={formatStudyTotal(total.seconds)} />
-        <Row label="Cards reviewed" value={plural(total.cards, 'card')} />
-        <Row label="Time per study day" value={formatStudyTotal(total.seconds / total.days)} />
-        <Row label="Cards per study day" value={plural(Math.round(total.cards / total.days), 'card')} />
-      </Section>
-
-      <Section title={`Last ${WEEKS_SHOWN} weeks`}>
-        <WeeklyChart weeks={weeklyTotals(activity, today, WEEKS_SHOWN)} />
-      </Section>
-
-      <Section title="Your records">
-        {mostTime ? (
-          <Row label="Longest study day" detail={dateOf(mostTime)} value={formatStudyTotal(mostTime.seconds)} />
-        ) : null}
-        {mostCards ? (
-          <Row label="Most cards in a day" detail={dateOf(mostCards)} value={plural(mostCards.cards, 'card')} />
-        ) : null}
-        <Row
-          label="Your usual day"
-          detail={`Studied on ${plural(weekdays[usualWeekday], WEEKDAYS[usualWeekday])}`}
-          value={WEEKDAYS[usualWeekday]}
-        />
+      <Section title="Calendar" note="A dashed ring marks a day covered by a streak freeze.">
+        <StudyCalendar activity={activity} today={today} frozen={new Set(streak.frozen)} />
       </Section>
 
       <Section title="Activity">
-        <ActivityHeatmap activity={activity} today={today} />
+        <ActivityViews activity={activity} today={today} />
       </Section>
 
-      <Section title="By month">
-        {monthlyTotals(activity).map((m) => (
-          <Row
-            key={`${m.year}-${m.month}`}
-            label={`${MONTHS[m.month]} ${m.year}`}
-            detail={`${plural(m.days, 'day')} studied`}
-            value={[m.seconds > 0 ? formatStudyTotal(m.seconds) : '', m.cards > 0 ? plural(m.cards, 'card') : '']
-              .filter(Boolean)
-              .join(' · ')}
-          />
-        ))}
+      {(['week', 'month'] as const).map((period) => (
+        <Section key={period} title={period === 'week' ? "This week's challenges" : "This month's challenges"}>
+          {challenges
+            .filter((c) => c.period === period)
+            .map((c) => (
+              <Meter
+                key={c.id}
+                label={c.title}
+                value={c.done ? 'Done ✓' : `${c.value} of ${c.target}${c.measure === 'minutes' ? ' min' : ''}`}
+                percent={(c.value / c.target) * 100}
+              />
+            ))}
+        </Section>
+      ))}
+
+      <Section title="Streak history">
+        {streak.runs
+          .slice(-5)
+          .reverse()
+          .map((run) => (
+            <Row
+              key={run.start}
+              label={plural(run.studied.length, 'study day')}
+              detail={run.start === run.end ? dateText(run.start, today) : `${dateText(run.start, today)} – ${dateText(run.end, today)}`}
+            />
+          ))}
       </Section>
 
-      <Pressable
-        onPress={() => router.push({ pathname: '/help/[topic]', params: { topic: 'streak' } })}
-        accessibilityRole="link"
-        className="mt-6 self-center"
-        hitSlop={8}
-      >
-        <Text className="text-sm font-semibold text-muted underline">How streaks are counted</Text>
-      </Pressable>
-    </ScrollView>
-  );
-}
+      <ReminderSection db={db} />
 
-/** This week's study days next to the week before, in words. */
-function compareWeeks(now: number, before: number): string {
-  if (now === before) return `Same as the 7 days before: ${plural(before, 'day')}.`;
-  const difference = Math.abs(now - before);
-  return `${plural(difference, 'day')} ${now > before ? 'more' : 'fewer'} than the 7 days before.`;
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View className="mt-6">
-      <SectionHeader title={title} />
-      <View className="gap-3 rounded-3xl bg-surface p-4">{children}</View>
-    </View>
-  );
-}
-
-function Stat({ icon, color, label, value }: { icon: IconName; color: string; label: string; value: string }) {
-  return (
-    <View accessible accessibilityLabel={`${label}: ${value}`} className="flex-1 rounded-3xl bg-surface p-4">
-      <Icon name={icon} size={28} color={color} />
-      <Text className="mt-2 text-2xl font-extrabold text-ink">{value}</Text>
-      <Text className="text-sm text-muted">{label}</Text>
-    </View>
-  );
-}
-
-/** "Last 7 days · 5 of 7 days" over a bar filled that far. */
-function Meter({ label, studied, of }: { label: string; studied: number; of: number }) {
-  const percent = Math.round((studied / of) * 100);
-  return (
-    <View accessible accessibilityLabel={`${label}: studied ${studied} of ${of} days`}>
-      <View className="mb-1.5 flex-row justify-between">
-        <Text className="text-sm font-semibold text-ink">{label}</Text>
-        <Text className="text-sm text-ink">
-          {studied} of {of} days · {percent}%
-        </Text>
+      <View className="mt-6 items-center">
+        <Pressable onPress={() => router.push({ pathname: '/help/[topic]', params: { topic: 'streak' } })} accessibilityRole="link" hitSlop={8}>
+          <Text className="text-sm font-semibold text-muted underline">How streaks are counted</Text>
+        </Pressable>
       </View>
-      <View className="h-3 overflow-hidden rounded-full bg-line">
-        <View className="h-3 rounded-full bg-calm" style={{ width: `${percent}%` }} />
-      </View>
-    </View>
-  );
-}
-
-function Row({ label, detail, value }: { label: string; detail?: string; value: string }) {
-  return (
-    <View className="flex-row items-center justify-between gap-3">
-      <View className="flex-1">
-        <Text className="text-sm font-semibold text-ink">{label}</Text>
-        {detail ? <Text className="text-xs text-muted">{detail}</Text> : null}
-      </View>
-      <Text className="text-sm text-ink">{value}</Text>
-    </View>
+    </>
   );
 }

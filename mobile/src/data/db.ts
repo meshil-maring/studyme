@@ -263,6 +263,30 @@ const MIGRATIONS: string[] = [
      WHERE EXISTS (SELECT 1 FROM sync_state WHERE key = 'user_id');
   UPDATE sync_state SET value = '0' WHERE key = 'cursor';
   `,
+  // v18: what was studied, for the statistics (data/events.ts). One table for every kind of
+  // event; rows are only added or grow, never removed, and refer to cards, decks and notes by
+  // id without a foreign key, so history stays when they are deleted.
+  `
+  CREATE TABLE IF NOT EXISTS study_events (
+    id          TEXT PRIMARY KEY NOT NULL,
+    type        TEXT NOT NULL, -- 'review' | 'session' | 'reading' | 'goal'
+    day         TEXT NOT NULL, -- local date when it happened, YYYY-MM-DD
+    hour        INTEGER NOT NULL DEFAULT 0, -- local hour when it happened, 0-23
+    occurred_at TEXT NOT NULL, -- ISO time
+    deck_id     TEXT,
+    card_id     TEXT,
+    note_id     TEXT,
+    rating      TEXT,          -- reviews: 'hard' | 'ok' | 'easy'
+    seconds     INTEGER NOT NULL DEFAULT 0, -- sessions and reading
+    data        TEXT           -- goals: JSON
+  );
+  CREATE INDEX IF NOT EXISTS idx_study_events_type_day ON study_events(type, day);
+  CREATE INDEX IF NOT EXISTS idx_study_events_card_id ON study_events(card_id);
+  ${syncTriggers('study_events', 'NEW.id')}
+  -- Read the account again from the start: an older version of the app skips events another
+  -- device sent.
+  UPDATE sync_state SET value = '0' WHERE key = 'cursor';
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

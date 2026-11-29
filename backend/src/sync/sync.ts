@@ -18,6 +18,8 @@ export const SYNCED_TABLES = [
   'note_pages',
   // Cards and time studied per day on each device, for the streak (AI apps don't use them).
   'study_days',
+  // Reviews, study sessions and goals, for the statistics (get_study_stats reads them).
+  'study_events',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 

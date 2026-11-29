@@ -33,6 +33,7 @@ jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: 'light', hasAdaptiveThemes: true }),
   Uniwind: { setTheme: jest.fn(), currentTheme: 'light' },
+  ScopedVariables: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock('expo-network',() => ({ addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })) }));
 

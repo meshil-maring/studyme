@@ -3,10 +3,10 @@ import { Pressable, Text, View } from 'react-native';
 
 import { plural, scaled } from '@/components/ui';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
+import { shortDate } from '@/lib/dates';
 import type { Week } from '@/lib/study-stats';
 
 const PLOT_HEIGHT = scaled(140);
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const MEASURES = [
   { key: 'seconds', label: 'Time' },
@@ -15,7 +15,6 @@ const MEASURES = [
 
 type Measure = (typeof MEASURES)[number]['key'];
 
-const shortDate = (date: Date) => `${MONTHS[date.getMonth()]} ${date.getDate()}`;
 const format = (measure: Measure, value: number) =>
   measure === 'seconds' ? formatStudyTotal(value) : plural(value, 'card');
 
@@ -37,7 +36,7 @@ export function WeeklyChart({ weeks }: { weeks: Week[] }) {
             onPress={() => setMeasure(key)}
             accessibilityRole="button"
             accessibilityState={{ selected: measure === key }}
-            className={`rounded-full px-4 py-1.5 ${measure === key ? 'bg-primary' : 'bg-card'}`}
+            className={`rounded-xl border px-4 py-2 ${measure === key ? 'border-primary bg-primary' : 'border-line bg-surface'}`}
           >
             <Text className={`text-sm font-semibold ${measure === key ? 'text-white' : 'text-ink'}`}>{label}</Text>
           </Pressable>

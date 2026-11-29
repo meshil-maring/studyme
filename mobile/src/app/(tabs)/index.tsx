@@ -14,12 +14,15 @@ import { getLastReadNote, type LastReadNote as LastNote } from '@/data/notes';
 import type { DeckWithCount } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { comingSoonHref } from '@/lib/coming-soon';
-import { currentStreak, dayKey, longestStreak } from '@/lib/dates';
+import { dayKey } from '@/lib/dates';
+import { streaks } from '@/lib/streaks';
 
 const NEW_DECK: Href = { pathname: '/flashcards', params: { new: 'deck' } };
 
-/** Study stats and history in full (app/consistency.tsx). */
+/** Streaks, goals and calendar (app/consistency.tsx). */
 const openConsistency = () => router.push('/consistency');
+/** Every statistic (app/stats.tsx). */
+const openProgress = () => router.push('/stats');
 
 export default function HomeScreen() {
   const colors = useColors();
@@ -155,7 +158,7 @@ export default function HomeScreen() {
 
       {/* Consistency: day streak and GitHub-style activity grid */}
       <View className="mt-8">
-        <SectionHeader title="Consistency" onMore={openConsistency} />
+        <SectionHeader title="Consistency" onMore={openProgress} />
         <ScreenTip id="home" className="mb-3" />
         <Consistency activity={activity} />
       </View>
@@ -200,8 +203,7 @@ function Consistency({ activity }: { activity: Map<string, DayActivity> }) {
   const colors = useColors();
   const today = new Date();
   const studiedDays = new Set(activity.keys());
-  const streak = currentStreak(studiedDays, today);
-  const best = longestStreak(studiedDays);
+  const { current: streak, longest: best } = streaks(studiedDays, today);
   const studiedToday = studiedDays.has(dayKey(today));
 
   const status = studiedToday

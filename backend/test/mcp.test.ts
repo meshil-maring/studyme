@@ -97,6 +97,7 @@ describe('connecting an AI app', () => {
         'create_note',
         'get_deck',
         'get_note',
+        'get_study_stats',
         'list_decks',
         'list_folders',
         'list_notes',

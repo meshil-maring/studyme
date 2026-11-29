@@ -425,14 +425,19 @@ Favourites are also a filter in **Create revision**, so you can mix "Favourites 
     title: 'Streak and consistency',
     summary: 'Build a habit by studying a little every day.',
     body: `On **Home**, the **Consistency** box shows your study habit.
-- **Streak**: how many days in a row you have studied. Study at least one card today to keep it going.
+- **Streak**: how many days in a row you have studied. A day counts when you rate a card, or study or read a note for a while.
 - **Best**: your longest streak so far.
 - **Grid**: one square per day. The darker the square, the more cards you studied that day.
 
-Tap your streak to open your **study stats**:
-- How many of the last 7 and 30 days you studied
-- Total study time and cards reviewed, and your daily averages
-- A chart of the last 8 weeks, your records and a month-by-month history
+Tap your streak for **Consistency**:
+- **Streak freezes**: every 7 study days in a streak earn one (up to 2). A missed day uses it by itself.
+- **Consistency score**: 60 points for how many days you studied in the last 28, 40 for how many met your daily goal
+- **Goals**: minutes a day, and minutes and days a week
+- A calendar, weekly and monthly challenges, and a study reminder
+
+Tap the **Consistency** heading for all your progress: study time, flashcard accuracy, subjects, achievements, reports and study tips.
+
+**Spaced repetition**: a card you rate Hard is due the next day. OK and Easy make it due after 3, 7, 14, 30, then 60 days. It is mastered once it reaches 30 days after at least 3 successes on time.
 
 A card counts once per session when you rate it. When you are signed in, your streak and grid are saved to your account, so they match on every device.
 

@@ -11,6 +11,7 @@ import { Button, EmptyState, Icon, type IconName, plural, ratingColors, ratingIc
 import { recordReview, recordStudyTime } from '@/data/activity';
 import { listAttachmentsForCards } from '@/data/attachments';
 import { getCard, rateCard, setFavorite } from '@/data/cards';
+import { addSessionTime, newEventId, saveReview } from '@/data/events';
 import { addStudyTime } from '@/data/decks';
 import type { Attachment, Card, Rating } from '@/data/types';
 import { groupByRating, rankByTime, RATING_LABELS, SESSION_GROUP_LABELS, SESSION_GROUP_ORDER } from '@/lib/revision';
@@ -73,11 +74,15 @@ export function StudySession({
   const counted = useRef(new Set<string>());
   // The card open in the editor; study time and the countdown wait until you come back.
   const [editingId, setEditingId] = useState<string | null>(null);
+  // One id per round, and one per card reviewed in it, so rating a card again in the same
+  // round replaces its review instead of counting twice.
+  const [sessionId, setSessionId] = useState(newEventId);
+  const reviewIds = useRef(new Map<string, string>());
   // Goes up for every new round or shuffle, so per-card countdowns start fresh.
   const [round, setRound] = useState(0);
   // Time spent on this round; paused on the summary and while the app is in the background.
   const timer = useStudyTimer(!finished && order.length > 0 && editingId === null);
-  useDeckStudyTime(db, timer.seconds, finished ? undefined : order[index]?.deckId);
+  useDeckStudyTime(db, sessionId, timer.seconds, finished ? undefined : order[index]?.deckId);
   const autoNext = useAutoNext(
     autoNextSeconds,
     !finished && order.length > 0 && editingId === null && !(pauseOnAnswer && flipped),
@@ -150,6 +155,8 @@ export function StudySession({
     setFinished(false);
     setRatings(new Map());
     counted.current = new Set();
+    reviewIds.current = new Map();
+    setSessionId(newEventId());
     resetCardTimes();
     setRound((r) => r + 1);
   }
@@ -169,6 +176,9 @@ export function StudySession({
     const card = order[index];
     setRatings((prev) => new Map(prev).set(card.id, rating));
     rateCard(db, card.id, rating);
+    const reviewId = reviewIds.current.get(card.id) ?? newEventId();
+    reviewIds.current.set(card.id, reviewId);
+    saveReview(db, { id: reviewId, cardId: card.id, deckId: card.deckId, rating });
     // A card counts as reviewed (for the streak) the first time it's rated in a round.
     if (!counted.current.has(card.id)) {
       counted.current.add(card.id);
@@ -473,7 +483,17 @@ function useAutoNext(seconds: number, running: boolean, cardKey: string, onTimeU
  * Adds the time spent to the deck of the card on screen (so a revision that mixes
  * decks credits each one). Saved every ~10 seconds, at the end and when leaving.
  */
-function useDeckStudyTime(db: ReturnType<typeof useSQLiteContext>, seconds: number, deckId: string | undefined) {
+function useDeckStudyTime(
+  db: ReturnType<typeof useSQLiteContext>,
+  sessionId: string,
+  seconds: number,
+  deckId: string | undefined,
+) {
+  // Read when saving, so a new round doesn't move time already counted to another session.
+  const session = useRef(sessionId);
+  useEffect(() => {
+    session.current = sessionId;
+  }, [sessionId]);
   const lastSeconds = useRef(seconds);
   const pending = useRef(new Map<string, number>());
 
@@ -481,6 +501,7 @@ function useDeckStudyTime(db: ReturnType<typeof useSQLiteContext>, seconds: numb
     for (const [id, secs] of pending.current) {
       addStudyTime(db, id, secs);
       recordStudyTime(db, secs); // for the day's total on Home
+      addSessionTime(db, session.current, id, secs);
     }
     pending.current = new Map();
   }, [db]);

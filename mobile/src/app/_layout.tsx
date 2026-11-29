@@ -64,6 +64,15 @@ export default function RootLayout() {
                 <Stack.Screen name="help/[topic]" options={{ title: 'Help' }} />
                 <Stack.Screen name="favorites" options={{ title: 'Favourites' }} />
                 <Stack.Screen name="consistency" options={{ title: 'Consistency' }} />
+                {/* Has its own header (app/stats.tsx). */}
+                <Stack.Screen name="stats" options={{ headerShown: false }} />
+                <Stack.Screen name="progress/study" options={{ title: 'Study statistics' }} />
+                <Stack.Screen name="progress/flashcards" options={{ title: 'Flashcard statistics' }} />
+                <Stack.Screen name="progress/subjects" options={{ title: 'Subjects' }} />
+                <Stack.Screen name="progress/deck/[id]" options={{ title: '' }} />
+                <Stack.Screen name="progress/achievements" options={{ title: 'Achievements' }} />
+                <Stack.Screen name="progress/reports" options={{ title: 'Reports' }} />
+                <Stack.Screen name="progress/insights" options={{ title: 'Study insights' }} />
                 <Stack.Screen name="card-editor" options={{ title: '', presentation: 'modal' }} />
                 <Stack.Screen name="coming-soon" options={{ title: '' }} />
                 <Stack.Screen name="account" options={{ title: 'Account' }} />

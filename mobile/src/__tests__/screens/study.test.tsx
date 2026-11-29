@@ -5,6 +5,7 @@ import * as cards from '@/data/cards';
 import * as activity from '@/data/activity';
 import * as attachments from '@/data/attachments';
 import * as decks from '@/data/decks';
+import * as events from '@/data/events';
 import * as settings from '@/data/settings';
 import type { Card } from '@/data/types';
 import { shuffle } from '@/lib/shuffle';
@@ -17,6 +18,10 @@ jest.mock('expo-sqlite', () => {
   return { useSQLiteContext: () => db };
 });
 jest.mock('@/data/decks');
+jest.mock('@/data/events', () => {
+  let n = 0;
+  return { newEventId: () => `id-${++n}`, saveReview: jest.fn(), addSessionTime: jest.fn() };
+});
 jest.mock('@/data/cards');
 jest.mock('@/data/activity');
 jest.mock('@/data/attachments');
@@ -267,6 +272,15 @@ describe('Study screen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Hard' })); // card 2 reviewed
 
     expect(mockedActivity.recordReview).toHaveBeenCalledTimes(2);
+    // Rating card 1 again replaces its review: same id, new rating.
+    const saved = jest.mocked(events.saveReview).mock.calls.map(([, r]) => r);
+    expect(saved.map((r) => [r.cardId, r.rating])).toEqual([
+      ['card-1', 'ok'],
+      ['card-1', 'easy'],
+      ['card-2', 'hard'],
+    ]);
+    expect(saved[1].id).toBe(saved[0].id);
+    expect(saved[2].id).not.toBe(saved[0].id);
   });
 
   it('opens the editor for the card on screen', async () => {

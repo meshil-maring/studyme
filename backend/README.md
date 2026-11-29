@@ -33,7 +33,8 @@ src/
   files/          attachment files: R2 and dev-folder storage (storage.ts), upload/download links (routes.ts),
                   images from AI apps: checks (images.ts), safe link downloads (fetch-image.ts), storing,
                   upload links and clean-up (uploads.ts), the /upload/<token> page (upload-page.ts)
-  mcp/            the MCP server: /mcp route (routes.ts), tools (tools.ts), reading/writing the user's
+  mcp/            the MCP server: /mcp route (routes.ts), tools (tools.ts), study statistics for AI apps
+                  (stats.ts, behind get_study_stats), reading/writing the user's
                   rows (store.ts), images on notes (note-images.ts), and the sign-in / allow-access
                   pages AI apps open (pages.ts)
   db/             Drizzle: connection + migrations (client.ts), tables (schema.ts, auth-schema.ts)

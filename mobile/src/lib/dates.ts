@@ -56,3 +56,21 @@ export function syncedAgo(iso: string, now = new Date()): string {
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** "Nov 24". */
+export const shortDate = (date: Date): string => `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+
+/** The Sunday that starts the week `date` is in. */
+export const weekStart = (date: Date): Date => addDays(date, -date.getDay());
+
+export const monthStart = (date: Date): Date => new Date(date.getFullYear(), date.getMonth(), 1);
+
+/** Calendar days from one date to another (negative if `to` is earlier). */
+export function daysBetween(from: Date, to: Date): number {
+  const utc = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}

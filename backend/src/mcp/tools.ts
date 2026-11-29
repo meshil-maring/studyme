@@ -9,6 +9,7 @@ import { createUploadLink, storeImage, UNATTACHED_HOURS, UPLOAD_LINK_MINUTES, ty
 import { cleanDiagrams } from './diagrams.ts';
 import * as edits from './edits.ts';
 import * as noteImages from './note-images.ts';
+import { studyStats } from './stats.ts';
 import * as store from './store.ts';
 
 /** Who is calling: the signed-in user, and the AI app's name (shown on notes it writes). */
@@ -84,6 +85,7 @@ async function run(work: () => Promise<unknown>): Promise<CallToolResult> {
 
 /** Every tool this server offers, as AI apps see them (also shown by /health). */
 export const MCP_TOOL_NAMES = [
+  'get_study_stats',
   'list_decks',
   'get_deck',
   'create_deck',
@@ -235,8 +237,25 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
         'and focused on one fact each. To put a picture in a note, upload it with upload_image, then attach it with ' +
         'attach_image_to_note or create_note_with_images. You can also rename, edit, move and delete decks, cards, ' +
         'notes and folders when the user asks: read first (get_deck, get_note, list_folders) so you change the right ' +
-        'thing, and only delete what the user asked to delete. Changes appear in the app on its next sync.',
+        'thing, and only delete what the user asked to delete. Changes appear in the app on its next sync. ' +
+        'For study advice or a study plan, read get_study_stats first.',
     },
+  );
+
+  server.registerTool(
+    'get_study_stats',
+    {
+      title: 'Read study statistics',
+      description:
+        "The user's measured study habit and flashcard results: streak, goals, days and minutes studied, accuracy, " +
+        'cards due, each subject (deck) and the cards they find hardest. Use it to find weak subjects, recommend what ' +
+        'to revise next or make a study plan.',
+      inputSchema: {
+        today: z.iso.date().optional().describe("The user's local date, YYYY-MM-DD, if you know it (default: the UTC date)."),
+      },
+      annotations: READ_ONLY,
+    },
+    ({ today }) => run(() => studyStats(db, userId, today ?? new Date().toISOString().slice(0, 10))),
   );
 
   server.registerTool(
