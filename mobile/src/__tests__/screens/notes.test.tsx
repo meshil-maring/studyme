@@ -67,6 +67,7 @@ jest.mock('@/data/notes', () => ({
   moveNotes: jest.fn(),
   deleteNote: jest.fn(),
   renameNote: jest.fn(),
+  updateNote: jest.fn(),
 }));
 jest.mock('@/data/tags', () => ({
   ...jest.requireActual('@/data/tags'),
@@ -852,6 +853,32 @@ describe('Note screen', () => {
     expect(await screen.findByText('Exam 1')).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Open tag Exam 1'));
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/tag/[id]', params: { id: 't-1' } });
+  });
+
+  it('highlights a section from the first word tapped to the last, and undoes it', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Roads meet at junctions.' }));
+
+    await render(<NoteScreen />);
+    await fireEvent.press(await screen.findByLabelText('Highlight words'));
+    await fireEvent.press(screen.getByText('meet'));
+    await fireEvent.press(screen.getByText('junctions.'));
+
+    expect(notes.updateNote).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'n-1',
+      expect.objectContaining({ body: 'Roads ==meet at junctions.==' }),
+    );
+
+    await fireEvent.press(screen.getByText('Undo'));
+    expect(notes.updateNote).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'n-1',
+      expect.objectContaining({ body: 'Roads meet at junctions.' }),
+    );
+
+    await fireEvent.press(screen.getByText('Done'));
+    expect(await screen.findByText('Focus')).toBeOnTheScreen();
   });
 
   it('opens focus mode with only the note, resizes text, and exits', async () => {
