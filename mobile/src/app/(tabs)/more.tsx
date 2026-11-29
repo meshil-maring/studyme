@@ -1,89 +1,82 @@
-import { router, type Href } from 'expo-router';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon, scaled, type IconName, useColors } from '@/components/ui';
+import { Icon, scaled, useColors } from '@/components/ui';
+import { ActionTiles, type ActionTile } from '@/components/ui/action-tiles';
+import { MenuList, type MenuItem } from '@/components/ui/menu-list';
 import { comingSoonHref } from '@/lib/coming-soon';
 
-type MenuItem = { icon: IconName; title: string; subtitle: string; href: Href; soon?: boolean };
+// The More tab. New study tools go under Actions, or in more-tools.tsx (the "More" tile).
+const ACTIONS: ActionTile[] = [
+  {
+    icon: 'cards-outline',
+    tint: '#2f6bd8',
+    title: 'Quick Flashcards',
+    subtitle: 'Create cards quickly',
+    href: comingSoonHref('quick-flashcards'),
+  },
+  {
+    icon: 'clipboard-check-outline',
+    tint: '#7c3aed',
+    title: 'Quiz',
+    subtitle: 'Test your knowledge',
+    href: comingSoonHref('quiz'),
+  },
+  {
+    icon: 'brain',
+    tint: '#db2777',
+    title: 'Memories',
+    subtitle: 'Spaced repetition',
+    href: comingSoonHref('memories'),
+  },
+  {
+    icon: 'link-variant',
+    tint: '#16a34a',
+    title: 'Social Link',
+    subtitle: 'Connect and share',
+    href: comingSoonHref('social-link'),
+  },
+  {
+    icon: 'auto-fix',
+    tint: '#f08a24',
+    title: 'AI Note Maker',
+    subtitle: 'Turn text into study notes',
+    href: comingSoonHref('ai-note-maker'),
+  },
+  {
+    icon: 'calendar-clock-outline',
+    tint: '#0d9488',
+    title: 'Calendar Reminder',
+    subtitle: 'Plan your revision days',
+    href: comingSoonHref('calendar-reminders'),
+  },
+  {
+    icon: 'view-grid-outline',
+    tint: '#6b7280',
+    title: 'More',
+    subtitle: 'Explore more tools',
+    href: '/more-tools',
+  },
+];
 
-// The More tab. Add new pages here as the app grows.
-const SECTIONS: { title: string; items: MenuItem[] }[] = [
+const ITEMS: MenuItem[] = [
   {
+    icon: 'person-outline',
     title: 'Account',
-    items: [
-      {
-        icon: 'person-outline',
-        title: 'Account',
-        subtitle: 'Sign in, back up and sync your decks and notes',
-        href: '/account',
-      },
-      {
-        icon: 'sparkles-outline',
-        title: 'Connect AI',
-        subtitle: 'Let ChatGPT or Claude make notes and flashcards for you',
-        href: '/connect-ai',
-      },
-    ],
+    subtitle: 'Sign in, back up and sync your decks and notes',
+    href: '/account',
   },
   {
-    title: 'Study',
-    items: [
-      {
-        icon: 'git-merge-outline',
-        title: 'Create revision',
-        subtitle: 'Mix several decks into one session',
-        href: '/new-revision',
-      },
-      {
-        icon: 'star-outline',
-        title: 'Favourite cards',
-        subtitle: 'Cards you starred, grouped by deck',
-        href: '/favorites',
-      },
-      {
-        icon: 'chatbubble-ellipses-outline',
-        title: 'AI Study',
-        subtitle: 'An AI tutor that quizzes you',
-        href: comingSoonHref('ai-study'),
-        soon: true,
-      },
-    ],
-  },
-  {
+    icon: 'help-circle-outline',
     title: 'Help',
-    items: [
-      {
-        icon: 'book-outline',
-        title: 'Help & guide',
-        subtitle: 'Read how every feature works',
-        href: '/help',
-      },
-      {
-        icon: 'compass-outline',
-        title: 'App tour',
-        subtitle: 'A quick walk through how StudyMe works',
-        href: '/welcome',
-      },
-    ],
+    subtitle: 'Help & guide, app tour and Connect AI',
+    href: '/help-menu',
   },
   {
-    title: 'App',
-    items: [
-      {
-        icon: 'notifications-outline',
-        title: 'Notifications',
-        subtitle: 'Reminders to keep your streak',
-        href: comingSoonHref('notifications'),
-        soon: true,
-      },
-      {
-        icon: 'settings-outline',
-        title: 'Settings',
-        subtitle: 'Light or dark theme, and text size',
-        href: '/settings',
-      },
-    ],
+    icon: 'settings-outline',
+    title: 'Settings',
+    subtitle: 'Light or dark theme, and text size',
+    href: '/settings',
   },
 ];
 
@@ -99,41 +92,19 @@ export default function MoreScreen() {
     >
       <Text className="mb-6 text-3xl font-extrabold text-ink">More</Text>
 
-      {SECTIONS.map((section) => (
-        <View key={section.title} className="mb-6">
-          <Text className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted">
-            {section.title}
-          </Text>
-          <View className="overflow-hidden rounded-3xl bg-surface">
-            {section.items.map((item, i) => (
-              <Pressable
-                key={item.title}
-                onPress={() => router.push(item.href)}
-                accessibilityRole="button"
-                className={`flex-row items-center gap-4 p-4 active:bg-line ${
-                  i > 0 ? 'border-t border-line' : ''
-                }`}
-              >
-                <View className="h-11 w-11 items-center justify-center rounded-xl bg-primary">
-                  <Icon name={item.icon} size={22} color={colors.white} />
-                </View>
-                <View className="flex-1">
-                  <View className="flex-row items-center gap-2">
-                    <Text className="text-base font-bold text-ink">{item.title}</Text>
-                    {item.soon ? (
-                      <View className="rounded-full bg-calm-soft px-2 py-0.5">
-                        <Text className="text-xs font-semibold text-calm">Soon</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text className="text-sm text-muted">{item.subtitle}</Text>
-                </View>
-                <Icon name="chevron-forward" size={18} color={colors.muted} />
-              </Pressable>
-            ))}
-          </View>
+      <View className="mb-4 flex-row items-center gap-3">
+        <View className="h-14 w-14 items-center justify-center rounded-xl bg-primary-soft">
+          <Icon name="flash" size={28} color={colors.primary} />
         </View>
-      ))}
+        <View className="flex-1">
+          <Text className="text-xl font-bold text-ink">Actions</Text>
+          <Text className="text-sm text-muted">Tools to create, study and grow</Text>
+        </View>
+      </View>
+      <ActionTiles tiles={ACTIONS} />
+
+      <View className="my-6 h-px bg-line" />
+      <MenuList items={ITEMS} />
     </ScrollView>
   );
 }

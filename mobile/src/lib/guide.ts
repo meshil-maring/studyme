@@ -1,4 +1,4 @@
-// The in-app user guide (More → Help & guide). Each topic's body uses the same light
+// The in-app user guide (More → Help → Help & guide). Each topic's body uses the same light
 // formatting as card answers (see src/lib/rich-text.ts): ## subheading, - bullets,
 // 1. steps, **bold**, ==highlight==. Keep it short and in plain words for students.
 // When a feature changes, update its topic here too.
@@ -34,7 +34,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
 - **Notes**: study notes in folders, like Class 10 › Physics › Chapter 1
 - **Flashcards**: all your decks, Create revision and Favourites
 - **+ button**: quick shortcuts to make a new deck, a revision or a note
-- **More**: favourites, the app tour, and this guide
+- **More**: your account, Help (this guide, the app tour and Connect AI), study tools under Actions, and Settings
 
 ==Tip:== short, focused cards work best. One fact per card is easier to remember than a long paragraph.`,
   },
@@ -410,7 +410,7 @@ Other choices:
     body: `Star a card to keep it in your **Favourites**. You can do this while studying (the star at the top) or in a deck's card list.
 
 ## See your favourites
-Open **Flashcards → Favourites**, or **More → Favourite cards**. Your starred cards are ==grouped by the deck they come from==. Tap a deck's name to open that deck.
+Open **Flashcards → Favourites**. Your starred cards are ==grouped by the deck they come from==. Tap a deck's name to open that deck.
 
 - Tap **Revise favourites** to study all of them in one session.
 - Tap the star on a card to remove it from your favourites.
@@ -457,7 +457,7 @@ Open **More → Account** and sign in. Everything you made as a guest moves into
 
 ## Set it up
 1. Sign in to StudyMe (**More → Account**).
-2. Open **More → Connect AI** and copy the connector link.
+2. Open **More → Help → Connect AI** and copy the connector link.
 3. Add it as a custom connector in ChatGPT or Claude. The Connect AI screen shows the steps.
 4. Sign in with your StudyMe account and tap **Allow**.
 
@@ -499,10 +499,10 @@ StudyMe needs permission to use the microphone. Allow it when asked, or turn it 
 Yes. Study the card again and pick a new rating. StudyMe keeps the latest one.
 
 ## How do I see the welcome tour again?
-Go to **More → App tour**.
+Go to **More → Help → App tour**.
 
 ## How do I get the tips back?
-Each screen shows a short tip until you tap **Got it**. To see them all again, go to **More → Help & guide** and tap **Show tips again**.
+Each screen shows a short tip until you tap **Got it**. To see them all again, go to **More → Help → Help & guide** and tap **Show tips again**.
 
 ## I deleted a deck by mistake
 Deleting cannot be undone yet, which is why StudyMe always asks first.`,
