@@ -1,18 +1,33 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
-import { Pressable, SectionList, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { BackHandler, Pressable, SectionList, Text, View } from 'react-native';
 
+import { CardTile } from '@/components/cards/card-tile';
 import { AutoNextPicker, autoNextLabel, autoNextShort } from '@/components/study/auto-next-picker';
 import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
+import { FilterButton, FilterChip } from '@/components/ui/filter-sheet';
 import { FormModal } from '@/components/ui/form-modal';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { RichText } from '@/components/ui/rich-text';
-import { Button, EmptyState, Fab, Icon, IconButton, plural, RatingBadge, ratingColors, SubjectIcon, type IconName, useColors } from '@/components/ui';
+import { SearchBox } from '@/components/ui/search-box';
+import { SelectBarButton, Tick } from '@/components/ui/select-mode';
+import { SortButton } from '@/components/ui/sort-button';
+import { ViewSwitch } from '@/components/ui/view-switch';
+import { Button, EmptyState, Fab, Icon, IconButton, plural, RatingBadge, ratingColors, ratingIcons, SubjectIcon, type IconName, useColors } from '@/components/ui';
 import { listAttachmentsForCards } from '@/data/attachments';
 import { createGroup, deleteGroup, listGroups, moveGroup, renameGroup } from '@/data/card-groups';
-import { deleteCard, listCards, setCardGroup, setFavorite } from '@/data/cards';
-import { getDeck } from '@/data/decks';
+import {
+  deleteCard,
+  deleteCards,
+  listCards,
+  moveCardsToDeck,
+  setCardGroup,
+  setCardsGroup,
+  setFavorite,
+  setFavorites,
+} from '@/data/cards';
+import { getDeck, listDecks } from '@/data/decks';
 import {
   AUTO_NEXT_OPTIONS,
   getAutoNext,
@@ -22,11 +37,16 @@ import {
   setAutoNextPauseOnAnswer,
   setLastCustomAutoNext,
 } from '@/data/settings';
-import type { Attachment, AttachmentKind, Card, CardGroup, Deck } from '@/data/types';
+import type { Attachment, AttachmentKind, Card, CardGroup, Deck, DeckWithCount } from '@/data/types';
+import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { sectionCards, type CardSection } from '@/lib/card-groups';
 import { confirm } from '@/lib/confirm';
-import { RATING_LABELS, ratingOf, type RatingFilter } from '@/lib/revision';
+import { cardMatches, filterCards, RATING_FILTERS, RATING_LABELS, ratingOf, type RatingFilter } from '@/lib/revision';
+import { sortCards } from '@/lib/sort';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
+import { useGrid } from '@/hooks/use-grid';
+import { useSortOrder } from '@/hooks/use-sort-order';
+import { useViewLayout } from '@/hooks/use-view-layout';
 
 const KIND_ICONS: Record<AttachmentKind, IconName> = {
   image: 'image-outline',
@@ -36,7 +56,8 @@ const KIND_ICONS: Record<AttachmentKind, IconName> = {
 
 export default function DeckScreen() {
   const colors = useColors();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // q: opened from a search on the Flashcards tab, so start with that search filled in.
+  const { id, q } = useLocalSearchParams<{ id: string; q?: string }>();
   const db = useSQLiteContext();
   const [deck, setDeck] = useState<Deck | null | undefined>(undefined); // undefined = loading
   const [cards, setCards] = useState<Card[]>([]);
@@ -51,10 +72,25 @@ export default function DeckScreen() {
   const [groups, setGroups] = useState<CardGroup[]>([]);
   // Groups folded shut, so only their heading shows ('none' = the cards in no group).
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  // The group form: null = closed, 'new' = making a group, else the group being renamed.
-  const [groupForm, setGroupForm] = useState<'new' | CardGroup | null>(null);
+  // The group form: null = closed, 'new' = making a group, 'new-picked' = a group for the
+  // selected cards, else the group being renamed.
+  const [groupForm, setGroupForm] = useState<'new' | 'new-picked' | CardGroup | null>(null);
   const [groupMenu, setGroupMenu] = useState<CardGroup | null>(null);
   const [movingCard, setMovingCard] = useState<Card | null>(null);
+  const [view, setView] = useViewLayout('cards');
+  const { columns, pageWidth } = useGrid(view);
+  const [sort, setSort] = useSortOrder('cards');
+  // The card whose ⋮ menu is open (grid and compact views).
+  const [cardMenu, setCardMenu] = useState<Card | null>(null);
+  // Narrowing the list: words to find, and which ratings / favourites to show (none picked = all).
+  const [query, setQuery] = useState(q ?? '');
+  const [ratingFilter, setRatingFilter] = useState<Set<RatingFilter>>(new Set());
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  // Select mode (press and hold a card): tick several cards, then study, group, move, star or delete them.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [pickedSheet, setPickedSheet] = useState<'group' | 'move' | null>(null);
+  const [otherDecks, setOtherDecks] = useState<DeckWithCount[]>([]);
 
   const refresh = useCallback(async () => {
     const [d, c, g, a, recent, pause] = await Promise.all([
@@ -79,6 +115,7 @@ export default function DeckScreen() {
       refresh();
     }, [refresh]),
   );
+  useReloadAfterSync(refresh);
 
   function openEditor(card?: Card, groupId?: string) {
     router.push({
@@ -101,7 +138,11 @@ export default function DeckScreen() {
     setGroupForm(null);
     if (!name.trim() || form === null) return;
     if (form === 'new') await createGroup(db, id, name);
-    else await renameGroup(db, form.id, name);
+    else if (form === 'new-picked') {
+      const groupId = await createGroup(db, id, name);
+      await setCardsGroup(db, [...picked], groupId);
+      stopSelecting();
+    } else await renameGroup(db, form.id, name);
     await refresh();
   }
 
@@ -140,6 +181,118 @@ export default function DeckScreen() {
     if (card.groupId && groups.some((g) => g.id === card.groupId))
       actions.push({ icon: 'remove-circle-outline', label: 'Out of its group', onPress: () => moveCardTo(card, null) });
     return actions;
+  }
+
+  function startSelecting(card: Card) {
+    setPicked(new Set([card.id]));
+    setSelecting(true);
+  }
+
+  const stopSelecting = useCallback(() => {
+    setSelecting(false);
+    setPicked(new Set());
+  }, []);
+
+  function togglePicked(cardId: string) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(cardId)) next.delete(cardId);
+      else next.add(cardId);
+      return next;
+    });
+  }
+
+  // Android's back button leaves select mode before it leaves the screen.
+  useEffect(() => {
+    if (!selecting) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      stopSelecting();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selecting, stopSelecting]);
+
+  /** The selected cards, in the deck's order. */
+  function pickedCards(): Card[] {
+    return cards.filter((card) => picked.has(card.id));
+  }
+
+  function studyPicked() {
+    const ids = pickedCards().map((card) => card.id);
+    stopSelecting();
+    router.push({ pathname: '/study/[id]', params: { id, cards: ids.join(',') } });
+  }
+
+  async function groupPicked(groupId: string | null) {
+    await setCardsGroup(db, [...picked], groupId);
+    stopSelecting();
+    await refresh();
+  }
+
+  async function openMoveSheet() {
+    const decks = (await listDecks(db)) ?? [];
+    setOtherDecks(decks.filter((d) => d.id !== id));
+    setPickedSheet('move');
+  }
+
+  async function movePicked(target: DeckWithCount) {
+    await moveCardsToDeck(db, [...picked], target.id);
+    stopSelecting();
+    await refresh();
+  }
+
+  async function favoritePicked(favorite: boolean) {
+    await setFavorites(db, [...picked], favorite);
+    stopSelecting();
+    await refresh();
+  }
+
+  async function deletePicked() {
+    const ok = await confirm(`Delete ${plural(picked.size, 'card')}?`, 'The selected cards will be deleted.');
+    if (!ok) return;
+    await deleteCards(db, [...picked]);
+    stopSelecting();
+    await refresh();
+  }
+
+  function pickedGroupActions(): SheetAction[] {
+    const actions: SheetAction[] = [
+      { icon: 'add-circle-outline', label: 'New group…', onPress: () => setGroupForm('new-picked') },
+      ...groups.map((g): SheetAction => ({ icon: 'folder-outline', label: g.name, onPress: () => groupPicked(g.id) })),
+    ];
+    if (pickedCards().some((card) => card.groupId && groups.some((g) => g.id === card.groupId)))
+      actions.push({ icon: 'remove-circle-outline', label: 'Out of their group', onPress: () => groupPicked(null) });
+    return actions;
+  }
+
+  function cardActions(card: Card): SheetAction[] {
+    const favorite = card.favoritedAt !== null;
+    const actions: SheetAction[] = [
+      {
+        icon: favorite ? 'star' : 'star-outline',
+        label: favorite ? 'Remove from favourites' : 'Add to favourites',
+        onPress: () => toggleFavorite(card),
+      },
+      { icon: 'create-outline', label: 'Edit card', onPress: () => openEditor(card) },
+    ];
+    if (groups.length > 0) actions.push({ icon: 'folder-outline', label: 'Move to group', onPress: () => setMovingCard(card) });
+    actions.push({ icon: 'trash-outline', label: 'Delete card', tone: 'danger', onPress: () => handleDelete(card) });
+    return actions;
+  }
+
+  function toggleRatingFilter(rating: RatingFilter) {
+    setRatingFilter((prev) => {
+      const next = new Set(prev);
+      if (next.has(rating)) next.delete(rating);
+      else next.add(rating);
+      return next;
+    });
+  }
+
+  function clearFilters() {
+    setQuery('');
+    setRatingFilter(new Set());
+    setFavoritesOnly(false);
   }
 
   function toggleAnswer(cardId: string) {
@@ -181,10 +334,26 @@ export default function DeckScreen() {
   }
 
   const grouped = groups.length > 0;
-  const sections = sectionCards(groups, cards).map((section) => {
-    const key = section.group?.id ?? 'none';
-    return { ...section, key, data: collapsed.has(key) ? [] : section.cards };
-  });
+  const filtering = query.trim().length > 0 || ratingFilter.size > 0 || favoritesOnly;
+  const shownCards = filtering
+    ? filterCards(cards, { ratings: [...ratingFilter], favoritesOnly }).filter((card) => cardMatches(card, query))
+    : cards;
+  // Sorting is within each group; the groups keep their own order.
+  const sections = sectionCards(groups, sortCards(shownCards, sort))
+    // While filtering, leave out groups with nothing that matches.
+    .filter((section) => !filtering || section.cards.length > 0)
+    .map((section) => {
+      const key = section.group?.id ?? 'none';
+      // Each row of the list holds several cards in grid view, else one.
+      const perRow = view === 'grid' ? columns : 1;
+      const rows: Card[][] = [];
+      if (!collapsed.has(key)) {
+        for (let i = 0; i < section.cards.length; i += perRow) rows.push(section.cards.slice(i, i + perRow));
+      }
+      return { ...section, key, data: rows };
+    });
+  const allPicked = shownCards.length > 0 && shownCards.every((card) => picked.has(card.id));
+  const pickedAreFavorites = picked.size > 0 && pickedCards().every((card) => card.favoritedAt !== null);
 
   return (
     <View className="flex-1 bg-page">
@@ -192,9 +361,10 @@ export default function DeckScreen() {
 
       <SectionList
         sections={sections}
-        keyExtractor={(card) => card.id}
+        keyExtractor={(row) => row.map((card) => card.id).join()}
         stickySectionHeadersEnabled={false}
-        contentContainerClassName="w-full max-w-3xl self-center gap-3 px-4 pb-32 pt-2"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-4 pb-32 pt-2`}
         ListHeaderComponent={
           <View className="mb-2 gap-3">
             {/* The deck: a blue panel with cards stacked behind it, so it stands apart from its cards. */}
@@ -260,27 +430,82 @@ export default function DeckScreen() {
             </View>
 
             {cards.length > 0 ? <ScreenTip id="deck" /> : null}
-            <View className="mt-1 gap-1 px-1">
-              <View className="flex-row items-center justify-between">
-                <View className="flex-row items-center gap-2">
-                  <Text className="text-xl font-extrabold text-ink">Cards</Text>
-                  <View className="rounded-full bg-primary-soft px-2.5 py-0.5">
-                    <Text className="text-xs font-bold text-primary">{cards.length}</Text>
-                  </View>
-                </View>
+            {selecting ? (
+              <View className="mt-1 flex-row items-center gap-2 rounded-2xl bg-primary-soft px-2 py-1.5">
                 <Pressable
-                  onPress={() => setGroupForm('new')}
+                  onPress={stopSelecting}
                   accessibilityRole="button"
-                  accessibilityLabel="New group"
-                  accessibilityHint="Make a group to sort this deck's cards, like a chapter or topic"
-                  className="flex-row items-center gap-1.5 rounded-full bg-primary-soft px-3.5 py-2 active:bg-primary/20"
+                  accessibilityLabel="Stop selecting"
+                  className="h-11 w-11 items-center justify-center rounded-full active:bg-card"
                 >
-                  <Icon name="folder-open-outline" size={18} color={colors.primary} />
-                  <Text className="text-sm font-semibold text-primary">New group</Text>
+                  <Icon name="close" size={24} color={colors.ink} />
+                </Pressable>
+                <Text className="flex-1 text-base font-bold text-ink">
+                  {picked.size === 0 ? 'Tap cards to select' : `${picked.size} selected`}
+                </Text>
+                <Pressable
+                  onPress={() => setPicked(new Set(allPicked ? [] : shownCards.map((card) => card.id)))}
+                  accessibilityRole="button"
+                  className="rounded-full px-3 py-2 active:bg-card"
+                >
+                  <Text className="text-base font-semibold text-primary">{allPicked ? 'Select none' : 'Select all'}</Text>
                 </Pressable>
               </View>
-              {cards.length > 0 ? <Text className="text-xs text-muted">Answers hidden · test yourself</Text> : null}
-            </View>
+            ) : (
+              <View className="mt-1 gap-1 px-1">
+                <View className="flex-row items-center justify-between">
+                  <View className="flex-row items-center gap-2">
+                    <Text className="text-xl font-extrabold text-ink">Cards</Text>
+                    <View className="rounded-full bg-primary-soft px-2.5 py-0.5">
+                      <Text className="text-xs font-bold text-primary">{cards.length}</Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    onPress={() => setGroupForm('new')}
+                    accessibilityRole="button"
+                    accessibilityLabel="New group"
+                    accessibilityHint="Make a group to sort this deck's cards, like a chapter or topic"
+                    className="flex-row items-center gap-1.5 rounded-full bg-primary-soft px-3.5 py-2 active:bg-primary/20"
+                  >
+                    <Icon name="folder-open-outline" size={18} color={colors.primary} />
+                    <Text className="text-sm font-semibold text-primary">New group</Text>
+                  </Pressable>
+                </View>
+                {cards.length > 0 ? (
+                  <View className="gap-2">
+                    <Text className="text-xs text-muted">Answers hidden · press and hold a card to select</Text>
+                    <View className="flex-row items-center justify-between gap-2">
+                      <SortButton area="cards" value={sort} onChange={setSort} />
+                      <ViewSwitch value={view} onChange={setView} />
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            )}
+            {cards.length > 0 ? (
+              <CardFilters
+                query={query}
+                onQueryChange={setQuery}
+                ratings={ratingFilter}
+                onToggleRating={toggleRatingFilter}
+                favoritesOnly={favoritesOnly}
+                onToggleFavorites={() => setFavoritesOnly((on) => !on)}
+                onClear={() => {
+                  setRatingFilter(new Set());
+                  setFavoritesOnly(false);
+                }}
+              />
+            ) : null}
+            {filtering ? (
+              <View className="flex-row items-center justify-between px-1">
+                <Text className="text-sm text-muted">
+                  Showing {shownCards.length} of {plural(cards.length, 'card')}
+                </Text>
+                <Pressable onPress={clearFilters} hitSlop={8} accessibilityRole="button">
+                  <Text className="text-sm font-semibold text-primary">Clear filters</Text>
+                </Pressable>
+              </View>
+            ) : null}
             <AutoNextPicker
               visible={pickingTime}
               value={autoNext}
@@ -304,11 +529,15 @@ export default function DeckScreen() {
           </View>
         }
         ListEmptyComponent={
-          <EmptyState
-            icon="copy-outline"
-            title="No cards yet"
-            text="Add a card with a question on the front and the answer on the back."
-          />
+          cards.length > 0 ? (
+            <EmptyState icon="search" title="No matching cards" text="Try other words, or clear the filters." />
+          ) : (
+            <EmptyState
+              icon="copy-outline"
+              title="No cards yet"
+              text="Add a card with a question on the front and the answer on the back."
+            />
+          )
         }
         renderSectionHeader={({ section }) =>
           grouped ? (
@@ -338,20 +567,62 @@ export default function DeckScreen() {
             </Pressable>
           ) : null
         }
-        renderItem={({ item: card, index }) => {
+        renderItem={({ item: row, index }) => {
+          if (view !== 'list') {
+            return (
+              <View className="flex-row gap-3">
+                {row.map((card, column) => (
+                  <CardTile
+                    key={card.id}
+                    card={card}
+                    view={view}
+                    number={view === 'grid' ? index * columns + column + 1 : index + 1}
+                    shown={shownAnswers.has(card.id)}
+                    picked={selecting ? picked.has(card.id) : undefined}
+                    onToggleAnswer={() => toggleAnswer(card.id)}
+                    onTogglePicked={() => togglePicked(card.id)}
+                    onStartSelecting={() => startSelecting(card)}
+                    onMenu={() => setCardMenu(card)}
+                  />
+                ))}
+                {/* Empty places keep the last row's tiles the same width as the others. */}
+                {view === 'grid'
+                  ? Array.from({ length: columns - row.length }, (_, i) => <View key={i} className="flex-1" />)
+                  : null}
+              </View>
+            );
+          }
+          const card = row[0];
           const shown = shownAnswers.has(card.id);
           const favorite = card.favoritedAt !== null;
           const kinds = [...new Set((attachments.get(card.id) ?? []).map((a) => a.kind))];
           const rating = ratingOf(card);
+          const isPicked = picked.has(card.id);
           return (
-            <View className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+            <Pressable
+              onPress={selecting ? () => togglePicked(card.id) : undefined}
+              onLongPress={selecting ? undefined : () => startSelecting(card)}
+              delayLongPress={350}
+              accessibilityRole={selecting ? 'checkbox' : undefined}
+              accessibilityState={selecting ? { checked: isPicked } : undefined}
+              accessibilityLabel={selecting ? card.front : undefined}
+              accessibilityHint={selecting ? undefined : 'Press and hold to select cards'}
+              className={`overflow-hidden rounded-2xl border bg-card shadow-sm ${isPicked ? 'border-2 border-primary' : 'border-line'}`}
+            >
               {/* Coloured edge: how this card felt last time (grey = new). */}
               <View className="absolute bottom-0 left-0 top-0 w-1.5" style={{ backgroundColor: ratingColors[rating] }} />
               <View className="flex-row items-start gap-3 p-4 pb-3 pl-5">
-                <View className="h-9 w-9 items-center justify-center rounded-full bg-primary-soft">
-                  <Text className="text-xs font-extrabold text-primary">{index + 1}</Text>
-                </View>
-                <View className="flex-1 gap-3">
+                {selecting ? (
+                  <View className="-m-1">
+                    <Tick picked={isPicked} />
+                  </View>
+                ) : (
+                  <View className="h-9 w-9 items-center justify-center rounded-full bg-primary-soft">
+                    <Text className="text-xs font-extrabold text-primary">{index + 1}</Text>
+                  </View>
+                )}
+                {/* In select mode a tap anywhere on the card ticks it, so the answer button steps aside. */}
+                <View className="flex-1 gap-3" pointerEvents={selecting ? 'none' : 'auto'}>
                   <View>
                     <View className="mb-1 flex-row items-center gap-2">
                       <Text className="text-xs font-bold uppercase tracking-wider text-muted">Question</Text>
@@ -364,6 +635,8 @@ export default function DeckScreen() {
                   </View>
                   <Pressable
                     onPress={() => toggleAnswer(card.id)}
+                    onLongPress={() => startSelecting(card)}
+                    delayLongPress={350}
                     accessibilityRole="button"
                     accessibilityLabel={shown ? 'Hide answer' : 'Show answer'}
                     className={`rounded-xl p-3 ${shown ? 'bg-primary-soft' : 'border border-dashed border-line bg-surface'}`}
@@ -379,31 +652,73 @@ export default function DeckScreen() {
                   </Pressable>
                 </View>
               </View>
-              <View className="flex-row justify-end border-t border-line px-2 py-1">
-                <IconButton
-                  icon={favorite ? 'star' : 'star-outline'}
-                  label={favorite ? 'Remove from favourites' : 'Add to favourites'}
-                  tone={favorite ? 'favorite' : 'default'}
-                  onPress={() => toggleFavorite(card)}
-                />
-                {grouped ? (
-                  <IconButton icon="folder-outline" label="Move to group" onPress={() => setMovingCard(card)} />
-                ) : null}
-                <IconButton icon="create-outline" label="Edit card" onPress={() => openEditor(card)} />
-                <IconButton icon="trash-outline" label="Delete card" tone="danger" onPress={() => handleDelete(card)} />
-              </View>
-            </View>
+              {selecting ? null : (
+                <View className="flex-row justify-end border-t border-line px-2 py-1">
+                  <IconButton
+                    icon={favorite ? 'star' : 'star-outline'}
+                    label={favorite ? 'Remove from favourites' : 'Add to favourites'}
+                    tone={favorite ? 'favorite' : 'default'}
+                    onPress={() => toggleFavorite(card)}
+                  />
+                  {grouped ? (
+                    <IconButton icon="folder-outline" label="Move to group" onPress={() => setMovingCard(card)} />
+                  ) : null}
+                  <IconButton icon="create-outline" label="Edit card" onPress={() => openEditor(card)} />
+                  <IconButton icon="trash-outline" label="Delete card" tone="danger" onPress={() => handleDelete(card)} />
+                </View>
+              )}
+            </Pressable>
           );
         }}
       />
 
-      <Fab label="Add card" onPress={() => openEditor()} />
+      {selecting ? (
+        <View className={`w-full ${pageWidth} flex-row gap-2 self-center border-t border-line bg-page px-4 py-3`}>
+          <SelectBarButton
+            icon="play-outline"
+            label="Study"
+            accessibilityLabel="Study selected cards"
+            disabled={picked.size === 0}
+            onPress={studyPicked}
+          />
+          <SelectBarButton
+            icon="folder-open-outline"
+            label="Group"
+            accessibilityLabel="Put selected cards in a group"
+            disabled={picked.size === 0}
+            onPress={() => setPickedSheet('group')}
+          />
+          <SelectBarButton
+            icon="arrow-redo-outline"
+            label="Move"
+            accessibilityLabel="Move selected cards to another deck"
+            disabled={picked.size === 0}
+            onPress={openMoveSheet}
+          />
+          <SelectBarButton
+            icon={pickedAreFavorites ? 'star' : 'star-outline'}
+            label={pickedAreFavorites ? 'Unstar' : 'Star'}
+            disabled={picked.size === 0}
+            onPress={() => favoritePicked(!pickedAreFavorites)}
+          />
+          <SelectBarButton
+            icon="trash-outline"
+            label="Delete"
+            accessibilityLabel="Delete selected cards"
+            danger
+            disabled={picked.size === 0}
+            onPress={deletePicked}
+          />
+        </View>
+      ) : (
+        <Fab label="Add card" onPress={() => openEditor()} />
+      )}
 
       <FormModal
         visible={groupForm !== null}
-        title={groupForm === 'new' ? 'New group' : 'Rename group'}
+        title={groupForm === 'new' || groupForm === 'new-picked' ? 'New group' : 'Rename group'}
         fields={[{ key: 'name', label: 'Group name', placeholder: 'e.g. Chapter 1, Formulas', required: true }]}
-        initialValues={groupForm && groupForm !== 'new' ? { name: groupForm.name } : {}}
+        initialValues={typeof groupForm === 'object' && groupForm ? { name: groupForm.name } : {}}
         onCancel={() => setGroupForm(null)}
         onSave={(values) => saveGroup(values.name)}
       />
@@ -412,6 +727,24 @@ export default function DeckScreen() {
         title={groupMenu?.name ?? ''}
         actions={groupMenu ? groupActions(groupMenu) : []}
         onClose={() => setGroupMenu(null)}
+      />
+      <ActionSheet
+        visible={pickedSheet === 'group'}
+        title={`Put ${plural(picked.size, 'card')} in a group`}
+        actions={pickedSheet === 'group' ? pickedGroupActions() : []}
+        onClose={() => setPickedSheet(null)}
+      />
+      <ActionSheet
+        visible={pickedSheet === 'move'}
+        title={otherDecks.length > 0 ? `Move ${plural(picked.size, 'card')} to` : 'No other decks yet'}
+        actions={otherDecks.map((d) => ({ icon: 'layers-outline', label: d.name, onPress: () => movePicked(d) }))}
+        onClose={() => setPickedSheet(null)}
+      />
+      <ActionSheet
+        visible={cardMenu !== null}
+        title={cardMenu?.front ?? ''}
+        actions={cardMenu ? cardActions(cardMenu) : []}
+        onClose={() => setCardMenu(null)}
       />
       <ActionSheet
         visible={movingCard !== null}
@@ -458,6 +791,54 @@ function GroupHeader({
       </Pressable>
       {onStudy ? <IconButton icon="play" label={`Study ${name}`} onPress={onStudy} /> : null}
       {onMenu ? <IconButton icon="ellipsis-vertical" label={`More for ${name}`} onPress={onMenu} /> : null}
+    </View>
+  );
+}
+
+/** One row over a deck's cards: a search box, and a filter button that opens the rating / favourite chips. */
+function CardFilters({
+  query,
+  onQueryChange,
+  ratings,
+  onToggleRating,
+  favoritesOnly,
+  onToggleFavorites,
+  onClear,
+}: {
+  query: string;
+  onQueryChange: (text: string) => void;
+  ratings: Set<RatingFilter>;
+  onToggleRating: (rating: RatingFilter) => void;
+  favoritesOnly: boolean;
+  onToggleFavorites: () => void;
+  onClear: () => void;
+}) {
+  const colors = useColors();
+  const active = ratings.size + (favoritesOnly ? 1 : 0);
+  return (
+    <View className="flex-row items-center gap-2">
+      <SearchBox value={query} onChangeText={onQueryChange} placeholder="Search cards" className="flex-1" />
+      <FilterButton title="Filter cards" active={active} onClear={onClear}>
+        <View className="flex-row flex-wrap gap-2">
+          <FilterChip
+            label="Favourites"
+            icon={favoritesOnly ? 'star' : 'star-outline'}
+            color={colors.warning}
+            on={favoritesOnly}
+            onPress={onToggleFavorites}
+          />
+          {RATING_FILTERS.map((rating) => (
+            <FilterChip
+              key={rating}
+              label={RATING_LABELS[rating]}
+              icon={ratingIcons[rating]}
+              color={ratingColors[rating]}
+              on={ratings.has(rating)}
+              onPress={() => onToggleRating(rating)}
+            />
+          ))}
+        </View>
+      </FilterButton>
     </View>
   );
 }

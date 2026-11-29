@@ -1,6 +1,7 @@
 // What the textbook reader is given. It crosses into a web view on Android, so everything is
 // plain data (functions only at the top level, and they can't return anything synchronously).
 import type { ColumnWidth, TextbookTheme } from '@/components/textbook/textbook-theme';
+import type { Handwriting } from '@/lib/ink';
 
 /** Reading settings the reader saves through `onPrefsChange`. */
 export type TextbookPrefs = {
@@ -47,6 +48,8 @@ export type TextbookReaderProps = {
   onUseStandard?: () => void | Promise<void>;
   /** Handwriting pages (by key, see lib/textbook.ts pageKey) that have writing on them. */
   writtenPages?: string[];
+  /** The writing to show with the text; empty or left out when it is hidden. */
+  handwriting?: Handwriting[];
   /** A heading or question was tapped: open its handwriting page. */
   onOpenPage?: (page: string, title: string) => void | Promise<void>;
   /** Focus mode: one centred column, no side columns (the app hides its own header). */

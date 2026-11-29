@@ -150,6 +150,23 @@ describe('changing notes and folders', () => {
     expect((await callTool(token, 'get_note', { note_id: a })).isError).toBe(true);
   });
 
+  it('takes a deleted note out of Good to know, and the page once it is empty', async () => {
+    const { token } = await signIn();
+    const make = async (title: string) =>
+      (await callTool(token, 'create_note', { title, body: 'x', folder_path: ['Physics'], good_to_know: [`${title} point`] }))
+        .data.noteId;
+    const speed = await make('Speed');
+    const velocity = await make('Velocity');
+    const listed = (await callTool(token, 'list_notes', {})).data as { id: string; title: string }[];
+    const page = listed.find((n) => n.title === 'Good to know')!.id;
+
+    await callTool(token, 'delete_notes', { note_ids: [speed] });
+    expect((await callTool(token, 'get_note', { note_id: page })).data.body).toBe('## Velocity\n- Velocity point');
+
+    await callTool(token, 'delete_notes', { note_ids: [velocity] });
+    expect((await callTool(token, 'get_note', { note_id: page })).isError).toBe(true);
+  });
+
   it('renames, moves and deletes folders like the app does', async () => {
     const { token, cookie } = await signIn();
     await callTool(token, 'create_note', { title: 'Speed', body: 'v = d/t', folder_path: ['Class 10', 'Physics', 'Ch 1'] });

@@ -118,7 +118,32 @@ In the deck, each card has buttons along the bottom:
 In the card list the answers are covered, so you can test yourself just by reading the questions. Tap **Tap to show answer** to see one, and tap again to hide it.
 
 ## Coloured edges
-The coloured strip down the left of each card shows how it felt last time: teal for **Easy**, amber for **OK**, red for **Hard** and grey for **New**. Scan the list for red to see what needs more practice.`,
+The coloured strip down the left of each card shows how it felt last time: teal for **Easy**, amber for **OK**, red for **Hard** and grey for **New**. Scan the list for red to see what needs more practice.
+
+## Change the view
+Use the three small buttons to pick **List**, **Grid** (2 to 4 columns, more on a bigger screen) or **Compact** (one line each). They are on the Flashcards tab for your decks, and inside a deck for its cards. In grid and compact view, tap a card to see its answer and tap **⋮** for its actions. The choice is remembered.
+
+## Full screen
+The Flashcards tab fills the screen, without the bottom bar. Tap the **back arrow** at the top to go Home.
+
+## Sort by
+Tap the **sort** button (it shows the current order) to change the order. Decks can be sorted by **Last edited**, name, **Newest**, **Oldest**, **Last studied** or **Most cards**. Cards in a deck can be sorted by **Oldest**, **Newest**, **Last edited**, question or **Hardest first**; groups stay where they are and are sorted inside. The choice is remembered.
+
+## Search and filter
+- In a deck, type in **Search cards** to find a card by its question or answer.
+- Tap the **filter** button next to it to show only **Favourites**, or only **Hard**, **OK**, **Easy** or **New** cards. You can pick more than one rating; the button shows how many filters are on. Tap **Clear filters** to see every card again.
+## Select several cards
+Press and hold a card to start selecting. Tap more cards to tick them, or tap **Select all**. Then use the bar at the bottom:
+- **Study**: study just the selected cards
+- **Group**: put them in a group, or tap **New group…** to make one for them
+- **Move**: move them to another deck (they leave their group)
+- **Star**: add them to your favourites
+- **Delete**: delete them (you will be asked first)
+
+Tap **✕** at the top (or the back button) to stop selecting.
+
+## Search everywhere
+- On the Flashcards tab, the search box finds decks and cards from every deck. Tap a card to open its deck with the search already filled in.`,
   },
   {
     id: 'attachments',
@@ -173,10 +198,28 @@ You can use any names and any number of levels, like Semester › Course › Uni
 - Use **Previous** and **Next** at the bottom to move between the notes in the same folder.
 - Tap **⋮** at the top for **Make flashcards**, favourites, **Edit note** and **Delete note**.
 
+## Full screen
+Notes and Flashcards fill the screen, without the bottom bar. Tap the **back arrow** at the top to go Home.
+
+## Search and filter in a folder
+A folder has the same **search** and **filter** buttons as the Notes tab. Inside a folder they only find what's in that folder and the folders inside it.
+
+## Find your way back
+Inside a folder or a note, the path at the top shows where you are, like **Notes › History › Chapter 1**. Tap any name in it to go straight there.
+
+## Show or collapse
+Tap the **Folders** or **Notes** heading to hide what's under it, and tap again to show it.
+
+## Change the view
+In the Notes tab or a folder, use the three small buttons to see folders and notes as a **List**, **Grid** or **Compact** list. The choice is remembered.
+
+Tap the **sort** button beside them to order folders and notes by name, **Newest**, **Oldest** or **Last edited**. **Default** lists folders A to Z and notes oldest first. **Previous** and **Next** in a note follow the same order.
+
 ## Rename, delete and search
 - Tap **⋮** on a folder to rename or delete it. ==Deleting a folder also deletes everything in it.==
-- To work on many at once, tap **Select** (or press and hold a note or folder). Tick the ones you want, then **Move** them to another folder, **Favourite** them or **Delete** them.
-- Use the search box at the top of the Notes tab to find any note, folder or tag.`,
+- To work on many at once, tap **Select** (or press and hold a note or folder). Tick the ones you want, then **Group** them together in a new folder, **Move** them to another folder, **Favourite** them or **Delete** them.
+- Tap the **search** button at the top of the Notes tab to find any note, folder or tag. Tap **Cancel** to close the search.
+- Tap the **filter** button next to it to see notes from every folder that are **Favourites**, **Written by AI**, a certain type (**Plain**, **Cornell** or **Handwritten**) or have certain **tags**. In the filter you can also pick **Folders only** or **Notes only** to list every folder or every note. Tap **Clear filters** to see your folders again.`,
   },
   {
     id: 'note-tags',
@@ -195,7 +238,7 @@ A **tag** is a coloured label, like "Exam 1", "Important" or "Revise again". A n
 2. Under **Tags**, tap a tag to add it, or type a new one and tap **Add**.
 3. Tap **Save**.
 
-All your tags show at the top of the Notes tab. Tap one to see every note with it. From there you can rename the tag, change its colour or delete it. ==Deleting a tag keeps the notes.==
+To see the notes with a tag, tap the **filter** button on the Notes tab and pick it. You can also tap **search**, type its name and tap the tag to see every note with it. From there you can rename the tag, change its colour or delete it. ==Deleting a tag keeps the notes.==
 
 ==Tip:== before a test, tag every note you need with the test's name. Then one tap shows everything to revise.`,
   },
@@ -232,6 +275,8 @@ You can switch a note between Plain and Cornell at any time. Nothing you wrote i
     summary: 'Write notes by hand with your finger or a digital pen.',
     body: `A **handwritten note** is a sheet of paper you write on with your **finger**, a **digital pen** (stylus) or a mouse.
 
+To **zoom**, pinch the page with two fingers, or use the magnifying glass buttons above it (with a mouse, **Ctrl** + scroll). Move around with two fingers or the hand tool. Tap the percentage to fit the page again.
+
 ## Write one
 1. In a new note, give it a title and choose **Handwritten** at the top.
 2. Write on the page. Choose the **pen** or **highlighter**, a colour, and how thick the line is.
@@ -252,6 +297,8 @@ To read the note, open it and **tap the page** to see it full screen. Pinch to z
 
 ## A page for each heading or question
 In any typed note, **tap a heading** (like "1 Learning objectives"), a **question** (a line starting "Q1.") or an **exercise**, or the **pen** next to it. It opens a page just for that heading or question, so you can work it out by hand. Every heading and question has its own page.
+
+What you write then shows **with the note**, in both the standard and textbook views. Tap the writing to add to it. To read without it, tap **⋮** › **Hide my handwriting**. In the standard view, writing for headings sits under them and the rest is listed at the end.
 - It saves by itself as you write.
 - Need more room? Tap **Add page** to give that heading or question more pages.
 - A **filled pen** means that page has your writing on it.
@@ -404,7 +451,7 @@ Open **More → Account** and sign in. Everything you made as a guest moves into
     icon: 'sparkles-outline',
     title: 'AI apps (ChatGPT, Claude)',
     summary: 'Let ChatGPT or Claude make notes and flashcards for you.',
-    body: `You can connect **ChatGPT** or **Claude** to your StudyMe account. Then ask it in a chat to make a deck or write notes, and they appear in StudyMe on the next sync.
+    body: `You can connect **ChatGPT** or **Claude** to your StudyMe account. Then ask it in a chat to make a deck or write notes, and they appear in StudyMe by themselves within about 20 seconds while the app is open.
 
 ## Set it up
 1. Sign in to StudyMe (**More → Account**).
@@ -421,6 +468,8 @@ Notes an AI writes show its name, like **ChatGPT**, so you can tell them apart.
 
 ## Good to know
 Each time an AI writes a note in a folder, it also adds that note's key points to the folder's **Good to know** note, under the note's title. It is made with the first note and always sits last in the folder, as a yellow card with a bulb. Read it before a test to revise the whole folder from one page.
+
+When you delete a note, its section leaves **Good to know** too. If no points are left, the page is removed.
 
 For notes you already have, ask your AI app: "Add good to know for the notes in my Traffic folder."
 

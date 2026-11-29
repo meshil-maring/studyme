@@ -1,11 +1,14 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { SORT_OPTIONS, type SortArea, type SortOrder } from '@/lib/sort';
+
 /** Keys of the app's small saved settings. */
 export const SETTINGS = {
   welcomeSeen: 'welcome_seen',
   lastCustomAutoNext: 'last_custom_auto_next',
   noteFocusSize: 'note_focus_size',
   noteHandwriting: 'note_handwriting',
+  showNotePages: 'show_note_pages',
   theme: 'theme',
   readingSize: 'reading_size',
   lastReadNote: 'last_read_note',
@@ -29,7 +32,9 @@ type SettingKey =
   | `autoNext:${string}`
   | `autoNextPause:${string}`
   | `noteView:${string}`
-  | `bookmarks:${string}`;
+  | `bookmarks:${string}`
+  | `layout:${ViewArea}`
+  | `sort:${SortArea}`;
 
 export async function getSetting(db: SQLiteDatabase, key: SettingKey): Promise<string | null> {
   const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
@@ -121,6 +126,15 @@ export async function setNoteHandwriting(db: SQLiteDatabase, on: boolean): Promi
   await setSetting(db, SETTINGS.noteHandwriting, on ? '1' : '0');
 }
 
+/** Whether handwriting for headings and questions shows with the note's text (on until hidden). */
+export async function getShowNotePages(db: SQLiteDatabase): Promise<boolean> {
+  return (await getSetting(db, SETTINGS.showNotePages)) !== '0';
+}
+
+export async function setShowNotePages(db: SQLiteDatabase, on: boolean): Promise<void> {
+  await setSetting(db, SETTINGS.showNotePages, on ? '1' : '0');
+}
+
 /** Light or dark colours, or follow the phone's setting. */
 export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const;
 export type ThemePreference = (typeof THEME_PREFERENCES)[number];
@@ -204,6 +218,32 @@ export async function getNoteBookmarks(db: SQLiteDatabase, noteId: string): Prom
 
 export async function setNoteBookmarks(db: SQLiteDatabase, noteId: string, ids: string[]): Promise<void> {
   await setSetting(db, `bookmarks:${noteId}`, JSON.stringify(ids.slice(0, 200)));
+}
+
+/** How a list is laid out: full rows, two columns of tiles, or one line each. */
+export const VIEW_LAYOUTS = ['list', 'grid', 'compact'] as const;
+export type ViewLayout = (typeof VIEW_LAYOUTS)[number];
+/** The lists that remember their layout: notes and folders, decks, and the cards in a deck. */
+export type ViewArea = 'notes' | 'decks' | 'cards';
+
+export async function getViewLayout(db: SQLiteDatabase, area: ViewArea): Promise<ViewLayout> {
+  const value = await getSetting(db, `layout:${area}`);
+  return VIEW_LAYOUTS.find((layout) => layout === value) ?? 'list';
+}
+
+export async function setViewLayout(db: SQLiteDatabase, area: ViewArea, layout: ViewLayout): Promise<void> {
+  await setSetting(db, `layout:${area}`, layout);
+}
+
+/** How a list was last sorted (its first choice if never picked). */
+export async function getSortOrder<A extends SortArea>(db: SQLiteDatabase, area: A): Promise<SortOrder<A>> {
+  const value = await getSetting(db, `sort:${area}`);
+  const options: readonly SortOrder<A>[] = SORT_OPTIONS[area];
+  return options.find((order) => order === value) ?? options[0];
+}
+
+export async function setSortOrder(db: SQLiteDatabase, area: SortArea, order: SortOrder): Promise<void> {
+  await setSetting(db, `sort:${area}`, order);
 }
 
 /** Shows every screen tip again. */

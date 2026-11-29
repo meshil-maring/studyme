@@ -201,6 +201,28 @@ export function inkDataUri(ink: Ink, options?: { paper?: boolean }): string {
   return `data:image/svg+xml;base64,${utf8ToBase64(inkToSvg(ink, options))}`;
 }
 
+/** Space left under the last line when only the written part of a page is shown. */
+const PREVIEW_MARGIN = 40;
+/** A preview is never shorter than this, so a single word still reads as a piece of paper. */
+const MIN_PREVIEW_HEIGHT = 200;
+
+/** A picture of the written part of one page: `ratio` is its width divided by its height. */
+export type InkPreview = { uri: string; ratio: number };
+
+/** One heading's or question's handwriting, ready to show with the note's text. */
+export type Handwriting = { page: string; title: string; sheets: InkPreview[] };
+
+/**
+ * Pictures of the pages that have writing, each cut off just below its last line, so
+ * handwriting shown inside a note doesn't bring a mostly empty page with it.
+ */
+export function inkPreviews(sheets: Ink[]): InkPreview[] {
+  return sheets.filter(hasInk).map((ink) => {
+    const height = Math.round(Math.min(ink.height, Math.max(MIN_PREVIEW_HEIGHT, lowestPoint(ink) + PREVIEW_MARGIN)));
+    return { uri: inkDataUri({ ...ink, height }), ratio: PAGE_WIDTH / height };
+  });
+}
+
 // --- Colours -----------------------------------------------------------------------
 
 /** Typed colour → "#rrggbb", or null. Takes "#abc", "abc", "#aabbcc" or "aabbcc". */

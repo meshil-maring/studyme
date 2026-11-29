@@ -12,12 +12,14 @@ import {
   listFolders,
   moveFolders,
   renameFolder,
+  filterFolders,
 } from '@/data/folders';
 import {
   addNoteAttachment,
   createNote,
   deleteNote,
   deleteNoteAttachment,
+  filterNotes,
   getLastReadNote,
   getNote,
   listNoteAttachments,
@@ -25,8 +27,10 @@ import {
   markNoteRead,
   moveNotes,
   searchNotes,
+  setNoteFavorite,
   updateNote,
 } from '@/data/notes';
+import { createTag, setNoteTags } from '@/data/tags';
 import { createTestDb } from '@/test-utils/test-db';
 
 let db: SQLiteDatabase;
@@ -268,7 +272,39 @@ describe('last read note', () => {
   });
 });
 
+describe('filtering inside a folder', () => {
+  it('counts and finds only what is in it, at any depth', async () => {
+    const { classId, subject, topic } = await makeTree();
+    await createNote(db, topic, { title: 'Inside', style: 'plain' });
+    await createNote(db, classId, { title: 'Above', style: 'plain' });
+    const filters = { favoritesOnly: false, aiOnly: false, styles: [], tagIds: [] };
+
+    const found = await filterNotes(db, '', filters, subject);
+    expect(found.notes.map((n) => n.title)).toEqual(['Inside']);
+    expect(found.total).toBe(1);
+
+    const inside = await filterFolders(db, '', { favoritesOnly: false }, subject);
+    expect(inside.folders.map((f) => f.name)).toEqual(['Chapter 1', 'Motion']);
+    expect(inside.total).toBe(2);
+  });
+});
+
 describe('searchNotes', () => {
+  it('keeps to one folder and the folders inside it', async () => {
+    const { classId, subject, topic } = await makeTree();
+    await createNote(db, subject, { title: 'Motion in physics', style: 'plain' });
+    await createNote(db, topic, { title: 'More motion', style: 'plain' });
+    await createNote(db, classId, { title: 'Motion above', style: 'plain' });
+    await createNote(db, null, { title: 'Motion elsewhere', style: 'plain' });
+
+    const found = await searchNotes(db, 'motion', subject);
+
+    expect(found.notes.map((n) => n.title).sort()).toEqual(['More motion', 'Motion in physics']);
+    expect(found.folders.map((f) => f.name)).toEqual(['Motion']);
+    // The folder searched in is not one of its own results.
+    expect((await searchNotes(db, 'physics', subject)).folders).toEqual([]);
+  });
+
   it('finds notes by title or text, any case, with where they are', async () => {
     const { topic } = await makeTree();
     await createNote(db, topic, { title: 'Speed', style: 'plain', body: 'Velocity has a direction.' });
@@ -310,6 +346,68 @@ describe('searchNotes', () => {
     await createNote(db, topic, { title: 'Speed', style: 'plain' });
     await deleteFolder(db, classId);
     expect(await searchNotes(db, 'speed')).toEqual({ folders: [], notes: [] });
+  });
+});
+
+describe('deleting a note with Good to know', () => {
+  const add = (folderId: string | null, title: string, body = '') =>
+    createNote(db, folderId, { title, style: 'plain', body });
+
+  it('takes out its section only, and the page once it is empty', async () => {
+    const { topic } = await makeTree();
+    const speed = await add(topic, 'Speed');
+    const velocity = await add(topic, 'Velocity');
+    const page = await add(topic, 'Good to know', '## speed\n- Fast\n### Units\n- m/s\n\n## Velocity\n- Has direction');
+    const elsewhere = await add(null, 'Good to know', '## Speed\n- Top level');
+
+    await deleteNote(db, speed);
+    expect((await getNote(db, page))?.body).toBe('## Velocity\n- Has direction');
+    expect((await getNote(db, elsewhere))?.body).toBe('## Speed\n- Top level');
+
+    await deleteNote(db, velocity);
+    expect(await getNote(db, page)).toBeNull();
+  });
+
+  it('keeps the section while another note has the same title', async () => {
+    const first = await add(null, 'Speed');
+    await add(null, 'speed');
+    const page = await add(null, 'Good to know', '## Speed\n- Fast');
+
+    await deleteNote(db, first);
+    expect((await getNote(db, page))?.body).toBe('## Speed\n- Fast');
+  });
+});
+
+describe('filterNotes', () => {
+  const none = { favoritesOnly: false, aiOnly: false, styles: [], tagIds: [] };
+  const titles = async (query: string, filters: Partial<Parameters<typeof filterNotes>[2]>) =>
+    (await filterNotes(db, query, { ...none, ...filters })).notes.map((n) => n.title).sort();
+
+  it('narrows by favourite, AI, type, tag and words, across folders', async () => {
+    const { topic } = await makeTree();
+    const a = await createNote(db, topic, { title: 'A', style: 'plain', body: 'velocity' });
+    const b = await createNote(db, null, { title: 'B', style: 'cornell', createdBy: 'Claude' });
+    const c = await createNote(db, null, { title: 'C', style: 'handwritten' });
+    const gone = await createNote(db, null, { title: 'Gone', style: 'plain' });
+    await deleteNote(db, gone);
+    await setNoteFavorite(db, a, true);
+    const exam = await createTag(db, { name: 'Exam' });
+    const hard = await createTag(db, { name: 'Hard' });
+    await setNoteTags(db, a, [exam]);
+    await setNoteTags(db, b, [exam, hard]);
+    await setNoteTags(db, c, [hard]);
+
+    expect(await titles('', { favoritesOnly: true })).toEqual(['A']);
+    expect(await titles('', { aiOnly: true })).toEqual(['B']);
+    expect(await titles('', { styles: ['cornell', 'handwritten'] })).toEqual(['B', 'C']);
+    expect(await titles('', { tagIds: [exam, hard] })).toEqual(['A', 'B', 'C']); // either tag, listed once
+    expect(await titles('', { tagIds: [exam], styles: ['plain'] })).toEqual(['A']);
+    expect(await titles('VELOCITY', { tagIds: [hard] })).toEqual([]);
+    expect(await titles('velocity', { tagIds: [exam] })).toEqual(['A']);
+
+    const all = await filterNotes(db, '', none);
+    expect(all.total).toBe(3);
+    expect(all.notes.find((n) => n.id === a)?.path.map((p) => p.name)).toEqual(['Class 10', 'Physics', 'Chapter 1', 'Motion']);
   });
 });
 

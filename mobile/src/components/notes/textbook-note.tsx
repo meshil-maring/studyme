@@ -2,7 +2,7 @@
 // saved reading settings and bookmarks, the theme) and handles what it asks for (open an
 // image or tag, go to the previous or next note, go back to the standard view).
 import { File } from 'expo-file-system';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
@@ -14,9 +14,9 @@ import { DEFAULT_PREFS, type TextbookImage, type TextbookPrefs } from '@/compone
 import { useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
 import { useReadingSize } from '@/components/ui/rich-text';
-import { listWrittenPages } from '@/data/note-pages';
 import { getNoteBookmarks, getTextbookPrefs, setNoteBookmarks, setTextbookPrefs } from '@/data/settings';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
+import type { Handwriting } from '@/lib/ink';
 import { bodyWithoutTitle, convertNote } from '@/lib/notes';
 import { tagColor } from '@/lib/tags';
 
@@ -95,6 +95,8 @@ export function TextbookNote({
   onUseStandard,
   focus,
   onFocusChange,
+  handwriting,
+  showHandwriting,
 }: {
   note: Note;
   path: FolderCrumb[];
@@ -109,6 +111,9 @@ export function TextbookNote({
   /** Focus mode: just the text, without the app's header or the reader's side columns. */
   focus: boolean;
   onFocusChange: (on: boolean) => void;
+  /** Headings and questions with handwritten notes, and whether to show the writing in the text. */
+  handwriting: Handwriting[];
+  showHandwriting: boolean;
 }) {
   const db = useSQLiteContext();
   const colors = useColors();
@@ -118,19 +123,8 @@ export function TextbookNote({
   const [saved, setSaved] = useState<{ prefs: TextbookPrefs; bookmarks: string[] } | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const viewable = useMemo(() => images.filter((i) => i.uri !== ''), [images]);
-  // Headings and questions with handwritten notes, read again on coming back from writing.
-  const [writtenPages, setWrittenPages] = useState<string[]>([]);
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      listWrittenPages(db, note.id)
-        .then((pages) => !cancelled && setWrittenPages(pages))
-        .catch(() => {});
-      return () => {
-        cancelled = true;
-      };
-    }, [db, note.id]),
-  );
+  const writtenPages = useMemo(() => handwriting.map((h) => h.page), [handwriting]);
+  const shownHandwriting = useMemo(() => (showHandwriting ? handwriting : []), [handwriting, showHandwriting]);
   const onOpenPage = useCallback(
     (page: string, title: string) => router.push({ pathname: '/note-page', params: { noteId: note.id, page, title } }),
     [note.id],
@@ -203,6 +197,7 @@ export function TextbookNote({
         onOpenTag={onOpenTag}
         onUseStandard={onUseStandard}
         writtenPages={writtenPages}
+        handwriting={shownHandwriting}
         onOpenPage={onOpenPage}
         focus={focus}
         onFocusChange={onFocusChange}

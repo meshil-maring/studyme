@@ -3,7 +3,7 @@
 // Each kind has its own look, so they are easy to tell apart while skimming a chapter.
 import type { ReactNode } from 'react';
 
-import { PageButton } from '@/components/textbook/pages';
+import { PageButton, PageInk } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { EnvKind, Span } from '@/lib/rich-text';
 import { ENV_LABELS, type ExamplePart, type TextbookNode } from '@/lib/textbook';
@@ -170,6 +170,7 @@ function Parts({ parts, render }: { parts: ExamplePart[]; render: RenderNodes })
 
 /** An exercise: numbered, with its difficulty; hints and solutions inside are folded. */
 function Exercise({ node, render }: { node: EnvNode; render: RenderNodes }) {
+  const title = `Exercise${node.number ? ` ${node.number}` : ''}`;
   return (
     <section className="tb-env tb-exercise" id={node.id} aria-label={`Exercise ${node.number ?? ''}`.trim()}>
       <Label
@@ -177,13 +178,14 @@ function Exercise({ node, render }: { node: EnvNode; render: RenderNodes }) {
         extra={
           <>
             {node.difficulty ? <span className={`tb-level tb-level-${node.difficulty}`}>{node.difficulty}</span> : null}
-            <PageButton page={node.page} title={`Exercise${node.number ? ` ${node.number}` : ''}`} />
+            <PageButton page={node.page} title={title} />
           </>
         }
       />
       <div className="tb-env-body">
         {render(node.children)}
       </div>
+      <PageInk page={node.page} title={title} />
     </section>
   );
 }

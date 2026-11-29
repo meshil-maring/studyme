@@ -107,6 +107,11 @@ export const TEXTBOOK_CSS = `
 .tb-pen[data-written=true]{opacity:1;color:#fff;background:var(--tb-example)}
 .tb-pen[data-written=true] svg{width:15px;height:15px}
 .tb-label .tb-pen{margin-left:auto}
+.tb-ink{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;width:100%;margin:.8em 0;clear:both}
+button.tb-ink{cursor:pointer}
+button.tb-ink:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
+.tb-ink img{display:block;width:100%;height:auto;border:1px solid var(--tb-border);border-radius:8px}
+.tb-ink-title{margin:1.6em 0 0;font-weight:650;color:var(--tb-secondary)}
 
 /* Maths. */
 .tb-article .katex{font-size:1.08em;text-rendering:auto}

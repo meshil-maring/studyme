@@ -17,13 +17,16 @@ export async function getNotePage(db: SQLiteDatabase, noteId: string, page: stri
   return row ? parseSheets(row.ink) : null;
 }
 
-/** Keys of the note's pages that have writing on them. */
-export async function listWrittenPages(db: SQLiteDatabase, noteId: string): Promise<string[]> {
-  const rows = await db.getAllAsync<{ page: string }>(
-    'SELECT page FROM note_pages WHERE note_id = ? AND deleted_at IS NULL ORDER BY created_at',
+/** The note's pages that have writing on them, in the order they were started. */
+export async function listNotePages(
+  db: SQLiteDatabase,
+  noteId: string,
+): Promise<{ page: string; title: string; sheets: Ink[] }[]> {
+  const rows = await db.getAllAsync<{ page: string; title: string; ink: string }>(
+    'SELECT page, title, ink FROM note_pages WHERE note_id = ? AND deleted_at IS NULL ORDER BY created_at',
     noteId,
   );
-  return rows.map((r) => r.page);
+  return rows.map((r) => ({ page: r.page, title: r.title, sheets: parseSheets(r.ink) }));
 }
 
 /**

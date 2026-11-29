@@ -2,9 +2,11 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useMemo, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { HandwritingList, InlineHandwriting } from '@/components/notes/inline-handwriting';
 import { useColors } from '@/components/ui';
 import { RichText, scaledText, useNoteFont, useReadingSize } from '@/components/ui/rich-text';
 import type { Note } from '@/data/types';
+import type { Handwriting } from '@/lib/ink';
 import { noteSections, readingMinutes } from '@/lib/notes';
 import { buildTextbook, pageKey } from '@/lib/textbook';
 
@@ -45,6 +47,7 @@ export function ArticleNote({
   onJump,
   writtenPages,
   onOpenPage,
+  handwriting = [],
 }: {
   body: string;
   onJump?: (y: number) => void;
@@ -52,10 +55,13 @@ export function ArticleNote({
   writtenPages?: ReadonlySet<string>;
   /** Tapping a heading (or its pen) opens its handwriting page. */
   onOpenPage?: (page: string, title: string) => void;
+  /** Writing to show under its section; the rest (e.g. for questions) is listed at the end. */
+  handwriting?: Handwriting[];
 }) {
   const colors = useColors();
   const sections = noteSections(body);
   const pages = useSectionPages(body, onOpenPage !== undefined);
+  const leftOver = handwriting.filter((h) => !pages?.includes(h.page));
   const headed = sections.map((s, i) => ({ ...s, index: i })).filter((s) => s.heading !== null);
   // Where each part sits, to scroll to a section: this view in the ScrollView, the sections
   // inside this view, and each section inside those.
@@ -89,7 +95,9 @@ export function ArticleNote({
         </View>
       ) : null}
       <View onLayout={(e) => (listY.current = e.nativeEvent.layout.y)}>
-        {sections.map((s, i) => (
+        {sections.map((s, i) => {
+          const writing = handwriting.find((h) => h.page === pages?.[i]);
+          return (
           <View
             key={i}
             onLayout={(e) => {
@@ -106,9 +114,12 @@ export function ArticleNote({
             ) : (
               <RichText text={s.text} />
             )}
+            {writing && onOpenPage ? <InlineHandwriting writing={writing} onOpen={onOpenPage} /> : null}
           </View>
-        ))}
+          );
+        })}
       </View>
+      {onOpenPage ? <HandwritingList entries={leftOver} onOpen={onOpenPage} /> : null}
     </View>
   );
 }

@@ -12,6 +12,7 @@ import { listActivity, type DayActivity } from '@/data/activity';
 import { listDecks, pickContinueDeck } from '@/data/decks';
 import { getLastReadNote, type LastReadNote as LastNote } from '@/data/notes';
 import type { DeckWithCount } from '@/data/types';
+import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { comingSoonHref } from '@/lib/coming-soon';
 import { currentStreak, dayKey, longestStreak } from '@/lib/dates';
 
@@ -26,13 +27,13 @@ export default function HomeScreen() {
   const [lastNote, setLastNote] = useState<LastNote | null>(null);
 
   // Reload when Home comes back into view (e.g. after a study session).
-  useFocusEffect(
-    useCallback(() => {
-      listDecks(db).then(setDecks);
-      getLastReadNote(db).then(setLastNote);
-      listActivity(db).then((rows) => setActivity(new Map(rows.map((r) => [r.day, r]))));
-    }, [db]),
-  );
+  const load = useCallback(() => {
+    listDecks(db).then(setDecks);
+    getLastReadNote(db).then(setLastNote);
+    listActivity(db).then((rows) => setActivity(new Map(rows.map((r) => [r.day, r]))));
+  }, [db]);
+  useFocusEffect(load);
+  useReloadAfterSync(load);
 
   // Continue with whichever was opened last: a deck studied or a note read.
   const deck = pickContinueDeck(decks);

@@ -8,6 +8,7 @@ export const mockRouter = {
     back: jest.fn(),
     replace: jest.fn(),
     navigate: jest.fn(),
+    dismissTo: jest.fn(),
     setParams: jest.fn(),
     canGoBack: jest.fn(() => true),
   },

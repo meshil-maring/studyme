@@ -1,10 +1,10 @@
 // The parts of a chapter's text: paragraphs, headings, lists, tables, code and figures.
 // Textbook blocks (definitions, examples…) are in academic.tsx.
-import { createContext, memo, useContext } from 'react';
+import { createContext, Fragment, memo, useContext } from 'react';
 
 import { EnvBlock } from '@/components/textbook/academic';
 import { MathBlock } from '@/components/textbook/math';
-import { PageButton, usePageOpener } from '@/components/textbook/pages';
+import { PageButton, PageInk, usePageOpener } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { TextbookImage } from '@/components/textbook/types';
 import type { Span, TableRow } from '@/lib/rich-text';
@@ -38,10 +38,22 @@ export function Nodes({ nodes, lead = false }: { nodes: TextbookNode[]; lead?: b
   // The first paragraph of the chapter, before any section, reads as its introduction.
   const leadIndex = lead ? nodes.findIndex((n) => n.kind === 'paragraph') : -1;
   const firstHeading = nodes.findIndex((n) => n.kind === 'heading');
-  return nodes.map((node, i) => (
-    <Node key={i} node={node} lead={i === leadIndex && (firstHeading === -1 || i < firstHeading)} />
-  ));
+  // A heading's handwriting goes at the end of its section: before the next heading.
+  let section: HeadingNode | null = null;
+  return nodes.map((node, i) => {
+    if (node.kind === 'heading') section = node;
+    const ends = section && (i === nodes.length - 1 || nodes[i + 1].kind === 'heading') ? section : null;
+    return (
+      <Fragment key={i}>
+        <Node node={node} lead={i === leadIndex && (firstHeading === -1 || i < firstHeading)} />
+        {ends ? <PageInk page={ends.page} title={headingTitle(ends)} /> : null}
+      </Fragment>
+    );
+  });
 }
+
+type HeadingNode = Extract<TextbookNode, { kind: 'heading' }>;
+const headingTitle = (node: HeadingNode) => `${node.number ? `${node.number} ` : ''}${node.text}`;
 
 export const Node = memo(function Node({ node, lead = false }: { node: TextbookNode; lead?: boolean }) {
   switch (node.kind) {
@@ -103,18 +115,32 @@ const BOOKMARK_ICON = (
 function Question({ page, spans, Tag }: { page: string; spans: Span[]; Tag: 'p' | 'li' }) {
   const title = plain(spans);
   const onClick = usePageOpener(page, title);
-  return (
-    <Tag className="tb-question-line" data-page={page} onClick={onClick}>
+  const line = (
+    <>
       <Spans spans={spans} />
       <PageButton page={page} title={title} />
-    </Tag>
+    </>
+  );
+  // A list item can hold the writing; a paragraph can't, so there it follows the paragraph.
+  return Tag === 'li' ? (
+    <li className="tb-question-line" data-page={page} onClick={onClick}>
+      {line}
+      <PageInk page={page} title={title} />
+    </li>
+  ) : (
+    <>
+      <p className="tb-question-line" data-page={page} onClick={onClick}>
+        {line}
+      </p>
+      <PageInk page={page} title={title} />
+    </>
   );
 }
 
 /** "2.1  Important properties", numbered as in a book. Tap it to write about it on its own page. */
 function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading' }> }) {
   const { bookmarks } = useContext(ContentContext);
-  const title = `${node.number ? `${node.number} ` : ''}${node.text}`;
+  const title = headingTitle(node);
   const onClick = usePageOpener(node.page, title);
   const Tag = node.level === 1 ? 'h2' : node.level === 2 ? 'h3' : node.level === 3 ? 'h4' : 'h5';
   return (

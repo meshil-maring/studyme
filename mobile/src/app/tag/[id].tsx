@@ -9,6 +9,7 @@ import { EmptyState, Icon, IconButton, plural } from '@/components/ui';
 import { listNotesWithTag } from '@/data/notes';
 import { deleteTag, getTag, listTagsForNotes, TagNameTakenError, updateTag } from '@/data/tags';
 import type { NoteWithPath, Tag } from '@/data/types';
+import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
 import { tagColor } from '@/lib/tags';
 
@@ -33,6 +34,7 @@ export default function TagScreen() {
       load();
     }, [load]),
   );
+  useReloadAfterSync(load);
 
   if (tag === undefined) return <Stack.Screen options={{ title: '' }} />;
 

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import FlashcardsScreen from '@/app/(tabs)/flashcards';
+import * as cards from '@/data/cards';
 import * as decks from '@/data/decks';
 import type { DeckWithCount } from '@/data/types';
 import { mockRouter } from '@/test-utils/mock-router';
@@ -16,6 +17,7 @@ jest.mock('expo-sqlite', () => {
   return { useSQLiteContext: () => db };
 });
 jest.mock('@/data/decks');
+jest.mock('@/data/cards');
 
 const mockedDecks = jest.mocked(decks);
 
@@ -62,6 +64,49 @@ describe('Flashcards screen', () => {
     expect(screen.getByText('12 cards')).toBeOnTheScreen();
   });
 
+  it.each(['Grid view', 'Compact view'])('opens, studies and edits a deck in %s', async (label) => {
+    mockedDecks.listDecks.mockResolvedValue([deck({ id: 'a', name: 'Biology', cardCount: 2 })]);
+
+    await render(<FlashcardsScreen />);
+    await fireEvent.press(await screen.findByLabelText(label));
+
+    expect(screen.getByText('2 cards')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Biology'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/deck/[id]', params: { id: 'a' } });
+    await fireEvent.press(screen.getByLabelText('Study Biology'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/study/[id]', params: { id: 'a' } });
+    await fireEvent.press(screen.getByLabelText('More for Biology'));
+    await fireEvent.press(screen.getByText('Edit deck'));
+    expect(await screen.findByDisplayValue('Biology')).toBeOnTheScreen();
+  });
+
+  it('has a back button to Home, as the bottom bar is hidden on Flashcards', async () => {
+    mockedDecks.listDecks.mockResolvedValue([]);
+
+    await render(<FlashcardsScreen />);
+    await fireEvent.press(await screen.findByLabelText('Back to Home'));
+
+    expect(mockRouter.router.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('sorts decks by the order picked', async () => {
+    mockedDecks.listDecks.mockResolvedValue([
+      deck({ id: 'b', name: 'History', cardCount: 1 }),
+      deck({ id: 'a', name: 'Biology', cardCount: 2 }),
+    ]);
+    const names = () => screen.getAllByText(/^(Biology|History)$/).map((node) => node.props.children);
+
+    await render(<FlashcardsScreen />);
+    await screen.findByText('History');
+    expect(names()).toEqual(['History', 'Biology']);
+
+    await fireEvent.press(screen.getByLabelText('Sort by: Last edited'));
+    await fireEvent.press(screen.getByText('Name: A to Z'));
+
+    expect(names()).toEqual(['Biology', 'History']);
+    expect(screen.getByLabelText('Sort by: Name: A to Z')).toBeOnTheScreen();
+  });
+
   it('creates a deck from the form', async () => {
     mockedDecks.listDecks.mockResolvedValue([]);
     mockedDecks.createDeck.mockResolvedValue('new-id');
@@ -103,5 +148,54 @@ describe('Flashcards screen', () => {
     await fireEvent.press(screen.getByText('Save'));
 
     expect(mockedDecks.createDeck).not.toHaveBeenCalled();
+  });
+
+  it('searches decks and cards', async () => {
+    mockedDecks.listDecks.mockResolvedValue([
+      deck({ id: 'a', name: 'Biology', cardCount: 2 }),
+      deck({ id: 'b', name: 'History', cardCount: 1 }),
+    ]);
+    jest.mocked(cards.searchCards).mockResolvedValue([
+      {
+        id: 'card-1',
+        deckId: 'b',
+        deckName: 'History',
+        groupId: null,
+        front: 'When did the Biology society start?',
+        back: 'In 1850',
+        createdAt: '',
+        updatedAt: '',
+        deletedAt: null,
+        favoritedAt: null,
+        rating: null,
+        ratedAt: null,
+      },
+    ]);
+
+    await render(<FlashcardsScreen />);
+    await screen.findByText('History');
+
+    await fireEvent.changeText(screen.getByLabelText('Search decks and cards'), 'biology');
+
+    expect(await screen.findByText('When did the Biology society start?')).toBeOnTheScreen();
+    expect(cards.searchCards).toHaveBeenCalledWith(expect.anything(), 'biology');
+    expect(screen.getByText('Decks · 1')).toBeOnTheScreen();
+    expect(screen.queryByText('Create revision')).toBeNull();
+
+    // A card opens its deck with the search already filled in.
+    await fireEvent.press(screen.getByText('When did the Biology society start?'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/deck/[id]', params: { id: 'b', q: 'biology' } });
+  });
+
+  it('says when nothing matches', async () => {
+    mockedDecks.listDecks.mockResolvedValue([deck({ id: 'a', name: 'Biology', cardCount: 2 })]);
+    jest.mocked(cards.searchCards).mockResolvedValue([]);
+
+    await render(<FlashcardsScreen />);
+    await screen.findByText('Biology');
+
+    await fireEvent.changeText(screen.getByLabelText('Search decks and cards'), 'zzz');
+
+    expect(await screen.findByText('Nothing found')).toBeOnTheScreen();
   });
 });
