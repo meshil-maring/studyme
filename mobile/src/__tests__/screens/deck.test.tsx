@@ -105,7 +105,7 @@ describe('Deck screen', () => {
     await render(<DeckScreen />);
     await screen.findByText('Question 1');
 
-    await fireEvent.press(screen.getByText('Study'));
+    await fireEvent.press(screen.getAllByText('Study').at(-1)!);
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/study/[id]', params: { id: 'deck-1' } });
 
     await fireEvent.press(screen.getByLabelText('Time per card: Off'));
@@ -241,7 +241,8 @@ describe('Deck screen', () => {
     it('studies just the selected cards', async () => {
       await selectFirstTwo();
 
-      await fireEvent.press(screen.getByLabelText('Study selected cards'));
+      await fireEvent.press(screen.getByLabelText('More actions for selected cards'));
+      await fireEvent.press(screen.getAllByText('Study').at(-1)!);
 
       expect(mockRouter.router.push).toHaveBeenCalledWith({
         pathname: '/study/[id]',
@@ -279,7 +280,8 @@ describe('Deck screen', () => {
       jest.mocked(decks.listDecks).mockResolvedValue([{ ...other, id: 'deck-1', name: 'This deck' }, other]);
       await selectFirstTwo();
 
-      await fireEvent.press(screen.getByLabelText('Move selected cards to another deck'));
+      await fireEvent.press(screen.getByLabelText('More actions for selected cards'));
+      await fireEvent.press(screen.getByText('Move'));
       expect(await screen.findByText('Move 2 cards to')).toBeOnTheScreen();
       expect(screen.queryByText('This deck')).toBeNull(); // not offered: the cards are already here
       await fireEvent.press(screen.getByText('Chapter 2'));
@@ -291,6 +293,7 @@ describe('Deck screen', () => {
 
     it('stars and deletes the selected cards', async () => {
       await selectFirstTwo();
+      await fireEvent.press(screen.getByLabelText('More actions for selected cards'));
       await fireEvent.press(screen.getByText('Star'));
       await waitFor(() =>
         expect(cards.setFavorites).toHaveBeenCalledWith(expect.anything(), ['card-1', 'card-2'], true),

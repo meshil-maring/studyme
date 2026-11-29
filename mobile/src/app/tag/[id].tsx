@@ -7,7 +7,7 @@ import { NoteRow } from '@/components/notes/folder-browser';
 import { TagFormModal } from '@/components/tags/tag-form';
 import { EmptyState, Icon, IconButton, plural } from '@/components/ui';
 import { listNotesWithTag } from '@/data/notes';
-import { deleteTag, getTag, listTagsForNotes, TagNameTakenError, updateTag } from '@/data/tags';
+import { deleteTag, getTag, TagNameTakenError, updateTag } from '@/data/tags';
 import type { NoteWithPath, Tag } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
@@ -19,14 +19,12 @@ export default function TagScreen() {
   const db = useSQLiteContext();
   const [tag, setTag] = useState<Tag | null | undefined>(undefined); // undefined = loading
   const [notes, setNotes] = useState<NoteWithPath[]>([]);
-  const [noteTags, setNoteTags] = useState<Map<string, Tag[]>>(new Map());
   const [editing, setEditing] = useState(false);
 
   const load = useCallback(async () => {
     const [t, n] = await Promise.all([getTag(db, id), listNotesWithTag(db, id)]);
     setTag(t);
     setNotes(n);
-    setNoteTags(await listTagsForNotes(db, n.map((note) => note.id)));
   }, [db, id]);
 
   useFocusEffect(
@@ -103,7 +101,7 @@ export default function TagScreen() {
             <Text className="px-1 text-xs font-semibold text-muted" numberOfLines={1}>
               {['Notes', ...note.path.map((p) => p.name)].join(' › ')}
             </Text>
-            <NoteRow note={note} tags={noteTags.get(note.id)} />
+            <NoteRow note={note} />
           </View>
         ))}
       </ScrollView>

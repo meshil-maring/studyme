@@ -6,10 +6,12 @@ import { BackHandler, Pressable, SectionList, Text, View } from 'react-native';
 import { CardTile } from '@/components/cards/card-tile';
 import { AutoNextPicker, autoNextLabel, autoNextShort } from '@/components/study/auto-next-picker';
 import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
+import { DetailsSheet, historyDetails, type Detail } from '@/components/ui/details-sheet';
 import { FilterButton, FilterChip } from '@/components/ui/filter-sheet';
 import { FormModal } from '@/components/ui/form-modal';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { RichText } from '@/components/ui/rich-text';
+import { PasteBar } from '@/components/ui/paste-bar';
 import { SearchBox } from '@/components/ui/search-box';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
 import { SortButton } from '@/components/ui/sort-button';
@@ -27,6 +29,7 @@ import {
   setFavorite,
   setFavorites,
 } from '@/data/cards';
+import { copyCards } from '@/data/copy';
 import { getDeck, listDecks } from '@/data/decks';
 import {
   AUTO_NEXT_OPTIONS,
@@ -41,6 +44,8 @@ import type { Attachment, AttachmentKind, Card, CardGroup, Deck, DeckWithCount }
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { sectionCards, type CardSection } from '@/lib/card-groups';
 import { confirm } from '@/lib/confirm';
+import { setClip, useClip, type ClipMode } from '@/lib/clipboard';
+import { fullDate } from '@/lib/details';
 import { cardMatches, filterCards, RATING_FILTERS, RATING_LABELS, ratingOf, type RatingFilter } from '@/lib/revision';
 import { sortCards } from '@/lib/sort';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
@@ -82,6 +87,8 @@ export default function DeckScreen() {
   const [sort, setSort] = useSortOrder('cards');
   // The card whose ⋮ menu is open (grid and compact views).
   const [cardMenu, setCardMenu] = useState<Card | null>(null);
+  const [detailsFor, setDetailsFor] = useState<Card | null>(null);
+  const clip = useClip();
   // Narrowing the list: words to find, and which ratings / favourites to show (none picked = all).
   const [query, setQuery] = useState(q ?? '');
   const [ratingFilter, setRatingFilter] = useState<Set<RatingFilter>>(new Set());
@@ -89,7 +96,7 @@ export default function DeckScreen() {
   // Select mode (press and hold a card): tick several cards, then study, group, move, star or delete them.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [pickedSheet, setPickedSheet] = useState<'group' | 'move' | null>(null);
+  const [pickedSheet, setPickedSheet] = useState<'group' | 'move' | 'more' | null>(null);
   const [otherDecks, setOtherDecks] = useState<DeckWithCount[]>([]);
 
   const refresh = useCallback(async () => {
@@ -241,6 +248,20 @@ export default function DeckScreen() {
     await refresh();
   }
 
+  /** Keeps the selected cards to paste into this or another deck. */
+  function clipPicked(mode: ClipMode) {
+    setClip({ type: 'cards', mode, cardIds: pickedCards().map((card) => card.id) });
+    stopSelecting();
+  }
+
+  async function paste() {
+    if (clip?.type !== 'cards') return;
+    if (clip.mode === 'copy') await copyCards(db, clip.cardIds, id);
+    else await moveCardsToDeck(db, clip.cardIds, id);
+    setClip(null);
+    await refresh();
+  }
+
   async function favoritePicked(favorite: boolean) {
     await setFavorites(db, [...picked], favorite);
     stopSelecting();
@@ -253,6 +274,36 @@ export default function DeckScreen() {
     await deleteCards(db, [...picked]);
     stopSelecting();
     await refresh();
+  }
+
+  /** The select-mode actions behind "More". */
+  function moreActions(): SheetAction[] {
+    const actions: SheetAction[] = [
+      { icon: 'play-outline', label: 'Study', onPress: studyPicked },
+      { icon: 'cut-outline', label: 'Cut', onPress: () => clipPicked('cut') },
+      { icon: 'arrow-redo-outline', label: 'Move', onPress: openMoveSheet },
+      {
+        icon: pickedAreFavorites ? 'star' : 'star-outline',
+        label: pickedAreFavorites ? 'Unstar' : 'Star',
+        onPress: () => favoritePicked(!pickedAreFavorites),
+      },
+    ];
+    // Edit and Details are about one card.
+    const [only] = pickedCards();
+    if (picked.size === 1 && only) {
+      actions.push(
+        {
+          icon: 'create-outline',
+          label: 'Edit',
+          onPress: () => {
+            stopSelecting();
+            openEditor(only);
+          },
+        },
+        { icon: 'information-circle-outline', label: 'Details', onPress: () => setDetailsFor(only) },
+      );
+    }
+    return actions;
   }
 
   function pickedGroupActions(): SheetAction[] {
@@ -268,6 +319,7 @@ export default function DeckScreen() {
   function cardActions(card: Card): SheetAction[] {
     const favorite = card.favoritedAt !== null;
     const actions: SheetAction[] = [
+      { icon: 'information-circle-outline', label: 'Details', onPress: () => setDetailsFor(card) },
       {
         icon: favorite ? 'star' : 'star-outline',
         label: favorite ? 'Remove from favourites' : 'Add to favourites',
@@ -430,6 +482,9 @@ export default function DeckScreen() {
             </View>
 
             {cards.length > 0 ? <ScreenTip id="deck" /> : null}
+            {clip?.type === 'cards' && !selecting ? (
+              <PasteBar what={plural(clip.cardIds.length, 'card')} mode={clip.mode} onPaste={paste} onCancel={() => setClip(null)} />
+            ) : null}
             {selecting ? (
               <View className="mt-1 flex-row items-center gap-2 rounded-2xl bg-primary-soft px-2 py-1.5">
                 <Pressable
@@ -654,6 +709,7 @@ export default function DeckScreen() {
               </View>
               {selecting ? null : (
                 <View className="flex-row justify-end border-t border-line px-2 py-1">
+                  <IconButton icon="information-circle-outline" label="Card details" onPress={() => setDetailsFor(card)} />
                   <IconButton
                     icon={favorite ? 'star' : 'star-outline'}
                     label={favorite ? 'Remove from favourites' : 'Add to favourites'}
@@ -675,13 +731,6 @@ export default function DeckScreen() {
       {selecting ? (
         <View className={`w-full ${pageWidth} flex-row gap-2 self-center border-t border-line bg-page px-4 py-3`}>
           <SelectBarButton
-            icon="play-outline"
-            label="Study"
-            accessibilityLabel="Study selected cards"
-            disabled={picked.size === 0}
-            onPress={studyPicked}
-          />
-          <SelectBarButton
             icon="folder-open-outline"
             label="Group"
             accessibilityLabel="Put selected cards in a group"
@@ -689,17 +738,11 @@ export default function DeckScreen() {
             onPress={() => setPickedSheet('group')}
           />
           <SelectBarButton
-            icon="arrow-redo-outline"
-            label="Move"
-            accessibilityLabel="Move selected cards to another deck"
+            icon="copy-outline"
+            label="Copy"
+            accessibilityLabel="Copy selected cards"
             disabled={picked.size === 0}
-            onPress={openMoveSheet}
-          />
-          <SelectBarButton
-            icon={pickedAreFavorites ? 'star' : 'star-outline'}
-            label={pickedAreFavorites ? 'Unstar' : 'Star'}
-            disabled={picked.size === 0}
-            onPress={() => favoritePicked(!pickedAreFavorites)}
+            onPress={() => clipPicked('copy')}
           />
           <SelectBarButton
             icon="trash-outline"
@@ -708,6 +751,13 @@ export default function DeckScreen() {
             danger
             disabled={picked.size === 0}
             onPress={deletePicked}
+          />
+          <SelectBarButton
+            icon="ellipsis-horizontal"
+            label="More"
+            accessibilityLabel="More actions for selected cards"
+            disabled={picked.size === 0}
+            onPress={() => setPickedSheet('more')}
           />
         </View>
       ) : (
@@ -729,6 +779,13 @@ export default function DeckScreen() {
         onClose={() => setGroupMenu(null)}
       />
       <ActionSheet
+        visible={pickedSheet === 'more'}
+        title={`${picked.size} selected`}
+        actions={pickedSheet === 'more' ? moreActions() : []}
+        // Only closes itself: an action may have opened the next sheet.
+        onClose={() => setPickedSheet(null)}
+      />
+      <ActionSheet
         visible={pickedSheet === 'group'}
         title={`Put ${plural(picked.size, 'card')} in a group`}
         actions={pickedSheet === 'group' ? pickedGroupActions() : []}
@@ -746,6 +803,13 @@ export default function DeckScreen() {
         actions={cardMenu ? cardActions(cardMenu) : []}
         onClose={() => setCardMenu(null)}
       />
+      <DetailsSheet
+        visible={detailsFor !== null}
+        title={detailsFor?.front ?? ''}
+        details={detailsFor ? cardDetails(detailsFor, deck.name, groups) : []}
+        item={detailsFor ? { kind: 'card', id: detailsFor.id } : undefined}
+        onClose={() => setDetailsFor(null)}
+      />
       <ActionSheet
         visible={movingCard !== null}
         title="Move to group"
@@ -754,6 +818,17 @@ export default function DeckScreen() {
       />
     </View>
   );
+}
+
+function cardDetails(card: Card, deckName: string, groups: CardGroup[]): Detail[] {
+  return [
+    { label: 'Deck', value: deckName },
+    { label: 'Group', value: groups.find((g) => g.id === card.groupId)?.name },
+    ...historyDetails(card),
+    { label: 'Rating', value: RATING_LABELS[ratingOf(card)] },
+    { label: 'Last rated', value: card.ratedAt ? fullDate(card.ratedAt) : null },
+    { label: 'Favourite since', value: card.favoritedAt ? fullDate(card.favoritedAt) : null },
+  ];
 }
 
 /** The heading over a group of cards: tap to fold it, with Study and a menu for the group. */

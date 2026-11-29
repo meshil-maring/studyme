@@ -134,7 +134,6 @@ export function NoteSearchResults({
           <NoteRow
             note={note}
             subtitle={query.trim() ? snippet(noteText({ ...note, title: '' }), query) : undefined}
-            tags={results.noteTags.get(note.id)}
           />
         </View>
       ))}

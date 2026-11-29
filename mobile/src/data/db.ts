@@ -233,6 +233,13 @@ const MIGRATIONS: string[] = [
     UPDATE note_pages SET deleted_at = NEW.deleted_at WHERE note_id = NEW.id AND deleted_at IS NULL;
   END;
   `,
+  // v16: who made a deck, card or folder, like notes.created_by: null = not recorded (made in
+  // the app, or before this was kept), else the AI app's name.
+  `
+  ALTER TABLE decks ADD COLUMN created_by TEXT;
+  ALTER TABLE cards ADD COLUMN created_by TEXT;
+  ALTER TABLE folders ADD COLUMN created_by TEXT;
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

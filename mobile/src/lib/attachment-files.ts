@@ -70,6 +70,17 @@ export async function keepFile(file: Pick<PickedFile, 'name' | 'uri' | 'mimeType
   return target.uri;
 }
 
+/** A kept file's size in bytes; 0 when it can't be read. */
+export function fileSize(uri: string): number {
+  // On web the file is a data: URL, where every 4 characters hold 3 bytes.
+  if (Platform.OS === 'web') return Math.round((uri.length - uri.indexOf(',') - 1) * 0.75);
+  try {
+    return new File(uri).size;
+  } catch {
+    return 0;
+  }
+}
+
 /** Deletes a kept file. Missing files are ignored. */
 export function removeFile(uri: string): void {
   if (Platform.OS === 'web') return;

@@ -5,6 +5,7 @@ import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, scaled, type IconName, useColors } from '@/components/ui';
+import { NAV_ICON, NavItem } from '@/components/ui/nav';
 
 // Tabs without the bottom bar; each has its own back button to Home.
 const FULL_SCREEN_TABS = ['notes', 'flashcards'];
@@ -28,21 +29,22 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
   return (
     <>
       <View
-        className="flex-row items-center justify-around rounded-t-3xl border-t border-line bg-card px-2 pt-2"
-        style={{ paddingBottom: Math.max(insets.bottom, 10) }}
+        className="flex-row items-center border-t border-line bg-card px-2 pt-1.5"
+        style={{ paddingBottom: Math.max(insets.bottom, scaled(10)) }}
       >
         {state.routes.map((route, index) => {
           if (route.name === 'create') {
             return (
-              <Pressable
-                key={route.key}
-                onPress={() => setMenuOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Create"
-                className="h-14 w-14 items-center justify-center rounded-2xl bg-cta active:bg-cta-dark"
-              >
-                <Icon name="add" size={32} color={colors.white} />
-              </Pressable>
+              <View key={route.key} className="flex-1 items-center">
+                <Pressable
+                  onPress={() => setMenuOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Create"
+                  className="h-12 w-12 items-center justify-center rounded-full bg-cta active:bg-cta-dark"
+                >
+                  <Icon name="add" size={NAV_ICON} color={colors.white} />
+                </Pressable>
+              </View>
             );
           }
 
@@ -56,23 +58,14 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
           }
 
           return (
-            <Pressable
+            <NavItem
               key={route.key}
+              role="tab"
+              icon={focused ? icons.activeIcon : icons.icon}
+              label={label}
+              selected={focused}
               onPress={onPress}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: focused }}
-              accessibilityLabel={label}
-              className={`min-w-16 items-center rounded-2xl px-3 py-2 ${focused ? 'bg-primary' : ''}`}
-            >
-              <Icon
-                name={focused ? icons.activeIcon : icons.icon}
-                size={32}
-                color={focused ? colors.white : colors.muted}
-              />
-              <Text className={`mt-0.5 text-xs font-semibold ${focused ? 'text-white' : 'text-muted'}`}>
-                {label}
-              </Text>
-            </Pressable>
+            />
           );
         })}
       </View>

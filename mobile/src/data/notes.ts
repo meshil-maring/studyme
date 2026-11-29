@@ -120,6 +120,12 @@ export async function createNote(
   return id;
 }
 
+/** Changes only a note's title. A blank title is ignored. */
+export async function renameNote(db: SQLiteDatabase, id: string, title: string): Promise<void> {
+  if (!title.trim()) return;
+  await db.runAsync('UPDATE notes SET title = ?, updated_at = ? WHERE id = ?', title.trim(), new Date().toISOString(), id);
+}
+
 export async function updateNote(db: SQLiteDatabase, id: string, input: NoteInput): Promise<void> {
   const note = cleanInput(input);
   await db.runAsync(

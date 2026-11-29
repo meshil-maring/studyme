@@ -194,6 +194,10 @@ describe('connecting an AI app', () => {
     ]);
     const savedNote = changes.find((c) => c.table === 'notes' && c.id === note.data.noteId)!.data;
     expect(savedNote).toMatchObject({ style: 'cornell', created_by: 'ChatGPT', deleted_at: null });
+    // Decks, cards and folders say which AI app made them too.
+    for (const c of changes.filter((c) => ['decks', 'cards', 'folders'].includes(c.table))) {
+      expect(c.data.created_by).toBe('ChatGPT');
+    }
     expect(JSON.parse(savedNote.cornell_rows as string)).toEqual([{ cue: 'What is made?', notes: 'Glucose and oxygen' }]);
     expect(changes.find((c) => c.table === 'note_tags')!.id).toMatch(/^[\w-]+:[\w-]+$/);
 

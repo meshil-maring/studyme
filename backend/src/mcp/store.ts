@@ -118,7 +118,7 @@ export function findFolder(folders: FolderRow[], path: string[]): { id: string |
  * The folder at this path, with rows for the folders on it that don't exist yet (reusing the
  * ones that do). `folders` gets the new ones too, so later calls see them.
  */
-export function ensureFolderPath(folders: FolderRow[], path: string[], now: string) {
+export function ensureFolderPath(folders: FolderRow[], path: string[], now: string, createdBy: string) {
   let id: string | null = null;
   const names: string[] = [];
   const rows: NewRow[] = [];
@@ -134,7 +134,7 @@ export function ensureFolderPath(folders: FolderRow[], path: string[], now: stri
       continue;
     }
     const newId = randomUUID();
-    const folder = { id: newId, parent_id: id, name, created_at: now, updated_at: now, deleted_at: null, favorited_at: null };
+    const folder = { id: newId, parent_id: id, name, created_at: now, updated_at: now, deleted_at: null, favorited_at: null, created_by: createdBy };
     folders.push(folder);
     rows.push({ table: 'folders', id: newId, data: folder });
     id = newId;
@@ -214,7 +214,7 @@ export function resolveGroups(deckId: string, existing: CardGroupRow[], cards: C
   return { groupIds, newRows, groupNames: newRows.map((r) => r.data.name as string) };
 }
 
-function cardRows(deckId: string, cards: CardInput[], groupIds: (string | null)[], now: string) {
+function cardRows(deckId: string, cards: CardInput[], groupIds: (string | null)[], now: string, createdBy: string) {
   // A millisecond apart, so the app shows them in the order given.
   const start = Date.parse(now);
   return cards.map((card, i) => {
@@ -235,6 +235,7 @@ function cardRows(deckId: string, cards: CardInput[], groupIds: (string | null)[
         favorited_at: null,
         rating: null,
         rated_at: null,
+        created_by: createdBy,
       },
     };
   });
@@ -244,11 +245,12 @@ export async function createDeck(
   db: Db,
   userId: string,
   input: { name: string; description?: string; cards: CardInput[] },
+  createdBy: string,
 ): Promise<{ id: string; cardIds: string[]; groupsMade: string[] }> {
   const id = randomUUID();
   const now = new Date().toISOString();
   const groups = resolveGroups(id, [], input.cards, now);
-  const cards = cardRows(id, input.cards, groups.groupIds, now);
+  const cards = cardRows(id, input.cards, groups.groupIds, now, createdBy);
   await save(db, userId, [
     {
       table: 'decks',
@@ -262,6 +264,7 @@ export async function createDeck(
         deleted_at: null,
         last_studied_at: null,
         study_seconds: 0,
+        created_by: createdBy,
       },
     },
     ...groups.newRows,
@@ -275,12 +278,13 @@ export async function addCards(
   userId: string,
   deckId: string,
   cards: CardInput[],
+  createdBy: string,
 ): Promise<{ cardIds: string[]; groupsMade: string[] }> {
   const deck = await liveRow<DeckRow>(db, userId, 'decks', deckId);
   if (!deck) throw new ToolError(`No deck with id ${deckId}. Use list_decks to see the decks.`);
   const now = new Date().toISOString();
   const groups = resolveGroups(deckId, await deckGroups(db, userId, deckId), cards, now);
-  const rows = cardRows(deckId, cards, groups.groupIds, now);
+  const rows = cardRows(deckId, cards, groups.groupIds, now, createdBy);
   await save(db, userId, [...groups.newRows, ...rows]);
   return { cardIds: rows.map((r) => r.id), groupsMade: groups.groupNames };
 }
@@ -444,7 +448,7 @@ export async function buildNote(
   const rows: NewRow[] = [];
 
   // Folders: walk the path, reusing folders that exist.
-  const path = ensureFolderPath(await liveRows<FolderRow>(db, userId, 'folders'), input.folderPath ?? [], now);
+  const path = ensureFolderPath(await liveRows<FolderRow>(db, userId, 'folders'), input.folderPath ?? [], now, createdBy);
   rows.push(...path.rows);
   const parentId = path.id;
   const pathNames = path.names;

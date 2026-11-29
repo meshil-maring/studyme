@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Icon, scaled, useColors, type IconName } from '@/components/ui';
+import { NAV_ICON } from '@/components/ui/nav';
 
 /**
  * The square button beside a search box. It opens a sheet of filter chips (the children)
@@ -21,7 +22,7 @@ export function FilterButton({
   active: number;
   onClear: () => void;
   onOpen?: () => void;
-  /** A smaller button, for a header row. */
+  /** A plain round icon, for a top bar. */
   compact?: boolean;
   children: ReactNode;
 }) {
@@ -38,9 +39,15 @@ export function FilterButton({
         hitSlop={compact ? 4 : undefined}
         accessibilityRole="button"
         accessibilityLabel={active > 0 ? `${title}, ${active} on` : title}
-        className={`items-center justify-center ${compact ? 'h-[38px] w-[38px] rounded-2xl' : 'w-[52px] self-stretch rounded-2xl'} ${active > 0 ? 'bg-primary' : 'bg-surface active:bg-line'}`}
+        className={`items-center justify-center ${compact ? 'h-[38px] w-[38px] rounded-full' : 'w-[52px] self-stretch rounded-2xl'} ${
+          active > 0 ? 'bg-primary' : compact ? 'active:bg-surface' : 'bg-surface active:bg-line'
+        }`}
       >
-        <Icon name="options-outline" size={compact ? 22 : 24} color={active > 0 ? colors.white : colors.muted} />
+        <Icon
+          name="options-outline"
+          size={compact ? NAV_ICON : 24}
+          color={active > 0 ? colors.white : compact ? colors.ink : colors.muted}
+        />
         {active > 0 ? (
           <View className="absolute -right-1 -top-1 h-5 min-w-5 items-center justify-center rounded-full bg-cta px-1">
             <Text className="text-xs font-bold text-white">{active}</Text>

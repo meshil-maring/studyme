@@ -73,7 +73,8 @@ describe('Flashcards screen', () => {
     expect(screen.getByText('2 cards')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Biology'));
     expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/deck/[id]', params: { id: 'a' } });
-    await fireEvent.press(screen.getByLabelText('Study Biology'));
+    await fireEvent.press(screen.getByLabelText('More for Biology'));
+    await fireEvent.press(screen.getByText('Study'));
     expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/study/[id]', params: { id: 'a' } });
     await fireEvent.press(screen.getByLabelText('More for Biology'));
     await fireEvent.press(screen.getByText('Edit deck'));

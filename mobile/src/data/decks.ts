@@ -12,6 +12,7 @@ type DeckRow = {
   deleted_at: string | null;
   last_studied_at: string | null;
   study_seconds: number;
+  created_by?: string | null;
 };
 
 function toDeck(row: DeckRow): Deck {
@@ -24,18 +25,20 @@ function toDeck(row: DeckRow): Deck {
     deletedAt: row.deleted_at,
     lastStudiedAt: row.last_studied_at,
     studySeconds: row.study_seconds ?? 0,
+    createdBy: row.created_by ?? null,
   };
 }
 
 export async function listDecks(db: SQLiteDatabase): Promise<DeckWithCount[]> {
-  const rows = await db.getAllAsync<DeckRow & { card_count: number }>(
+  const rows = await db.getAllAsync<DeckRow & { card_count: number; cards_edited_at: string | null }>(
     `SELECT d.*,
-            (SELECT COUNT(*) FROM cards c WHERE c.deck_id = d.id AND c.deleted_at IS NULL) AS card_count
+            (SELECT COUNT(*) FROM cards c WHERE c.deck_id = d.id AND c.deleted_at IS NULL) AS card_count,
+            (SELECT MAX(c.updated_at) FROM cards c WHERE c.deck_id = d.id AND c.deleted_at IS NULL) AS cards_edited_at
        FROM decks d
       WHERE d.deleted_at IS NULL
       ORDER BY d.updated_at DESC`,
   );
-  return rows.map((row) => ({ ...toDeck(row), cardCount: row.card_count }));
+  return rows.map((row) => ({ ...toDeck(row), cardCount: row.card_count, cardsEditedAt: row.cards_edited_at }));
 }
 
 export async function getDeck(db: SQLiteDatabase, id: string): Promise<Deck | null> {

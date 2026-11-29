@@ -20,6 +20,8 @@ export const SETTINGS = {
   pomodoro: 'pomodoro',
   /** Custom pen and highlighter colours picked before, newest first, as JSON. */
   inkColors: 'ink_colors',
+  /** Whether Notes lists folders and notes apart, under headings ('0' = one list). */
+  noteSections: 'note_sections',
 } as const;
 
 // Screen tips are saved one key each, e.g. 'tip:study' (see components/ui/screen-tip.tsx).
@@ -244,6 +246,14 @@ export async function getSortOrder<A extends SortArea>(db: SQLiteDatabase, area:
 
 export async function setSortOrder(db: SQLiteDatabase, area: SortArea, order: SortOrder): Promise<void> {
   await setSetting(db, `sort:${area}`, order);
+}
+
+export async function getNoteSections(db: SQLiteDatabase): Promise<boolean> {
+  return (await getSetting(db, SETTINGS.noteSections)) !== '0';
+}
+
+export async function setNoteSections(db: SQLiteDatabase, on: boolean): Promise<void> {
+  await setSetting(db, SETTINGS.noteSections, on ? '1' : '0');
 }
 
 /** Shows every screen tip again. */

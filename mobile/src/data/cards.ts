@@ -17,6 +17,7 @@ type CardRow = {
   favorited_at: string | null;
   rating: string | null;
   rated_at: string | null;
+  created_by?: string | null;
 };
 
 const RATINGS: Rating[] = ['hard', 'ok', 'easy'];
@@ -34,6 +35,7 @@ function toCard(row: CardRow): Card {
     favoritedAt: row.favorited_at,
     rating: RATINGS.includes(row.rating as Rating) ? (row.rating as Rating) : null,
     ratedAt: row.rated_at,
+    createdBy: row.created_by ?? null,
   };
 }
 
