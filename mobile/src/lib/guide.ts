@@ -71,7 +71,7 @@ The blue panel at the top is the deck itself. Your cards are listed under **Card
 
 ## Groups inside a deck
 Sort a deck's cards into **groups**, like chapters or topics ("Chapter 1", "Formulas").
-1. Open the deck and tap **New group** next to **Cards**. Type a name and tap **Save**.
+1. Open the deck and tap **New group** above the cards. Type a name and tap **Save**.
 2. Put cards in it: choose the group when you add or edit a card, or tap the **folder** on a card and pick a group.
 - Tap a group's name to fold it away, and again to open it.
 - Tap **▶** on a group to study only its cards.
@@ -136,10 +136,11 @@ Tap the **sort** button (it shows the current order) to change the order. Decks 
 - Tap the **filter** button next to it to show only **Favourites**, or only **Hard**, **OK**, **Easy** or **New** cards. You can pick more than one rating; the button shows how many filters are on. Tap **Clear filters** to see every card again.
 ## Select several cards
 Press and hold a card to start selecting. Tap more cards to tick them, or tap **Select all**. Then use the bar at the bottom:
+- **Study**: study just these cards
 - **Group**: put them in a group, or tap **New group…** to make one for them
 - **Copy**: keep a copy to paste into this or another deck
 - **Delete**: delete them (you will be asked first)
-- **More**: **Study** just these cards, **Cut** or **Move** them to another deck, **Star** them, or **Edit** one card and see its **Details**
+- **More**: **Cut** or **Move** them to another deck, **Star** them, or **Edit** one card and see its **Details**
 
 Tap **✕** at the top (or the back button) to stop selecting.
 
@@ -428,7 +429,7 @@ Favourites are also a filter in **Create revision**, so you can mix "Favourites 
 - **Best**: your longest streak so far.
 - **Grid**: one square per day. The darker the square, the more cards you studied that day.
 
-A card counts once per session when you rate it.
+A card counts once per session when you rate it. When you are signed in, your streak and grid are saved to your account, so they match on every device.
 
 ==Tip:== ten minutes a day beats two hours the night before a test.`,
   },
@@ -444,7 +445,7 @@ A card counts once per session when you rate it.
 
 ## Sign in to back up
 Open **More → Account** and sign in. Everything you made as a guest moves into your account and is kept the same on every device you sign in on.
-- Decks, cards, notes, folders and tags are backed up.
+- Decks, cards, notes, folders, tags and your study streak are backed up.
 - Pictures and recordings stay on the device for now.`,
   },
   {

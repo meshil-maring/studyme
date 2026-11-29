@@ -279,7 +279,6 @@ export default function DeckScreen() {
   /** The select-mode actions behind "More". */
   function moreActions(): SheetAction[] {
     const actions: SheetAction[] = [
-      { icon: 'play-outline', label: 'Study', onPress: studyPicked },
       { icon: 'cut-outline', label: 'Cut', onPress: () => clipPicked('cut') },
       { icon: 'arrow-redo-outline', label: 'Move', onPress: openMoveSheet },
       {
@@ -419,42 +418,40 @@ export default function DeckScreen() {
         contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-4 pb-32 pt-2`}
         ListHeaderComponent={
           <View className="mb-2 gap-3">
-            {/* The deck: a blue panel with cards stacked behind it, so it stands apart from its cards. */}
-            <View style={{ paddingBottom: 12 }}>
-              <View className="absolute bottom-0 left-6 right-6 h-10 rounded-3xl bg-primary/20" />
-              <View className="absolute left-3 right-3 h-10 rounded-3xl bg-primary/45" style={{ bottom: 6 }} />
-              <View className="overflow-hidden rounded-3xl bg-primary p-5 shadow-lg">
-                <View pointerEvents="none" className="absolute h-44 w-44 rounded-full bg-white/10" style={{ right: -40, top: -48 }} />
-                <View pointerEvents="none" className="absolute h-36 w-36 rounded-full bg-white/5" style={{ bottom: -64, right: 64 }} />
+            {/* The deck: a short blue panel with a card stacked behind it, so it stands apart from its cards. */}
+            <View style={{ paddingBottom: 5 }}>
+              <View className="absolute bottom-0 left-4 right-4 h-8 rounded-2xl bg-primary/35" />
+              <View className="gap-3 overflow-hidden rounded-2xl bg-primary p-3.5 shadow-lg">
+                <View pointerEvents="none" className="absolute h-36 w-36 rounded-full bg-white/10" style={{ right: -36, top: -48 }} />
 
                 <View className="flex-row items-center gap-3">
-                  <View className="h-16 w-16 items-center justify-center rounded-2xl bg-white/15">
-                    <SubjectIcon name={deck.name} size={30} color={colors.white} />
+                  <View className="h-12 w-12 items-center justify-center rounded-xl bg-white/15">
+                    <SubjectIcon name={deck.name} size={24} color={colors.white} />
                   </View>
                   <View className="flex-1">
-                    <Text className="text-xs font-bold uppercase tracking-widest text-white/70">Deck</Text>
-                    <Text className="text-2xl font-extrabold text-white" numberOfLines={2}>
+                    <Text className="text-xl font-extrabold text-white" numberOfLines={1}>
                       {deck.name}
                     </Text>
+                    {deck.description ? (
+                      <Text className="text-sm text-white/85" numberOfLines={2}>
+                        {deck.description}
+                      </Text>
+                    ) : null}
+                    <View className="flex-row flex-wrap gap-x-3">
+                      <Stat icon="copy-outline" label={plural(cards.length, 'card')} />
+                      <Stat
+                        icon="time-outline"
+                        label={deck.studySeconds > 0 ? `${formatStudyTotal(deck.studySeconds)} studied` : 'Not studied yet'}
+                        accessibilityLabel={`Studied for ${formatStudyTotal(deck.studySeconds)}`}
+                      />
+                    </View>
                   </View>
-                </View>
-                {deck.description ? (
-                  <Text className="mt-3 text-sm leading-5 text-white/85">{deck.description}</Text>
-                ) : null}
-
-                <View className="mt-4 flex-row flex-wrap gap-2">
-                  <StatPill icon="copy-outline" label={plural(cards.length, 'card')} />
-                  <StatPill
-                    icon="time-outline"
-                    label={deck.studySeconds > 0 ? `${formatStudyTotal(deck.studySeconds)} studied` : 'Not studied yet'}
-                    accessibilityLabel={`Studied for ${formatStudyTotal(deck.studySeconds)}`}
-                  />
                 </View>
 
                 {cards.length > 0 ? <RatingBar cards={cards} /> : null}
 
                 {cards.length > 0 ? (
-                  <View className="mt-4 flex-row gap-2.5">
+                  <View className="flex-row gap-2">
                     <Button
                       label="Study"
                       icon="play"
@@ -467,12 +464,12 @@ export default function DeckScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={`Time per card: ${autoNextLabel(autoNext)}`}
                       accessibilityHint="Choose how long each card stays before moving to the next"
-                      className={`w-20 items-center justify-center rounded-2xl ${
+                      className={`min-w-20 flex-row items-center justify-center gap-1.5 rounded-2xl px-3 ${
                         autoNext > 0 ? 'bg-card' : 'border border-white/30 bg-white/15 active:bg-white/25'
                       }`}
                     >
-                      <Icon name="timer-outline" size={26} color={autoNext > 0 ? colors.primary : colors.white} />
-                      <Text className={`text-xs font-bold ${autoNext > 0 ? 'text-primary' : 'text-white/85'}`}>
+                      <Icon name="timer-outline" size={22} color={autoNext > 0 ? colors.primary : colors.white} />
+                      <Text className={`text-sm font-bold ${autoNext > 0 ? 'text-primary' : 'text-white/85'}`}>
                         {autoNextShort(autoNext)}
                       </Text>
                     </Pressable>
@@ -486,7 +483,7 @@ export default function DeckScreen() {
               <PasteBar what={plural(clip.cardIds.length, 'card')} mode={clip.mode} onPaste={paste} onCancel={() => setClip(null)} />
             ) : null}
             {selecting ? (
-              <View className="mt-1 flex-row items-center gap-2 rounded-2xl bg-primary-soft px-2 py-1.5">
+              <View className="flex-row items-center gap-2 rounded-2xl bg-primary-soft px-2 py-1.5">
                 <Pressable
                   onPress={stopSelecting}
                   accessibilityRole="button"
@@ -507,34 +504,26 @@ export default function DeckScreen() {
                 </Pressable>
               </View>
             ) : (
-              <View className="mt-1 gap-1 px-1">
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center gap-2">
-                    <Text className="text-xl font-extrabold text-ink">Cards</Text>
-                    <View className="rounded-full bg-primary-soft px-2.5 py-0.5">
-                      <Text className="text-xs font-bold text-primary">{cards.length}</Text>
-                    </View>
-                  </View>
-                  <Pressable
-                    onPress={() => setGroupForm('new')}
-                    accessibilityRole="button"
-                    accessibilityLabel="New group"
-                    accessibilityHint="Make a group to sort this deck's cards, like a chapter or topic"
-                    className="flex-row items-center gap-1.5 rounded-full bg-primary-soft px-3.5 py-2 active:bg-primary/20"
-                  >
-                    <Icon name="folder-open-outline" size={18} color={colors.primary} />
-                    <Text className="text-sm font-semibold text-primary">New group</Text>
-                  </Pressable>
-                </View>
+              // One row for how the cards are listed; their count is on the panel above.
+              <View className="flex-row items-center gap-2">
                 {cards.length > 0 ? (
-                  <View className="gap-2">
-                    <Text className="text-xs text-muted">Answers hidden · press and hold a card to select</Text>
-                    <View className="flex-row items-center justify-between gap-2">
-                      <SortButton area="cards" value={sort} onChange={setSort} />
-                      <ViewSwitch value={view} onChange={setView} />
-                    </View>
-                  </View>
+                  <>
+                    <SortButton area="cards" value={sort} onChange={setSort} />
+                    <ViewSwitch value={view} onChange={setView} />
+                  </>
                 ) : null}
+                <View className="flex-1" />
+                <Pressable
+                  onPress={() => setGroupForm('new')}
+                  hitSlop={{ top: 6, bottom: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="New group"
+                  accessibilityHint="Make a group to sort this deck's cards, like a chapter or topic"
+                  className="h-9 flex-row items-center gap-1.5 rounded-full bg-primary-soft px-3 active:bg-primary/20"
+                >
+                  <Icon name="folder-open-outline" size={16} color={colors.primary} />
+                  <Text className="text-sm font-semibold text-primary">New group</Text>
+                </Pressable>
               </View>
             )}
             {cards.length > 0 ? (
@@ -731,6 +720,13 @@ export default function DeckScreen() {
       {selecting ? (
         <View className={`w-full ${pageWidth} flex-row gap-2 self-center border-t border-line bg-page px-4 py-3`}>
           <SelectBarButton
+            icon="play-outline"
+            label="Study"
+            accessibilityLabel="Study selected cards"
+            disabled={picked.size === 0}
+            onPress={studyPicked}
+          />
+          <SelectBarButton
             icon="folder-open-outline"
             label="Group"
             accessibilityLabel="Put selected cards in a group"
@@ -918,16 +914,13 @@ function CardFilters({
   );
 }
 
-/** A small see-through pill on the blue deck panel. */
-function StatPill({ icon, label, accessibilityLabel }: { icon: IconName; label: string; accessibilityLabel?: string }) {
+/** One fact about the deck, on the blue panel. */
+function Stat({ icon, label, accessibilityLabel }: { icon: IconName; label: string; accessibilityLabel?: string }) {
   const colors = useColors();
   return (
-    <View
-      accessibilityLabel={accessibilityLabel}
-      className="flex-row items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5"
-    >
-      <Icon name={icon} size={18} color={colors.white} />
-      <Text className="text-sm font-semibold text-white">{label}</Text>
+    <View accessibilityLabel={accessibilityLabel} className="flex-row items-center gap-1">
+      <Icon name={icon} size={15} color={colors.white} />
+      <Text className="text-xs font-semibold text-white/85">{label}</Text>
     </View>
   );
 }
@@ -941,10 +934,9 @@ function RatingBar({ cards }: { cards: Card[] }) {
   const shown = counts.filter((c) => c.count > 0);
   return (
     <View
-      className="mt-4"
       accessibilityLabel={`Ratings: ${shown.map((c) => `${c.count} ${RATING_LABELS[c.rating]}`).join(', ')}`}
     >
-      <View className="h-2.5 flex-row overflow-hidden rounded-full bg-white/20">
+      <View className="h-1.5 flex-row overflow-hidden rounded-full bg-white/20">
         {shown.map(({ rating, count }) => (
           <View
             key={rating}
@@ -952,7 +944,7 @@ function RatingBar({ cards }: { cards: Card[] }) {
           />
         ))}
       </View>
-      <View className="mt-1.5 flex-row flex-wrap gap-x-3">
+      <View className="mt-1 flex-row flex-wrap gap-x-3">
         {shown.map(({ rating, count }) => (
           <View key={rating} className="flex-row items-center gap-1">
             <View

@@ -18,6 +18,7 @@ export const SYNCED_TABLES = [
   'attachments',
   'note_attachments',
   'note_pages',
+  'study_days',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 
@@ -390,7 +391,7 @@ export async function clearAccountData(db: SQLiteDatabase): Promise<string[]> {
       DELETE FROM cards;
       DELETE FROM card_groups;
       DELETE FROM decks;
-      DELETE FROM study_log;
+      DELETE FROM study_days;
       DELETE FROM sync_outbox;
       DELETE FROM sync_state;
     `);
