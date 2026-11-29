@@ -98,7 +98,7 @@ describe('Deck screen', () => {
     expect(screen.getByText('3 cards')).toBeOnTheScreen();
     expect(screen.getByText('3 min studied')).toBeOnTheScreen();
     expect(screen.getByLabelText('Ratings: 1 Easy, 1 OK, 1 New')).toBeOnTheScreen();
-    expect(screen.getByText('Cards')).toBeOnTheScreen();
+    expect(screen.getByLabelText('New group')).toBeOnTheScreen();
   });
 
   it('starts studying and opens the time per card picker', async () => {
@@ -234,15 +234,14 @@ describe('Deck screen', () => {
       expect(screen.getByText('Tap cards to select')).toBeOnTheScreen();
 
       await fireEvent.press(screen.getByLabelText('Stop selecting'));
-      expect(screen.getByText('Cards')).toBeOnTheScreen();
+      expect(screen.getByLabelText('New group')).toBeOnTheScreen();
       expect(screen.queryByText('Tap cards to select')).toBeNull();
     });
 
     it('studies just the selected cards', async () => {
       await selectFirstTwo();
 
-      await fireEvent.press(screen.getByLabelText('More actions for selected cards'));
-      await fireEvent.press(screen.getAllByText('Study').at(-1)!);
+      await fireEvent.press(screen.getByLabelText('Study selected cards'));
 
       expect(mockRouter.router.push).toHaveBeenCalledWith({
         pathname: '/study/[id]',

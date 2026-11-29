@@ -51,7 +51,7 @@ export function CardTile({
   return (
     <View
       className={`overflow-hidden rounded-2xl border bg-card ${picked ? 'border-2 border-primary' : 'border-line'} ${
-        grid ? 'flex-1' : 'flex-row items-start'
+        grid ? 'flex-1' : 'flex-1 flex-row items-start'
       }`}
     >
       {/* Coloured edge: how this card felt last time (grey = new). */}
