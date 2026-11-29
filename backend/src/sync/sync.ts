@@ -16,6 +16,8 @@ export const SYNCED_TABLES = [
   'note_attachments',
   // Handwriting pages for a note's headings and questions (drawn in the app; AI apps don't use them).
   'note_pages',
+  // Cards and time studied per day on each device, for the streak (AI apps don't use them).
+  'study_days',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 

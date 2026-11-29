@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { listActivity, recordReview, recordStudyTime } from '@/data/activity';
 import { addAttachment, deleteAttachment, listAttachmentsForCards } from '@/data/attachments';
 
 import { createCard, deleteCard, listCards, setFavorite, updateCard } from '@/data/cards';
@@ -73,6 +74,32 @@ describe('sync', () => {
     const arrived = jest.fn();
     await runSync(tablet, 'user-1', server.sync, undefined, arrived);
     expect(arrived).toHaveBeenCalled();
+  });
+
+  it('shares study history, adding up the same day on two devices', async () => {
+    const monday = new Date(2026, 10, 23, 9, 0);
+    const tuesday = new Date(2026, 10, 24, 9, 0);
+    await recordReview(phone, monday); // as a guest, before signing in
+    await runSync(phone, 'user-1', server.sync);
+    await recordReview(tablet, tuesday);
+    await recordStudyTime(tablet, 60, tuesday);
+    await recordReview(phone, tuesday);
+    await runSync(tablet, 'user-1', server.sync);
+    await runSync(phone, 'user-1', server.sync);
+    await runSync(tablet, 'user-1', server.sync);
+
+    const both = [
+      { day: '2026-11-23', cards: 1, seconds: 0 },
+      { day: '2026-11-24', cards: 2, seconds: 60 },
+    ];
+    expect(await listActivity(phone)).toEqual(both);
+    expect(await listActivity(tablet)).toEqual(both);
+
+    // Signing out and back in on the same day keeps what was counted before.
+    await clearAccountData(phone);
+    await recordReview(phone, tuesday);
+    await runSync(phone, 'user-1', server.sync);
+    expect((await listActivity(phone)).at(-1)).toEqual({ day: '2026-11-24', cards: 3, seconds: 60 });
   });
 
   it('notes local changes in the outbox', async () => {

@@ -240,6 +240,29 @@ const MIGRATIONS: string[] = [
   ALTER TABLE cards ADD COLUMN created_by TEXT;
   ALTER TABLE folders ADD COLUMN created_by TEXT;
   `,
+  // v17: study history syncs, so the streak follows the account. Each device keeps its own
+  // total for a day (id "<day>:<device_id>") and the totals are added up, so studying on two
+  // devices in one day counts both. Existing history moves over from study_log.
+  `
+  CREATE TABLE IF NOT EXISTS study_days (
+    id      TEXT PRIMARY KEY NOT NULL,
+    day     TEXT NOT NULL, -- local date, YYYY-MM-DD
+    cards   INTEGER NOT NULL DEFAULT 0,
+    seconds INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_study_days_day ON study_days(day);
+  INSERT OR IGNORE INTO sync_state (key, value) VALUES ('device_id', lower(hex(randomblob(8))));
+  INSERT INTO study_days (id, day, cards, seconds)
+    SELECT day || ':' || (SELECT value FROM sync_state WHERE key = 'device_id'), day, cards, seconds FROM study_log;
+  DROP TABLE study_log;
+  ${syncTriggers('study_days', 'NEW.id')}
+  -- Already signed in: send the history, and read the account again from the start, in case
+  -- another device sent its history before this one could understand it.
+  INSERT OR IGNORE INTO sync_outbox (table_name, row_id, changed_at)
+    SELECT 'study_days', id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM study_days
+     WHERE EXISTS (SELECT 1 FROM sync_state WHERE key = 'user_id');
+  UPDATE sync_state SET value = '0' WHERE key = 'cursor';
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the
