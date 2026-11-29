@@ -10,7 +10,7 @@
 export type MathPiece = { text: string } | { math: string; display?: boolean };
 
 /** Where the next inline formula starts and ends in `text`, from `from`, or null. */
-function nextInlineMath(text: string, from: number): { start: number; end: number; math: string; display: boolean } | null {
+export function nextInlineMath(text: string, from: number): { start: number; end: number; math: string; display: boolean } | null {
   for (let i = from; i < text.length; i++) {
     const c = text[i];
     if (c === '\\') {

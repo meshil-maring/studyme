@@ -9,6 +9,7 @@ import { AttachmentList } from '@/components/cards/attachments';
 import { AiBadge, FolderTrail } from '@/components/notes/folder-browser';
 import { FocusReader } from '@/components/notes/focus-reader';
 import { HandwrittenPage } from '@/components/notes/handwriting';
+import { NoteHighlighter } from '@/components/notes/highlighter';
 import { HandwritingList } from '@/components/notes/inline-handwriting';
 import { ArticleHeader, ArticleNote, CornellPaper } from '@/components/notes/note-layouts';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
@@ -27,7 +28,7 @@ import {
 import { TagChip } from '@/components/tags/tag-chip';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
 import { getFolderPath } from '@/data/folders';
-import { deleteNote, getNote, listNoteAttachments, listNotes, markNoteRead, setNoteFavorite } from '@/data/notes';
+import { deleteNote, getNote, listNoteAttachments, listNotes, markNoteRead, setNoteFavorite, updateNote } from '@/data/notes';
 import {
   getNoteHandwriting,
   getNoteView,
@@ -78,6 +79,9 @@ export default function NoteScreen() {
   const [siblings, setSiblings] = useState<Note[]>([]);
   const [focus, setFocus] = useState(startInFocus === '1');
   const exitFocus = useCallback(() => setFocus(false), []);
+  // Highlighting: the note's words are shown to tap.
+  const [highlighting, setHighlighting] = useState(false);
+  const stopHighlighting = useCallback(() => setHighlighting(false), []);
   const readAloud = useReadAloud(note ?? null);
   const stopReading = readAloud.stop;
   // Cornell notes are shown in a handwritten font, unless it was turned off from the ⋮ menu.
@@ -212,6 +216,16 @@ export default function NoteScreen() {
     await load();
   }
 
+  function highlight() {
+    stopReading();
+    setHighlighting(true);
+  }
+
+  async function saveHighlights(next: Note) {
+    setNote(next);
+    await updateNote(db, next.id, next);
+  }
+
   async function handleDelete() {
     const ok = await confirm('Delete note?', `"${current.title}" will be deleted.`);
     if (!ok) return;
@@ -234,6 +248,7 @@ export default function NoteScreen() {
         ...(handwritten
           ? []
           : [
+              ...(isEmpty ? [] : [{ icon: 'color-wand-outline' as const, label: 'Highlight words', onPress: highlight }]),
               {
                 icon: 'copy-outline' as const,
                 label: suggested > 0 ? `Make flashcards (${suggested} found)` : 'Make flashcards',
@@ -300,6 +315,15 @@ export default function NoteScreen() {
       }}
     />
   );
+
+  if (highlighting) {
+    return (
+      <>
+        <Stack.Screen options={{ headerShown: false }} />
+        <NoteHighlighter note={current} onChange={(next) => void saveHighlights(next)} onDone={stopHighlighting} />
+      </>
+    );
+  }
 
   // The textbook view: the reader has its own contents, reading settings, focus mode and previous / next.
   // Focus mode hides the app's header and the status bar, and the reader its side columns.
@@ -460,6 +484,7 @@ export default function NoteScreen() {
           ) : (
             <Button label="Focus" icon="book-outline" variant="secondary" disabled={isEmpty} onPress={() => setFocus(true)} />
           )}
+          {handwritten || isEmpty ? null : <IconButton icon="color-wand-outline" label="Highlight words" onPress={highlight} />}
           {steps ? <View className="flex-1">{steps}</View> : null}
         </View>
       </View>
