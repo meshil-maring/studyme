@@ -27,7 +27,7 @@ export function TopBarTitle({ children }: { children: string }) {
   );
 }
 
-/** The orange button at the end of a top bar, e.g. "Create" or "New deck". */
+/** The orange button at the end of a top bar, e.g. "New deck". */
 export function TopBarAction({ label, onPress }: { label: string; onPress: () => void }) {
   const colors = useColors();
   return (
@@ -40,6 +40,23 @@ export function TopBarAction({ label, onPress }: { label: string; onPress: () =>
       <Icon name="add" size={28} color={colors.white} />
       <Text className="text-sm font-bold text-white">{label}</Text>
     </Pressable>
+  );
+}
+
+/** The round + button in the middle of a bottom bar. */
+export function NavCreateButton({ onPress }: { onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <View className="flex-1 items-center">
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel="Create"
+        className="h-12 w-12 items-center justify-center rounded-full bg-cta active:bg-cta-dark"
+      >
+        <Icon name="add" size={NAV_ICON} color={colors.white} />
+      </Pressable>
+    </View>
   );
 }
 

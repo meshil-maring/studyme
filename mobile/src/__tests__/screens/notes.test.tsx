@@ -281,7 +281,7 @@ describe('Notes tab', () => {
 
   it('creates a folder at the top level', async () => {
     await render(<NotesScreen />);
-    await fireEvent.press(await screen.findByText('Create'));
+    await fireEvent.press(await screen.findByLabelText('Create'));
     await fireEvent.press(screen.getByText('New folder'));
     await fireEvent.changeText(screen.getByPlaceholderText(/e\.g\. Class 10/), 'Class 10');
     await fireEvent.press(screen.getByText('Save'));
@@ -396,7 +396,7 @@ describe('Notes tab', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
     await render(<NotesScreen />);
-    await fireEvent.press(await screen.findByText('Create'));
+    await fireEvent.press(await screen.findByLabelText('Create'));
     await fireEvent.press(screen.getByText('New folder'));
     await fireEvent.changeText(screen.getByPlaceholderText(/e\.g\. Class 10/), 'class 10');
     await fireEvent.press(screen.getByText('Save'));
@@ -450,7 +450,7 @@ describe('Notes tab', () => {
       );
       expect(folders.deleteFolder).toHaveBeenCalledWith(expect.anything(), 'f-1');
       expect(folders.deleteFolder).toHaveBeenCalledTimes(1);
-      expect(await screen.findByText('Create')).toBeOnTheScreen(); // back out of select mode
+      expect(await screen.findByLabelText('Create')).toBeOnTheScreen(); // back out of select mode
     });
 
     it('starts with a long press, selects all, and stars everything', async () => {
@@ -580,7 +580,7 @@ describe('Notes tab', () => {
     );
 
     await fireEvent.press(screen.getByText('Clear filters'));
-    expect(await screen.findByText('Create')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Create')).toBeOnTheScreen();
     expect(screen.queryByText('Showing 1 of 5 notes')).toBeNull();
   });
 
@@ -654,10 +654,10 @@ describe('Notes tab', () => {
 
     expect(await screen.findByText('Independence')).toBeOnTheScreen();
     expect(notes.searchNotes).toHaveBeenLastCalledWith(expect.anything(), 'indep', 'f-1');
-    expect(screen.queryByText('Create')).toBeNull();
+    expect(screen.queryByLabelText('Create')).toBeNull();
 
     await fireEvent.press(screen.getByLabelText('Close search'));
-    expect(screen.getByText('Create')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Create')).toBeOnTheScreen();
   });
 
   it('filters only inside the folder, and its back button goes back', async () => {

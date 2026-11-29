@@ -191,7 +191,7 @@ For school, one way that works well:
 You can use any names and any number of levels, like Semester › Course › Unit.
 
 ## Write a note
-1. Open a folder, tap **Create** at the top and choose **New note**.
+1. Open a folder, tap the **+** button at the bottom and choose **New note**.
 2. Give it a title and write. Use the toolbar for headings, **bold**, highlights and lists.
 3. Add pictures, PDFs or a voice note under **Attachments**, then tap **Save**.
 
