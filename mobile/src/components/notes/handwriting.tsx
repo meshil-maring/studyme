@@ -1,5 +1,5 @@
 // Handwritten notes: a paper page to write on with a finger or a digital pen, the tools for
-// it (pen, highlighter, eraser, colours, undo), and the finished page shown in a note.
+// it (pen, highlighter, eraser, colours, undo, zoom), and the finished page shown in a note.
 //
 // The page is drawn as one SVG picture (see src/lib/ink.ts). The line being drawn right now is
 // drawn with small rounded views on top, so writing feels instant; once the picture with
@@ -7,7 +7,7 @@
 
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
 import {
   BackHandler,
   Platform,
@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 
 import { ColorPickerModal, useRecentColors } from '@/components/notes/color-picker';
+import { clampZoom, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type PageScroll } from '@/components/notes/ink-zoom';
 import { useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
 import { confirm } from '@/lib/confirm';
@@ -78,6 +79,11 @@ const MIN_STEP = 1.5;
 const HISTORY = 100;
 /** How far a copy is put from what it copies, so both can be seen. */
 const DUPLICATE_SHIFT = 50;
+/**
+ * A second finger soon after the first (it has moved less than this, on screen) starts a
+ * pinch; later it is more likely a palm, and only ends the line.
+ */
+const PINCH_SLOP = 24;
 
 /** Everything the handwriting editor keeps: the page, undo / redo and the chosen tool. */
 export function useInkEditor() {
@@ -95,6 +101,12 @@ export function useInkEditor() {
     eraser: 1,
   });
   const [full, setFull] = useState(false);
+  const [zoom, setZoomState] = useState(MIN_ZOOM);
+  const setZoom = useCallback(
+    (next: number | ((zoom: number) => number)) =>
+      setZoomState((now) => clampZoom(typeof next === 'function' ? next(now) : next)),
+    [],
+  );
 
   /** Starts with a saved page, with nothing to undo. */
   const load = useCallback((next: Ink) => {
@@ -157,6 +169,8 @@ export function useInkEditor() {
     load,
     tool,
     setTool,
+    zoom,
+    setZoom,
     penColor,
     setPenColor,
     highlighterColor,
@@ -577,6 +591,7 @@ export function InkToolbar({
           </View>
         </ScrollView>
       )}
+      <ZoomBar editor={editor} />
       {sheets ? <SheetBar sheets={sheets} /> : null}
       <ColorPickerModal
         visible={picking}
@@ -590,6 +605,31 @@ export function InkToolbar({
           setPicking(false);
         }}
       />
+    </View>
+  );
+}
+
+/** Zoom out, how far zoomed (tap to fit the page again) and zoom in. */
+function ZoomBar({ editor }: { editor: InkEditor }) {
+  const { zoom, setZoom } = editor;
+  const percent = `${Math.round(zoom * 100)}%`;
+  return (
+    <View className="flex-row items-center border-t border-line pt-1">
+      <ToolButton icon="magnify-minus-outline" label="Zoom out" disabled={zoom <= MIN_ZOOM} onPress={() => setZoom(zoom / ZOOM_STEP)} />
+      <Pressable
+        onPress={() => setZoom(MIN_ZOOM)}
+        accessibilityRole="button"
+        accessibilityLabel={`Zoom ${percent}. Fit the page`}
+        className="h-10 min-w-14 items-center justify-center rounded-xl active:bg-surface"
+      >
+        <Text className="text-sm font-semibold text-ink" accessibilityLiveRegion="polite">
+          {percent}
+        </Text>
+      </Pressable>
+      <ToolButton icon="magnify-plus-outline" label="Zoom in" disabled={zoom >= MAX_ZOOM} onPress={() => setZoom(zoom * ZOOM_STEP)} />
+      <Text className="flex-1 pr-2 text-right text-xs text-muted" numberOfLines={1}>
+        Pinch to zoom
+      </Text>
     </View>
   );
 }
@@ -640,19 +680,47 @@ function addPoint(points: number[], x: number, y: number): number[] {
   return Math.hypot(x - lx, y - ly) < MIN_STEP ? points : [...points, x, y];
 }
 
+/** A pinch in progress, in screen pixels: where and how far apart the fingers started. */
+type Pinch = {
+  distance: number;
+  midX: number;
+  midY: number;
+  /** The spot on the page between the fingers. */
+  focusX: number;
+  focusY: number;
+  /** How much bigger the page is now than when they started, and how far they have moved. */
+  ratio: number;
+  dx: number;
+  dy: number;
+};
+
+/** The distance between the first two fingers and the point midway, or null with fewer. */
+function twoFingers(e: GestureResponderEvent) {
+  const [a, b] = e.nativeEvent.touches ?? [];
+  if (!a || !b) return null;
+  return {
+    distance: Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)),
+    midX: (a.pageX + b.pageX) / 2,
+    midY: (a.pageY + b.pageY) / 2,
+  };
+}
+
 /** Stops the browser scrolling or selecting text while writing with a touch screen or pen. */
 const WEB_NO_TOUCH_SCROLL = (Platform.OS === 'web'
   ? { touchAction: 'none', userSelect: 'none', cursor: 'crosshair' }
   : {}) as unknown as ViewStyle;
+/** With the hand tool the browser scrolls, but leaves pinching to the page. */
+const WEB_SCROLL_ONLY = (Platform.OS === 'web' ? { touchAction: 'pan-x pan-y' } : {}) as unknown as ViewStyle;
 
 /**
  * The paper page. Write with a finger, a digital pen or a mouse. When the hand tool is
  * picked, touches go to the screen's scrolling instead. With the select tool, a loop drawn
  * round some writing (or a tap on a line) selects it; drag inside the box to move it.
+ * Pinch with two fingers to zoom (Ctrl + scroll with a mouse) and move around.
  */
-export function InkCanvas({ editor }: { editor: InkEditor }) {
+export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScroll?: PageScroll }) {
   const colors = useColors();
-  const { ink, tool, selection } = editor;
+  const { ink, tool, selection, zoom, setZoom } = editor;
   const [width, setWidth] = useState(0);
   const scale = width / PAGE_WIDTH;
   // The line being drawn now (page units), and the page as it was when erasing started.
@@ -699,6 +767,104 @@ export function InkCanvas({ editor }: { editor: InkEditor }) {
     layer ??
     (lastLayer && !shown.plain && lastLayer.strokes.every((s) => ink.strokes.includes(s)) ? lastLayer : null);
 
+  // Zooming. The page is made wider than its frame and scrolled sideways inside it; up and
+  // down, the screen scrolls. While pinching it is only stretched, and redrawn at the end.
+  const [frame, setFrame] = useState(0);
+  const [preview, setPreview] = useState<Pinch | null>(null);
+  const across = useRef<ComponentRef<typeof ScrollView>>(null);
+  const acrossX = useRef(0);
+  const frameView = useRef<ComponentRef<typeof View>>(null);
+  const pinch = useRef<Pinch | null>(null);
+  // Where the page's top-left corner is on screen, and how far the finger has gone from where it began.
+  const corner = useRef({ x: 0, y: 0 });
+  const began = useRef({ x: 0, y: 0 });
+  const travel = useRef(0);
+  // Fingers left over after a pinch (or a palm) draw nothing until all are lifted.
+  const ignoring = useRef(false);
+  const shownZoom = useRef(zoom);
+  const pinchScroll = useRef<{ dx: number; dy: number } | null>(null);
+
+  function scrollPage(dx: number, dy: number) {
+    across.current?.scrollTo({ x: Math.max(0, acrossX.current + dx), animated: false });
+    pageScroll?.scrollBy(dy);
+  }
+
+  /** After the page has changed size: keeps the spot being zoomed where it was. */
+  function keepPlace() {
+    if (zoom === shownZoom.current) return;
+    const ratio = zoom / shownZoom.current;
+    shownZoom.current = zoom;
+    // Zoomed with the buttons or the mouse: keep the middle of the frame and the top in place.
+    const by = pinchScroll.current ?? {
+      dx: (acrossX.current + frame / 2) * (ratio - 1),
+      dy: (pageScroll?.offset() ?? 0) * (ratio - 1),
+    };
+    pinchScroll.current = null;
+    requestAnimationFrame(() => scrollPage(by.dx, by.dy));
+  }
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = frameView.current as unknown as HTMLElement | null;
+    if (!node?.addEventListener) return;
+    // A pinch on a laptop's touchpad arrives as Ctrl + scroll.
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setZoom((now) => now * Math.exp(-e.deltaY / 200));
+    };
+    node.addEventListener('wheel', wheel, { passive: false });
+    return () => node.removeEventListener('wheel', wheel);
+  }, [setZoom]);
+
+  /** Drops what the first finger had started: it turned out to be half of a pinch. */
+  function cancelTouch() {
+    if (erasingFrom.current) editor.preview(erasingFrom.current);
+    erasingFrom.current = null;
+    dragFrom.current = null;
+    setLive(null);
+    setLasso(null);
+    setOffset([0, 0]);
+  }
+
+  function beginPinch(fingers: { distance: number; midX: number; midY: number }) {
+    pinch.current = {
+      ...fingers,
+      focusX: fingers.midX - corner.current.x,
+      focusY: fingers.midY - corner.current.y,
+      ratio: 1,
+      dx: 0,
+      dy: 0,
+    };
+  }
+
+  function movePinch(fingers: { distance: number; midX: number; midY: number }) {
+    const from = pinch.current;
+    if (!from) return;
+    const next = {
+      ...from,
+      ratio: clampZoom((zoom * fingers.distance) / from.distance) / zoom,
+      dx: fingers.midX - from.midX,
+      dy: fingers.midY - from.midY,
+    };
+    pinch.current = next;
+    setPreview(next);
+  }
+
+  function endPinch() {
+    const done = pinch.current;
+    if (!done) return;
+    pinch.current = null;
+    setPreview(null);
+    const next = clampZoom(zoom * done.ratio);
+    const ratio = next / zoom;
+    const by = { dx: done.focusX * (ratio - 1) - done.dx, dy: done.focusY * (ratio - 1) - done.dy };
+    // Two fingers moved without spreading: just scroll.
+    if (next === zoom) return scrollPage(by.dx, by.dy);
+    pinchScroll.current = by;
+    setZoom(next);
+  }
+
   const drawing = tool !== 'hand';
   const pointOf = (e: GestureResponderEvent) => {
     const x = Math.round(Math.min(PAGE_WIDTH, Math.max(0, e.nativeEvent.locationX / scale)));
@@ -716,6 +882,14 @@ export function InkCanvas({ editor }: { editor: InkEditor }) {
 
   function start(e: GestureResponderEvent) {
     if (scale <= 0) return;
+    const { pageX = 0, pageY = 0, locationX, locationY } = e.nativeEvent;
+    corner.current = { x: pageX - locationX, y: pageY - locationY };
+    began.current = { x: pageX, y: pageY };
+    travel.current = 0;
+    ignoring.current = false;
+    const fingers = twoFingers(e);
+    if (fingers) return beginPinch(fingers);
+    if (!drawing) return;
     const [x, y] = pointOf(e);
     if (tool === 'eraser') {
       erasingFrom.current = ink;
@@ -735,8 +909,27 @@ export function InkCanvas({ editor }: { editor: InkEditor }) {
 
   function move(e: GestureResponderEvent) {
     if (scale <= 0) return;
-    // A second finger (or a palm) ends the line rather than drawing a jump between them.
-    if (e.nativeEvent.touches && e.nativeEvent.touches.length > 1) return finish();
+    const fingers = twoFingers(e);
+    if (pinch.current) {
+      if (fingers) return movePinch(fingers);
+      // One finger lifted: the pinch is over, and the other one doesn't write.
+      ignoring.current = true;
+      return endPinch();
+    }
+    if (ignoring.current) return;
+    if (fingers) {
+      if (travel.current < PINCH_SLOP) {
+        cancelTouch();
+        return beginPinch(fingers);
+      }
+      // A palm (or a late second finger) ends the line rather than drawing a jump between them.
+      finishLine();
+      ignoring.current = true;
+      return;
+    }
+    if (!drawing) return;
+    const { pageX = 0, pageY = 0 } = e.nativeEvent;
+    travel.current = Math.max(travel.current, Math.hypot(pageX - began.current.x, pageY - began.current.y));
     const [x, y] = pointOf(e);
     if (tool === 'eraser') return erase(x, y);
     if (tool === 'select') {
@@ -749,6 +942,15 @@ export function InkCanvas({ editor }: { editor: InkEditor }) {
   }
 
   function finish() {
+    if (pinch.current) return endPinch();
+    if (ignoring.current) {
+      ignoring.current = false;
+      return;
+    }
+    finishLine();
+  }
+
+  function finishLine() {
     if (tool === 'eraser') {
       const before = erasingFrom.current;
       erasingFrom.current = null;
@@ -792,83 +994,107 @@ export function InkCanvas({ editor }: { editor: InkEditor }) {
 
   return (
     <View className="gap-2">
-      <View
-        onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
-        accessibilityLabel={`Handwriting page. ${total === 0 ? 'Nothing written yet.' : `${total} lines written.`}${
-          selection.length > 0 ? ` ${selection.length} selected.` : ''
-        }`}
-        onStartShouldSetResponder={() => drawing}
-        onMoveShouldSetResponder={() => drawing}
-        onResponderTerminationRequest={() => false}
-        onResponderGrant={start}
-        onResponderMove={move}
-        onResponderRelease={finish}
-        onResponderTerminate={finish}
-        className="overflow-hidden rounded-xl border border-line"
-        style={[{ width: '100%', height: ink.height * scale || 300 }, drawing ? WEB_NO_TOUCH_SCROLL : null]}
-      >
-        {/* Nothing inside takes touches, so positions are always measured from the page itself. */}
-        <View pointerEvents="none" style={{ position: 'absolute', inset: 0 }}>
-          {uri ? (
-            <Image
-              source={{ uri }}
-              style={{ width: '100%', height: '100%' }}
-              contentFit="fill"
-              transition={0}
-              accessible={false}
-              onLoad={() => setShown({ count, plain: selection.length === 0 })}
-            />
-          ) : null}
-          {waiting.map((s, i) => (
-            <View key={`w${i}`} style={{ position: 'absolute', inset: 0, opacity: s.h ? 0.35 : 1 }}>
-              <ViewStroke points={s.p} width={s.w} color={s.c} scale={scale} />
+      <View ref={frameView} onLayout={(e: LayoutChangeEvent) => setFrame(e.nativeEvent.layout.width)}>
+        <ScrollView
+          ref={across}
+          horizontal
+          // While writing, touches on the page draw instead of scrolling; the hand tool scrolls.
+          scrollEnabled={!drawing && !preview}
+          onScroll={(e) => (acrossX.current = e.nativeEvent.contentOffset.x)}
+          scrollEventThrottle={16}
+          contentContainerStyle={{ flexGrow: 1 }}
+        >
+          <View
+            onLayout={(e: LayoutChangeEvent) => {
+              setWidth(e.nativeEvent.layout.width);
+              keepPlace();
+            }}
+            accessibilityLabel={`Handwriting page. ${total === 0 ? 'Nothing written yet.' : `${total} lines written.`}${
+              selection.length > 0 ? ` ${selection.length} selected.` : ''
+            }`}
+            onStartShouldSetResponder={(e) => drawing || !!twoFingers(e)}
+            onMoveShouldSetResponder={(e) => drawing || !!twoFingers(e)}
+            onResponderTerminationRequest={() => false}
+            onResponderGrant={start}
+            onResponderMove={move}
+            onResponderRelease={finish}
+            onResponderTerminate={finish}
+            className="overflow-hidden rounded-xl border border-line"
+            style={[
+              { width: frame > 0 ? frame * zoom : '100%', height: ink.height * scale || 300 },
+              drawing ? WEB_NO_TOUCH_SCROLL : WEB_SCROLL_ONLY,
+              preview
+                ? {
+                    transformOrigin: `${preview.focusX}px ${preview.focusY}px`,
+                    transform: [{ translateX: preview.dx }, { translateY: preview.dy }, { scale: preview.ratio }],
+                  }
+                : null,
+            ]}
+          >
+            {/* Nothing inside takes touches, so positions are always measured from the page itself. */}
+            <View pointerEvents="none" style={{ position: 'absolute', inset: 0 }}>
+              {uri ? (
+                <Image
+                  source={{ uri }}
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="fill"
+                  transition={0}
+                  accessible={false}
+                  onLoad={() => setShown({ count, plain: selection.length === 0 })}
+                />
+              ) : null}
+              {waiting.map((s, i) => (
+                <View key={`w${i}`} style={{ position: 'absolute', inset: 0, opacity: s.h ? 0.35 : 1 }}>
+                  <ViewStroke points={s.p} width={s.w} color={s.c} scale={scale} />
+                </View>
+              ))}
+              {shownLayer ? (
+                <Image
+                  source={{ uri: shownLayer.uri }}
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: 0,
+                    width: '100%',
+                    height: '100%',
+                    transform: [
+                      { translateX: (shownLayer.x + (layer ? offset[0] : 0)) * scale },
+                      { translateY: (shownLayer.y + (layer ? offset[1] : 0)) * scale },
+                    ],
+                  }}
+                  contentFit="fill"
+                  transition={0}
+                  accessible={false}
+                />
+              ) : null}
+              {bounds && !lasso ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    left: (bounds.left - pad + offset[0]) * scale,
+                    top: (bounds.top - pad + offset[1]) * scale,
+                    width: (bounds.right - bounds.left + pad * 2) * scale,
+                    height: (bounds.bottom - bounds.top + pad * 2) * scale,
+                    borderWidth: 1.5,
+                    borderStyle: 'dashed',
+                    borderColor: colors.primary,
+                    borderRadius: 8,
+                  }}
+                />
+              ) : null}
+              {lasso ? (
+                <View style={{ position: 'absolute', inset: 0, opacity: 0.7 }}>
+                  <ViewStroke points={lasso} width={scale > 0 ? 2 / scale : 2} color={colors.primary} scale={scale} />
+                </View>
+              ) : null}
+              {live ? (
+                <View style={{ position: 'absolute', inset: 0, opacity: tool === 'highlighter' ? 0.35 : 1 }}>
+                  <ViewStroke points={live} width={editor.size} color={liveColor} scale={scale} />
+                </View>
+              ) : null}
             </View>
-          ))}
-          {shownLayer ? (
-            <Image
-              source={{ uri: shownLayer.uri }}
-              style={{
-                position: 'absolute',
-                left: 0,
-                top: 0,
-                width: '100%',
-                height: '100%',
-                transform: [
-                  { translateX: (shownLayer.x + (layer ? offset[0] : 0)) * scale },
-                  { translateY: (shownLayer.y + (layer ? offset[1] : 0)) * scale },
-                ],
-              }}
-              contentFit="fill"
-              transition={0}
-              accessible={false}
-            />
-          ) : null}
-          {bounds && !lasso ? (
-            <View
-              style={{
-                position: 'absolute',
-                left: (bounds.left - pad + offset[0]) * scale,
-                top: (bounds.top - pad + offset[1]) * scale,
-                width: (bounds.right - bounds.left + pad * 2) * scale,
-                height: (bounds.bottom - bounds.top + pad * 2) * scale,
-                borderWidth: 1.5,
-                borderStyle: 'dashed',
-                borderColor: colors.primary,
-                borderRadius: 8,
-              }}
-            />
-          ) : null}
-          {lasso ? (
-            <View style={{ position: 'absolute', inset: 0, opacity: 0.7 }}>
-              <ViewStroke points={lasso} width={scale > 0 ? 2 / scale : 2} color={colors.primary} scale={scale} />
-            </View>
-          ) : null}
-          {live ? (
-            <View style={{ position: 'absolute', inset: 0, opacity: tool === 'highlighter' ? 0.35 : 1 }}>
-              <ViewStroke points={live} width={editor.size} color={liveColor} scale={scale} />
-            </View>
-          ) : null}
-        </View>
+          </View>
+        </ScrollView>
       </View>
 
       {editor.full ? (

@@ -76,6 +76,8 @@ jest.mock('@/data/settings', () => ({
   setNoteFocusSize: jest.fn(),
   getNoteHandwriting: jest.fn(() => Promise.resolve(true)),
   setNoteHandwriting: jest.fn(() => Promise.resolve()),
+  getShowNotePages: jest.fn(() => Promise.resolve(true)),
+  setShowNotePages: jest.fn(() => Promise.resolve()),
   getViewLayout: jest.fn(() => Promise.resolve('list')),
   setViewLayout: jest.fn(() => Promise.resolve()),
   getNoteView: jest.fn(() => Promise.resolve(null)),
@@ -1223,9 +1225,15 @@ describe('Handwritten notes', () => {
 
 jest.mock('@/data/note-pages', () => ({
   getNotePage: jest.fn(() => Promise.resolve(null)),
-  listWrittenPages: jest.fn(() => Promise.resolve([])),
+  listNotePages: jest.fn(() => Promise.resolve([])),
   saveNotePage: jest.fn(() => Promise.resolve()),
 }));
+
+const writing = (page: string, title: string) => ({
+  page,
+  title,
+  sheets: [{ v: 1 as const, paper: 'lined' as const, height: 1414, strokes: [{ c: '#1f2933', w: 5, p: [20, 20, 80, 80] }] }],
+});
 
 describe('Handwriting pages for headings and questions', () => {
   it('writes on a heading’s own page, saves it, and steps to the next heading', async () => {
@@ -1287,7 +1295,7 @@ describe('Handwriting pages for headings and questions', () => {
     mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
     jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Intro text\n## Speed of sound\n340 m/s' }));
     jest.mocked(notes.listNoteAttachments).mockResolvedValue([]);
-    jest.mocked(notePages.listWrittenPages).mockResolvedValue(['h:speed-of-sound']);
+    jest.mocked(notePages.listNotePages).mockResolvedValue([writing('h:speed-of-sound', 'Speed of sound')]);
 
     await render(<NoteScreen />);
     await fireEvent.press(await screen.findByLabelText('Open your handwritten notes for Speed of sound'));
@@ -1295,6 +1303,75 @@ describe('Handwriting pages for headings and questions', () => {
       pathname: '/note-page',
       params: { noteId: 'n-1', page: 'h:speed-of-sound', title: 'Speed of sound' },
     });
+  });
+
+  it('shows the writing with the note, and hides it from the ⋮ menu', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Intro text\n## Speed of sound\n340 m/s' }));
+    jest.mocked(notes.listNoteAttachments).mockResolvedValue([]);
+    jest.mocked(notePages.listNotePages).mockResolvedValue([
+      writing('h:speed-of-sound', 'Speed of sound'),
+      writing('q:q1', 'Q1. How fast?'),
+    ]);
+
+    await render(<NoteScreen />);
+    // Under its heading; the question has no heading here, so it is listed at the end.
+    expect(await screen.findByLabelText('Your handwriting for Speed of sound. Edit')).toBeOnTheScreen();
+    expect(screen.getByText('My handwriting')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Your handwriting for Q1. How fast?. Edit'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({
+      pathname: '/note-page',
+      params: { noteId: 'n-1', page: 'q:q1', title: 'Q1. How fast?' },
+    });
+
+    await fireEvent.press(screen.getByLabelText('More options'));
+    await fireEvent.press(screen.getByText('Hide my handwriting'));
+    await waitFor(() => expect(screen.queryByLabelText(/^Your handwriting for/)).toBeNull());
+    expect(settings.setShowNotePages).toHaveBeenCalledWith(expect.anything(), false);
+    // The pen still shows that the heading has writing.
+    expect(screen.getByLabelText('Open your handwritten notes for Speed of sound')).toBeOnTheScreen();
+  });
+});
+
+describe('Zooming the handwriting page', () => {
+  const finger = (x: number, y: number) => ({ pageX: x, pageY: y });
+  const touches = (...list: { pageX: number; pageY: number }[]) => ({
+    nativeEvent: { locationX: list[0].pageX, locationY: list[0].pageY, ...list[0], touches: list },
+  });
+
+  async function openPage() {
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1', page: 'h:introduction', title: 'Introduction' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: '## Introduction' }));
+    await render(<NotePageScreen />);
+    const paper = await screen.findByLabelText(/^Handwriting page/);
+    await fireEvent(paper, 'layout', { nativeEvent: { layout: { width: 500, height: 707 } } });
+    return paper;
+  }
+
+  it('zooms with a pinch, without drawing anything', async () => {
+    const paper = await openPage();
+    await fireEvent(paper, 'responderGrant', touches(finger(100, 100)));
+    await fireEvent(paper, 'responderMove', touches(finger(100, 100), finger(200, 100)));
+    await fireEvent(paper, 'responderMove', touches(finger(50, 100), finger(250, 100)));
+    // One finger lifts and the other slides on.
+    await fireEvent(paper, 'responderMove', touches(finger(50, 100)));
+    await fireEvent(paper, 'responderMove', touches(finger(90, 180)));
+    await fireEvent(paper, 'responderRelease', touches(finger(90, 180)));
+
+    expect(screen.getByText('200%')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Handwriting page. Nothing written yet.')).toBeOnTheScreen();
+  });
+
+  it('zooms with the buttons, within limits, and fits the page again', async () => {
+    await openPage();
+    expect(screen.getByLabelText('Zoom out')).toBeDisabled();
+    await fireEvent.press(screen.getByLabelText('Zoom in'));
+    expect(screen.getByText('125%')).toBeOnTheScreen();
+    for (let i = 0; i < 6; i++) await fireEvent.press(screen.getByLabelText('Zoom in'));
+    expect(screen.getByText('300%')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Zoom in')).toBeDisabled();
+    await fireEvent.press(screen.getByLabelText('Zoom 300%. Fit the page'));
+    expect(screen.getByText('100%')).toBeOnTheScreen();
   });
 });
 

@@ -6,6 +6,7 @@ export const SETTINGS = {
   lastCustomAutoNext: 'last_custom_auto_next',
   noteFocusSize: 'note_focus_size',
   noteHandwriting: 'note_handwriting',
+  showNotePages: 'show_note_pages',
   theme: 'theme',
   readingSize: 'reading_size',
   lastReadNote: 'last_read_note',
@@ -120,6 +121,15 @@ export async function getNoteHandwriting(db: SQLiteDatabase): Promise<boolean> {
 
 export async function setNoteHandwriting(db: SQLiteDatabase, on: boolean): Promise<void> {
   await setSetting(db, SETTINGS.noteHandwriting, on ? '1' : '0');
+}
+
+/** Whether handwriting for headings and questions shows with the note's text (on until hidden). */
+export async function getShowNotePages(db: SQLiteDatabase): Promise<boolean> {
+  return (await getSetting(db, SETTINGS.showNotePages)) !== '0';
+}
+
+export async function setShowNotePages(db: SQLiteDatabase, on: boolean): Promise<void> {
+  await setSetting(db, SETTINGS.showNotePages, on ? '1' : '0');
 }
 
 /** Light or dark colours, or follow the phone's setting. */

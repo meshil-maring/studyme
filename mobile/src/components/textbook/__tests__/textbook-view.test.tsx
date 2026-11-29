@@ -310,6 +310,25 @@ describe('handwriting pages', () => {
     expect(html).toContain('tb-h-page');
   });
 
+  it('shows the writing with its section, question and exercise, and the rest at the end', () => {
+    const entry = (key: string) => ({ page: key, title: key, sheets: [{ uri: `data:${key}`, ratio: 2 }] });
+    const html = page(`${body}\n## Next part\nMore`, {
+      onOpenPage: () => {},
+      handwriting: ['h:learning-objectives', 'q:q1-solve-x-1-2', 'ex:try-this', 'h:renamed'].map(entry),
+    });
+    const at = (text: string) => {
+      expect(html).toContain(text);
+      return html.indexOf(text);
+    };
+    // A section's writing comes after its text, before the next heading.
+    expect(at('src="data:h:learning-objectives"')).toBeGreaterThan(at('Try this.'));
+    expect(at('src="data:h:learning-objectives"')).toBeLessThan(at('data-section="sec-2-2"'));
+    expect(at('src="data:q:q1-solve-x-1-2"')).toBeLessThan(at('Try this.'));
+    at('src="data:ex:try-this"');
+    expect(at('src="data:h:renamed"')).toBeGreaterThan(at('More'));
+    expect(html.match(/class="tb-ink"/g)).toHaveLength(4);
+  });
+
   it('shows no pens when the app has no handwriting pages to open', () => {
     expect(page(body)).not.toContain('tb-pen');
   });

@@ -19,6 +19,7 @@ import { AttachmentList, type AttachmentItem } from '@/components/cards/attachme
 import { AudioRecorderModal } from '@/components/cards/audio-recorder';
 import { FolderPath } from '@/components/notes/folder-browser';
 import { InkCanvas, InkToolbar, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
+import { usePageScroll } from '@/components/notes/ink-zoom';
 import { RichTextInput } from '@/components/ui/rich-text-input';
 import { TagPicker, type TagChoice } from '@/components/tags/tag-picker';
 import { Icon, IconButton, type IconName, useColors } from '@/components/ui';
@@ -94,6 +95,7 @@ export default function NoteEditorScreen() {
   const [saving, setSaving] = useState(false);
   // The handwritten page. It is kept apart from the typed text, so switching style and back loses neither.
   const inkEditor = useInkEditor();
+  const { ref: scrollRef, onScroll, pageScroll } = usePageScroll();
   const inkSheets = useInkSheets(inkEditor);
   const loadSheets = inkSheets.load;
   const fullScreen = useFullScreen();
@@ -229,6 +231,9 @@ export default function NoteEditorScreen() {
         <Stack.Screen options={{ headerShown: false }} />
         <StatusBar hidden />
         <ScrollView
+          ref={scrollRef}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           className="flex-1"
           contentContainerClassName="w-full gap-2 px-2 pb-6"
           scrollEnabled={inkEditor.tool === 'hand'}
@@ -237,7 +242,7 @@ export default function NoteEditorScreen() {
           <View className="bg-page py-1">
             <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} />
           </View>
-          <InkCanvas editor={inkEditor} />
+          <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
         </ScrollView>
       </View>
     );
@@ -250,6 +255,9 @@ export default function NoteEditorScreen() {
       {loading ? null : (
         <>
           <ScrollView
+            ref={scrollRef}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
             className="flex-1"
             contentContainerClassName="w-full max-w-2xl self-center gap-4 px-4 pb-8 pt-1"
             keyboardShouldPersistTaps="handled"
@@ -309,7 +317,7 @@ export default function NoteEditorScreen() {
             ) : null}
 
             {handwritten ? (
-              <InkCanvas editor={inkEditor} />
+              <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
             ) : style === 'plain' ? (
               <RichTextInput
                 value={body}

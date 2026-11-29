@@ -1,7 +1,7 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,6 +9,7 @@ import { AttachmentList } from '@/components/cards/attachments';
 import { AiBadge, FolderPath } from '@/components/notes/folder-browser';
 import { FocusReader } from '@/components/notes/focus-reader';
 import { HandwrittenPage } from '@/components/notes/handwriting';
+import { HandwritingList } from '@/components/notes/inline-handwriting';
 import { ArticleHeader, ArticleNote, CornellPaper } from '@/components/notes/note-layouts';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
 import { TextbookNote } from '@/components/notes/textbook-note';
@@ -30,19 +31,21 @@ import {
   getNoteHandwriting,
   getNoteView,
   getNoteViewDefault,
+  getShowNotePages,
   setNoteHandwriting,
   setNoteView,
+  setShowNotePages,
   type NoteView,
   type NoteViewDefault,
 } from '@/data/settings';
-import { listWrittenPages } from '@/data/note-pages';
+import { listNotePages } from '@/data/note-pages';
 import { listTagsForNotes } from '@/data/tags';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import { confirm } from '@/lib/confirm';
 import { useOptionalAccount } from '@/providers/account-context';
 import { bodyWithoutTitle, isGoodToKnow, suggestCards } from '@/lib/notes';
 import { looksLikeTextbook } from '@/lib/textbook';
-import { parseSheets, sheetsHaveInk } from '@/lib/ink';
+import { inkPreviews, parseSheets, sheetsHaveInk, type Handwriting } from '@/lib/ink';
 
 /**
  * Reading a note. Read it aloud, step through the folder, and (from the ⋮ menu) make flashcards, favourite, edit or delete it.
@@ -58,8 +61,11 @@ export default function NoteScreen() {
   const [path, setPath] = useState<FolderCrumb[]>([]);
   const [attachments, setAttachments] = useState<NoteAttachment[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
-  // Headings with handwritten notes (each heading has its own page; see /note-page).
-  const [writtenPages, setWrittenPages] = useState<ReadonlySet<string>>(new Set());
+  // Handwritten notes for headings and questions (each has its own page; see /note-page),
+  // shown with the text unless hidden from the ⋮ menu.
+  const [pageWriting, setPageWriting] = useState<Handwriting[]>([]);
+  const [showPages, setShowPages] = useState(true);
+  const writtenPages = useMemo(() => new Set(pageWriting.map((w) => w.page)), [pageWriting]);
   const [menuOpen, setMenuOpen] = useState(false);
   // The page scrolls to a section when one is picked from a plain note's contents.
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -81,7 +87,7 @@ export default function NoteScreen() {
     const n = await getNote(db, id);
     // Shown under "Continue Studying" on Home.
     if (n) void markNoteRead(db, n.id);
-    const [p, a, t, s, h, v, d, w] = await Promise.all([
+    const [p, a, t, s, h, v, d, w, shown] = await Promise.all([
       getFolderPath(db, n?.folderId ?? null),
       listNoteAttachments(db, id),
       listTagsForNotes(db, [id]),
@@ -89,9 +95,11 @@ export default function NoteScreen() {
       getNoteHandwriting(db),
       getNoteView(db, id),
       getNoteViewDefault(db),
-      listWrittenPages(db, id),
+      listNotePages(db, id),
+      getShowNotePages(db),
     ]);
-    setWrittenPages(new Set(w));
+    setPageWriting(w.map((x) => ({ page: x.page, title: x.title, sheets: inkPreviews(x.sheets) })));
+    setShowPages(shown);
     setHandwriting(h);
     setChosenView(v);
     setViewDefault(d);
@@ -187,6 +195,15 @@ export default function NoteScreen() {
     router.push({ pathname: '/note-editor', params: { noteId: current.id } });
   }
 
+  async function togglePages() {
+    await setShowNotePages(db, !showPages);
+    setShowPages(!showPages);
+  }
+
+  const shownWriting = showPages ? pageWriting : [];
+  const openPage = (page: string, title: string) =>
+    router.push({ pathname: '/note-page', params: { noteId: current.id, page, title } });
+
   async function toggleFavorite() {
     await setNoteFavorite(db, current.id, current.favoritedAt === null);
     await load();
@@ -228,6 +245,15 @@ export default function NoteScreen() {
                 icon: 'pencil-outline' as const,
                 label: handwriting ? 'Use normal font' : 'Use handwritten font',
                 onPress: toggleHandwriting,
+              },
+            ]
+          : []),
+        ...(!handwritten && pageWriting.length > 0
+          ? [
+              {
+                icon: showPages ? ('eye-off-outline' as const) : ('eye-outline' as const),
+                label: showPages ? 'Hide my handwriting' : 'Show my handwriting',
+                onPress: togglePages,
               },
             ]
           : []),
@@ -281,6 +307,8 @@ export default function NoteScreen() {
           next={next}
           onNavigate={openSibling}
           onUseStandard={() => void chooseView('standard')}
+          handwriting={pageWriting}
+          showHandwriting={showPages}
         />
         {readAloud.open || (files.length > 0 && !focus) ? (
           <View className="gap-3 border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
@@ -309,7 +337,12 @@ export default function NoteScreen() {
               onExit={exitFocus}
               readAloud={readAloud}
               footer={steps}
-              after={otherImages.length > 0 ? <NoteImages images={otherImages} /> : null}
+              after={
+                <>
+                  <HandwritingList entries={shownWriting} onOpen={openPage} />
+                  {otherImages.length > 0 ? <NoteImages images={otherImages} /> : null}
+                </>
+              }
             />
           </NoteImagesProvider>
         </NoteLookProvider>
@@ -368,15 +401,17 @@ export default function NoteScreen() {
         ) : sheets ? (
           <HandwrittenPage sheets={sheets} title={current.title} />
         ) : cornell ? (
-          <CornellPaper note={current} />
+          <>
+            <CornellPaper note={current} />
+            <HandwritingList entries={shownWriting} onOpen={openPage} />
+          </>
         ) : (
           <ArticleNote
             body={plainBody}
             onJump={(y) => scroll.current?.scrollTo({ y: Math.max(0, y - 8), animated: true })}
             writtenPages={writtenPages}
-            onOpenPage={(page, title) =>
-              router.push({ pathname: '/note-page', params: { noteId: current.id, page, title } })
-            }
+            onOpenPage={openPage}
+            handwriting={shownWriting}
           />
         )}
 

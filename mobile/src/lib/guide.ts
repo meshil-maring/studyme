@@ -255,6 +255,8 @@ You can switch a note between Plain and Cornell at any time. Nothing you wrote i
     summary: 'Write notes by hand with your finger or a digital pen.',
     body: `A **handwritten note** is a sheet of paper you write on with your **finger**, a **digital pen** (stylus) or a mouse.
 
+To **zoom**, pinch the page with two fingers, or use the magnifying glass buttons above it (with a mouse, **Ctrl** + scroll). Move around with two fingers or the hand tool. Tap the percentage to fit the page again.
+
 ## Write one
 1. In a new note, give it a title and choose **Handwritten** at the top.
 2. Write on the page. Choose the **pen** or **highlighter**, a colour, and how thick the line is.
@@ -275,6 +277,8 @@ To read the note, open it and **tap the page** to see it full screen. Pinch to z
 
 ## A page for each heading or question
 In any typed note, **tap a heading** (like "1 Learning objectives"), a **question** (a line starting "Q1.") or an **exercise**, or the **pen** next to it. It opens a page just for that heading or question, so you can work it out by hand. Every heading and question has its own page.
+
+What you write then shows **with the note**, in both the standard and textbook views. Tap the writing to add to it. To read without it, tap **⋮** › **Hide my handwriting**. In the standard view, writing for headings sits under them and the rest is listed at the end.
 - It saves by itself as you write.
 - Need more room? Tap **Add page** to give that heading or question more pages.
 - A **filled pen** means that page has your writing on it.

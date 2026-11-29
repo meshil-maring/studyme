@@ -6,10 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 
 import { ChapterHeading, ICONS, ReadingControls, TableOfContents } from '@/components/textbook/chrome';
 import { ContentContext, FigureBlock, Nodes, type ContentContextValue } from '@/components/textbook/content';
-import { PagesContext, type PagesContextValue } from '@/components/textbook/pages';
+import { PageInk, PagesContext, type PagesContextValue } from '@/components/textbook/pages';
 import { TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/textbook/textbook-theme';
 import type { TextbookPrefs, TextbookReaderProps } from '@/components/textbook/types';
-import { buildTextbook, parseChapterTitle } from '@/lib/textbook';
+import { buildTextbook, notePages, parseChapterTitle } from '@/lib/textbook';
 
 /** The theme's tokens as CSS variables on the reader's root. */
 function themeStyle(theme: TextbookTheme, scale: number): CSSProperties {
@@ -128,10 +128,17 @@ export function TextbookView(props: TextbookReaderProps) {
   const pages: PagesContextValue = useMemo(
     () => ({
       written: new Set(writtenKey ? writtenKey.split('\n') : []),
+      ink: new Map((props.handwriting ?? []).map((entry) => [entry.page, entry])),
       open: props.onOpenPage ? (page: string, title: string) => call(props.onOpenPage, page, title) : null,
     }),
-    [writtenKey, props.onOpenPage],
+    [writtenKey, props.handwriting, props.onOpenPage],
   );
+
+  // Writing whose heading or question has since been renamed or removed goes at the end.
+  const leftOver = useMemo(() => {
+    const placed = new Set(notePages(book).map((p) => p.page));
+    return (props.handwriting ?? []).filter((entry) => !placed.has(entry.page));
+  }, [book, props.handwriting]);
 
   const sections = book.toc.filter((entry) => entry.level === 1).length;
   const article = useMemo(
@@ -148,6 +155,12 @@ export function TextbookView(props: TextbookReaderProps) {
             onOpenTag={(id) => call(props.onOpenTag, id)}
           />
           <Nodes nodes={book.nodes} lead />
+          {leftOver.map((entry) => (
+            <section key={entry.page}>
+              <p className="tb-ink-title">{entry.title}</p>
+              <PageInk page={entry.page} title={entry.title} />
+            </section>
+          ))}
           {extraImages.map((ref) => (
             <FigureBlock key={ref} node={{ kind: 'figure', number: null, svg: null, imageRef: ref, caption: [] }} />
           ))}
@@ -155,7 +168,7 @@ export function TextbookView(props: TextbookReaderProps) {
         </PagesContext.Provider>
       </ContentContext.Provider>
     ),
-    [content, pages, chapter, heading, book, sections, extraImages, props.onOpenTag],
+    [content, pages, chapter, heading, book, sections, leftOver, extraImages, props.onOpenTag],
   );
 
   const contents = (

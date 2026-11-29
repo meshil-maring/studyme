@@ -1,11 +1,12 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { InkCanvas, InkToolbar, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
+import { usePageScroll } from '@/components/notes/ink-zoom';
 import { textbookBody } from '@/components/notes/textbook-note';
 import { Icon, useColors } from '@/components/ui';
 import { getNote } from '@/data/notes';
@@ -27,6 +28,7 @@ export default function NotePageScreen() {
   const db = useSQLiteContext();
   const { noteId, page, title } = useLocalSearchParams<{ noteId: string; page: string; title?: string }>();
   const editor = useInkEditor();
+  const { ref: scrollRef, onScroll, pageScroll } = usePageScroll();
   const sheets = useInkSheets(editor);
   const loadSheets = sheets.load;
   const fullScreen = useFullScreen();
@@ -83,12 +85,20 @@ export default function NotePageScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, loaded, db, noteId, page, heading]);
 
-  useEffect(
-    () => () => {
-      const now = latest.current;
-      if (now && serializeSheets(now.sheets) !== lastSaved.current) void saveNotePage(db, noteId, page, now.title, now.sheets);
-    },
-    [db, noteId, page],
+  // On blur, not only on unmount: going back focuses the note (which reads the writing)
+  // before this screen is unmounted.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        const now = latest.current;
+        if (!now) return;
+        const text = serializeSheets(now.sheets);
+        if (text === lastSaved.current) return;
+        lastSaved.current = text;
+        void saveNotePage(db, noteId, page, now.title, now.sheets).then(() => setSaved(true));
+      },
+      [db, noteId, page],
+    ),
   );
 
   const go = (to: { page: string; title: string }) =>
@@ -101,6 +111,9 @@ export default function NotePageScreen() {
       {full ? <StatusBar hidden /> : null}
       {loaded ? (
         <ScrollView
+          ref={scrollRef}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           className="flex-1"
           contentContainerClassName={full ? 'w-full gap-2 px-2 pb-6' : 'w-full max-w-3xl self-center gap-3 px-4 pb-8 pt-1'}
           // While writing, touches on the page draw instead of scrolling; the hand tool scrolls.
@@ -122,7 +135,7 @@ export default function NotePageScreen() {
           <View className="bg-page py-1">
             <InkToolbar editor={editor} sheets={sheets} fullScreen={fullScreen} />
           </View>
-          <InkCanvas editor={editor} />
+          <InkCanvas editor={editor} pageScroll={pageScroll} />
           <Text className="text-center text-xs text-muted" accessibilityLiveRegion="polite">
             {saved ? 'Saved' : 'Saving…'}
           </Text>

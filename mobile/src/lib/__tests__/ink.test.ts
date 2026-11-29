@@ -21,6 +21,7 @@ import {
   strokeHit,
   strokePath,
   type Ink,
+  inkPreviews,
 } from '@/lib/ink';
 
 const page = (strokes: Ink['strokes'], extra: Partial<Ink> = {}): Ink => ({ ...emptyInk(), strokes, ...extra });
@@ -195,5 +196,14 @@ describe('selecting', () => {
     const moved = moveStrokes(ink, [0], 10, -5);
     expect(moved.strokes[0].p).toEqual([30, 15, 70, 55]);
     expect(moved.strokes[1]).toBe(ink.strokes[1]);
+  });
+});
+
+describe('previews of handwriting shown in a note', () => {
+  it('cuts each page off below its writing and leaves out blank pages', () => {
+    const drawn = (y: number) => ({ ...emptyInk(), strokes: [{ c: '#1f2933', w: 10, p: [10, y, 50, y] }] });
+    const previews = inkPreviews([drawn(20), emptyInk(), drawn(495)]);
+    expect(previews.map((p) => p.ratio)).toEqual([1000 / 200, 1000 / 540]);
+    expect(previews[0].uri).toMatch(/^data:image\/svg\+xml;base64,/);
   });
 });
