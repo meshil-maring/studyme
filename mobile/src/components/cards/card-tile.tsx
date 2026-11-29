@@ -1,7 +1,7 @@
 import { Pressable, Text, View } from 'react-native';
 
 import { Icon, RatingBadge, ratingColors, useColors } from '@/components/ui';
-import { RichText } from '@/components/ui/rich-text';
+import { RichText, useNoteFont } from '@/components/ui/rich-text';
 import { Tick } from '@/components/ui/select-mode';
 import type { Card } from '@/data/types';
 import { ratingOf } from '@/lib/revision';
@@ -32,6 +32,7 @@ export function CardTile({
   onMenu: () => void;
 }) {
   const colors = useColors();
+  const font = useNoteFont();
   const selecting = picked !== undefined;
   const grid = view === 'grid';
   const rating = ratingOf(card);
@@ -84,7 +85,7 @@ export function CardTile({
                 <RichText text={card.back} />
               </View>
             ) : (
-              <Text className="min-h-20 text-base font-medium leading-6 text-ink" numberOfLines={5}>
+              <Text className="min-h-20 text-base font-medium leading-6 text-ink" style={font} numberOfLines={5}>
                 {card.front}
               </Text>
             )}
@@ -93,7 +94,7 @@ export function CardTile({
           <>
             {selecting ? <Tick picked={picked} /> : <Text className="w-6 text-xs font-extrabold text-primary">{number}</Text>}
             <View className="flex-1 gap-2">
-              <Text className="text-base font-medium text-ink" numberOfLines={shown ? undefined : 1}>
+              <Text className="text-base font-medium text-ink" style={font} numberOfLines={shown ? undefined : 1}>
                 {card.front}
               </Text>
               {shown && !selecting ? (

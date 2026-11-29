@@ -1,12 +1,12 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Alert, BackHandler, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { FolderPicker } from '@/components/notes/folder-picker';
 import { ActionSheet } from '@/components/ui/action-sheet';
-import { NavItem } from '@/components/ui/nav';
+import { NavCreateButton, NavItem } from '@/components/ui/nav';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
 import { SortButton } from '@/components/ui/sort-button';
 import { ViewSwitch } from '@/components/ui/view-switch';
@@ -107,8 +107,8 @@ export function FolderBadge({ name, size = 48 }: { name: string; size?: number }
 type Shown = 'folders' | 'files' | 'favorites' | null;
 
 const EMPTY: Record<Exclude<Shown, null>, { icon: IconName; title: string; text: string }> = {
-  folders: { icon: 'folder-open-outline', title: 'No folders here', text: 'Tap Create at the top to make one.' },
-  files: { icon: 'document-text-outline', title: 'No files here', text: 'Tap Create at the top to write one.' },
+  folders: { icon: 'folder-open-outline', title: 'No folders here', text: 'Tap + at the bottom to make one.' },
+  files: { icon: 'document-text-outline', title: 'No files here', text: 'Tap + at the bottom to write one.' },
   favorites: { icon: 'star-outline', title: 'No favourites yet', text: 'Tap the star on a folder or note to keep it here.' },
 };
 
@@ -127,21 +127,18 @@ export function FolderBrowser({
   folderId,
   header,
   emptyText,
-  creating,
-  onCloseCreate,
 }: {
   folderId: string | null;
   header?: ReactNode;
   emptyText: string;
-  /** Whether the New folder / New note menu is open. */
-  creating: boolean;
-  onCloseCreate: () => void;
 }) {
   const colors = useColors();
   const db = useSQLiteContext();
   const [folders, setFolders] = useState<FolderWithCounts[] | null>(null); // null = loading
   const [notes, setNotes] = useState<Note[]>([]);
   const [form, setForm] = useState<FormState>({ mode: 'closed' });
+  // The New folder / New note menu, opened from the + in the bottom bar.
+  const [creating, setCreating] = useState(false);
   const [shown, setShown] = useState<Shown>(null);
   // At the top level, favourites come from every folder; inside one, from that folder.
   const everyFavorite = shown === 'favorites' && folderId === null;
@@ -403,7 +400,7 @@ export function FolderBrowser({
               <View className="flex-row items-center justify-center gap-1.5 self-stretch" style={view === 'grid' ? undefined : { justifyContent: 'flex-start' }}>
                 {folder.favoritedAt && view !== 'grid' && selecting ? <FavoriteStar /> : null}
                 <Text
-                  className={`flex-shrink text-base font-bold text-ink ${view === 'grid' ? 'text-center' : ''}`}
+                  className={`flex-shrink text-base font-medium text-ink ${view === 'grid' ? 'text-center' : ''}`}
                   numberOfLines={view === 'grid' ? 2 : 1}
                 >
                   {folder.name}
@@ -599,16 +596,19 @@ export function FolderBrowser({
         </View>
       ) : (
         <View className="border-t border-line bg-card">
-          <View className={`w-full ${pageWidth} flex-row self-center px-2 py-1.5`}>
-            {BAR_TABS.map(({ tab, icon, label }) => (
-              <NavItem
-                key={label}
-                icon={icon}
-                label={label}
-                selected={shown === tab}
-                accessibilityLabel={`Show ${label.toLowerCase()}`}
-                onPress={() => setShown(tab)}
-              />
+          <View className={`w-full ${pageWidth} flex-row items-center self-center px-2 py-1.5`}>
+            {BAR_TABS.map(({ tab, icon, label }, index) => (
+              <Fragment key={label}>
+                {/* Create sits in the middle, between the two halves of the tabs. */}
+                {index === BAR_TABS.length / 2 ? <NavCreateButton onPress={() => setCreating(true)} /> : null}
+                <NavItem
+                  icon={icon}
+                  label={label}
+                  selected={shown === tab}
+                  accessibilityLabel={`Show ${label.toLowerCase()}`}
+                  onPress={() => setShown(tab)}
+                />
+              </Fragment>
             ))}
           </View>
         </View>
@@ -617,7 +617,7 @@ export function FolderBrowser({
       <ActionSheet
         visible={creating}
         title="Create"
-        onClose={onCloseCreate}
+        onClose={() => setCreating(false)}
         actions={[
           {
             icon: 'folder-open-outline',
@@ -777,7 +777,7 @@ function GoodToKnowTile({
     >
       <FileIcon kind="tips" size={grid ? 96 : compact ? 32 : 48} />
       <View className={grid ? 'items-center self-stretch' : 'flex-1'}>
-        <Text className={`text-base font-bold text-ink ${grid ? 'text-center' : ''}`} numberOfLines={grid ? 2 : 1}>
+        <Text className={`text-base font-medium text-ink ${grid ? 'text-center' : ''}`} numberOfLines={grid ? 2 : 1}>
           Good to know
         </Text>
         {grid ? (
@@ -842,7 +842,7 @@ export function NoteRow({
       <View className={grid ? 'items-center self-stretch' : 'flex-1'}>
         <View className={`flex-row items-center gap-1.5 ${grid ? 'justify-center self-stretch' : ''}`}>
           {note.favoritedAt && !grid && !starButton ? <FavoriteStar /> : null}
-          <Text className={`flex-shrink text-base font-bold text-ink ${grid ? 'text-center' : ''}`} numberOfLines={grid ? 2 : 1}>
+          <Text className={`flex-shrink text-base font-medium text-ink ${grid ? 'text-center' : ''}`} numberOfLines={grid ? 2 : 1}>
             {note.title}
           </Text>
         </View>

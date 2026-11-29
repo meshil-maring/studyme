@@ -7,7 +7,7 @@ import { FolderBrowser } from '@/components/notes/folder-browser';
 import { countFilters, NO_FILTERS, NoteFilterButton, type Filters } from '@/components/notes/note-filters';
 import { NoteSearchResults } from '@/components/notes/note-search';
 import { Icon, useColors } from '@/components/ui';
-import { NAV_ICON, TopBar, TopBarAction, TopBarTitle } from '@/components/ui/nav';
+import { NAV_ICON, TopBar, TopBarTitle } from '@/components/ui/nav';
 import { SearchBox } from '@/components/ui/search-box';
 import { useGrid } from '@/hooks/use-grid';
 import { useViewLayout } from '@/hooks/use-view-layout';
@@ -33,8 +33,6 @@ export function NotesPage({
   const colors = useColors();
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  // The New folder / New note menu, opened from the top bar.
-  const [creating, setCreating] = useState(false);
   const searching = query.trim().length > 0 || countFilters(filters) > 0;
   // The search box takes the place of the back button and title while it's open.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -93,7 +91,6 @@ export function NotesPage({
           </>
         )}
         <NoteFilterButton filters={filters} onChange={setFilters} />
-        {searchOpen || searching ? null : <TopBarAction label="Create" onPress={() => setCreating(true)} />}
       </TopBar>
       {searching ? (
         <NoteSearchResults
@@ -106,13 +103,7 @@ export function NotesPage({
           }}
         />
       ) : (
-        <FolderBrowser
-          folderId={folder?.id ?? null}
-          header={header}
-          emptyText={emptyText}
-          creating={creating}
-          onCloseCreate={() => setCreating(false)}
-        />
+        <FolderBrowser folderId={folder?.id ?? null} header={header} emptyText={emptyText} />
       )}
     </View>
   );

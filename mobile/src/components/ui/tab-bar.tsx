@@ -5,7 +5,7 @@ import { Modal, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, scaled, type IconName, useColors } from '@/components/ui';
-import { NAV_ICON, NavItem } from '@/components/ui/nav';
+import { NavCreateButton, NavItem } from '@/components/ui/nav';
 
 // Tabs without the bottom bar; each has its own back button to Home.
 const FULL_SCREEN_TABS = ['notes', 'flashcards'];
@@ -20,7 +20,6 @@ const TAB_ICONS: Record<string, { icon: IconName; activeIcon: IconName }> = {
 
 /** The bottom bar: Home, Notes, [+], Flashcards, More. Hidden on Notes and Flashcards, which fill the screen. */
 export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -34,18 +33,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
       >
         {state.routes.map((route, index) => {
           if (route.name === 'create') {
-            return (
-              <View key={route.key} className="flex-1 items-center">
-                <Pressable
-                  onPress={() => setMenuOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Create"
-                  className="h-12 w-12 items-center justify-center rounded-full bg-cta active:bg-cta-dark"
-                >
-                  <Icon name="add" size={NAV_ICON} color={colors.white} />
-                </Pressable>
-              </View>
-            );
+            return <NavCreateButton key={route.key} onPress={() => setMenuOpen(true)} />;
           }
 
           const focused = state.index === index;

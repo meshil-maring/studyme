@@ -8,10 +8,11 @@ import {
   getNoteViewDefault,
   setNoteViewDefault,
   type NoteViewDefault,
+  type ReadingFont,
   type ReadingSize,
   type ThemePreference,
 } from '@/data/settings';
-import { useReadingSizeSetting } from '@/providers/reading-size';
+import { FONT_FAMILIES, useReadingSizeSetting } from '@/providers/reading-size';
 import { useThemePreference } from '@/providers/theme';
 
 const THEMES: { value: ThemePreference; icon: IconName; title: string; subtitle: string }[] = [
@@ -34,6 +35,14 @@ const TEXT_SIZES: { value: ReadingSize; label: string; glyph: string }[] = [
   { value: 'xl', label: 'Extra large', glyph: 'text-3xl' },
 ];
 
+/** The font choices; each "Ag" is drawn in its own font. */
+const FONTS: { value: ReadingFont; label: string }[] = [
+  { value: 'default', label: 'Default' },
+  { value: 'serif', label: 'Serif' },
+  { value: 'handwritten', label: 'Handwritten' },
+  { value: 'mono', label: 'Mono' },
+];
+
 const PREVIEW = '## Photosynthesis\nPlants turn **light**, water and carbon dioxide into sugar and oxygen.';
 
 /** URL: /settings — how the app looks. */
@@ -42,6 +51,7 @@ export default function SettingsScreen() {
     <ScrollView className="flex-1 bg-page" contentContainerClassName="w-full max-w-xl self-center p-5 gap-6">
       <ThemeSection />
       <TextSizeSection />
+      <FontSection />
       <NoteViewSection />
     </ScrollView>
   );
@@ -126,6 +136,51 @@ function Choices<T extends string>({
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+function FontSection() {
+  const { font, setFont } = useReadingSizeSetting();
+  return (
+    <View className="gap-2">
+      <SectionTitle>Reading font</SectionTitle>
+      <View className="gap-4 rounded-3xl bg-surface p-4">
+        <Text className="text-sm text-muted">
+          For reading notes and flashcards; the preview above shows it. The textbook view keeps its own fonts, and Cornell
+          notes stay handwritten until you choose “Use normal font” in their ⋮ menu.
+        </Text>
+        <View className="flex-row gap-2" accessibilityRole="radiogroup" accessibilityLabel="Reading font">
+          {FONTS.map((option) => {
+            const selected = font === option.value;
+            return (
+              <Pressable
+                key={option.value}
+                onPress={() => void setFont(option.value)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                accessibilityLabel={option.label}
+                className={`flex-1 items-center gap-1 rounded-2xl border px-1 py-3 ${
+                  selected ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-line'
+                }`}
+              >
+                <Text
+                  className={`text-2xl ${selected ? 'text-primary' : 'text-ink'}`}
+                  style={{ fontFamily: FONT_FAMILIES[option.value] }}
+                >
+                  Ag
+                </Text>
+                <Text
+                  className={`text-center text-xs font-semibold ${selected ? 'text-primary' : 'text-muted'}`}
+                  numberOfLines={1}
+                >
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
     </View>
   );
 }
