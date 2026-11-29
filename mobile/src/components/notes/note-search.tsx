@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -11,6 +11,7 @@ import { filterFolders } from '@/data/folders';
 import { filterNotes, noteText, searchNotes } from '@/data/notes';
 import { listTagsForNotes, searchTags } from '@/data/tags';
 import type { FolderCrumb, FolderSearchResult, NoteSearchResult, Tag, TagWithCount } from '@/data/types';
+import { useRefocus } from '@/hooks/use-refocus';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { snippet } from '@/lib/notes';
 
@@ -72,11 +73,7 @@ export function NoteSearchResults({
     const timer = setTimeout(run, 150);
     return () => clearTimeout(timer);
   }, [run]);
-  useFocusEffect(
-    useCallback(() => {
-      run();
-    }, [run]),
-  );
+  useRefocus(run);
   useReloadAfterSync(run);
 
   const none =

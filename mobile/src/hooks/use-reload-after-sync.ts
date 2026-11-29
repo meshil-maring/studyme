@@ -1,18 +1,22 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 
-import { useOptionalAccount } from '@/providers/account-context';
+import { useSyncVersion } from '@/providers/account-context';
 
 /**
- * Runs `load` again each time a sync finishes while the screen is open, so what an AI app
- * (or another device) added shows up by itself. Loading on opening the screen is still the
+ * Runs `load` again when a sync has brought something new, so what an AI app (or another
+ * device) added shows up by itself; a screen in the background catches up when it comes
+ * back. Loading on opening the screen, or when `load` itself changes, is still the
  * screen's own job. Does nothing for guests, who don't sync.
  */
 export function useReloadAfterSync(load: () => unknown) {
-  const lastSyncedAt = useOptionalAccount()?.lastSyncedAt ?? null;
+  const version = useSyncVersion();
+  const seen = useRef(version);
   useFocusEffect(
     useCallback(() => {
-      if (lastSyncedAt) void load();
-    }, [lastSyncedAt, load]),
+      if (seen.current === version) return;
+      seen.current = version;
+      void load();
+    }, [version, load]),
   );
 }

@@ -16,6 +16,7 @@ import { searchCards } from '@/data/cards';
 import { createDeck, deleteDeck, listDecks, updateDeck } from '@/data/decks';
 import type { ViewLayout } from '@/data/settings';
 import type { DeckWithCount, FavoriteCard } from '@/data/types';
+import { useRefocus } from '@/hooks/use-refocus';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { useGrid } from '@/hooks/use-grid';
 import { useSortOrder } from '@/hooks/use-sort-order';
@@ -347,7 +348,9 @@ function SearchResults({ query, decks }: { query: string; decks: DeckWithCount[]
     };
   }, [db, query]);
 
-  useReloadAfterSync(useCallback(() => searchCards(db, query).then(setCards), [db, query]));
+  const searchAgain = useCallback(() => searchCards(db, query).then(setCards), [db, query]);
+  useRefocus(searchAgain);
+  useReloadAfterSync(searchAgain);
 
   const q = query.trim().toLowerCase();
   const matchingDecks = decks.filter(

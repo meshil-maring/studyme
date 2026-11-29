@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { compress } from 'hono/compress';
 import { cors } from 'hono/cors';
 
 import type { Auth } from './auth/auth.ts';
@@ -64,6 +65,9 @@ export function createApp({
     credentials: true,
     allowHeaders: ['Content-Type', 'Authorization', 'Cookie', 'expo-origin'],
     allowMethods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    // The web app is on another subdomain: let the browser remember the answer to its
+    // preflight check, instead of asking again before every sync.
+    maxAge: 24 * 60 * 60,
   });
   // AI apps (MCP clients) call these from their own servers, or from a browser for tools like the
   // MCP Inspector, so they are open to any origin. They never use cookies.
@@ -76,6 +80,8 @@ export function createApp({
   app.use('/api/*', (c, next) => (isOAuthClientEndpoint(c.req.path) ? openCors(c, next) : appCors(c, next)));
   app.use('/mcp', openCors);
   app.use('/.well-known/*', openCors);
+  // Sync answers are repetitive JSON (notes, cards), so they shrink a lot.
+  app.use('/api/sync', compress());
 
   // Shows what is running, to check that a deploy went out: the commit Railway built
   // (it sets RAILWAY_GIT_COMMIT_SHA; the Dockerfile keeps it as GIT_COMMIT), when this

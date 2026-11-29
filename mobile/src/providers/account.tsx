@@ -1,6 +1,6 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { clearAccountData, countPendingChanges, getLastSyncedAt, runSync } from '@/data/sync';
@@ -12,7 +12,7 @@ import { filesApi } from '@/services/files-api';
 import { queryKeys } from '@/services/queries';
 import { postSync } from '@/services/sync-api';
 
-import { AccountContext, type AccountUser, type SyncStatus } from './account-context';
+import { AccountContext, SyncVersionContext, type AccountUser, type SyncStatus } from './account-context';
 
 /** How often to sync while the app is open: often, so what an AI app makes shows up soon. */
 const SYNC_EVERY_MS = 20 * 1000;
@@ -37,11 +37,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     staleTime: Infinity, // refreshed by the sync below
   });
 
+  // Tells open screens to reload (hooks/use-reload-after-sync.ts).
+  const [version, setVersion] = useState(0);
+
   // A sync sends local changes and pulls the account's. 'always' so that, offline, it fails
   // at once with an error to show instead of waiting (signing out waits for it).
   const sync = useMutation({
     mutationKey: queryKeys.sync.all,
-    mutationFn: (id: string) => runSync(db, id, postSync, filesApi),
+    mutationFn: (id: string) => runSync(db, id, postSync, filesApi, () => setVersion((v) => v + 1)),
     networkMode: 'always',
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sync.all }),
   });
@@ -117,7 +120,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     }),
     [user, isPending, syncStatus, syncError, lastSyncedAt, syncNow, signOut],
   );
-  return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
+  return (
+    <AccountContext.Provider value={value}>
+      <SyncVersionContext.Provider value={version}>{children}</SyncVersionContext.Provider>
+    </AccountContext.Provider>
+  );
 }
 
 export { useAccount, useOptionalAccount } from './account-context';

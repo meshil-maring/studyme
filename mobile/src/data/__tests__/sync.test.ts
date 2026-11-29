@@ -62,6 +62,19 @@ beforeEach(async () => {
 });
 
 describe('sync', () => {
+  it('reports a change only when it saved something new', async () => {
+    await createDeck(phone, { name: 'Physics' });
+    await runSync(phone, 'user-1', server.sync);
+
+    const idle = jest.fn();
+    await runSync(phone, 'user-1', server.sync, undefined, idle);
+    expect(idle).not.toHaveBeenCalled();
+
+    const arrived = jest.fn();
+    await runSync(tablet, 'user-1', server.sync, undefined, arrived);
+    expect(arrived).toHaveBeenCalled();
+  });
+
   it('notes local changes in the outbox', async () => {
     const deckId = await createDeck(phone, { name: 'Physics' });
     await createCard(phone, deckId, { front: 'F', back: 'B' });

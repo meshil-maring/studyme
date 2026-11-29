@@ -27,6 +27,27 @@ const deck = (id: string, name: string, modifiedAt: string): Change => ({
 });
 
 describe('sync', () => {
+  it('saves the newest copy when one request lists a row twice', async () => {
+    const { cookie } = await server.signUp('twice@example.com');
+    await sync(cookie, 0, [
+      deck('d1', 'Newest', '2026-11-25T12:00:00.000Z'),
+      deck('d2', 'Other', '2026-11-25T10:00:00.000Z'),
+      deck('d1', 'Older', '2026-11-25T11:00:00.000Z'),
+    ]);
+    expect((await sync(cookie, 0)).changes.map((c) => c.data.name).sort()).toEqual(['Newest', 'Other']);
+  });
+
+  it('compresses large answers', async () => {
+    const { cookie } = await server.signUp('gzip@example.com');
+    await sync(cookie, 0, Array.from({ length: 50 }, (_, i) => deck(`d${i}`, `Deck ${i}`, '2026-11-25T10:00:00.000Z')));
+    const res = await server.request('/api/sync', {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Accept-Encoding': 'gzip' },
+      body: JSON.stringify({ cursor: 0, changes: [] }),
+    });
+    expect(res.headers.get('content-encoding')).toBe('gzip');
+  });
+
   it('needs a signed-in user', async () => {
     const res = await server.request('/api/sync', { method: 'POST', body: JSON.stringify({ cursor: 0, changes: [] }) });
     expect(res.status).toBe(401);
