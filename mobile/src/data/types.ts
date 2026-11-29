@@ -10,9 +10,15 @@ export type Deck = {
   deletedAt: string | null; // soft delete: set instead of removing the row
   lastStudiedAt: string | null; // when a study session last opened this deck
   studySeconds: number; // total time spent studying this deck's cards
+  /** The AI app that made it, e.g. 'Claude'; empty when not recorded. */
+  createdBy?: string | null;
 };
 
-export type DeckWithCount = Deck & { cardCount: number };
+export type DeckWithCount = Deck & {
+  cardCount: number;
+  /** When one of its cards was last added or changed; null without cards. */
+  cardsEditedAt?: string | null;
+};
 
 /** How a card felt the last time it was revised. */
 export type Rating = 'hard' | 'ok' | 'easy';
@@ -40,6 +46,8 @@ export type Card = {
   favoritedAt: string | null; // null = not a favourite
   rating: Rating | null; // null = not rated yet ("new")
   ratedAt: string | null;
+  /** The AI app that made it, e.g. 'Claude'; empty when not recorded. */
+  createdBy?: string | null;
 };
 
 /** A favourite card, with the deck it belongs to. */
@@ -56,6 +64,8 @@ export type Folder = {
   parentId: string | null; // null = top level
   name: string;
   favoritedAt: string | null; // null = not a favourite
+  /** The AI app that made it, e.g. 'Claude'; empty when not recorded. */
+  createdBy?: string | null;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

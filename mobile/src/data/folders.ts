@@ -11,6 +11,7 @@ type FolderRow = {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  created_by?: string | null;
 };
 
 export function toFolder(row: FolderRow): Folder {
@@ -22,6 +23,7 @@ export function toFolder(row: FolderRow): Folder {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
+    createdBy: row.created_by ?? null,
   };
 }
 

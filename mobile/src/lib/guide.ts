@@ -56,6 +56,8 @@ StudyMe picks an icon from the name, so a deck called "Chemistry" gets a flask a
 ## Change or delete a deck
 - Tap the **pencil** on a deck to rename it or change its description.
 - Tap the **bin** to delete it. You will be asked first, because ==deleting a deck also deletes all its cards==.
+- **Press and hold** a deck for **Details** (when it was made and changed) or **Make a copy**.
+- In Notes, or inside a deck, press and hold to select, then **Copy**, or **More** then **Cut**. Open another folder or deck and tap **Paste here**.
 
 ## Inside a deck
 The blue panel at the top is the deck itself. Your cards are listed under **Cards**.
@@ -78,7 +80,7 @@ Sort a deck's cards into **groups**, like chapters or topics ("Chapter 1", "Form
 Deleting a group keeps its cards. They move to **Other cards**, where cards that are not in a group are listed.
 
 ## Study a deck
-Tap the orange **▶** next to a deck, or open the deck and tap **Study**. A clock at the top of the study screen shows how long you have been studying. The time is added to the deck's total when you finish or leave.
+Tap the orange **▶** next to a deck (in grid view, **⋮** then **Study**), or open the deck and tap **Study**. A clock at the top of the study screen shows how long you have been studying. The time is added to the deck's total when you finish or leave.
 
 ## Time per card
 Give each card a time limit, so you practise answering quickly, like in an exam.
@@ -134,11 +136,10 @@ Tap the **sort** button (it shows the current order) to change the order. Decks 
 - Tap the **filter** button next to it to show only **Favourites**, or only **Hard**, **OK**, **Easy** or **New** cards. You can pick more than one rating; the button shows how many filters are on. Tap **Clear filters** to see every card again.
 ## Select several cards
 Press and hold a card to start selecting. Tap more cards to tick them, or tap **Select all**. Then use the bar at the bottom:
-- **Study**: study just the selected cards
 - **Group**: put them in a group, or tap **New group…** to make one for them
-- **Move**: move them to another deck (they leave their group)
-- **Star**: add them to your favourites
+- **Copy**: keep a copy to paste into this or another deck
 - **Delete**: delete them (you will be asked first)
+- **More**: **Study** just these cards, **Cut** or **Move** them to another deck, **Star** them, or **Edit** one card and see its **Details**
 
 Tap **✕** at the top (or the back button) to stop selecting.
 
@@ -189,7 +190,7 @@ For school, one way that works well:
 You can use any names and any number of levels, like Semester › Course › Unit.
 
 ## Write a note
-1. Open a folder and tap **New note**.
+1. Open a folder, tap **Create** at the top and choose **New note**.
 2. Give it a title and write. Use the toolbar for headings, **bold**, highlights and lists.
 3. Add pictures, PDFs or a voice note under **Attachments**, then tap **Save**.
 
@@ -216,8 +217,9 @@ In the Notes tab or a folder, use the three small buttons to see folders and not
 Tap the **sort** button beside them to order folders and notes by name, **Newest**, **Oldest** or **Last edited**. **Default** lists folders A to Z and notes oldest first. **Previous** and **Next** in a note follow the same order.
 
 ## Rename, delete and search
-- Tap **⋮** on a folder to rename or delete it. ==Deleting a folder also deletes everything in it.==
-- To work on many at once, tap **Select** (or press and hold a note or folder). Tick the ones you want, then **Group** them together in a new folder, **Move** them to another folder, **Favourite** them or **Delete** them.
+- Press and hold a folder to **Delete** it, or tap **More** to **Rename** it. ==Deleting a folder also deletes everything in it.==
+- In **Sort by**, turn off **Separate folders and notes** (below the line) to show them in one list without headings.
+- To work on many at once, tap **Select** (or press and hold a note or folder). Tick the ones you want, then **Group** them together in a new folder, **Copy** or **Delete** them, or tap **More** to **Cut**, **Move** or **Favourite** them (with one ticked, also **Rename** it or see its **Details**: dates, tags and size). After Copy or Cut, open a folder and tap **Paste here**.
 - Tap the **search** button at the top of the Notes tab to find any note, folder or tag. Tap **Cancel** to close the search.
 - Tap the **filter** button next to it to see notes from every folder that are **Favourites**, **Written by AI**, a certain type (**Plain**, **Cornell** or **Handwritten**) or have certain **tags**. In the filter you can also pick **Folders only** or **Notes only** to list every folder or every note. Tap **Clear filters** to see your folders again.`,
   },
@@ -228,9 +230,9 @@ Tap the **sort** button beside them to order folders and notes by name, **Newest
     title: 'Favourites and tags',
     summary: 'Keep important notes close, and group notes from different folders.',
     body: `## Favourites
-Star the notes and folders you use most, like the chapter you are studying this week. They show under **Favourites** at the top of the Notes tab.
+Star the notes and folders you use most, like the chapter you are studying this week. Tap **Favourite** in the bar at the bottom of the Notes tab to see them all; tap **All** to go back. **Folder** and **Files** show only folders or only notes the same way.
 - **Note**: open it, tap **⋮** at the top and choose **Add to favourites**.
-- **Folder**: tap **⋮** on the folder and choose **Add to favourites**.
+- **Folder or note in a list**: tap its **star**.
 
 ## Tags
 A **tag** is a coloured label, like "Exam 1", "Important" or "Revise again". A note can have several tags, and notes from any folder can share a tag.
@@ -467,7 +469,7 @@ Open **More → Account** and sign in. Everything you made as a guest moves into
 Notes an AI writes show its name, like **ChatGPT**, so you can tell them apart.
 
 ## Good to know
-Each time an AI writes a note in a folder, it also adds that note's key points to the folder's **Good to know** note, under the note's title. It is made with the first note and always sits last in the folder, as a yellow card with a bulb. Read it before a test to revise the whole folder from one page.
+Each time an AI writes a note in a folder, it also adds that note's key points to the folder's **Good to know** note, under the note's title. It is made with the first note and always sits last among the notes, as a page with a bulb on it. Read it before a test to revise the whole folder from one page.
 
 When you delete a note, its section leaves **Good to know** too. If no points are left, the page is removed.
 

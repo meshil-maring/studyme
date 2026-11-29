@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Platform, Pressable } from 'react-native';
 
 import { Icon, useColors } from '@/components/ui';
+import { NAV_ICON } from '@/components/ui/nav';
 
 /**
  * The header's back button for a screen with nothing behind it: on the web, one opened from a
@@ -22,10 +23,10 @@ export function HeaderHomeButton({
       hitSlop={10}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className="h-11 w-11 items-center justify-center rounded-full active:bg-surface"
+      className="h-[38px] w-[38px] items-center justify-center rounded-full active:bg-surface"
       style={Platform.OS === 'web' ? { marginLeft: 4 } : undefined}
     >
-      <Icon name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'} size={24} color={colors.ink} />
+      <Icon name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'} size={NAV_ICON} color={colors.ink} />
     </Pressable>
   );
 }

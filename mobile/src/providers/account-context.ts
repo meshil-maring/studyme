@@ -29,6 +29,16 @@ export type AccountContextValue = {
 
 export const AccountContext = createContext<AccountContextValue | null>(null);
 
+/**
+ * Goes up each time a sync saves something new on this device. Kept apart from the account,
+ * so screens showing local data don't redraw every time a sync starts and finds nothing.
+ */
+export const SyncVersionContext = createContext(0);
+
+export function useSyncVersion(): number {
+  return useContext(SyncVersionContext);
+}
+
 /** The account, or null outside <AccountProvider> (for parts that only add to the screen when it is there). */
 export function useOptionalAccount(): AccountContextValue | null {
   return useContext(AccountContext);

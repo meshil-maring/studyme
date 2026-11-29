@@ -47,22 +47,47 @@ function toChange(row: Row): Change {
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
+const ROWS_PER_WRITE = 500;
+
 /**
  * Saves changes to a user's rows, each only if it is at least as new as the stored copy.
  * Call inside a transaction that holds the user's lock (see `lockUser`).
  * Returns the changes that lost to a newer stored copy.
  */
 export async function writeChanges(tx: Tx, userId: string, changes: Change[]): Promise<{ table: string; id: string }[]> {
-  const rejected: { table: string; id: string }[] = [];
+  // One statement can't write a row twice, so when a row is listed twice keep the change
+  // that would have won: the newest, or the later one of two equally new.
+  const latest = new Map<string, Change>();
   for (const c of changes) {
+    const key = JSON.stringify([c.table, c.id]);
+    const earlier = latest.get(key);
+    if (earlier && Date.parse(earlier.modifiedAt) > Date.parse(c.modifiedAt)) continue;
+    latest.delete(key); // so it takes its place in the order again
+    latest.set(key, c);
+  }
+
+  // Many rows per statement: a trip to the database for each one makes big syncs slow.
+  // Revisions are handed out in the order listed.
+  const rows = [...latest.values()];
+  const rejected: { table: string; id: string }[] = [];
+  for (let i = 0; i < rows.length; i += ROWS_PER_WRITE) {
+    const batch = rows.slice(i, i + ROWS_PER_WRITE);
+    const values = batch.map(
+      (c) => sql`(${userId}, ${c.table}, ${c.id}, ${JSON.stringify(c.data)}::jsonb, ${c.modifiedAt}, nextval('sync_rev'))`,
+    );
     const result = await tx.execute(sql`
       INSERT INTO synced_rows (user_id, table_name, row_id, data, modified_at, rev)
-      VALUES (${userId}, ${c.table}, ${c.id}, ${JSON.stringify(c.data)}::jsonb, ${c.modifiedAt}, nextval('sync_rev'))
+      VALUES ${sql.join(values, sql`, `)}
       ON CONFLICT (user_id, table_name, row_id) DO UPDATE
         SET data = excluded.data, modified_at = excluded.modified_at, rev = excluded.rev
         WHERE synced_rows.modified_at <= excluded.modified_at
-      RETURNING row_id`);
-    if (result.rows.length === 0) rejected.push({ table: c.table, id: c.id });
+      RETURNING table_name, row_id`);
+    const saved = new Set(
+      (result.rows as { table_name: string; row_id: string }[]).map((r) => JSON.stringify([r.table_name, r.row_id])),
+    );
+    for (const c of batch) {
+      if (!saved.has(JSON.stringify([c.table, c.id]))) rejected.push({ table: c.table, id: c.id });
+    }
   }
   return rejected;
 }

@@ -277,7 +277,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     },
     ({ name, description, cards }) =>
       run(async () => {
-        const deck = await store.createDeck(db, userId, { name, description, cards });
+        const deck = await store.createDeck(db, userId, { name, description, cards }, caller.appName);
         return { deckId: deck.id, name, cardsAdded: deck.cardIds.length, groupsMade: deck.groupsMade };
       }),
   );
@@ -294,7 +294,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     },
     ({ deck_id, cards }) =>
       run(async () => {
-        const added = await store.addCards(db, userId, deck_id, cards);
+        const added = await store.addCards(db, userId, deck_id, cards, caller.appName);
         return { deckId: deck_id, cardsAdded: added.cardIds.length, groupsMade: added.groupsMade };
       }),
   );
@@ -732,7 +732,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
       inputSchema: { note_ids: ids('notes, from list_notes', 100), folder_path: folderPath },
       annotations: CHANGES,
     },
-    ({ note_ids, folder_path }) => run(() => edits.moveNotes(db, userId, note_ids, folder_path)),
+    ({ note_ids, folder_path }) => run(() => edits.moveNotes(db, userId, note_ids, folder_path, caller.appName)),
   );
 
   server.registerTool(

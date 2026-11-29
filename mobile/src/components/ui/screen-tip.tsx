@@ -18,7 +18,7 @@ export const TIPS = {
   },
   flashcards: {
     title: 'Your decks',
-    text: 'Tap a deck to add cards, ▶ to study it, or Create revision to mix several decks together.',
+    text: 'Tap a deck to add cards and study it, press and hold it for more, or use Create revision to mix several decks.',
     topic: 'decks',
   },
   notes: {

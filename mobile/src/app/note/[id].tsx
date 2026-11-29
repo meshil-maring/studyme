@@ -18,6 +18,7 @@ import { FocusSoundButton } from '@/components/study/focus-sound';
 import { PatrickHand_400Regular, useFonts } from '@expo-google-fonts/patrick-hand';
 
 import { ActionSheet } from '@/components/ui/action-sheet';
+import { DetailsSheet, historyDetails } from '@/components/ui/details-sheet';
 import {
   NoteLookProvider,
   useNoteFont,
@@ -70,6 +71,7 @@ export default function NoteScreen() {
   const [showPages, setShowPages] = useState(true);
   const writtenPages = useMemo(() => new Set(pageWriting.map((w) => w.page)), [pageWriting]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // The page scrolls to a section when one is picked from a plain note's contents.
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   // The other notes in the same folder (or at the top level), in the order they're listed, for Previous / Next.
@@ -223,6 +225,7 @@ export default function NoteScreen() {
     ) : null;
 
   const menu = (
+    <>
     <ActionSheet
       visible={menuOpen}
       title={current.title}
@@ -258,10 +261,25 @@ export default function NoteScreen() {
               },
             ]
           : []),
+        { icon: 'information-circle-outline', label: 'Details', onPress: () => setDetailsOpen(true) },
         { icon: 'create-outline', label: 'Edit note', onPress: edit },
         { icon: 'trash-outline', label: 'Delete note', tone: 'danger', onPress: handleDelete },
       ]}
     />
+    <DetailsSheet
+      visible={detailsOpen}
+      title={current.title}
+      details={[
+        { label: 'Folder', value: path.map((folder) => folder.name).join(' › ') || 'Notes' },
+        { label: 'Type', value: handwritten ? 'Handwritten' : cornell ? 'Cornell' : 'Plain' },
+        // Notes have always recorded the AI app, so without one the student wrote it.
+        ...historyDetails({ ...current, createdBy: current.createdBy ?? 'You' }),
+        { label: 'Files', value: images.length + files.length > 0 ? String(images.length + files.length) : null },
+      ]}
+      item={{ kind: 'note', id: current.id }}
+      onClose={() => setDetailsOpen(false)}
+    />
+    </>
   );
 
   const header = (

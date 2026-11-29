@@ -233,6 +233,13 @@ const MIGRATIONS: string[] = [
     UPDATE note_pages SET deleted_at = NEW.deleted_at WHERE note_id = NEW.id AND deleted_at IS NULL;
   END;
   `,
+  // v16: who made a deck, card or folder, like notes.created_by: null = not recorded (made in
+  // the app, or before this was kept), else the AI app's name.
+  `
+  ALTER TABLE decks ADD COLUMN created_by TEXT;
+  ALTER TABLE cards ADD COLUMN created_by TEXT;
+  ALTER TABLE folders ADD COLUMN created_by TEXT;
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the
@@ -257,7 +264,9 @@ function syncTriggers(table: string, rowId: string, updateColumns?: string[]): s
 
 /** Runs once when the app opens the database (SQLiteProvider onInit). */
 export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
-  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  // With WAL, synchronous = NORMAL saves without waiting for the disk on every write; the
+  // database can't be corrupted by it, though a power cut may lose the last moment's changes.
+  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
 
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   let version = row?.user_version ?? 0;

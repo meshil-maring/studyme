@@ -271,10 +271,10 @@ export async function updateNote(db: Db, userId: string, noteId: string, edit: N
 }
 
 /** Moves notes into a folder (folders on the path that don't exist yet are made). */
-export async function moveNotes(db: Db, userId: string, noteIds: string[], folderPath: string[]) {
+export async function moveNotes(db: Db, userId: string, noteIds: string[], folderPath: string[], appName: string) {
   const notes = pick(await liveRows<NoteRow>(db, userId, 'notes'), noteIds, 'note', 'Use list_notes to find notes.');
   const now = new Date().toISOString();
-  const target = ensureFolderPath(await liveRows<FolderRow>(db, userId, 'folders'), folderPath, now);
+  const target = ensureFolderPath(await liveRows<FolderRow>(db, userId, 'folders'), folderPath, now, appName);
   await save(db, userId, [
     ...target.rows,
     ...notes.map((n) => ({ table: 'notes' as const, id: n.id, data: { ...n, folder_id: target.id, updated_at: now } })),

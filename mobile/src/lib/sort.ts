@@ -1,5 +1,6 @@
 // "Sort by" for the lists of notes, decks and cards. The choices are saved per list (data/settings.ts).
 import type { Card, DeckWithCount, FolderWithCounts, Note } from '@/data/types';
+import { deckEditedAt } from '@/lib/details';
 import { ratingOf, type RatingFilter } from '@/lib/revision';
 
 /** The lists that can be sorted: notes and folders, decks, and the cards in a deck. */
@@ -67,6 +68,8 @@ export function sortFolders<T extends FolderWithCounts>(folders: T[], order: Sor
 export function sortDecks(decks: DeckWithCount[], order: SortOrder<'decks'>): DeckWithCount[] {
   if (order === 'studied') return sorted(decks, (a, b) => later(a.lastStudiedAt, b.lastStudiedAt));
   if (order === 'cards') return sorted(decks, (a, b) => b.cardCount - a.cardCount);
+  // A deck counts as edited when its cards are, not only its name.
+  if (order === 'edited') return sorted(decks, (a, b) => later(deckEditedAt(a), deckEditedAt(b)));
   return sorted(decks, common<DeckWithCount>(order, (deck) => deck.name));
 }
 

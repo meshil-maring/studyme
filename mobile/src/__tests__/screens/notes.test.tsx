@@ -12,6 +12,7 @@ import NotePageScreen from '@/app/note-page';
 import * as notePages from '@/data/note-pages';
 import * as cards from '@/data/cards';
 import * as decks from '@/data/decks';
+import * as copies from '@/data/copy';
 import * as folders from '@/data/folders';
 import * as notes from '@/data/notes';
 import * as settings from '@/data/settings';
@@ -34,6 +35,7 @@ jest.mock('expo-sqlite', () => {
   const db = {};
   return { useSQLiteContext: () => db };
 });
+jest.mock('@/data/copy');
 jest.mock('@/data/folders', () => ({
   ...jest.requireActual('@/data/folders'),
   listFolders: jest.fn(),
@@ -46,6 +48,10 @@ jest.mock('@/data/folders', () => ({
   moveFolders: jest.fn(),
   listAllFolders: jest.fn(),
   filterFolders: jest.fn(),
+}));
+jest.mock('@/data/about', () => ({
+  ...jest.requireActual('@/data/about'),
+  getAbout: jest.fn(async () => ({ bytes: 2048, tags: ['Exam'] })),
 }));
 jest.mock('@/data/notes', () => ({
   ...jest.requireActual('@/data/notes'),
@@ -60,6 +66,7 @@ jest.mock('@/data/notes', () => ({
   setNoteFavorite: jest.fn(),
   moveNotes: jest.fn(),
   deleteNote: jest.fn(),
+  renameNote: jest.fn(),
 }));
 jest.mock('@/data/tags', () => ({
   ...jest.requireActual('@/data/tags'),
@@ -82,6 +89,8 @@ jest.mock('@/data/settings', () => ({
   getShowNotePages: jest.fn(() => Promise.resolve(true)),
   setShowNotePages: jest.fn(() => Promise.resolve()),
   getViewLayout: jest.fn(() => Promise.resolve('list')),
+  getNoteSections: jest.fn(() => Promise.resolve(true)),
+  setNoteSections: jest.fn(() => Promise.resolve()),
   setViewLayout: jest.fn(() => Promise.resolve()),
   getNoteView: jest.fn(() => Promise.resolve(null)),
   getNoteViewDefault: jest.fn(() => Promise.resolve('auto')),
@@ -235,7 +244,6 @@ describe('Notes tab', () => {
     expect(await screen.findByText('Class 10')).toBeOnTheScreen();
     expect(screen.getByText('3 folders · 1 note')).toBeOnTheScreen();
     expect(screen.getByText('Speed')).toBeOnTheScreen();
-    expect(screen.getByText('Cornell')).toBeOnTheScreen();
     expect(screen.getByText('Inertia: Keeps moving')).toBeOnTheScreen();
     expect(screen.queryByText(/^AI ·/)).toBeNull();
 
@@ -263,51 +271,122 @@ describe('Notes tab', () => {
     expect(settings.setViewLayout).toHaveBeenLastCalledWith(expect.anything(), 'notes', 'compact');
 
     await fireEvent.press(screen.getByLabelText('Grid view'));
-    // A grid tile has the title, who wrote it and its tags, but none of the note's text.
+    // A grid tile has only the picture and the title.
     expect(screen.getByText('Speed')).toBeOnTheScreen();
-    expect(screen.getByText('AI · Claude')).toBeOnTheScreen();
+    expect(screen.queryByText(/^AI ·/)).toBeNull();
     expect(screen.queryByText('Distance over time')).toBeNull();
     expect(screen.getByLabelText('Grid view')).toBeSelected();
   });
 
   it('creates a folder at the top level', async () => {
     await render(<NotesScreen />);
-    await fireEvent.press(await screen.findByText('New folder'));
+    await fireEvent.press(await screen.findByText('Create'));
+    await fireEvent.press(screen.getByText('New folder'));
     await fireEvent.changeText(screen.getByPlaceholderText(/e\.g\. Class 10/), 'Class 10');
     await fireEvent.press(screen.getByText('Save'));
 
     expect(folders.createFolder).toHaveBeenCalledWith(expect.anything(), { parentId: null, name: 'Class 10' });
   });
 
-  it('shows favourites at the top, without a row of tags', async () => {
-    jest.mocked(tags.listTags).mockResolvedValue([{ ...tag({}), noteCount: 3 }]);
+  it('shows favourites from every folder from the bottom bar, until All', async () => {
+    jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
     jest.mocked(notes.listFavorites).mockResolvedValue({
-      folders: [{ ...folder({ id: 'f-9', name: 'Physics', favoritedAt: NOW, noteCount: 2 }), path: [{ id: 'f-1', name: 'Class 10' }] }],
+      folders: [],
       notes: [{ ...note({ id: 'n-9', title: 'Inertia', favoritedAt: NOW }), path: [] }],
     });
-    jest.mocked(tags.listTagsForNotes).mockResolvedValue(new Map([['n-9', [tag({ name: 'Hard', id: 't-2' })]]]));
-
     await render(<NotesScreen />);
+    expect(await screen.findByText('Speed')).toBeOnTheScreen();
+    expect(screen.queryByText('Inertia')).toBeNull();
 
-    expect(await screen.findByText('Favourites')).toBeOnTheScreen();
-    expect(screen.getByText('Notes › Class 10 · 2 notes')).toBeOnTheScreen();
-    expect(screen.getByText('Inertia')).toBeOnTheScreen();
-    expect(screen.getByText('Hard')).toBeOnTheScreen(); // the favourite note's tag
-    expect(screen.queryByLabelText('Open tag Exam 1')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Show favourite'));
+    expect(await screen.findByText('Inertia')).toBeOnTheScreen();
+    expect(screen.queryByText('Speed')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Show all'));
+    expect(await screen.findByText('Speed')).toBeOnTheScreen();
   });
 
-  it('stars a folder from its menu', async () => {
+  it('shows only folders or only files from the bottom bar', async () => {
+    jest.mocked(folders.listFolders).mockResolvedValue([folder({})]);
+    jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
+    await render(<NotesScreen />);
+    await screen.findByText('Speed');
+
+    await fireEvent.press(screen.getByLabelText('Show folder'));
+    expect(screen.getByText('Class 10')).toBeOnTheScreen();
+    expect(screen.queryByText('Speed')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Show files'));
+    expect(screen.getByText('Speed')).toBeOnTheScreen();
+    expect(screen.queryByText('Class 10')).toBeNull();
+  });
+
+  it('stars a folder with its star button', async () => {
     jest.mocked(folders.listFolders).mockResolvedValue([folder({})]);
     await render(<NotesScreen />);
-    await fireEvent.press(await screen.findByLabelText('More options for Class 10'));
-    await fireEvent.press(screen.getByText('Add to favourites'));
+    await fireEvent.press(await screen.findByLabelText('Add Class 10 to favourites'));
     await waitFor(() => expect(folders.setFolderFavorite).toHaveBeenCalledWith(expect.anything(), 'f-1', true));
   });
 
-  it('marks notes an AI app wrote', async () => {
-    jest.mocked(notes.listNotes).mockResolvedValue([note({ createdBy: 'Claude' })]);
+  it('stars a note with its star button, without opening it', async () => {
+    jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
     await render(<NotesScreen />);
-    expect(await screen.findByText('AI · Claude')).toBeOnTheScreen();
+
+    await fireEvent.press(await screen.findByLabelText('Add Speed to favourites'));
+
+    await waitFor(() => expect(notes.setNoteFavorite).toHaveBeenCalledWith(expect.anything(), 'n-1', true));
+    expect(mockRouter.router.push).not.toHaveBeenCalled();
+  });
+
+  it('drops the Folders and Notes headings when their switch is turned off', async () => {
+    jest.mocked(folders.listFolders).mockResolvedValue([folder({})]);
+    jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
+    await render(<NotesScreen />);
+    expect(await screen.findByLabelText('Folders section, 1')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByLabelText(/^Sort by:/));
+    await fireEvent.press(screen.getByRole('switch', { name: /Separate folders and notes/ }));
+
+    expect(screen.queryByLabelText('Folders section, 1')).toBeNull();
+    expect(screen.queryByLabelText('Notes section, 1')).toBeNull();
+    expect(screen.getByText('Class 10')).toBeOnTheScreen();
+    expect(screen.getByText('Speed')).toBeOnTheScreen();
+    expect(settings.setNoteSections).toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it('renames a selected note from More', async () => {
+    jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
+    await render(<NotesScreen />);
+    await fireEvent(await screen.findByText('Speed'), 'longPress');
+
+    await fireEvent.press(screen.getByText('More'));
+    await fireEvent.press(screen.getByText('Rename'));
+    await fireEvent.changeText(screen.getByDisplayValue('Speed'), 'Velocity');
+    await fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() => expect(notes.renameNote).toHaveBeenCalledWith(expect.anything(), 'n-1', 'Velocity'));
+  });
+
+  it('copies a selected note, and pastes it into the folder being shown', async () => {
+    jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
+    await render(<NotesScreen />);
+    await fireEvent(await screen.findByText('Speed'), 'longPress');
+
+    await fireEvent.press(screen.getByText('More'));
+    await fireEvent.press(screen.getByText('Details'));
+    expect(screen.getByText('Created by')).toBeOnTheScreen();
+    expect(await screen.findByText('2 KB')).toBeOnTheScreen();
+    expect(screen.getByText('Exam')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Close details'));
+
+    await fireEvent.press(screen.getByText('Copy'));
+    expect(screen.getByText('1 item copied')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Paste here'));
+
+    await waitFor(() =>
+      expect(copies.copyItems).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ noteIds: ['n-1'] }), null),
+    );
+    await waitFor(() => expect(screen.queryByText('Paste here')).toBeNull());
   });
 
   it('keeps the form open when the folder name is already used', async () => {
@@ -316,7 +395,8 @@ describe('Notes tab', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
     await render(<NotesScreen />);
-    await fireEvent.press(await screen.findByText('New folder'));
+    await fireEvent.press(await screen.findByText('Create'));
+    await fireEvent.press(screen.getByText('New folder'));
     await fireEvent.changeText(screen.getByPlaceholderText(/e\.g\. Class 10/), 'class 10');
     await fireEvent.press(screen.getByText('Save'));
 
@@ -332,13 +412,13 @@ describe('Notes tab', () => {
     const { confirm } = jest.requireMock('@/lib/confirm');
 
     await render(<NotesScreen />);
-    await fireEvent.press(await screen.findByLabelText('More options for Class 10'));
+    await fireEvent(await screen.findByText('Class 10'), 'longPress');
     await fireEvent.press(screen.getByText('Delete'));
 
     await waitFor(() => expect(folders.deleteFolder).toHaveBeenCalledWith(expect.anything(), 'f-1'));
     expect(confirm).toHaveBeenCalledWith(
-      'Delete folder?',
-      '"Class 10" and everything in it (4 folders and 9 notes) will be deleted.',
+      'Delete selected?',
+      '1 folder will be deleted, with everything inside (4 folders and 9 notes).',
     );
   });
 
@@ -355,7 +435,6 @@ describe('Notes tab', () => {
       await render(<NotesScreen />);
       await fireEvent.press(await screen.findByLabelText('Select'));
       expect(screen.getByText('Tap to select')).toBeOnTheScreen();
-      expect(screen.queryByText('New note')).toBeNull();
 
       await fireEvent.press(screen.getByLabelText('Class 10, Empty'));
       await fireEvent.press(screen.getByText('Velocity'));
@@ -370,7 +449,7 @@ describe('Notes tab', () => {
       );
       expect(folders.deleteFolder).toHaveBeenCalledWith(expect.anything(), 'f-1');
       expect(folders.deleteFolder).toHaveBeenCalledTimes(1);
-      expect(await screen.findByText('New note')).toBeOnTheScreen(); // back out of select mode
+      expect(await screen.findByText('Create')).toBeOnTheScreen(); // back out of select mode
     });
 
     it('starts with a long press, selects all, and stars everything', async () => {
@@ -381,6 +460,7 @@ describe('Notes tab', () => {
       await fireEvent.press(screen.getByText('Select all'));
       expect(screen.getByText('4 selected')).toBeOnTheScreen();
 
+      await fireEvent.press(screen.getByText('More'));
       await fireEvent.press(screen.getByText('Favourite'));
       await waitFor(() => expect(notes.setNoteFavorite).toHaveBeenCalledTimes(2));
       expect(folders.setFolderFavorite).toHaveBeenCalledWith(expect.anything(), 'f-2', true);
@@ -398,6 +478,7 @@ describe('Notes tab', () => {
       await fireEvent.press(await screen.findByLabelText('Select'));
       await fireEvent.press(screen.getByLabelText('Class 9, Empty'));
       await fireEvent.press(screen.getByText('Speed'));
+      await fireEvent.press(screen.getByText('More'));
       await fireEvent.press(screen.getByText('Move'));
 
       expect(await screen.findByText('Move 1 folder and 1 note to')).toBeOnTheScreen();
@@ -437,6 +518,7 @@ describe('Notes tab', () => {
       await render(<NotesScreen />);
       await fireEvent.press(await screen.findByLabelText('Select'));
       await fireEvent.press(screen.getByLabelText('Class 9, Empty'));
+      await fireEvent.press(screen.getByText('More'));
       await fireEvent.press(screen.getByText('Move'));
       await fireEvent.press(await screen.findByLabelText('Move to Class 10'));
 
@@ -497,7 +579,7 @@ describe('Notes tab', () => {
     );
 
     await fireEvent.press(screen.getByText('Clear filters'));
-    expect(await screen.findByText('New folder')).toBeOnTheScreen();
+    expect(await screen.findByText('Create')).toBeOnTheScreen();
     expect(screen.queryByText('Showing 1 of 5 notes')).toBeNull();
   });
 
@@ -571,10 +653,10 @@ describe('Notes tab', () => {
 
     expect(await screen.findByText('Independence')).toBeOnTheScreen();
     expect(notes.searchNotes).toHaveBeenLastCalledWith(expect.anything(), 'indep', 'f-1');
-    expect(screen.queryByText('New note')).toBeNull();
+    expect(screen.queryByText('Create')).toBeNull();
 
     await fireEvent.press(screen.getByLabelText('Close search'));
-    expect(screen.getByText('New note')).toBeOnTheScreen();
+    expect(screen.getByText('Create')).toBeOnTheScreen();
   });
 
   it('filters only inside the folder, and its back button goes back', async () => {

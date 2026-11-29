@@ -261,6 +261,9 @@ export async function uploadPendingFiles(
   return { uploaded, failed, error };
 }
 
+/** How many files are downloaded at the same time. */
+const PARALLEL_DOWNLOADS = 4;
+
 /** Downloads files that are in the account but not on this device yet. Failures wait for the next sync. */
 export async function downloadMissingFiles(db: SQLiteDatabase, files: FileTransport): Promise<number> {
   let downloaded = 0;
@@ -276,17 +279,23 @@ export async function downloadMissingFiles(db: SQLiteDatabase, files: FileTransp
       } catch {
         continue; // try again next sync
       }
-      for (const row of batch) {
-        const url = urls[row.remote_key!];
-        if (!url) continue;
-        try {
-          const uri = await files.download(url, { id: row.id, name: row.name, mimeType: row.mime_type });
-          await db.runAsync(`UPDATE ${table} SET uri = ? WHERE id = ? AND uri = ''`, uri, row.id);
-          downloaded += 1;
-        } catch {
-          // Try again next sync.
+      // A few workers share the batch, so one slow file doesn't hold up the rest.
+      let next = 0;
+      const worker = async () => {
+        while (next < batch.length) {
+          const row = batch[next++];
+          const url = urls[row.remote_key!];
+          if (!url) continue;
+          try {
+            const uri = await files.download(url, { id: row.id, name: row.name, mimeType: row.mime_type });
+            await db.runAsync(`UPDATE ${table} SET uri = ? WHERE id = ? AND uri = ''`, uri, row.id);
+            downloaded += 1;
+          } catch {
+            // Try again next sync.
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: PARALLEL_DOWNLOADS }, worker));
     }
   }
   return downloaded;
@@ -302,12 +311,15 @@ export type SyncResult = { sent: number; received: number };
  * everything already on the device (guest data moves into the account).
  * With `files`, attachment files are uploaded first and downloaded after. If some could
  * not be uploaded, everything else is still saved and then a FileUploadError is thrown.
+ * `onChange` is called whenever something new was saved on this device, so screens know
+ * to reload (it isn't called by a sync that found nothing).
  */
 export async function runSync(
   db: SQLiteDatabase,
   userId: string,
   transport: SyncTransport,
   files?: FileTransport,
+  onChange?: () => void,
 ): Promise<SyncResult> {
   if ((await getState(db, 'user_id')) !== userId) {
     await db.withTransactionAsync(async () => {
@@ -347,10 +359,11 @@ export async function runSync(
 
     sent += outgoing.changes.length;
     received += response.changes.length;
+    if (response.changes.length > 0) onChange?.();
     if (!response.more && outgoing.sent.length < BATCH_SIZE) break;
   }
 
-  if (files) await downloadMissingFiles(db, files);
+  if (files && (await downloadMissingFiles(db, files)) > 0) onChange?.();
 
   await setState(db, 'last_synced_at', new Date().toISOString());
   if (uploads && uploads.failed > 0) throw new FileUploadError(uploads.failed, uploads.error);
