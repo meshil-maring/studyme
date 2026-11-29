@@ -52,6 +52,7 @@ jest.mock('@/data/notes', () => ({
   createNote: jest.fn(),
   listNoteAttachments: jest.fn(),
   searchNotes: jest.fn(),
+  filterNotes: jest.fn(),
   listFavorites: jest.fn(),
   setNoteFavorite: jest.fn(),
   moveNotes: jest.fn(),
@@ -75,6 +76,8 @@ jest.mock('@/data/settings', () => ({
   setNoteFocusSize: jest.fn(),
   getNoteHandwriting: jest.fn(() => Promise.resolve(true)),
   setNoteHandwriting: jest.fn(() => Promise.resolve()),
+  getViewLayout: jest.fn(() => Promise.resolve('list')),
+  setViewLayout: jest.fn(() => Promise.resolve()),
   getNoteView: jest.fn(() => Promise.resolve(null)),
   getNoteViewDefault: jest.fn(() => Promise.resolve('auto')),
   setNoteView: jest.fn(() => Promise.resolve()),
@@ -235,6 +238,22 @@ describe('Notes tab', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/folder/[id]', params: { id: 'f-1' } });
   });
 
+  it('switches between list, grid and compact views, and remembers it', async () => {
+    jest.mocked(notes.listNotes).mockResolvedValue([note({ body: 'Distance over time' })]);
+
+    await render(<NotesScreen />);
+    expect(await screen.findByText('Distance over time')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByLabelText('Compact view'));
+    expect(screen.queryByText('Distance over time')).toBeNull(); // just the title
+    expect(screen.getByText('Speed')).toBeOnTheScreen();
+    expect(settings.setViewLayout).toHaveBeenLastCalledWith(expect.anything(), 'notes', 'compact');
+
+    await fireEvent.press(screen.getByLabelText('Grid view'));
+    expect(screen.getByText('Distance over time')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Grid view')).toBeSelected();
+  });
+
   it('creates a folder at the top level', async () => {
     await render(<NotesScreen />);
     await fireEvent.press(await screen.findByText('New folder'));
@@ -244,7 +263,7 @@ describe('Notes tab', () => {
     expect(folders.createFolder).toHaveBeenCalledWith(expect.anything(), { parentId: null, name: 'Class 10' });
   });
 
-  it('shows tags and favourites at the top', async () => {
+  it('shows favourites at the top, without a row of tags', async () => {
     jest.mocked(tags.listTags).mockResolvedValue([{ ...tag({}), noteCount: 3 }]);
     jest.mocked(notes.listFavorites).mockResolvedValue({
       folders: [{ ...folder({ id: 'f-9', name: 'Physics', favoritedAt: NOW, noteCount: 2 }), path: [{ id: 'f-1', name: 'Class 10' }] }],
@@ -258,9 +277,7 @@ describe('Notes tab', () => {
     expect(screen.getByText('Notes › Class 10 · 2 notes')).toBeOnTheScreen();
     expect(screen.getByText('Inertia')).toBeOnTheScreen();
     expect(screen.getByText('Hard')).toBeOnTheScreen(); // the favourite note's tag
-
-    await fireEvent.press(screen.getByLabelText('Open tag Exam 1'));
-    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/tag/[id]', params: { id: 't-1' } });
+    expect(screen.queryByLabelText('Open tag Exam 1')).toBeNull();
   });
 
   it('stars a folder from its menu', async () => {
@@ -435,6 +452,36 @@ describe('Notes tab', () => {
     expect(screen.getByText('Velocity has a direction')).toBeOnTheScreen();
     expect(notes.searchNotes).toHaveBeenCalledWith(expect.anything(), 'velocity');
     jest.useRealTimers();
+  });
+
+  it('filters notes from every folder, and clears back to the folders', async () => {
+    jest.mocked(tags.listTags).mockResolvedValue([{ ...tag({}), noteCount: 1 }]);
+    jest.mocked(notes.filterNotes).mockResolvedValue({
+      notes: [{ ...note({ title: 'Inertia' }), path: [{ id: 'f-1', name: 'Class 10' }] }],
+      total: 5,
+    });
+
+    await render(<NotesScreen />);
+    await fireEvent.press(await screen.findByLabelText('Filter notes'));
+    await fireEvent.press(screen.getByLabelText('Cornell'));
+    await fireEvent.press(await screen.findByLabelText('Tag Exam 1'));
+    await fireEvent.press(screen.getByText('Done'));
+
+    expect(await screen.findByText('Showing 1 of 5 notes')).toBeOnTheScreen();
+    expect(screen.getByText('Notes › Class 10')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Filter notes, 2 on')).toBeOnTheScreen();
+    await waitFor(() =>
+      expect(notes.filterNotes).toHaveBeenLastCalledWith(expect.anything(), '', {
+        favoritesOnly: false,
+        aiOnly: false,
+        styles: ['cornell'],
+        tagIds: ['t-1'],
+      }),
+    );
+
+    await fireEvent.press(screen.getByText('Clear filters'));
+    expect(await screen.findByText('New folder')).toBeOnTheScreen();
+    expect(screen.queryByText('Showing 1 of 5 notes')).toBeNull();
   });
 });
 

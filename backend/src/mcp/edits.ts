@@ -6,6 +6,7 @@ import {
   folderPaths,
   GOOD_TO_KNOW_TITLE,
   goodToKnowChange,
+  withoutGoodToKnowSection,
   liveRow,
   liveRows,
   noteTagRows,
@@ -281,11 +282,45 @@ export async function moveNotes(db: Db, userId: string, noteIds: string[], folde
   return { notesMoved: notes.length, folder: target.names.join(' / ') || '(top level)' };
 }
 
+/** Deletes notes, and their key points in each folder's "Good to know". */
 export async function deleteNotes(db: Db, userId: string, noteIds: string[]) {
-  const notes = pick(await liveRows<NoteRow>(db, userId, 'notes'), noteIds, 'note', 'Use list_notes to find notes.');
+  const all = await liveRows<NoteRow>(db, userId, 'notes');
+  const notes = pick(all, noteIds, 'note', 'Use list_notes to find notes.');
   const now = new Date().toISOString();
-  await save(db, userId, notes.map((n) => ({ table: 'notes' as const, id: n.id, data: deleted(n, now) })));
+  await save(db, userId, [
+    ...notes.map((n) => ({ table: 'notes' as const, id: n.id, data: deleted(n, now) })),
+    ...goodToKnowRemovals(all, notes, now),
+  ]);
   return { notesDeleted: notes.map((n) => n.title) };
+}
+
+/**
+ * The "Good to know" notes that change when these notes go: their sections are taken
+ * out, and a page with nothing left in it is deleted too.
+ */
+function goodToKnowRemovals(all: NoteRow[], gone: NoteRow[], now: string): NewRow[] {
+  const goneIds = new Set(gone.map((n) => n.id));
+  const left = all.filter((n) => !goneIds.has(n.id));
+  const sameFolder = (a: NoteRow, b: NoteRow) => (a.folder_id ?? null) === (b.folder_id ?? null);
+  const rows: NewRow[] = [];
+  for (const page of left) {
+    if (!sameName(page.title, GOOD_TO_KNOW_TITLE) || page.style === 'handwritten') continue;
+    // A Cornell "Good to know" keeps the points in its summary.
+    const field = page.style === 'cornell' ? 'summary' : 'body';
+    const text = gone
+      .filter((n) => sameFolder(n, page) && !sameName(n.title, GOOD_TO_KNOW_TITLE))
+      // Another note with the same title still uses the section.
+      .filter((n) => !left.some((other) => sameFolder(other, n) && sameName(other.title, n.title)))
+      .reduce((acc, n) => withoutGoodToKnowSection(acc, n.title), page[field]);
+    if (text === page[field]) continue;
+    const empty = !text && (field === 'body' || page.cornell_rows === '[]');
+    rows.push({
+      table: 'notes',
+      id: page.id,
+      data: empty ? deleted(page, now) : { ...page, [field]: text, updated_at: now },
+    });
+  }
+  return rows;
 }
 
 // --- folders -----------------------------------------------------------------------

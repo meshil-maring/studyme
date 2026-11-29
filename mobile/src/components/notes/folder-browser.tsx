@@ -7,6 +7,7 @@ import { Alert, BackHandler, Platform, Pressable, ScrollView, Text, View } from 
 import { FolderPicker } from '@/components/notes/folder-picker';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
+import { ViewSwitch } from '@/components/ui/view-switch';
 import { TagRow } from '@/components/tags/tag-chip';
 import { FormModal, type FormField } from '@/components/ui/form-modal';
 import { EmptyState, Icon, plural, scaled, subjectIcon, useColors } from '@/components/ui';
@@ -23,9 +24,15 @@ import {
 } from '@/data/folders';
 import { createNote, deleteNote, listNotes, moveNotes, setNoteFavorite } from '@/data/notes';
 import { listTagsForNotes } from '@/data/tags';
+import type { ViewLayout } from '@/data/settings';
 import type { FolderWithCounts, Note, Tag } from '@/data/types';
+import { useGrid } from '@/hooks/use-grid';
+import { useViewLayout } from '@/hooks/use-view-layout';
 import { confirm } from '@/lib/confirm';
 import { GOOD_TO_KNOW_TITLE, isGoodToKnow, notePreview } from '@/lib/notes';
+
+/** A tile fills its cell, so the tiles in a row are the same height. */
+const GRID_TILE = { flexGrow: 1 } as const;
 
 const FOLDER_FIELDS: FormField[] = [
   { key: 'name', label: 'Name', placeholder: 'e.g. Class 10, Physics, Chapter 1 or Motion', required: true },
@@ -150,6 +157,11 @@ export function FolderBrowser({
   const [pickedFolders, setPickedFolders] = useState<Set<string>>(new Set());
   const [pickedNotes, setPickedNotes] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
+  const [view, setView] = useViewLayout('notes');
+  const { columns, pageWidth } = useGrid(view);
+  // Grid tiles sit side by side (the cells pad them apart); the other views are one under the other.
+  const listClass = view === 'grid' ? '-m-1.5 flex-row flex-wrap' : view === 'compact' ? 'gap-1.5' : 'gap-2';
+  const cell = view === 'grid' ? { width: `${100 / columns}%` as const, padding: 6 } : undefined;
 
   const refresh = useCallback(async () => {
     const [f, n] = await Promise.all([listFolders(db, folderId), listNotes(db, folderId)]);
@@ -314,7 +326,7 @@ export function FolderBrowser({
 
   return (
     <View className="flex-1">
-      <ScrollView contentContainerClassName="w-full max-w-3xl self-center gap-3 px-5 pb-10 pt-4">
+      <ScrollView contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-5 pb-10 pt-4`}>
         {header}
 
         {selecting ? (
@@ -368,76 +380,94 @@ export function FolderBrowser({
 
         {empty ? <EmptyState icon="folder-open-outline" title="Nothing here yet" text={emptyText} /> : null}
 
+        {selectable > 0 ? (
+          <View className="flex-row justify-end">
+            <ViewSwitch value={view} onChange={setView} />
+          </View>
+        ) : null}
+
         {folders && folders.length > 0 ? (
           <View className="gap-2">
             <SectionTitle title="Folders" count={folders.length} />
-            {folders.map((folder) => {
-              const picked = pickedFolders.has(folder.id);
-              // The menu button sits beside the row's button, not inside it: on the web
-              // a button inside a button is invalid HTML.
-              return (
-                <View
-                  key={folder.id}
-                  className={`flex-row items-center rounded-2xl border ${
-                    picked ? 'border-primary bg-primary-soft' : 'border-transparent bg-surface'
-                  }`}
-                >
-                  <Pressable
-                    onPress={() =>
-                      selecting
-                        ? setPickedFolders((set) => toggled(set, folder.id))
-                        : router.push({ pathname: '/folder/[id]', params: { id: folder.id } })
-                    }
-                    onLongPress={selecting ? undefined : () => startSelecting({ folderId: folder.id })}
-                    accessibilityRole={selecting ? 'checkbox' : 'button'}
-                    accessibilityState={selecting ? { checked: picked } : undefined}
-                    accessibilityLabel={`${folder.name}, ${folderSummary(folder)}`}
-                    className={`flex-1 flex-row items-center gap-3 rounded-2xl p-3 pl-4 ${
-                      picked ? '' : 'active:bg-line'
-                    }`}
-                  >
-                    <FolderBadge name={folder.name} />
-                    <View className="flex-1">
-                      <View className="flex-row items-center gap-1.5">
-                        <Text className="flex-shrink text-base font-bold text-ink" numberOfLines={1}>
-                          {folder.name}
-                        </Text>
-                        {folder.favoritedAt ? <FavoriteStar /> : null}
-                      </View>
-                      <Text className="text-sm text-muted">{folderSummary(folder)}</Text>
-                    </View>
-                    {selecting ? <Tick picked={picked} /> : null}
-                  </Pressable>
-                  {selecting ? null : (
-                    <Pressable
-                      onPress={() => setMenuFor(folder)}
-                      hitSlop={10}
-                      accessibilityRole="button"
-                      accessibilityLabel={`More options for ${folder.name}`}
-                      className="mr-3 h-11 w-11 items-center justify-center rounded-full active:bg-card"
+            <View className={listClass}>
+              {folders.map((folder) => {
+                const picked = pickedFolders.has(folder.id);
+                // The menu button sits beside the row's button, not inside it: on the web
+                // a button inside a button is invalid HTML.
+                return (
+                  <View key={folder.id} style={cell}>
+                    <View
+                      className={`rounded-2xl border ${view === 'grid' ? '' : 'flex-row items-center'} ${
+                        picked ? 'border-primary bg-primary-soft' : 'border-transparent bg-surface'
+                      }`}
+                      style={view === 'grid' ? GRID_TILE : undefined}
                     >
-                      <Icon name="ellipsis-vertical" size={22} color={colors.muted} />
-                    </Pressable>
-                  )}
-                </View>
-              );
-            })}
+                      <Pressable
+                        onPress={() =>
+                          selecting
+                            ? setPickedFolders((set) => toggled(set, folder.id))
+                            : router.push({ pathname: '/folder/[id]', params: { id: folder.id } })
+                        }
+                        onLongPress={selecting ? undefined : () => startSelecting({ folderId: folder.id })}
+                        accessibilityRole={selecting ? 'checkbox' : 'button'}
+                        accessibilityState={selecting ? { checked: picked } : undefined}
+                        accessibilityLabel={`${folder.name}, ${folderSummary(folder)}`}
+                        className={`flex-1 gap-3 rounded-2xl ${
+                          view === 'grid'
+                            ? 'items-start p-3'
+                            : `flex-row items-center pl-4 ${view === 'compact' ? 'py-1 pr-1' : 'p-3'}`
+                        } ${picked ? '' : 'active:bg-line'}`}
+                      >
+                        <FolderBadge name={folder.name} size={view === 'compact' ? 32 : 48} />
+                        <View className={view === 'grid' ? 'self-stretch' : 'flex-1'}>
+                          <View className="flex-row items-center gap-1.5">
+                            <Text className="flex-shrink text-base font-bold text-ink" numberOfLines={1}>
+                              {folder.name}
+                            </Text>
+                            {folder.favoritedAt ? <FavoriteStar /> : null}
+                          </View>
+                          {view === 'compact' ? null : <Text className="text-sm text-muted">{folderSummary(folder)}</Text>}
+                        </View>
+                        {selecting ? <Tick picked={picked} /> : null}
+                      </Pressable>
+                      {selecting ? null : (
+                        <Pressable
+                          onPress={() => setMenuFor(folder)}
+                          hitSlop={10}
+                          accessibilityRole="button"
+                          accessibilityLabel={`More options for ${folder.name}`}
+                          className={`h-11 w-11 items-center justify-center rounded-full active:bg-card ${
+                            view === 'grid' ? 'absolute right-1 top-1' : 'mr-3'
+                          }`}
+                        >
+                          <Icon name="ellipsis-vertical" size={22} color={colors.muted} />
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
           </View>
         ) : null}
 
         {topicNotes.length > 0 ? (
           <View className="gap-2">
             <SectionTitle title="Notes" count={topicNotes.length} />
-            {topicNotes.map((note) => (
-              <NoteRow
-                key={note.id}
-                note={note}
-                tags={tags.get(note.id)}
-                picked={selecting ? pickedNotes.has(note.id) : undefined}
-                onPress={selecting ? () => setPickedNotes((set) => toggled(set, note.id)) : undefined}
-                onLongPress={selecting ? undefined : () => startSelecting({ noteId: note.id })}
-              />
-            ))}
+            <View className={listClass}>
+              {topicNotes.map((note) => (
+                <View key={note.id} style={cell}>
+                  <NoteRow
+                    view={view}
+                    note={note}
+                    tags={tags.get(note.id)}
+                    picked={selecting ? pickedNotes.has(note.id) : undefined}
+                    onPress={selecting ? () => setPickedNotes((set) => toggled(set, note.id)) : undefined}
+                    onLongPress={selecting ? undefined : () => startSelecting({ noteId: note.id })}
+                  />
+                </View>
+              ))}
+            </View>
           </View>
         ) : null}
 
@@ -447,7 +477,7 @@ export function FolderBrowser({
       </ScrollView>
 
       {selecting ? (
-        <View className="w-full max-w-3xl flex-row gap-2 self-center border-t border-line bg-page px-5 py-3">
+        <View className={`w-full ${pageWidth} flex-row gap-2 self-center border-t border-line bg-page px-5 py-3`}>
           <SelectBarButton
             icon="folder-open-outline"
             label="Group"
@@ -578,7 +608,7 @@ function GoodToKnowCard({ note, topics, onCreate }: { note: Note | null; topics:
   );
 }
 
-/** A note in a list: its title and the first words of its text. */
+/** A note in a list or grid: its title and (except in compact view) the first words of its text. */
 export function NoteRow({
   note,
   subtitle,
@@ -586,8 +616,10 @@ export function NoteRow({
   picked,
   onPress,
   onLongPress,
+  view = 'list',
 }: {
   note: Note;
+  view?: ViewLayout;
   subtitle?: string;
   tags?: Tag[];
   /** In select mode, whether it's ticked (undefined = not selecting). */
@@ -600,38 +632,52 @@ export function NoteRow({
   const cornell = note.style === 'cornell';
   const preview = subtitle ?? notePreview(note);
   const selecting = picked !== undefined;
+  const grid = view === 'grid';
+  const compact = view === 'compact';
   return (
     <Pressable
+      style={grid ? GRID_TILE : undefined}
       onPress={onPress ?? (() => router.push({ pathname: '/note/[id]', params: { id: note.id } }))}
       onLongPress={onLongPress}
       accessibilityRole={selecting ? 'checkbox' : 'button'}
       accessibilityState={selecting ? { checked: picked } : undefined}
-      className={`flex-row items-center gap-3 rounded-2xl border p-3 pl-4 ${
-        picked ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'
-      }`}
+      className={`gap-3 rounded-2xl border ${
+        grid ? 'items-start p-3' : `flex-row items-center pl-4 ${compact ? 'py-1.5 pr-3' : 'p-3'}`
+      } ${picked ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'}`}
     >
-      <NoteBadge cornell={cornell} handwritten={note.style === 'handwritten'} goodToKnow={isGoodToKnow(note)} />
-      <View className="flex-1">
-        <View className="flex-row items-center gap-2">
-          <Text className="flex-shrink text-base font-bold text-ink" numberOfLines={1}>
+      <NoteBadge
+        cornell={cornell}
+        handwritten={note.style === 'handwritten'}
+        goodToKnow={isGoodToKnow(note)}
+        size={compact ? 32 : 48}
+      />
+      <View className={grid ? 'self-stretch' : 'flex-1'}>
+        <View className={`flex-row items-center gap-2 ${grid ? 'flex-wrap' : ''}`}>
+          <Text className="flex-shrink text-base font-bold text-ink" numberOfLines={grid ? 2 : 1}>
             {note.title}
           </Text>
-          {cornell ? (
+          {cornell && !compact ? (
             <View className="rounded-full bg-calm-soft px-2 py-0.5">
               <Text className="text-xs font-bold text-calm">Cornell</Text>
             </View>
           ) : null}
-          {note.createdBy ? <AiBadge by={note.createdBy} /> : null}
+          {note.createdBy && !compact ? <AiBadge by={note.createdBy} /> : null}
           {note.favoritedAt ? <FavoriteStar /> : null}
         </View>
-        {preview ? (
-          <Text className="text-sm text-muted" numberOfLines={2}>
+        {preview && !compact ? (
+          <Text className="text-sm text-muted" numberOfLines={grid ? 3 : 2}>
             {preview}
           </Text>
         ) : null}
-        <TagRow tags={tags} />
+        {compact ? null : <TagRow tags={tags} />}
       </View>
-      {picked !== undefined ? <Tick picked={picked} /> : <Icon name="chevron-forward" size={18} color={colors.muted} />}
+      {picked !== undefined ? (
+        <View className={grid ? 'absolute right-1 top-1' : ''}>
+          <Tick picked={picked} />
+        </View>
+      ) : grid ? null : (
+        <Icon name="chevron-forward" size={18} color={colors.muted} />
+      )}
     </Pressable>
   );
 }

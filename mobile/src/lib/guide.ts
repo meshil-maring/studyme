@@ -120,6 +120,9 @@ In the card list the answers are covered, so you can test yourself just by readi
 ## Coloured edges
 The coloured strip down the left of each card shows how it felt last time: teal for **Easy**, amber for **OK**, red for **Hard** and grey for **New**. Scan the list for red to see what needs more practice.
 
+## Change the view
+Use the three small buttons to pick **List**, **Grid** (2 to 4 columns, more on a bigger screen) or **Compact** (one line each). They are on the Flashcards tab for your decks, and inside a deck for its cards. In grid and compact view, tap a card to see its answer and tap **⋮** for its actions. The choice is remembered.
+
 ## Search and filter
 - In a deck, type in **Search cards** to find a card by its question or answer.
 - Tap the **filter** button next to it to show only **Favourites**, or only **Hard**, **OK**, **Easy** or **New** cards. You can pick more than one rating; the button shows how many filters are on. Tap **Clear filters** to see every card again.
@@ -189,10 +192,14 @@ You can use any names and any number of levels, like Semester › Course › Uni
 - Use **Previous** and **Next** at the bottom to move between the notes in the same folder.
 - Tap **⋮** at the top for **Make flashcards**, favourites, **Edit note** and **Delete note**.
 
+## Change the view
+In the Notes tab or a folder, use the three small buttons to see folders and notes as a **List**, **Grid** or **Compact** list. The choice is remembered.
+
 ## Rename, delete and search
 - Tap **⋮** on a folder to rename or delete it. ==Deleting a folder also deletes everything in it.==
 - To work on many at once, tap **Select** (or press and hold a note or folder). Tick the ones you want, then **Group** them together in a new folder, **Move** them to another folder, **Favourite** them or **Delete** them.
-- Use the search box at the top of the Notes tab to find any note, folder or tag.`,
+- Use the search box at the top of the Notes tab to find any note, folder or tag.
+- Tap the **filter** button next to it to see notes from every folder that are **Favourites**, **Written by AI**, a certain type (**Plain**, **Cornell** or **Handwritten**) or have certain **tags**. Tap **Clear filters** to see your folders again.`,
   },
   {
     id: 'note-tags',
@@ -211,7 +218,7 @@ A **tag** is a coloured label, like "Exam 1", "Important" or "Revise again". A n
 2. Under **Tags**, tap a tag to add it, or type a new one and tap **Add**.
 3. Tap **Save**.
 
-All your tags show at the top of the Notes tab. Tap one to see every note with it. From there you can rename the tag, change its colour or delete it. ==Deleting a tag keeps the notes.==
+To see the notes with a tag, tap the **filter** button on the Notes tab and pick it. You can also type its name in the search box and tap the tag to see every note with it. From there you can rename the tag, change its colour or delete it. ==Deleting a tag keeps the notes.==
 
 ==Tip:== before a test, tag every note you need with the test's name. Then one tap shows everything to revise.`,
   },
@@ -437,6 +444,8 @@ Notes an AI writes show its name, like **ChatGPT**, so you can tell them apart.
 
 ## Good to know
 Each time an AI writes a note in a folder, it also adds that note's key points to the folder's **Good to know** note, under the note's title. It is made with the first note and always sits last in the folder, as a yellow card with a bulb. Read it before a test to revise the whole folder from one page.
+
+When you delete a note, its section leaves **Good to know** too. If no points are left, the page is removed.
 
 For notes you already have, ask your AI app: "Add good to know for the notes in my Traffic folder."
 

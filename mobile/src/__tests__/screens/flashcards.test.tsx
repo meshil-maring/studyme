@@ -64,6 +64,22 @@ describe('Flashcards screen', () => {
     expect(screen.getByText('12 cards')).toBeOnTheScreen();
   });
 
+  it.each(['Grid view', 'Compact view'])('opens, studies and edits a deck in %s', async (label) => {
+    mockedDecks.listDecks.mockResolvedValue([deck({ id: 'a', name: 'Biology', cardCount: 2 })]);
+
+    await render(<FlashcardsScreen />);
+    await fireEvent.press(await screen.findByLabelText(label));
+
+    expect(screen.getByText('2 cards')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Biology'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/deck/[id]', params: { id: 'a' } });
+    await fireEvent.press(screen.getByLabelText('Study Biology'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/study/[id]', params: { id: 'a' } });
+    await fireEvent.press(screen.getByLabelText('More for Biology'));
+    await fireEvent.press(screen.getByText('Edit deck'));
+    expect(await screen.findByDisplayValue('Biology')).toBeOnTheScreen();
+  });
+
   it('creates a deck from the form', async () => {
     mockedDecks.listDecks.mockResolvedValue([]);
     mockedDecks.createDeck.mockResolvedValue('new-id');

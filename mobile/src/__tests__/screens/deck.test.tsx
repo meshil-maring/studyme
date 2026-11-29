@@ -32,6 +32,8 @@ jest.mock('@/data/settings', () => ({
   getLastCustomAutoNext: jest.fn(),
   setLastCustomAutoNext: jest.fn(),
   isTipDismissed: jest.fn(),
+  getViewLayout: jest.fn(() => Promise.resolve('list')),
+  setViewLayout: jest.fn(() => Promise.resolve()),
 }));
 
 function card(n: number, rating: Rating | null): Card {
@@ -73,6 +75,22 @@ beforeEach(() => {
 });
 
 describe('Deck screen', () => {
+  it.each(['Grid view', 'Compact view'])('shows answers and card actions in %s', async (label) => {
+    await render(<DeckScreen />);
+    await fireEvent.press(await screen.findByLabelText(label));
+
+    expect(screen.queryByText('Answer 3')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Question 3'));
+    expect(screen.getByText('Answer 3')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByLabelText('More for Question 1'));
+    await fireEvent.press(screen.getByText('Add to favourites'));
+    expect(cards.setFavorite).toHaveBeenCalledWith(expect.anything(), 'card-1', true);
+
+    await fireEvent(screen.getByLabelText('Question 2'), 'longPress');
+    expect(screen.getByText('1 selected')).toBeOnTheScreen();
+  });
+
   it('shows the deck summary apart from its cards', async () => {
     await render(<DeckScreen />);
 

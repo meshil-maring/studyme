@@ -739,7 +739,9 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     'delete_notes',
     {
       title: 'Delete notes',
-      description: `Deletes notes (up to 100 at once). ${ONLY_WHEN_ASKED}`,
+      description:
+        `Deletes notes (up to 100 at once), with their sections in each folder's "${store.GOOD_TO_KNOW_TITLE}" note. ` +
+        ONLY_WHEN_ASKED,
       inputSchema: { note_ids: ids('notes, from list_notes', 100) },
       annotations: REMOVES,
     },

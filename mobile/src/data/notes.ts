@@ -1,6 +1,8 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { isGoodToKnow, withoutGoodToKnowSection } from '@/lib/notes';
+
 import { compareNames, getFolderPath, listAllFolders, pathFromFolders, toFolder } from './folders';
 import { getSetting, setSetting, SETTINGS } from './settings';
 import type {
@@ -200,9 +202,38 @@ export async function moveNotes(db: SQLiteDatabase, ids: string[], folderId: str
   });
 }
 
+/** Deletes a note, and its key points in the folder's "Good to know". */
 export async function deleteNote(db: SQLiteDatabase, id: string): Promise<void> {
   const now = new Date().toISOString();
-  await db.runAsync('UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
+  await db.withTransactionAsync(async () => {
+    const note = await getNote(db, id);
+    await db.runAsync('UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
+    if (note && !isGoodToKnow(note)) await removeFromGoodToKnow(db, note, now);
+  });
+}
+
+/**
+ * Takes a deleted note's section out of its folder's "Good to know", which is
+ * deleted too once nothing is left in it.
+ */
+async function removeFromGoodToKnow(db: SQLiteDatabase, deleted: Note, now: string): Promise<void> {
+  const others = await listNotes(db, deleted.folderId);
+  const title = deleted.title.trim().toLowerCase();
+  // Another note with the same title still uses the section.
+  if (others.some((n) => n.title.trim().toLowerCase() === title)) return;
+
+  for (const page of others.filter(isGoodToKnow)) {
+    if (page.style === 'handwritten') continue;
+    // A Cornell "Good to know" keeps the points in its summary.
+    const column = page.style === 'cornell' ? 'summary' : 'body';
+    const text = withoutGoodToKnowSection(page[column], deleted.title);
+    if (text === page[column]) continue;
+    if (!text && (column === 'body' || page.rows.length === 0)) {
+      await db.runAsync('UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, page.id);
+    } else {
+      await db.runAsync(`UPDATE notes SET ${column} = ?, updated_at = ? WHERE id = ?`, text, now, page.id);
+    }
+  }
 }
 
 // --- Search ----------------------------------------------------------------------
@@ -250,6 +281,51 @@ export async function searchNotes(
       .filter((n) => noteText(n).toLowerCase().includes(q.toLowerCase()))
       .map((n) => ({ ...n, path: pathFromFolders(byId, n.folderId) })),
   };
+}
+
+/** Which notes to show. Each part that is set narrows the list; within a part, any one matches. */
+export type NoteFilters = {
+  favoritesOnly: boolean;
+  aiOnly: boolean;
+  styles: Note['style'][];
+  tagIds: string[];
+};
+
+/**
+ * Notes from every folder that pass the filters (and contain the query, if there is one),
+ * last edited first, with where each one is. `total` is how many notes there are in all.
+ */
+export async function filterNotes(
+  db: SQLiteDatabase,
+  query: string,
+  filters: NoteFilters,
+): Promise<{ notes: NoteWithPath[]; total: number }> {
+  const q = query.trim().toLowerCase();
+  const [rows, tagged, allFolders] = await Promise.all([
+    db.getAllAsync<NoteRow>('SELECT * FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC'),
+    filters.tagIds.length > 0
+      ? db.getAllAsync<{ note_id: string }>(
+          `SELECT note_id FROM note_tags
+            WHERE deleted_at IS NULL AND tag_id IN (${filters.tagIds.map(() => '?').join(', ')})`,
+          ...filters.tagIds,
+        )
+      : [],
+    listAllFolders(db),
+  ]);
+  const withTag = new Set(tagged.map((row) => row.note_id));
+  const byId = new Map<string, Folder>(allFolders.map((f) => [f.id, f]));
+  const notes = rows
+    .map(toNote)
+    .filter(
+      (n) =>
+        (!filters.favoritesOnly || n.favoritedAt !== null) &&
+        (!filters.aiOnly || n.createdBy !== null) &&
+        (filters.styles.length === 0 || filters.styles.includes(n.style)) &&
+        (filters.tagIds.length === 0 || withTag.has(n.id)) &&
+        (!q || noteText(n).toLowerCase().includes(q)),
+    )
+    .map((n) => ({ ...n, path: pathFromFolders(byId, n.folderId) }));
+  return { notes, total: rows.length };
 }
 
 /** All the words in a note, as one string (for search and previews). */

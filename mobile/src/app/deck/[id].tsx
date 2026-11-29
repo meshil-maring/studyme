@@ -1,17 +1,19 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Modal, Pressable, SectionList, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BackHandler, Pressable, SectionList, Text, View } from 'react-native';
 
+import { CardTile } from '@/components/cards/card-tile';
 import { AutoNextPicker, autoNextLabel, autoNextShort } from '@/components/study/auto-next-picker';
 import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
+import { FilterButton, FilterChip } from '@/components/ui/filter-sheet';
 import { FormModal } from '@/components/ui/form-modal';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { RichText } from '@/components/ui/rich-text';
 import { SearchBox } from '@/components/ui/search-box';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
-import { Button, EmptyState, Fab, Icon, IconButton, plural, RatingBadge, ratingColors, ratingIcons, scaled, SubjectIcon, type IconName, useColors } from '@/components/ui';
+import { ViewSwitch } from '@/components/ui/view-switch';
+import { Button, EmptyState, Fab, Icon, IconButton, plural, RatingBadge, ratingColors, ratingIcons, SubjectIcon, type IconName, useColors } from '@/components/ui';
 import { listAttachmentsForCards } from '@/data/attachments';
 import { createGroup, deleteGroup, listGroups, moveGroup, renameGroup } from '@/data/card-groups';
 import {
@@ -39,6 +41,8 @@ import { sectionCards, type CardSection } from '@/lib/card-groups';
 import { confirm } from '@/lib/confirm';
 import { cardMatches, filterCards, RATING_FILTERS, RATING_LABELS, ratingOf, type RatingFilter } from '@/lib/revision';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
+import { useGrid } from '@/hooks/use-grid';
+import { useViewLayout } from '@/hooks/use-view-layout';
 
 const KIND_ICONS: Record<AttachmentKind, IconName> = {
   image: 'image-outline',
@@ -69,6 +73,10 @@ export default function DeckScreen() {
   const [groupForm, setGroupForm] = useState<'new' | 'new-picked' | CardGroup | null>(null);
   const [groupMenu, setGroupMenu] = useState<CardGroup | null>(null);
   const [movingCard, setMovingCard] = useState<Card | null>(null);
+  const [view, setView] = useViewLayout('cards');
+  const { columns, pageWidth } = useGrid(view);
+  // The card whose ⋮ menu is open (grid and compact views).
+  const [cardMenu, setCardMenu] = useState<Card | null>(null);
   // Narrowing the list: words to find, and which ratings / favourites to show (none picked = all).
   const [query, setQuery] = useState(q ?? '');
   const [ratingFilter, setRatingFilter] = useState<Set<RatingFilter>>(new Set());
@@ -251,6 +259,21 @@ export default function DeckScreen() {
     return actions;
   }
 
+  function cardActions(card: Card): SheetAction[] {
+    const favorite = card.favoritedAt !== null;
+    const actions: SheetAction[] = [
+      {
+        icon: favorite ? 'star' : 'star-outline',
+        label: favorite ? 'Remove from favourites' : 'Add to favourites',
+        onPress: () => toggleFavorite(card),
+      },
+      { icon: 'create-outline', label: 'Edit card', onPress: () => openEditor(card) },
+    ];
+    if (groups.length > 0) actions.push({ icon: 'folder-outline', label: 'Move to group', onPress: () => setMovingCard(card) });
+    actions.push({ icon: 'trash-outline', label: 'Delete card', tone: 'danger', onPress: () => handleDelete(card) });
+    return actions;
+  }
+
   function toggleRatingFilter(rating: RatingFilter) {
     setRatingFilter((prev) => {
       const next = new Set(prev);
@@ -314,7 +337,13 @@ export default function DeckScreen() {
     .filter((section) => !filtering || section.cards.length > 0)
     .map((section) => {
       const key = section.group?.id ?? 'none';
-      return { ...section, key, data: collapsed.has(key) ? [] : section.cards };
+      // Each row of the list holds several cards in grid view, else one.
+      const perRow = view === 'grid' ? columns : 1;
+      const rows: Card[][] = [];
+      if (!collapsed.has(key)) {
+        for (let i = 0; i < section.cards.length; i += perRow) rows.push(section.cards.slice(i, i + perRow));
+      }
+      return { ...section, key, data: rows };
     });
   const allPicked = shownCards.length > 0 && shownCards.every((card) => picked.has(card.id));
   const pickedAreFavorites = picked.size > 0 && pickedCards().every((card) => card.favoritedAt !== null);
@@ -325,10 +354,10 @@ export default function DeckScreen() {
 
       <SectionList
         sections={sections}
-        keyExtractor={(card) => card.id}
+        keyExtractor={(row) => row.map((card) => card.id).join()}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="w-full max-w-3xl self-center gap-3 px-4 pb-32 pt-2"
+        contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-4 pb-32 pt-2`}
         ListHeaderComponent={
           <View className="mb-2 gap-3">
             {/* The deck: a blue panel with cards stacked behind it, so it stands apart from its cards. */}
@@ -436,7 +465,10 @@ export default function DeckScreen() {
                   </Pressable>
                 </View>
                 {cards.length > 0 ? (
-                  <Text className="text-xs text-muted">Answers hidden · press and hold a card to select</Text>
+                  <View className="flex-row items-center gap-2">
+                    <Text className="flex-1 text-xs text-muted">Answers hidden · press and hold a card to select</Text>
+                    <ViewSwitch value={view} onChange={setView} />
+                  </View>
                 ) : null}
               </View>
             )}
@@ -525,7 +557,32 @@ export default function DeckScreen() {
             </Pressable>
           ) : null
         }
-        renderItem={({ item: card, index }) => {
+        renderItem={({ item: row, index }) => {
+          if (view !== 'list') {
+            return (
+              <View className="flex-row gap-3">
+                {row.map((card, column) => (
+                  <CardTile
+                    key={card.id}
+                    card={card}
+                    view={view}
+                    number={view === 'grid' ? index * columns + column + 1 : index + 1}
+                    shown={shownAnswers.has(card.id)}
+                    picked={selecting ? picked.has(card.id) : undefined}
+                    onToggleAnswer={() => toggleAnswer(card.id)}
+                    onTogglePicked={() => togglePicked(card.id)}
+                    onStartSelecting={() => startSelecting(card)}
+                    onMenu={() => setCardMenu(card)}
+                  />
+                ))}
+                {/* Empty places keep the last row's tiles the same width as the others. */}
+                {view === 'grid'
+                  ? Array.from({ length: columns - row.length }, (_, i) => <View key={i} className="flex-1" />)
+                  : null}
+              </View>
+            );
+          }
+          const card = row[0];
           const shown = shownAnswers.has(card.id);
           const favorite = card.favoritedAt !== null;
           const kinds = [...new Set((attachments.get(card.id) ?? []).map((a) => a.kind))];
@@ -606,7 +663,7 @@ export default function DeckScreen() {
       />
 
       {selecting ? (
-        <View className="w-full max-w-3xl flex-row gap-2 self-center border-t border-line bg-page px-4 py-3">
+        <View className={`w-full ${pageWidth} flex-row gap-2 self-center border-t border-line bg-page px-4 py-3`}>
           <SelectBarButton
             icon="play-outline"
             label="Study"
@@ -672,6 +729,12 @@ export default function DeckScreen() {
         title={otherDecks.length > 0 ? `Move ${plural(picked.size, 'card')} to` : 'No other decks yet'}
         actions={otherDecks.map((d) => ({ icon: 'layers-outline', label: d.name, onPress: () => movePicked(d) }))}
         onClose={() => setPickedSheet(null)}
+      />
+      <ActionSheet
+        visible={cardMenu !== null}
+        title={cardMenu?.front ?? ''}
+        actions={cardMenu ? cardActions(cardMenu) : []}
+        onClose={() => setCardMenu(null)}
       />
       <ActionSheet
         visible={movingCard !== null}
@@ -741,68 +804,31 @@ function CardFilters({
   onClear: () => void;
 }) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
-  const [open, setOpen] = useState(false);
   const active = ratings.size + (favoritesOnly ? 1 : 0);
   return (
     <View className="flex-row items-center gap-2">
       <SearchBox value={query} onChangeText={onQueryChange} placeholder="Search cards" className="flex-1" />
-      <Pressable
-        onPress={() => setOpen(true)}
-        accessibilityRole="button"
-        accessibilityLabel={active > 0 ? `Filter cards, ${active} on` : 'Filter cards'}
-        className={`w-[52px] self-stretch items-center justify-center rounded-2xl ${active > 0 ? 'bg-primary' : 'bg-surface active:bg-line'}`}
-      >
-        <Icon name="options-outline" size={24} color={active > 0 ? colors.white : colors.muted} />
-        {active > 0 ? (
-          <View className="absolute -right-1 -top-1 h-5 min-w-5 items-center justify-center rounded-full bg-cta px-1">
-            <Text className="text-xs font-bold text-white">{active}</Text>
-          </View>
-        ) : null}
-      </Pressable>
-
-      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable className="flex-1 bg-black/40" onPress={() => setOpen(false)} accessibilityLabel="Close filters" />
-        <View className="gap-4 rounded-t-3xl bg-page px-5 pt-3" style={{ paddingBottom: insets.bottom + scaled(16) }}>
-          <View className="h-1.5 w-12 self-center rounded-full bg-line" />
-          <Text className="text-xl font-bold text-ink">Filter cards</Text>
-          <View className="flex-row flex-wrap gap-2">
-            <Pressable
-              onPress={onToggleFavorites}
-              accessibilityRole="checkbox"
-              accessibilityLabel="Favourites"
-              accessibilityState={{ checked: favoritesOnly }}
-              className="flex-row items-center gap-1.5 rounded-full px-3 py-2"
-              style={{ backgroundColor: favoritesOnly ? colors.warning : colors.surface }}
-            >
-              <Icon name={favoritesOnly ? 'star' : 'star-outline'} size={16} color={favoritesOnly ? colors.white : colors.muted} />
-              <Text className={`text-sm font-semibold ${favoritesOnly ? 'text-white' : 'text-muted'}`}>Favourites</Text>
-            </Pressable>
-            {RATING_FILTERS.map((rating) => {
-              const on = ratings.has(rating);
-              const color = ratingColors[rating];
-              return (
-                <Pressable
-                  key={rating}
-                  onPress={() => onToggleRating(rating)}
-                  accessibilityRole="checkbox"
-                  accessibilityLabel={RATING_LABELS[rating]}
-                  accessibilityState={{ checked: on }}
-                  className="flex-row items-center gap-1.5 rounded-full px-3 py-2"
-                  style={{ backgroundColor: on ? color : colors.surface }}
-                >
-                  <Icon name={ratingIcons[rating]} size={16} color={on ? colors.white : colors.muted} />
-                  <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-muted'}`}>{RATING_LABELS[rating]}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <View className="flex-row gap-2.5">
-            <Button label="Clear" variant="secondary" className="flex-1" onPress={onClear} disabled={active === 0} />
-            <Button label="Done" className="flex-1" onPress={() => setOpen(false)} />
-          </View>
+      <FilterButton title="Filter cards" active={active} onClear={onClear}>
+        <View className="flex-row flex-wrap gap-2">
+          <FilterChip
+            label="Favourites"
+            icon={favoritesOnly ? 'star' : 'star-outline'}
+            color={colors.warning}
+            on={favoritesOnly}
+            onPress={onToggleFavorites}
+          />
+          {RATING_FILTERS.map((rating) => (
+            <FilterChip
+              key={rating}
+              label={RATING_LABELS[rating]}
+              icon={ratingIcons[rating]}
+              color={ratingColors[rating]}
+              on={ratings.has(rating)}
+              onPress={() => onToggleRating(rating)}
+            />
+          ))}
         </View>
-      </Modal>
+      </FilterButton>
     </View>
   );
 }

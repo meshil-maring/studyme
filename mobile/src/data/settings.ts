@@ -29,7 +29,8 @@ type SettingKey =
   | `autoNext:${string}`
   | `autoNextPause:${string}`
   | `noteView:${string}`
-  | `bookmarks:${string}`;
+  | `bookmarks:${string}`
+  | `layout:${ViewArea}`;
 
 export async function getSetting(db: SQLiteDatabase, key: SettingKey): Promise<string | null> {
   const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
@@ -204,6 +205,21 @@ export async function getNoteBookmarks(db: SQLiteDatabase, noteId: string): Prom
 
 export async function setNoteBookmarks(db: SQLiteDatabase, noteId: string, ids: string[]): Promise<void> {
   await setSetting(db, `bookmarks:${noteId}`, JSON.stringify(ids.slice(0, 200)));
+}
+
+/** How a list is laid out: full rows, two columns of tiles, or one line each. */
+export const VIEW_LAYOUTS = ['list', 'grid', 'compact'] as const;
+export type ViewLayout = (typeof VIEW_LAYOUTS)[number];
+/** The lists that remember their layout: notes and folders, decks, and the cards in a deck. */
+export type ViewArea = 'notes' | 'decks' | 'cards';
+
+export async function getViewLayout(db: SQLiteDatabase, area: ViewArea): Promise<ViewLayout> {
+  const value = await getSetting(db, `layout:${area}`);
+  return VIEW_LAYOUTS.find((layout) => layout === value) ?? 'list';
+}
+
+export async function setViewLayout(db: SQLiteDatabase, area: ViewArea, layout: ViewLayout): Promise<void> {
+  await setSetting(db, `layout:${area}`, layout);
 }
 
 /** Shows every screen tip again. */

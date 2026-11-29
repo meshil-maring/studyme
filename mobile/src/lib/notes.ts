@@ -213,3 +213,17 @@ export const GOOD_TO_KNOW_TITLE = 'Good to know';
 export function isGoodToKnow(note: Pick<Note, 'title'>): boolean {
   return note.title.trim().toLowerCase() === GOOD_TO_KNOW_TITLE.toLowerCase();
 }
+
+/** The "Good to know" text without the topic's "## Topic" section (unchanged if it has none). */
+export function withoutGoodToKnowSection(body: string, topic: string): string {
+  const lines = body.split('\n');
+  const wanted = topic.trim().toLowerCase();
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of lines) {
+    // A section runs to the next heading of its size or bigger.
+    if (/^#{1,2} /.test(line)) skipping = line.startsWith('## ') && line.slice(3).trim().toLowerCase() === wanted;
+    if (!skipping) kept.push(line);
+  }
+  return kept.length === lines.length ? body : kept.join('\n').trim();
+}

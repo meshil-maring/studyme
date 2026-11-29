@@ -4,13 +4,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ActionSheet } from '@/components/ui/action-sheet';
 import { FormModal, type FormField } from '@/components/ui/form-modal';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { SearchBox } from '@/components/ui/search-box';
+import { ViewSwitch } from '@/components/ui/view-switch';
 import { DeckBadge, EmptyState, Icon, IconButton, plural, RatingBadge, useColors } from '@/components/ui';
 import { searchCards } from '@/data/cards';
 import { createDeck, deleteDeck, listDecks, updateDeck } from '@/data/decks';
+import type { ViewLayout } from '@/data/settings';
 import type { DeckWithCount, FavoriteCard } from '@/data/types';
+import { useGrid } from '@/hooks/use-grid';
+import { useViewLayout } from '@/hooks/use-view-layout';
 import { snippet } from '@/lib/notes';
 import { ratingOf } from '@/lib/revision';
 import { confirm } from '@/lib/confirm';
@@ -36,6 +41,10 @@ export default function FlashcardsScreen() {
   const [decks, setDecks] = useState<DeckWithCount[] | null>(null); // null = loading
   const [form, setForm] = useState<FormState>({ mode: 'closed' });
   const [query, setQuery] = useState('');
+  const [view, setView] = useViewLayout('decks');
+  const { columns, pageWidth } = useGrid(view);
+  // In grid and compact views, Edit and Delete are behind each deck's ⋮.
+  const [menuFor, setMenuFor] = useState<DeckWithCount | null>(null);
 
   const refresh = useCallback(async () => {
     setDecks(await listDecks(db));
@@ -88,7 +97,7 @@ export default function FlashcardsScreen() {
     <View className="flex-1 bg-page" style={{ paddingTop: insets.top }}>
       {/* The title and search box stay put; only the list under them changes while searching
           (so the search box keeps the keyboard). */}
-      <View className="w-full max-w-3xl gap-4 self-center px-5 pt-4">
+      <View className={`w-full ${searching ? 'max-w-3xl' : pageWidth} gap-4 self-center px-5 pt-4`}>
         <View className="flex-row items-center justify-between">
           <View>
             <Text className="text-3xl font-extrabold text-ink">Flashcards</Text>
@@ -115,9 +124,14 @@ export default function FlashcardsScreen() {
         <SearchResults query={query} decks={list} />
       ) : (
         <FlatList
+          // A list can't change its number of columns, so each view gets its own.
+          key={view === 'grid' ? `grid-${columns}` : view}
+          numColumns={view === 'grid' ? columns : 1}
+          // The cells pad the tiles apart; this keeps the outer edges in line with the rest.
+          columnWrapperStyle={view === 'grid' ? { marginHorizontal: -6 } : undefined}
           data={list}
           keyExtractor={(deck) => deck.id}
-          contentContainerClassName="w-full max-w-3xl self-center gap-3 px-5 pb-8 pt-4"
+          contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-5 pb-8 pt-4`}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
             <View className="mb-2">
@@ -156,6 +170,13 @@ export default function FlashcardsScreen() {
                   <Icon name="chevron-forward" size={20} color={colors.muted} />
                 </Pressable>
               ) : null}
+
+              {list.length > 0 ? (
+                <View className="mt-2 flex-row items-center justify-between px-1">
+                  <Text className="text-lg font-extrabold text-ink">Decks</Text>
+                  <ViewSwitch value={view} onChange={setView} />
+                </View>
+              ) : null}
             </View>
           }
           ListEmptyComponent={
@@ -167,39 +188,61 @@ export default function FlashcardsScreen() {
               />
             )
           }
-          renderItem={({ item: deck }) => (
-            <Pressable
-              onPress={() => router.push({ pathname: '/deck/[id]', params: { id: deck.id } })}
-              className="flex-row items-center gap-4 rounded-3xl bg-surface p-4 active:bg-line"
-            >
-              <DeckBadge name={deck.name} size={56} />
-              <View className="flex-1">
-                <Text className="text-lg font-bold text-ink" numberOfLines={1}>
-                  {deck.name}
-                </Text>
-                <Text className="text-sm text-muted" numberOfLines={1}>
-                  {deck.description ? `${plural(deck.cardCount, 'card')} · ${deck.description}` : plural(deck.cardCount, 'card')}
-                </Text>
-                <View className="mt-1 flex-row">
-                  <IconButton icon="create-outline" label="Edit deck" onPress={() => setForm({ mode: 'edit', deck })} />
-                  <IconButton icon="trash-outline" label="Delete deck" tone="danger" onPress={() => handleDelete(deck)} />
-                </View>
+          renderItem={({ item: deck }) =>
+            view === 'grid' ? (
+              <View style={{ width: `${100 / columns}%`, paddingHorizontal: 6 }}>
+                <DeckTile deck={deck} view={view} onMenu={() => setMenuFor(deck)} />
               </View>
-              {deck.cardCount > 0 ? (
-                <Pressable
-                  onPress={() => router.push({ pathname: '/study/[id]', params: { id: deck.id } })}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Study ${deck.name}`}
-                  className="h-12 w-12 items-center justify-center rounded-full bg-cta active:bg-cta-dark"
-                >
-                  <Icon name="play" size={22} color={colors.white} />
-                </Pressable>
-              ) : null}
-            </Pressable>
-          )}
+            ) : view === 'compact' ? (
+              <DeckTile deck={deck} view={view} onMenu={() => setMenuFor(deck)} />
+            ) : (
+              <Pressable
+                onPress={() => router.push({ pathname: '/deck/[id]', params: { id: deck.id } })}
+                className="flex-row items-center gap-4 rounded-3xl bg-surface p-4 active:bg-line"
+              >
+                <DeckBadge name={deck.name} size={56} />
+                <View className="flex-1">
+                  <Text className="text-lg font-bold text-ink" numberOfLines={1}>
+                    {deck.name}
+                  </Text>
+                  <Text className="text-sm text-muted" numberOfLines={1}>
+                    {deck.description ? `${plural(deck.cardCount, 'card')} · ${deck.description}` : plural(deck.cardCount, 'card')}
+                  </Text>
+                  <View className="mt-1 flex-row">
+                    <IconButton icon="create-outline" label="Edit deck" onPress={() => setForm({ mode: 'edit', deck })} />
+                    <IconButton icon="trash-outline" label="Delete deck" tone="danger" onPress={() => handleDelete(deck)} />
+                  </View>
+                </View>
+                {deck.cardCount > 0 ? (
+                  <Pressable
+                    onPress={() => router.push({ pathname: '/study/[id]', params: { id: deck.id } })}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Study ${deck.name}`}
+                    className="h-12 w-12 items-center justify-center rounded-full bg-cta active:bg-cta-dark"
+                  >
+                    <Icon name="play" size={22} color={colors.white} />
+                  </Pressable>
+                ) : null}
+              </Pressable>
+            )
+          }
         />
       )}
+
+      <ActionSheet
+        visible={menuFor !== null}
+        title={menuFor?.name ?? ''}
+        onClose={() => setMenuFor(null)}
+        actions={
+          menuFor
+            ? [
+                { icon: 'create-outline', label: 'Edit deck', onPress: () => setForm({ mode: 'edit', deck: menuFor }) },
+                { icon: 'trash-outline', label: 'Delete deck', tone: 'danger', onPress: () => handleDelete(menuFor) },
+              ]
+            : []
+        }
+      />
 
       <FormModal
         visible={form.mode !== 'closed'}
@@ -211,6 +254,59 @@ export default function FlashcardsScreen() {
         onCancel={() => setForm({ mode: 'closed' })}
         onSave={handleSave}
       />
+    </View>
+  );
+}
+
+/** A deck in grid or compact view: tap to open it, with Study and ⋮ beside it. */
+function DeckTile({ deck, view, onMenu }: { deck: DeckWithCount; view: Exclude<ViewLayout, 'list'>; onMenu: () => void }) {
+  const colors = useColors();
+  const grid = view === 'grid';
+  // The buttons sit beside the deck's button, not inside it: on the web a button inside a button is invalid.
+  const actions = (
+    <View className={`flex-row items-center ${grid ? 'justify-between px-2 pb-2' : 'gap-1 pr-2'}`}>
+      <Pressable
+        onPress={onMenu}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel={`More for ${deck.name}`}
+        className="h-10 w-10 items-center justify-center rounded-full active:bg-card"
+      >
+        <Icon name="ellipsis-vertical" size={20} color={colors.muted} />
+      </Pressable>
+      {deck.cardCount > 0 ? (
+        <Pressable
+          onPress={() => router.push({ pathname: '/study/[id]', params: { id: deck.id } })}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={`Study ${deck.name}`}
+          className="h-10 w-10 items-center justify-center rounded-full bg-cta active:bg-cta-dark"
+        >
+          <Icon name="play" size={18} color={colors.white} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <View
+      className={`rounded-2xl bg-surface ${grid ? '' : 'flex-row items-center'}`}
+      style={grid ? { flexGrow: 1 } : undefined}
+    >
+      <Pressable
+        onPress={() => router.push({ pathname: '/deck/[id]', params: { id: deck.id } })}
+        accessibilityRole="button"
+        className={`flex-1 rounded-2xl active:bg-line ${grid ? 'gap-2 p-3' : 'flex-row items-center gap-3 py-2 pl-3 pr-1'}`}
+      >
+        <DeckBadge name={deck.name} size={grid ? 48 : 32} />
+        <Text className={`text-base font-bold text-ink ${grid ? '' : 'flex-1'}`} numberOfLines={grid ? 2 : 1}>
+          {deck.name}
+        </Text>
+        <Text className="text-sm text-muted" numberOfLines={1}>
+          {plural(deck.cardCount, 'card')}
+        </Text>
+      </Pressable>
+      {actions}
     </View>
   );
 }
