@@ -174,7 +174,7 @@ describe('Home screen', () => {
 
     await fireEvent.press(await screen.findByText('0-day streak'));
     await fireEvent.press(screen.getByLabelText('See all Consistency'));
-    expect(mockRouter.router.push.mock.calls).toEqual([['/consistency'], ['/consistency']]);
+    expect(mockRouter.router.push.mock.calls).toEqual([['/consistency'], ['/stats']]);
   });
 
   it('shows how long you studied on the day you tap', async () => {

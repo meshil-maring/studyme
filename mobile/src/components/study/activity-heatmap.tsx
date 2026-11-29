@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { plural, scaled, useColors } from '@/components/ui';
 import type { DayActivity } from '@/data/activity';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
-import { addDays, dayKey } from '@/lib/dates';
+import { addDays, dayKey, MONTHS, WEEKDAYS } from '@/lib/dates';
 
 // Like GitHub's contribution graph: one column per week (Sunday at the top),
 // one square per day, darker = more cards studied that day.
@@ -12,11 +12,10 @@ const CELL = scaled(20); // square size
 const GAP = scaled(5);
 const DAY_LABEL_WIDTH = scaled(46);
 const MONTH_LABEL_HEIGHT = scaled(26);
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_LABELS: Record<number, string> = { 1: 'Mon', 3: 'Wed', 5: 'Fri' };
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // Calm teal shades from "none" to "a lot".
+
 
 /**
  * 0 = no study, 1–4 = how much: cards reviewed that day, or minutes studied
@@ -54,15 +53,17 @@ type Props = {
   /** Study per day, keyed "YYYY-MM-DD". */
   activity: ReadonlyMap<string, DayActivity>;
   today: Date;
+  /** Show this many weeks (scrolling sideways if they don't fit), instead of as many as fit. */
+  showWeeks?: number;
 };
 
-export function ActivityHeatmap({ activity, today }: Props) {
+export function ActivityHeatmap({ activity, today, showWeeks }: Props) {
   const colors = useColors();
   const [width, setWidth] = useState(0);
   const [selected, setSelected] = useState<string | null>(null); // tapped day, "YYYY-MM-DD"
 
   // As many whole weeks as fit; the last column is the current week.
-  const weeks = Math.max(1, Math.floor((width - DAY_LABEL_WIDTH + GAP) / (CELL + GAP)));
+  const weeks = showWeeks ?? Math.max(1, Math.floor((width - DAY_LABEL_WIDTH + GAP) / (CELL + GAP)));
   const firstDay = addDays(today, -today.getDay() - (weeks - 1) * 7); // a Sunday
   const columns = Array.from({ length: weeks }, (_, week) =>
     Array.from({ length: 7 }, (_, weekday) => addDays(firstDay, week * 7 + weekday)),
@@ -104,6 +105,7 @@ export function ActivityHeatmap({ activity, today }: Props) {
     <View testID="activity-heatmap" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {width > 0 ? (
         <View>
+          <Grid scroll={showWeeks !== undefined}>
           {/* Month labels */}
           <View style={{ height: MONTH_LABEL_HEIGHT }}>
             {monthLabels.map(({ week, label }) => (
@@ -161,6 +163,8 @@ export function ActivityHeatmap({ activity, today }: Props) {
             ))}
           </View>
 
+          </Grid>
+
           {/* The tapped day */}
           <View
             accessibilityLiveRegion="polite"
@@ -193,5 +197,16 @@ export function ActivityHeatmap({ activity, today }: Props) {
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** The squares, in a sideways scroll that starts at the newest end when asked. */
+function Grid({ scroll, children }: { scroll: boolean; children: ReactNode }) {
+  const ref = useRef<ComponentRef<typeof ScrollView>>(null);
+  if (!scroll) return <View>{children}</View>;
+  return (
+    <ScrollView ref={ref} horizontal onContentSizeChange={() => ref.current?.scrollToEnd({ animated: false })}>
+      <View>{children}</View>
+    </ScrollView>
   );
 }

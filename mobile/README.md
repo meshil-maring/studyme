@@ -53,3 +53,23 @@ src/
 
 Unit tests sit next to their code in `__tests__/` folders. Import with the `@/` alias (`@/components/ui`,
 `@/data/decks`), not relative paths.
+
+## Consistency and statistics
+
+Everything is worked out on the device, so it works for guests and offline.
+
+- **Recorded:** `study_days` (cards and seconds per day, per device; streaks and totals use it) and
+  `study_events` (`review`, `session`, `reading`, `goal`; added from schema v18, so accuracy, sessions,
+  subjects' review history and due dates start from that version). Both sync.
+- **Worked out, never stored** (so devices can't disagree, and nothing is awarded twice): streaks and freezes
+  (`lib/streaks.ts`), spaced repetition (`lib/srs.ts`), goals, consistency score, challenges, achievements,
+  reports and tips. Each file states its rules.
+- **Screens:** the overview (`app/stats.tsx`, opened from Home's Consistency heading, with its own colours in
+  `components/stats/dashboard-theme.ts`), `app/consistency.tsx` and `app/progress/`. A "subject" is a deck.
+- **AI apps** read the numbers with the MCP tool `get_study_stats`; the server repeats the streak and
+  spaced-repetition rules (`backend/src/mcp/stats.ts`), so change both together.
+- **Reminders** are local notifications (`expo-notifications`, a native module): they need a new build, and older
+  builds show a message instead. Not available on the web.
+- **Not built:** quiz statistics (there is no quiz feature yet).
+
+When releasing, deploy the server before the app: an older server rejects a sync that contains `study_events`.

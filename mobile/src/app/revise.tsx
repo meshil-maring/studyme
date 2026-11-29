@@ -3,9 +3,11 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 
 import { StudySession } from '@/components/study/study-session';
+import { loadStudyData } from '@/data/analytics';
 import { listCardsForDecks, listFavoriteCards } from '@/data/cards';
 import { listDecks } from '@/data/decks';
 import type { Card } from '@/data/types';
+import { dueCardIds } from '@/lib/card-stats';
 import { filterCards, parseRatingFilters } from '@/lib/revision';
 
 type Loaded = { deckNames: Map<string, string>; cards: Card[] };
@@ -14,16 +16,19 @@ type Loaded = { deckNames: Map<string, string>; cards: Card[] };
  * Revise cards from several decks together.
  * URL: /revise?decks=id1,id2[&ratings=hard,new][&favorites=1]
  * With favorites=1 and no decks, revises every favourite card.
+ * With due=1, revises the cards spaced repetition says are due (lib/srs.ts).
  */
 export default function ReviseScreen() {
   const {
     decks: deckParam = '',
     ratings: ratingParam,
     favorites: favoritesParam,
-  } = useLocalSearchParams<{ decks?: string; ratings?: string; favorites?: string }>();
+    due: dueParam,
+  } = useLocalSearchParams<{ decks?: string; ratings?: string; favorites?: string; due?: string }>();
   const db = useSQLiteContext();
   const [loaded, setLoaded] = useState<Loaded | null>(null); // null = loading
   const favoritesOnly = favoritesParam === '1';
+  const dueOnly = dueParam === '1';
 
   useEffect(() => {
     let cancelled = false;
@@ -31,7 +36,11 @@ export default function ReviseScreen() {
     (async () => {
       const allDecks = await listDecks(db);
       let cards: Card[];
-      if (requested.length === 0 && favoritesOnly) {
+      if (dueOnly) {
+        const ids = dueCardIds(await loadStudyData(db), new Date());
+        const wanted = new Set(ids);
+        cards = (await listCardsForDecks(db, allDecks.map((d) => d.id))).filter((c) => wanted.has(c.id));
+      } else if (requested.length === 0 && favoritesOnly) {
         cards = await listFavoriteCards(db);
       } else {
         // Only decks that still exist.
@@ -45,15 +54,16 @@ export default function ReviseScreen() {
     return () => {
       cancelled = true;
     };
-  }, [db, deckParam, ratingParam, favoritesOnly]);
+  }, [db, deckParam, ratingParam, favoritesOnly, dueOnly]);
 
   if (loaded === null) {
     return <Stack.Screen options={{ title: 'Revision' }} />;
   }
 
   const deckCount = new Set(loaded.cards.map((c) => c.deckId)).size;
-  const title =
-    favoritesOnly && deckParam === ''
+  const title = dueOnly
+    ? 'Due cards'
+    : favoritesOnly && deckParam === ''
       ? 'Favourites'
       : `Revision · ${deckCount} ${deckCount === 1 ? 'deck' : 'decks'}`;
 
@@ -61,8 +71,8 @@ export default function ReviseScreen() {
     <StudySession
       title={title}
       cards={loaded.cards}
-      emptyText="No cards match what you picked."
-      backLabel={favoritesOnly && deckParam === '' ? 'Back to favourites' : 'Back to deck selection'}
+      emptyText={dueOnly ? 'No cards are due. Come back tomorrow.' : 'No cards match what you picked.'}
+      backLabel={dueOnly ? 'Back' : favoritesOnly && deckParam === '' ? 'Back to favourites' : 'Back to deck selection'}
       initialShuffle
       cardLabel={(card) => loaded.deckNames.get(card.deckId)}
     />

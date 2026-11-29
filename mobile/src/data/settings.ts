@@ -23,6 +23,8 @@ export const SETTINGS = {
   inkColors: 'ink_colors',
   /** Whether Notes lists folders and notes apart, under headings ('0' = one list). */
   noteSections: 'note_sections',
+  /** The study reminder on this device, as JSON (data/reminders.ts). */
+  studyReminder: 'study_reminder',
 } as const;
 
 // Screen tips are saved one key each, e.g. 'tip:study' (see components/ui/screen-tip.tsx).

@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { useUniwind } from 'uniwind';
 
 // Colour values for places that need a value rather than a class (icons, headers, inline
@@ -95,7 +96,12 @@ export const darkColors: Colors = {
   heat: ['#2f3740', '#1d4a43', '#22695f', '#2a8e80', '#3cb8a8'],
 };
 
+/** Other colours for part of the app (the statistics pages, components/stats/stats-look.tsx). */
+export const ColorsContext = createContext<Colors | null>(null);
+
 /** The colours of the theme in use; components re-render when it changes. */
 export function useColors(): Colors {
-  return useUniwind().theme === 'dark' ? darkColors : lightColors;
+  const scoped = useContext(ColorsContext);
+  const { theme } = useUniwind();
+  return scoped ?? (theme === 'dark' ? darkColors : lightColors);
 }

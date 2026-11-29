@@ -44,6 +44,7 @@ import {
 import { listNotePages } from '@/data/note-pages';
 import { listTagsForNotes } from '@/data/tags';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
+import { useReadingTime } from '@/hooks/use-reading-time';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
 import { useOptionalAccount } from '@/providers/account-context';
@@ -83,6 +84,8 @@ export default function NoteScreen() {
   const [highlighting, setHighlighting] = useState(false);
   const stopHighlighting = useCallback(() => setHighlighting(false), []);
   const readAloud = useReadAloud(note ?? null);
+  // Reading counts towards the day's study time (hooks/use-reading-time.ts).
+  useReadingTime(db, note ? note.id : null);
   const stopReading = readAloud.stop;
   // Cornell notes are shown in a handwritten font, unless it was turned off from the ⋮ menu.
   const [handwriting, setHandwriting] = useState(true);
