@@ -80,6 +80,33 @@ describe('Flashcards screen', () => {
     expect(await screen.findByDisplayValue('Biology')).toBeOnTheScreen();
   });
 
+  it('has a back button to Home, as the bottom bar is hidden on Flashcards', async () => {
+    mockedDecks.listDecks.mockResolvedValue([]);
+
+    await render(<FlashcardsScreen />);
+    await fireEvent.press(await screen.findByLabelText('Back to Home'));
+
+    expect(mockRouter.router.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('sorts decks by the order picked', async () => {
+    mockedDecks.listDecks.mockResolvedValue([
+      deck({ id: 'b', name: 'History', cardCount: 1 }),
+      deck({ id: 'a', name: 'Biology', cardCount: 2 }),
+    ]);
+    const names = () => screen.getAllByText(/^(Biology|History)$/).map((node) => node.props.children);
+
+    await render(<FlashcardsScreen />);
+    await screen.findByText('History');
+    expect(names()).toEqual(['History', 'Biology']);
+
+    await fireEvent.press(screen.getByLabelText('Sort by: Last edited'));
+    await fireEvent.press(screen.getByText('Name: A to Z'));
+
+    expect(names()).toEqual(['Biology', 'History']);
+    expect(screen.getByLabelText('Sort by: Name: A to Z')).toBeOnTheScreen();
+  });
+
   it('creates a deck from the form', async () => {
     mockedDecks.listDecks.mockResolvedValue([]);
     mockedDecks.createDeck.mockResolvedValue('new-id');

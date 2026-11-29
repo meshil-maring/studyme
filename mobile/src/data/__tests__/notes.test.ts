@@ -12,6 +12,7 @@ import {
   listFolders,
   moveFolders,
   renameFolder,
+  filterFolders,
 } from '@/data/folders';
 import {
   addNoteAttachment,
@@ -271,7 +272,39 @@ describe('last read note', () => {
   });
 });
 
+describe('filtering inside a folder', () => {
+  it('counts and finds only what is in it, at any depth', async () => {
+    const { classId, subject, topic } = await makeTree();
+    await createNote(db, topic, { title: 'Inside', style: 'plain' });
+    await createNote(db, classId, { title: 'Above', style: 'plain' });
+    const filters = { favoritesOnly: false, aiOnly: false, styles: [], tagIds: [] };
+
+    const found = await filterNotes(db, '', filters, subject);
+    expect(found.notes.map((n) => n.title)).toEqual(['Inside']);
+    expect(found.total).toBe(1);
+
+    const inside = await filterFolders(db, '', { favoritesOnly: false }, subject);
+    expect(inside.folders.map((f) => f.name)).toEqual(['Chapter 1', 'Motion']);
+    expect(inside.total).toBe(2);
+  });
+});
+
 describe('searchNotes', () => {
+  it('keeps to one folder and the folders inside it', async () => {
+    const { classId, subject, topic } = await makeTree();
+    await createNote(db, subject, { title: 'Motion in physics', style: 'plain' });
+    await createNote(db, topic, { title: 'More motion', style: 'plain' });
+    await createNote(db, classId, { title: 'Motion above', style: 'plain' });
+    await createNote(db, null, { title: 'Motion elsewhere', style: 'plain' });
+
+    const found = await searchNotes(db, 'motion', subject);
+
+    expect(found.notes.map((n) => n.title).sort()).toEqual(['More motion', 'Motion in physics']);
+    expect(found.folders.map((f) => f.name)).toEqual(['Motion']);
+    // The folder searched in is not one of its own results.
+    expect((await searchNotes(db, 'physics', subject)).folders).toEqual([]);
+  });
+
   it('finds notes by title or text, any case, with where they are', async () => {
     const { topic } = await makeTree();
     await createNote(db, topic, { title: 'Speed', style: 'plain', body: 'Velocity has a direction.' });

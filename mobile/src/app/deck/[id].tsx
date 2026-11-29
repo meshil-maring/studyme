@@ -12,6 +12,7 @@ import { ScreenTip } from '@/components/ui/screen-tip';
 import { RichText } from '@/components/ui/rich-text';
 import { SearchBox } from '@/components/ui/search-box';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
+import { SortButton } from '@/components/ui/sort-button';
 import { ViewSwitch } from '@/components/ui/view-switch';
 import { Button, EmptyState, Fab, Icon, IconButton, plural, RatingBadge, ratingColors, ratingIcons, SubjectIcon, type IconName, useColors } from '@/components/ui';
 import { listAttachmentsForCards } from '@/data/attachments';
@@ -37,11 +38,14 @@ import {
   setLastCustomAutoNext,
 } from '@/data/settings';
 import type { Attachment, AttachmentKind, Card, CardGroup, Deck, DeckWithCount } from '@/data/types';
+import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { sectionCards, type CardSection } from '@/lib/card-groups';
 import { confirm } from '@/lib/confirm';
 import { cardMatches, filterCards, RATING_FILTERS, RATING_LABELS, ratingOf, type RatingFilter } from '@/lib/revision';
+import { sortCards } from '@/lib/sort';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
 import { useGrid } from '@/hooks/use-grid';
+import { useSortOrder } from '@/hooks/use-sort-order';
 import { useViewLayout } from '@/hooks/use-view-layout';
 
 const KIND_ICONS: Record<AttachmentKind, IconName> = {
@@ -75,6 +79,7 @@ export default function DeckScreen() {
   const [movingCard, setMovingCard] = useState<Card | null>(null);
   const [view, setView] = useViewLayout('cards');
   const { columns, pageWidth } = useGrid(view);
+  const [sort, setSort] = useSortOrder('cards');
   // The card whose ⋮ menu is open (grid and compact views).
   const [cardMenu, setCardMenu] = useState<Card | null>(null);
   // Narrowing the list: words to find, and which ratings / favourites to show (none picked = all).
@@ -110,6 +115,7 @@ export default function DeckScreen() {
       refresh();
     }, [refresh]),
   );
+  useReloadAfterSync(refresh);
 
   function openEditor(card?: Card, groupId?: string) {
     router.push({
@@ -332,7 +338,8 @@ export default function DeckScreen() {
   const shownCards = filtering
     ? filterCards(cards, { ratings: [...ratingFilter], favoritesOnly }).filter((card) => cardMatches(card, query))
     : cards;
-  const sections = sectionCards(groups, shownCards)
+  // Sorting is within each group; the groups keep their own order.
+  const sections = sectionCards(groups, sortCards(shownCards, sort))
     // While filtering, leave out groups with nothing that matches.
     .filter((section) => !filtering || section.cards.length > 0)
     .map((section) => {
@@ -465,9 +472,12 @@ export default function DeckScreen() {
                   </Pressable>
                 </View>
                 {cards.length > 0 ? (
-                  <View className="flex-row items-center gap-2">
-                    <Text className="flex-1 text-xs text-muted">Answers hidden · press and hold a card to select</Text>
-                    <ViewSwitch value={view} onChange={setView} />
+                  <View className="gap-2">
+                    <Text className="text-xs text-muted">Answers hidden · press and hold a card to select</Text>
+                    <View className="flex-row items-center justify-between gap-2">
+                      <SortButton area="cards" value={sort} onChange={setSort} />
+                      <ViewSwitch value={view} onChange={setView} />
+                    </View>
                   </View>
                 ) : null}
               </View>

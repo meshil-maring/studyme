@@ -243,14 +243,27 @@ function likePattern(query: string): string {
   return `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/** Notes and folders whose text contains the query (any case), with the folders they are in. */
+/** The ids of a folder and every folder inside it (one ? = the folder). */
+const IN_FOLDER = `(WITH RECURSIVE inside(id) AS (
+  SELECT ?
+  UNION
+  SELECT f.id FROM folders f JOIN inside ON f.parent_id = inside.id WHERE f.deleted_at IS NULL
+) SELECT id FROM inside)`;
+
+/**
+ * Notes and folders whose text contains the query (any case), with the folders they are in.
+ * With `folderId`, only what's inside that folder, at any depth.
+ */
 export async function searchNotes(
   db: SQLiteDatabase,
   query: string,
+  folderId?: string,
 ): Promise<{ folders: FolderSearchResult[]; notes: NoteSearchResult[] }> {
   const q = query.trim();
   if (!q) return { folders: [], notes: [] };
   const pattern = likePattern(q);
+  // Narrowed in the query itself, so the limit counts only what's in the folder.
+  const scope = folderId ? [folderId] : [];
 
   const [noteRows, folderRows, allFolders] = await Promise.all([
     db.getAllAsync<NoteRow>(
@@ -258,16 +271,20 @@ export async function searchNotes(
         WHERE deleted_at IS NULL
           AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\'
                OR cornell_rows LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\')
+          ${folderId ? `AND folder_id IN ${IN_FOLDER}` : ''}
         ORDER BY updated_at DESC
         LIMIT 50`,
       pattern,
       pattern,
       pattern,
       pattern,
+      ...scope,
     ),
     db.getAllAsync<Parameters<typeof toFolder>[0]>(
-      `SELECT * FROM folders WHERE deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 20`,
+      `SELECT * FROM folders WHERE deleted_at IS NULL AND name LIKE ? ESCAPE '\\'
+        ${folderId ? `AND parent_id IN ${IN_FOLDER}` : ''} ORDER BY name LIMIT 20`,
       pattern,
+      ...scope,
     ),
     listAllFolders(db),
   ]);
@@ -294,15 +311,21 @@ export type NoteFilters = {
 /**
  * Notes from every folder that pass the filters (and contain the query, if there is one),
  * last edited first, with where each one is. `total` is how many notes there are in all.
+ * With `folderId`, both count only what's inside that folder, at any depth.
  */
 export async function filterNotes(
   db: SQLiteDatabase,
   query: string,
   filters: NoteFilters,
+  folderId?: string,
 ): Promise<{ notes: NoteWithPath[]; total: number }> {
   const q = query.trim().toLowerCase();
   const [rows, tagged, allFolders] = await Promise.all([
-    db.getAllAsync<NoteRow>('SELECT * FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC'),
+    db.getAllAsync<NoteRow>(
+      `SELECT * FROM notes WHERE deleted_at IS NULL
+        ${folderId ? `AND folder_id IN ${IN_FOLDER}` : ''} ORDER BY updated_at DESC`,
+      ...(folderId ? [folderId] : []),
+    ),
     filters.tagIds.length > 0
       ? db.getAllAsync<{ note_id: string }>(
           `SELECT note_id FROM note_tags

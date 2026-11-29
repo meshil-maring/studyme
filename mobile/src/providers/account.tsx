@@ -1,7 +1,7 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { clearAccountData, countPendingChanges, getLastSyncedAt, runSync } from '@/data/sync';
 
@@ -14,8 +14,8 @@ import { postSync } from '@/services/sync-api';
 
 import { AccountContext, type AccountUser, type SyncStatus } from './account-context';
 
-/** How often to sync while the app is open. */
-const SYNC_EVERY_MS = 2 * 60 * 1000;
+/** How often to sync while the app is open: often, so what an AI app makes shows up soon. */
+const SYNC_EVERY_MS = 20 * 1000;
 
 export type { AccountUser, SyncStatus } from './account-context';
 
@@ -65,18 +65,24 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     return task;
   }, [userId, mutateAsync]);
 
-  // Sync when someone signs in, when the app comes back to the front, and every few minutes.
+  // Sync when someone signs in, when the app comes back to the front, and every few seconds.
   useEffect(() => {
     if (!userId) return;
     void syncNow();
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') void syncNow();
     });
+    // In a browser, going to another window (like the AI app's) and back leaves the page
+    // "active" the whole time, so listen for the window getting focus too.
+    const onFocus = () => void syncNow();
+    const web = Platform.OS === 'web';
+    if (web) window.addEventListener('focus', onFocus);
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') void syncNow();
     }, SYNC_EVERY_MS);
     return () => {
       appState.remove();
+      if (web) window.removeEventListener('focus', onFocus);
       clearInterval(timer);
     };
   }, [userId, syncNow]);

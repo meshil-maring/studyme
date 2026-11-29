@@ -5,6 +5,7 @@ import { Alert } from 'react-native';
 
 import NoteScreen from '@/app/note/[id]';
 import NotesScreen from '@/app/(tabs)/notes';
+import FolderScreen from '@/app/folder/[id]';
 import NoteCardsScreen from '@/app/note-cards';
 import NoteEditorScreen from '@/app/note-editor';
 import NotePageScreen from '@/app/note-page';
@@ -36,6 +37,7 @@ jest.mock('expo-sqlite', () => {
 jest.mock('@/data/folders', () => ({
   ...jest.requireActual('@/data/folders'),
   listFolders: jest.fn(),
+  getFolder: jest.fn(),
   getFolderPath: jest.fn(),
   createFolder: jest.fn(),
   countFolderContents: jest.fn(),
@@ -43,6 +45,7 @@ jest.mock('@/data/folders', () => ({
   setFolderFavorite: jest.fn(),
   moveFolders: jest.fn(),
   listAllFolders: jest.fn(),
+  filterFolders: jest.fn(),
 }));
 jest.mock('@/data/notes', () => ({
   ...jest.requireActual('@/data/notes'),
@@ -240,8 +243,16 @@ describe('Notes tab', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/folder/[id]', params: { id: 'f-1' } });
   });
 
+  it('has a back button to Home, as the bottom bar is hidden on Notes', async () => {
+    await render(<NotesScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Back to Home'));
+
+    expect(mockRouter.router.replace).toHaveBeenCalledWith('/');
+  });
+
   it('switches between list, grid and compact views, and remembers it', async () => {
-    jest.mocked(notes.listNotes).mockResolvedValue([note({ body: 'Distance over time' })]);
+    jest.mocked(notes.listNotes).mockResolvedValue([note({ body: 'Distance over time', createdBy: 'Claude' })]);
 
     await render(<NotesScreen />);
     expect(await screen.findByText('Distance over time')).toBeOnTheScreen();
@@ -252,7 +263,10 @@ describe('Notes tab', () => {
     expect(settings.setViewLayout).toHaveBeenLastCalledWith(expect.anything(), 'notes', 'compact');
 
     await fireEvent.press(screen.getByLabelText('Grid view'));
-    expect(screen.getByText('Distance over time')).toBeOnTheScreen();
+    // A grid tile has the title, who wrote it and its tags, but none of the note's text.
+    expect(screen.getByText('Speed')).toBeOnTheScreen();
+    expect(screen.getByText('AI · Claude')).toBeOnTheScreen();
+    expect(screen.queryByText('Distance over time')).toBeNull();
     expect(screen.getByLabelText('Grid view')).toBeSelected();
   });
 
@@ -445,6 +459,7 @@ describe('Notes tab', () => {
     });
 
     await render(<NotesScreen />);
+    await fireEvent.press(screen.getByLabelText('Search'));
     await fireEvent.changeText(screen.getByLabelText('Search notes'), 'velocity');
     await act(async () => {
       jest.advanceTimersByTime(200);
@@ -452,7 +467,7 @@ describe('Notes tab', () => {
 
     expect(await screen.findByText('Notes › Class 10 › Physics')).toBeOnTheScreen();
     expect(screen.getByText('Velocity has a direction')).toBeOnTheScreen();
-    expect(notes.searchNotes).toHaveBeenCalledWith(expect.anything(), 'velocity');
+    expect(notes.searchNotes).toHaveBeenCalledWith(expect.anything(), 'velocity', undefined);
     jest.useRealTimers();
   });
 
@@ -478,12 +493,137 @@ describe('Notes tab', () => {
         aiOnly: false,
         styles: ['cornell'],
         tagIds: ['t-1'],
-      }),
+      }, undefined),
     );
 
     await fireEvent.press(screen.getByText('Clear filters'));
     expect(await screen.findByText('New folder')).toBeOnTheScreen();
     expect(screen.queryByText('Showing 1 of 5 notes')).toBeNull();
+  });
+
+  it('opens the search box over the title and back button, and closes it again', async () => {
+    await render(<NotesScreen />);
+    expect(screen.queryByLabelText('Search notes')).toBeNull();
+
+    await fireEvent.press(await screen.findByLabelText('Search'));
+    expect(screen.getByLabelText('Search notes')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Back to Home')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Close search'));
+    expect(screen.queryByLabelText('Search notes')).toBeNull();
+    expect(screen.getByLabelText('Back to Home')).toBeOnTheScreen();
+  });
+
+  it('collapses and shows the folders and notes sections', async () => {
+    jest.mocked(folders.listFolders).mockResolvedValue([folder({ folderCount: 3, noteCount: 1 })]);
+    jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
+
+    await render(<NotesScreen />);
+    await fireEvent.press(await screen.findByLabelText('Folders section, 1'));
+
+    expect(screen.queryByText('Class 10')).toBeNull();
+    expect(screen.getByText('Speed')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByLabelText('Notes section, 1'));
+    expect(screen.queryByText('Speed')).toBeNull();
+
+    // Select mode shows everything, so nothing hidden gets ticked.
+    await fireEvent.press(screen.getByLabelText('Select'));
+    expect(screen.getByText('Class 10')).toBeOnTheScreen();
+    expect(screen.getByText('Speed')).toBeOnTheScreen();
+  });
+
+  it('goes straight to any folder in the path at the top', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'f-3' });
+    jest.mocked(folders.getFolder).mockResolvedValue(folder({ id: 'f-3', name: 'Topic 1' }));
+    jest.mocked(folders.getFolderPath).mockResolvedValue([
+      { id: 'f-1', name: 'History' },
+      { id: 'f-2', name: 'Chapter 1' },
+      { id: 'f-3', name: 'Topic 1' },
+    ]);
+    jest.mocked(folders.listFolders).mockResolvedValue([]);
+    jest.mocked(notes.listNotes).mockResolvedValue([]);
+
+    await render(<FolderScreen />);
+    await fireEvent.press(await screen.findByLabelText('Go to History'));
+    expect(mockRouter.router.dismissTo).toHaveBeenLastCalledWith({ pathname: '/folder/[id]', params: { id: 'f-1' } });
+
+    await fireEvent.press(screen.getByLabelText('Go to Notes'));
+    expect(mockRouter.router.dismissTo).toHaveBeenLastCalledWith('/notes');
+    // The folder being shown is not a link.
+    expect(screen.queryByLabelText('Go to Topic 1')).toBeNull();
+  });
+
+  it('searches only inside the folder it is opened from', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'f-1' });
+    jest.mocked(folders.getFolder).mockResolvedValue(folder({ name: 'History' }));
+    jest.mocked(folders.getFolderPath).mockResolvedValue([{ id: 'f-1', name: 'History' }]);
+    jest.mocked(folders.listFolders).mockResolvedValue([]);
+    jest.mocked(notes.listNotes).mockResolvedValue([]);
+    jest.mocked(notes.searchNotes).mockResolvedValue({
+      folders: [],
+      notes: [{ ...note({ title: 'Independence' }), path: [{ id: 'f-1', name: 'History' }] }],
+    });
+
+    await render(<FolderScreen />);
+    await fireEvent.press(await screen.findByLabelText('Search'));
+    await fireEvent.changeText(screen.getByLabelText('Search in History'), 'indep');
+
+    expect(await screen.findByText('Independence')).toBeOnTheScreen();
+    expect(notes.searchNotes).toHaveBeenLastCalledWith(expect.anything(), 'indep', 'f-1');
+    expect(screen.queryByText('New note')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Close search'));
+    expect(screen.getByText('New note')).toBeOnTheScreen();
+  });
+
+  it('filters only inside the folder, and its back button goes back', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'f-1' });
+    jest.mocked(folders.getFolder).mockResolvedValue(folder({ name: 'History' }));
+    jest.mocked(folders.getFolderPath).mockResolvedValue([{ id: 'f-1', name: 'History' }]);
+    jest.mocked(folders.listFolders).mockResolvedValue([]);
+    jest.mocked(notes.listNotes).mockResolvedValue([]);
+    jest.mocked(tags.listTags).mockResolvedValue([]);
+    jest.mocked(notes.filterNotes).mockResolvedValue({ notes: [], total: 2 });
+
+    await render(<FolderScreen />);
+    await fireEvent.press(await screen.findByLabelText('Back'));
+    expect(mockRouter.router.back).toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Filter notes'));
+    await fireEvent.press(screen.getByLabelText('Cornell'));
+
+    expect(await screen.findByText('Showing 0 of 2 notes')).toBeOnTheScreen();
+    expect(notes.filterNotes).toHaveBeenLastCalledWith(
+      expect.anything(),
+      '',
+      expect.objectContaining({ styles: ['cornell'] }),
+      'f-1',
+    );
+  });
+
+  it('can show only folders or only notes', async () => {
+    jest.mocked(folders.filterFolders).mockResolvedValue({
+      folders: [{ ...folder({ name: 'Physics' }), path: [{ id: 'f-1', name: 'Class 10' }] }],
+      total: 3,
+    });
+    jest.mocked(notes.filterNotes).mockResolvedValue({ notes: [{ ...note({ title: 'Inertia' }), path: [] }], total: 1 });
+
+    await render(<NotesScreen />);
+    await fireEvent.press(await screen.findByLabelText('Filter notes'));
+    await fireEvent.press(screen.getByLabelText('Folders only'));
+    // Folders have no type, so that filter goes away.
+    expect(screen.queryByLabelText('Cornell')).toBeNull();
+
+    expect(await screen.findByText('Showing 1 of 3 folders')).toBeOnTheScreen();
+    expect(screen.getByText('Physics')).toBeOnTheScreen();
+    expect(screen.queryByText('Inertia')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Notes only'));
+
+    expect(await screen.findByText('Showing 1 of 1 note')).toBeOnTheScreen();
+    expect(screen.getByText('Inertia')).toBeOnTheScreen();
+    expect(screen.queryByText('Physics')).toBeNull();
   });
 });
 

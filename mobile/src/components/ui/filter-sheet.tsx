@@ -13,6 +13,7 @@ export function FilterButton({
   active,
   onClear,
   onOpen,
+  compact = false,
   children,
 }: {
   /** The sheet's heading and the button's name, e.g. "Filter cards". */
@@ -20,6 +21,8 @@ export function FilterButton({
   active: number;
   onClear: () => void;
   onOpen?: () => void;
+  /** A smaller button, for a header row. */
+  compact?: boolean;
   children: ReactNode;
 }) {
   const colors = useColors();
@@ -32,11 +35,12 @@ export function FilterButton({
           setOpen(true);
           onOpen?.();
         }}
+        hitSlop={compact ? 4 : undefined}
         accessibilityRole="button"
         accessibilityLabel={active > 0 ? `${title}, ${active} on` : title}
-        className={`w-[52px] self-stretch items-center justify-center rounded-2xl ${active > 0 ? 'bg-primary' : 'bg-surface active:bg-line'}`}
+        className={`items-center justify-center ${compact ? 'h-[38px] w-[38px] rounded-2xl' : 'w-[52px] self-stretch rounded-2xl'} ${active > 0 ? 'bg-primary' : 'bg-surface active:bg-line'}`}
       >
-        <Icon name="options-outline" size={24} color={active > 0 ? colors.white : colors.muted} />
+        <Icon name="options-outline" size={compact ? 22 : 24} color={active > 0 ? colors.white : colors.muted} />
         {active > 0 ? (
           <View className="absolute -right-1 -top-1 h-5 min-w-5 items-center justify-center rounded-full bg-cta px-1">
             <Text className="text-xs font-bold text-white">{active}</Text>

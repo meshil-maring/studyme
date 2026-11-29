@@ -7,6 +7,7 @@ import { ScreenTip } from '@/components/ui/screen-tip';
 import { Button, DeckBadge, EmptyState, Icon, plural, RatingBadge, useColors } from '@/components/ui';
 import { listFavoriteCards, setFavorite } from '@/data/cards';
 import type { FavoriteCard } from '@/data/types';
+import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { ratingOf } from '@/lib/revision';
 
 type Section = { deckId: string; title: string; data: FavoriteCard[] };
@@ -37,6 +38,7 @@ export default function FavoritesScreen() {
       refresh();
     }, [refresh]),
   );
+  useReloadAfterSync(refresh);
 
   async function unfavorite(card: FavoriteCard) {
     await setFavorite(db, card.id, false);

@@ -6,15 +6,22 @@ import { Icon, useColors } from '@/components/ui';
 /**
  * The header's back button for a screen with nothing behind it: on the web, one opened from a
  * link, refreshed, or returned to after Google sign-in (which reloads the page). Goes Home.
+ * Screens that draw their own top row use it too, with their own `onPress`.
  */
-export function HeaderHomeButton() {
+export function HeaderHomeButton({
+  onPress = () => router.replace('/'),
+  label = 'Back to Home',
+}: {
+  onPress?: () => void;
+  label?: string;
+}) {
   const colors = useColors();
   return (
     <Pressable
-      onPress={() => router.replace('/')}
+      onPress={onPress}
       hitSlop={10}
       accessibilityRole="button"
-      accessibilityLabel="Back to Home"
+      accessibilityLabel={label}
       className="h-11 w-11 items-center justify-center rounded-full active:bg-surface"
       style={Platform.OS === 'web' ? { marginLeft: 4 } : undefined}
     >

@@ -6,6 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, scaled, type IconName, useColors } from '@/components/ui';
 
+// Tabs without the bottom bar; each has its own back button to Home.
+const FULL_SCREEN_TABS = ['notes', 'flashcards'];
+
 // Icons per tab route (outline when inactive, filled when active).
 const TAB_ICONS: Record<string, { icon: IconName; activeIcon: IconName }> = {
   index: { icon: 'home-outline', activeIcon: 'home' },
@@ -14,11 +17,13 @@ const TAB_ICONS: Record<string, { icon: IconName; activeIcon: IconName }> = {
   more: { icon: 'grid-outline', activeIcon: 'grid' },
 };
 
-/** The bottom bar: Home, Notes, [+], Flashcards, More. */
+/** The bottom bar: Home, Notes, [+], Flashcards, More. Hidden on Notes and Flashcards, which fill the screen. */
 export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [menuOpen, setMenuOpen] = useState(false);
+
+  if (FULL_SCREEN_TABS.includes(state.routes[state.index].name)) return null;
 
   return (
     <>

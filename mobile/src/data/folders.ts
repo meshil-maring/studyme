@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import type { Folder, FolderCrumb, FolderWithCounts } from './types';
+import type { Folder, FolderCrumb, FolderSearchResult, FolderWithCounts } from './types';
 
 type FolderRow = {
   id: string;
@@ -43,6 +43,29 @@ export async function listFolders(db: SQLiteDatabase, parentId: string | null): 
   return rows
     .map((row) => ({ ...toFolder(row), folderCount: row.folder_count, noteCount: row.note_count }))
     .sort((a, b) => compareNames(a.name, b.name));
+}
+
+/**
+ * Folders from every level that contain the query (if there is one) and pass the filter, by name,
+ * with where each one is. `total` is how many folders there are in all.
+ * With `folderId`, both count only the folders inside that one, at any depth.
+ */
+export async function filterFolders(
+  db: SQLiteDatabase,
+  query: string,
+  { favoritesOnly }: { favoritesOnly: boolean },
+  folderId?: string,
+): Promise<{ folders: FolderSearchResult[]; total: number }> {
+  const q = query.trim().toLowerCase();
+  const all = await listAllFolders(db);
+  const byId = new Map<string, Folder>(all.map((f) => [f.id, f]));
+  const inScope = all
+    .map((f) => ({ ...f, path: pathFromFolders(byId, f.parentId) }))
+    .filter((f) => !folderId || f.path.some((parent) => parent.id === folderId));
+  const folders = inScope
+    .filter((f) => (!favoritesOnly || f.favoritedAt !== null) && f.name.toLowerCase().includes(q))
+    .sort((a, b) => compareNames(a.name, b.name));
+  return { folders, total: inScope.length };
 }
 
 export async function getFolder(db: SQLiteDatabase, id: string): Promise<Folder | null> {

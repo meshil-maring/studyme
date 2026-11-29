@@ -6,7 +6,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AttachmentList } from '@/components/cards/attachments';
-import { AiBadge, FolderPath } from '@/components/notes/folder-browser';
+import { AiBadge, FolderTrail } from '@/components/notes/folder-browser';
 import { FocusReader } from '@/components/notes/focus-reader';
 import { HandwrittenPage } from '@/components/notes/handwriting';
 import { HandwritingList } from '@/components/notes/inline-handwriting';
@@ -32,6 +32,7 @@ import {
   getNoteView,
   getNoteViewDefault,
   getShowNotePages,
+  getSortOrder,
   setNoteHandwriting,
   setNoteView,
   setShowNotePages,
@@ -41,11 +42,13 @@ import {
 import { listNotePages } from '@/data/note-pages';
 import { listTagsForNotes } from '@/data/tags';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
+import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
 import { useOptionalAccount } from '@/providers/account-context';
 import { bodyWithoutTitle, isGoodToKnow, suggestCards } from '@/lib/notes';
 import { looksLikeTextbook } from '@/lib/textbook';
 import { inkPreviews, parseSheets, sheetsHaveInk, type Handwriting } from '@/lib/ink';
+import { sortNotes } from '@/lib/sort';
 
 /**
  * Reading a note. Read it aloud, step through the folder, and (from the ⋮ menu) make flashcards, favourite, edit or delete it.
@@ -87,7 +90,7 @@ export default function NoteScreen() {
     const n = await getNote(db, id);
     // Shown under "Continue Studying" on Home.
     if (n) void markNoteRead(db, n.id);
-    const [p, a, t, s, h, v, d, w, shown] = await Promise.all([
+    const [p, a, t, s, h, v, d, w, shown, sort] = await Promise.all([
       getFolderPath(db, n?.folderId ?? null),
       listNoteAttachments(db, id),
       listTagsForNotes(db, [id]),
@@ -97,6 +100,8 @@ export default function NoteScreen() {
       getNoteViewDefault(db),
       listNotePages(db, id),
       getShowNotePages(db),
+      // Previous and Next follow the order the folder's list is in.
+      getSortOrder(db, 'notes').catch(() => 'default' as const),
     ]);
     setPageWriting(w.map((x) => ({ page: x.page, title: x.title, sheets: inkPreviews(x.sheets) })));
     setShowPages(shown);
@@ -107,17 +112,13 @@ export default function NoteScreen() {
     setPath(p);
     setAttachments(a);
     setTags(t.get(id) ?? []);
-    setSiblings(s);
+    // Good to know stays last.
+    setSiblings([...sortNotes(s.filter((x) => !isGoodToKnow(x)), sort), ...s.filter(isGoodToKnow)]);
   }, [db, id]);
 
   // A sync can bring images an AI app added (or finish downloading them): show them.
   const account = useOptionalAccount();
-  const lastSyncedAt = account?.lastSyncedAt ?? null;
-  useFocusEffect(
-    useCallback(() => {
-      if (lastSyncedAt) void load();
-    }, [lastSyncedAt, load]),
-  );
+  useReloadAfterSync(load);
 
   useFocusEffect(
     useCallback(() => {
@@ -358,7 +359,7 @@ export default function NoteScreen() {
       <NoteImagesProvider images={images} sync={imageSync}>
       <ScrollView ref={scroll} contentContainerClassName="w-full max-w-3xl self-center gap-4 px-5 pb-8 pt-2">
         <View className="gap-1">
-          <FolderPath path={path} prefix="Notes" />
+          <FolderTrail path={path} />
           {handwritten ? (
             <ArticleHeader title={current.title} body="" />
           ) : !cornell ? (

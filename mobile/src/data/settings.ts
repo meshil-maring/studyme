@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { SORT_OPTIONS, type SortArea, type SortOrder } from '@/lib/sort';
+
 /** Keys of the app's small saved settings. */
 export const SETTINGS = {
   welcomeSeen: 'welcome_seen',
@@ -31,7 +33,8 @@ type SettingKey =
   | `autoNextPause:${string}`
   | `noteView:${string}`
   | `bookmarks:${string}`
-  | `layout:${ViewArea}`;
+  | `layout:${ViewArea}`
+  | `sort:${SortArea}`;
 
 export async function getSetting(db: SQLiteDatabase, key: SettingKey): Promise<string | null> {
   const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
@@ -230,6 +233,17 @@ export async function getViewLayout(db: SQLiteDatabase, area: ViewArea): Promise
 
 export async function setViewLayout(db: SQLiteDatabase, area: ViewArea, layout: ViewLayout): Promise<void> {
   await setSetting(db, `layout:${area}`, layout);
+}
+
+/** How a list was last sorted (its first choice if never picked). */
+export async function getSortOrder<A extends SortArea>(db: SQLiteDatabase, area: A): Promise<SortOrder<A>> {
+  const value = await getSetting(db, `sort:${area}`);
+  const options: readonly SortOrder<A>[] = SORT_OPTIONS[area];
+  return options.find((order) => order === value) ?? options[0];
+}
+
+export async function setSortOrder(db: SQLiteDatabase, area: SortArea, order: SortOrder): Promise<void> {
+  await setSetting(db, `sort:${area}`, order);
 }
 
 /** Shows every screen tip again. */

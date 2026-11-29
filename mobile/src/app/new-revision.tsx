@@ -8,6 +8,7 @@ import { Button, DeckBadge, EmptyState, Icon, plural, ratingColors, ratingIcons,
 import { listCardsForDecks } from '@/data/cards';
 import { listDecks } from '@/data/decks';
 import type { Card, DeckWithCount } from '@/data/types';
+import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { filterCards, RATING_FILTERS, RATING_LABELS, type RatingFilter } from '@/lib/revision';
 
 /**
@@ -22,15 +23,15 @@ export default function NewRevisionScreen() {
   const [ratings, setRatings] = useState<Set<RatingFilter>>(new Set(RATING_FILTERS));
   const [favoritesOnly, setFavoritesOnly] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      (async () => {
-        const list = await listDecks(db);
-        setCards((await listCardsForDecks(db, list.map((d) => d.id))) ?? []);
-        setDecks(list);
-      })();
-    }, [db]),
-  );
+  const load = useCallback(() => {
+    (async () => {
+      const list = await listDecks(db);
+      setCards((await listCardsForDecks(db, list.map((d) => d.id))) ?? []);
+      setDecks(list);
+    })();
+  }, [db]);
+  useFocusEffect(load);
+  useReloadAfterSync(load);
 
   const studyable = (decks ?? []).filter((d) => d.cardCount > 0);
   // Ignore selections for decks that were deleted or emptied since they were picked.

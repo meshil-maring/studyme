@@ -10,15 +10,21 @@ export function SearchBox({
   onChangeText,
   placeholder,
   className = '',
+  autoFocus = false,
+  compact = false,
 }: {
   value: string;
   onChangeText: (text: string) => void;
   placeholder: string;
   className?: string;
+  /** Opens the keyboard as soon as the box shows. */
+  autoFocus?: boolean;
+  /** A shorter box, for a header row. */
+  compact?: boolean;
 }) {
   const colors = useColors();
   return (
-    <View className={`flex-row items-center gap-2 rounded-2xl bg-surface px-4 ${className}`}>
+    <View className={`flex-row items-center gap-2 bg-surface ${compact ? 'h-[38px] rounded-2xl px-3' : 'rounded-2xl px-4'} ${className}`}>
       <Icon name="search" size={22} color={colors.muted} />
       <TextInput
         value={value}
@@ -27,9 +33,10 @@ export function SearchBox({
         placeholderTextColor={colors.faint}
         accessibilityLabel={placeholder}
         returnKeyType="search"
+        autoFocus={autoFocus}
         autoCorrect={false}
         style={NO_WEB_FOCUS_RING}
-        className="flex-1 py-3.5 text-base text-ink"
+        className={`min-w-0 flex-1 text-base text-ink ${compact ? 'py-1' : 'py-3.5'}`}
       />
       {value.length > 0 ? (
         <Pressable onPress={() => onChangeText('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search">

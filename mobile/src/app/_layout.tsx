@@ -66,7 +66,8 @@ export default function RootLayout() {
                 <Stack.Screen name="account" options={{ title: 'Account' }} />
                 <Stack.Screen name="settings" options={{ title: 'Settings' }} />
                 <Stack.Screen name="connect-ai" options={{ title: 'Connect AI' }} />
-                <Stack.Screen name="folder/[id]" options={{ title: '' }} />
+                {/* One screen per folder, so the path at the top can jump back to it. */}
+                <Stack.Screen name="folder/[id]" options={{ title: '' }} dangerouslySingular />
                 <Stack.Screen name="note/[id]" options={{ title: '' }} />
                 <Stack.Screen name="tag/[id]" options={{ title: '' }} />
                 <Stack.Screen name="note-editor" options={{ title: '', presentation: 'modal' }} />

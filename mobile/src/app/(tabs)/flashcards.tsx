@@ -6,18 +6,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { FormModal, type FormField } from '@/components/ui/form-modal';
+import { HeaderHomeButton } from '@/components/ui/header-home-button';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { SearchBox } from '@/components/ui/search-box';
+import { SortButton } from '@/components/ui/sort-button';
 import { ViewSwitch } from '@/components/ui/view-switch';
 import { DeckBadge, EmptyState, Icon, IconButton, plural, RatingBadge, useColors } from '@/components/ui';
 import { searchCards } from '@/data/cards';
 import { createDeck, deleteDeck, listDecks, updateDeck } from '@/data/decks';
 import type { ViewLayout } from '@/data/settings';
 import type { DeckWithCount, FavoriteCard } from '@/data/types';
+import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { useGrid } from '@/hooks/use-grid';
+import { useSortOrder } from '@/hooks/use-sort-order';
 import { useViewLayout } from '@/hooks/use-view-layout';
 import { snippet } from '@/lib/notes';
 import { ratingOf } from '@/lib/revision';
+import { sortDecks } from '@/lib/sort';
 import { confirm } from '@/lib/confirm';
 
 const DECK_FIELDS: FormField[] = [
@@ -32,7 +37,10 @@ const DECK_FIELDS: FormField[] = [
 
 type FormState = { mode: 'closed' } | { mode: 'create' } | { mode: 'edit'; deck: DeckWithCount };
 
-/** The Flashcards tab: all decks. Opening /flashcards?new=deck shows the new-deck form. */
+/**
+ * The Flashcards tab: all decks. Opening /flashcards?new=deck shows the new-deck form.
+ * It fills the screen (no bottom bar, see components/ui/tab-bar.tsx), with a back button to Home.
+ */
 export default function FlashcardsScreen() {
   const colors = useColors();
   const db = useSQLiteContext();
@@ -43,6 +51,7 @@ export default function FlashcardsScreen() {
   const [query, setQuery] = useState('');
   const [view, setView] = useViewLayout('decks');
   const { columns, pageWidth } = useGrid(view);
+  const [sort, setSort] = useSortOrder('decks');
   // In grid and compact views, Edit and Delete are behind each deck's ⋮.
   const [menuFor, setMenuFor] = useState<DeckWithCount | null>(null);
 
@@ -56,6 +65,7 @@ export default function FlashcardsScreen() {
       refresh();
     }, [refresh]),
   );
+  useReloadAfterSync(refresh);
 
   // "New deck" from the + menu or the Home screen: open the form once per request,
   // then clear the param so it can be asked for again.
@@ -89,17 +99,20 @@ export default function FlashcardsScreen() {
     await refresh();
   }
 
-  const list = decks ?? [];
+  const list = sortDecks(decks ?? [], sort);
   const totalCards = list.reduce((sum, d) => sum + d.cardCount, 0);
   const searching = query.trim().length > 0 && list.length > 0;
 
   return (
-    <View className="flex-1 bg-page" style={{ paddingTop: insets.top }}>
+    <View className="flex-1 bg-page" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
       {/* The title and search box stay put; only the list under them changes while searching
           (so the search box keeps the keyboard). */}
       <View className={`w-full ${searching ? 'max-w-3xl' : pageWidth} gap-4 self-center px-5 pt-4`}>
-        <View className="flex-row items-center justify-between">
-          <View>
+        <View className="flex-row items-center justify-between gap-2">
+          <View className="-ml-2">
+            <HeaderHomeButton />
+          </View>
+          <View className="flex-1">
             <Text className="text-3xl font-extrabold text-ink">Flashcards</Text>
             {list.length > 0 ? (
               <Text className="mt-0.5 text-base text-muted">
@@ -174,7 +187,10 @@ export default function FlashcardsScreen() {
               {list.length > 0 ? (
                 <View className="mt-2 flex-row items-center justify-between px-1">
                   <Text className="text-lg font-extrabold text-ink">Decks</Text>
-                  <ViewSwitch value={view} onChange={setView} />
+                  <View className="flex-shrink flex-row items-center gap-2">
+                    <SortButton area="decks" value={sort} onChange={setSort} />
+                    <ViewSwitch value={view} onChange={setView} />
+                  </View>
                 </View>
               ) : null}
             </View>
@@ -330,6 +346,8 @@ function SearchResults({ query, decks }: { query: string; decks: DeckWithCount[]
       clearTimeout(timer);
     };
   }, [db, query]);
+
+  useReloadAfterSync(useCallback(() => searchCards(db, query).then(setCards), [db, query]));
 
   const q = query.trim().toLowerCase();
   const matchingDecks = decks.filter(
