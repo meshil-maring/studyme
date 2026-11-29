@@ -22,14 +22,15 @@ const CONTENTS_FROM = 3;
 /** The plain note's title, accent line and "4 min read · 3 sections". */
 export function ArticleHeader({ title, body }: { title: string; body: string }) {
   const sections = noteSections(body).filter((s) => s.heading !== null).length;
+  const font = useNoteFont();
   return (
     <View className="gap-2">
-      <Text accessibilityRole="header" className="text-4xl font-extrabold leading-tight text-ink">
+      <Text accessibilityRole="header" className="text-4xl font-extrabold leading-tight text-ink" style={font}>
         {title}
       </Text>
       <View className="h-1 w-14 rounded-full bg-primary" />
       {body.trim() ? (
-        <Text className="text-sm text-muted">
+        <Text className="text-sm text-muted" style={font}>
           {readingMinutes(body)} min read{sections > 0 ? ` · ${sections} ${sections === 1 ? 'section' : 'sections'}` : ''}
         </Text>
       ) : null}
@@ -59,6 +60,7 @@ export function ArticleNote({
   handwriting?: Handwriting[];
 }) {
   const colors = useColors();
+  const font = useNoteFont();
   const sections = noteSections(body);
   const pages = useSectionPages(body, onOpenPage !== undefined);
   const leftOver = handwriting.filter((h) => !pages?.includes(h.page));
@@ -87,7 +89,7 @@ export function ArticleNote({
               className="flex-row gap-2.5 rounded-lg py-1.5 active:bg-surface"
             >
               <Text className="w-5 text-right text-base font-bold text-primary">{n + 1}</Text>
-              <Text className="flex-1 text-base text-ink" numberOfLines={2}>
+              <Text className="flex-1 text-base text-ink" style={font} numberOfLines={2}>
                 {s.heading}
               </Text>
             </Pressable>

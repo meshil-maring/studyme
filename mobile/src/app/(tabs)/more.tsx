@@ -75,7 +75,7 @@ const ITEMS: MenuItem[] = [
   {
     icon: 'settings-outline',
     title: 'Settings',
-    subtitle: 'Light or dark theme, and text size',
+    subtitle: 'Theme, text size and reading font',
     href: '/settings',
   },
 ];

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { AttachmentList, type AttachmentItem } from '@/components/cards/attachments';
-import { RichText, scaledText, stepSize, useReadingSize } from '@/components/ui/rich-text';
+import { RichText, scaledText, stepSize, useNoteFont, useReadingSize } from '@/components/ui/rich-text';
 import { Icon, useColors } from '@/components/ui';
 
 type Props = {
@@ -31,6 +31,7 @@ export function FlipCard({
 }: Props) {
   // Text size from Settings; the answer is a size larger than in notes, as it fills the card.
   const size = useReadingSize();
+  const font = useNoteFont();
   const rotation = useSharedValue(flipped ? 180 : 0);
 
   useEffect(() => {
@@ -53,7 +54,9 @@ export function FlipCard({
       {/* Only the side facing up can be touched (so hidden audio/PDF buttons can't be pressed). */}
       <Animated.View style={[styles.face, frontStyle]} pointerEvents={flipped ? 'none' : 'auto'}>
         <Face label="Question" tone="front" onPress={onPress} onEdit={onEdit} attachments={frontAttachments}>
-          <Text className={`text-center ${scaledText('text-3xl', size)} font-extrabold leading-tight text-ink`}>{front}</Text>
+          <Text className={`text-center ${scaledText('text-3xl', size)} font-extrabold leading-tight text-ink`} style={font}>
+            {front}
+          </Text>
         </Face>
       </Animated.View>
       <Animated.View style={[styles.face, backStyle]} pointerEvents={flipped ? 'auto' : 'none'}>

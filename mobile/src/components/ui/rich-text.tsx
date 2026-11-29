@@ -27,6 +27,9 @@ export function useReadingSize(): RichTextSize {
   return useContext(ReadingSizeContext);
 }
 
+/** The font family picked in Settings → Reading font; undefined = the app's usual font. */
+export const ReadingFontContext = createContext<string | undefined>(undefined);
+
 /** The size `steps` sizes up from `size` (or down, if negative), within Small to Extra large. */
 export function stepSize(size: RichTextSize, steps: number): RichTextSize {
   return SIZES[Math.min(SIZES.length - 1, Math.max(0, SIZES.indexOf(size) + steps))];
@@ -78,10 +81,15 @@ function InlineImage({ imageRef }: { imageRef: string }) {
   return image ? <View className="my-2">{image}</View> : null;
 }
 
-/** The note font as a style, for text outside RichText that should match (titles, cues). */
+/**
+ * The font to read in, as a style, for text outside RichText that should match (titles, cues,
+ * questions): the screen's own (handwritten Cornell notes), else the one picked in Settings.
+ */
 export function useNoteFont(): TextStyle | undefined {
   const { font } = useContext(NoteLookContext);
-  return font ? { fontFamily: font } : undefined;
+  const readingFont = useContext(ReadingFontContext);
+  const family = font ?? readingFont;
+  return family ? { fontFamily: family } : undefined;
 }
 
 /** Below this width, boxes next to each other are stacked instead of side by side. */

@@ -4,7 +4,7 @@ import { BackHandler, Platform, Pressable, ScrollView, Text, View, type NativeSc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ReadAloudButton, ReadAloudPlayer, type ReadAloud } from '@/components/notes/read-aloud';
-import { RichText } from '@/components/ui/rich-text';
+import { RichText, useNoteFont } from '@/components/ui/rich-text';
 import { Icon, IconButton, useColors } from '@/components/ui';
 import { getNoteFocusSize, NOTE_FOCUS_SIZES, setNoteFocusSize, type NoteFocusSize } from '@/data/settings';
 import type { Note } from '@/data/types';
@@ -45,6 +45,7 @@ export function FocusReader({
   const colors = useColors();
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
+  const font = useNoteFont();
   const [size, setSize] = useState<NoteFocusSize>('lg');
   const [progress, setProgress] = useState(0);
   const [covered, setCovered] = useState(false);
@@ -140,7 +141,7 @@ export function FocusReader({
         contentContainerClassName="w-full max-w-2xl self-center gap-6 px-7 pt-8"
         contentContainerStyle={{ paddingBottom: footer ? 32 : Math.max(insets.bottom, 16) + 48 }}
       >
-        <Text className={`${TITLE_SIZE[size]} font-extrabold text-ink`}>{note.title}</Text>
+        <Text className={`${TITLE_SIZE[size]} font-extrabold text-ink`} style={font}>{note.title}</Text>
 
         {cornell ? (
           <>
@@ -148,7 +149,7 @@ export function FocusReader({
               const hidden = covered && !revealed.has(i);
               return (
                 <View key={i} className="gap-2">
-                  <Text className={`${CUE_SIZE[size]} font-bold text-primary`}>{row.cue}</Text>
+                  <Text className={`${CUE_SIZE[size]} font-bold text-primary`} style={font}>{row.cue}</Text>
                   {hidden ? (
                     <Pressable
                       onPress={() => reveal(i)}

@@ -11,6 +11,7 @@ export const SETTINGS = {
   showNotePages: 'show_note_pages',
   theme: 'theme',
   readingSize: 'reading_size',
+  readingFont: 'reading_font',
   lastReadNote: 'last_read_note',
   textbookPrefs: 'textbook_prefs',
   noteViewDefault: 'note_view_default',
@@ -163,6 +164,19 @@ export async function getReadingSize(db: SQLiteDatabase): Promise<ReadingSize> {
 
 export async function setReadingSize(db: SQLiteDatabase, size: ReadingSize): Promise<void> {
   await setSetting(db, SETTINGS.readingSize, size);
+}
+
+/** Font families for reading notes and flashcards ('default' = the app's usual font). */
+export const READING_FONTS = ['default', 'serif', 'handwritten', 'mono'] as const;
+export type ReadingFont = (typeof READING_FONTS)[number];
+
+export async function getReadingFont(db: SQLiteDatabase): Promise<ReadingFont> {
+  const value = await getSetting(db, SETTINGS.readingFont);
+  return READING_FONTS.find((font) => font === value) ?? 'default';
+}
+
+export async function setReadingFont(db: SQLiteDatabase, font: ReadingFont): Promise<void> {
+  await setSetting(db, SETTINGS.readingFont, font);
 }
 
 /** standard = the app's note view; textbook = typeset like a textbook (maths, numbered sections…). */

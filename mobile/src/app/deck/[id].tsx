@@ -10,7 +10,7 @@ import { DetailsSheet, historyDetails, type Detail } from '@/components/ui/detai
 import { FilterButton, FilterChip } from '@/components/ui/filter-sheet';
 import { FormModal } from '@/components/ui/form-modal';
 import { ScreenTip } from '@/components/ui/screen-tip';
-import { RichText } from '@/components/ui/rich-text';
+import { RichText, useNoteFont } from '@/components/ui/rich-text';
 import { PasteBar } from '@/components/ui/paste-bar';
 import { SearchBox } from '@/components/ui/search-box';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
@@ -61,6 +61,7 @@ const KIND_ICONS: Record<AttachmentKind, IconName> = {
 
 export default function DeckScreen() {
   const colors = useColors();
+  const font = useNoteFont();
   // q: opened from a search on the Flashcards tab, so start with that search filled in.
   const { id, q } = useLocalSearchParams<{ id: string; q?: string }>();
   const db = useSQLiteContext();
@@ -675,7 +676,7 @@ export default function DeckScreen() {
                         <Icon key={kind} name={KIND_ICONS[kind]} size={16} color={colors.muted} />
                       ))}
                     </View>
-                    <Text className="text-base font-medium leading-6 text-ink">{card.front}</Text>
+                    <Text className="text-base font-medium leading-6 text-ink" style={font}>{card.front}</Text>
                   </View>
                   <Pressable
                     onPress={() => toggleAnswer(card.id)}
