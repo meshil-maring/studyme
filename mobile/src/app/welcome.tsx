@@ -58,7 +58,7 @@ const WELCOME_PAGES: Page[] = [
   },
 ];
 
-/** The welcome tour: shown once on first launch, and again from More → App tour. */
+/** The welcome tour: shown once on first launch, and again from More → Help → App tour. */
 export default function WelcomeScreen() {
   const colors = useColors();
   const db = useSQLiteContext();

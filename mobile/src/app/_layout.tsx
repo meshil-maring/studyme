@@ -58,6 +58,8 @@ export default function RootLayout() {
                   name="welcome"
                   options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }}
                 />
+                <Stack.Screen name="help-menu" options={{ title: 'Help' }} />
+                <Stack.Screen name="more-tools" options={{ title: 'More tools' }} />
                 <Stack.Screen name="help" options={{ title: 'Help & guide' }} />
                 <Stack.Screen name="help/[topic]" options={{ title: 'Help' }} />
                 <Stack.Screen name="favorites" options={{ title: 'Favourites' }} />
