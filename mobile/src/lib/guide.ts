@@ -429,6 +429,11 @@ Favourites are also a filter in **Create revision**, so you can mix "Favourites 
 - **Best**: your longest streak so far.
 - **Grid**: one square per day. The darker the square, the more cards you studied that day.
 
+Tap your streak to open your **study stats**:
+- How many of the last 7 and 30 days you studied
+- Total study time and cards reviewed, and your daily averages
+- A chart of the last 8 weeks, your records and a month-by-month history
+
 A card counts once per session when you rate it. When you are signed in, your streak and grid are saved to your account, so they match on every device.
 
 ==Tip:== ten minutes a day beats two hours the night before a test.`,

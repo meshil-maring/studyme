@@ -18,6 +18,9 @@ import { currentStreak, dayKey, longestStreak } from '@/lib/dates';
 
 const NEW_DECK: Href = { pathname: '/flashcards', params: { new: 'deck' } };
 
+/** Study stats and history in full (app/consistency.tsx). */
+const openConsistency = () => router.push('/consistency');
+
 export default function HomeScreen() {
   const colors = useColors();
   const db = useSQLiteContext();
@@ -152,7 +155,7 @@ export default function HomeScreen() {
 
       {/* Consistency: day streak and GitHub-style activity grid */}
       <View className="mt-8">
-        <SectionHeader title="Consistency" />
+        <SectionHeader title="Consistency" onMore={openConsistency} />
         <ScreenTip id="home" className="mb-3" />
         <Consistency activity={activity} />
       </View>
@@ -209,7 +212,13 @@ function Consistency({ activity }: { activity: Map<string, DayActivity> }) {
 
   return (
     <View className="rounded-3xl bg-surface p-4">
-      <View className="mb-4 flex-row items-center gap-3">
+      {/* Opens the full stats; the grid below keeps its own taps, for reading a day. */}
+      <Pressable
+        onPress={openConsistency}
+        accessibilityRole="button"
+        accessibilityHint="Shows your study stats"
+        className="mb-4 flex-row items-center gap-3"
+      >
         <View className="h-12 w-12 items-center justify-center rounded-2xl bg-card">
           <Icon name="flame" size={28} color={streak > 0 ? colors.cta : colors.faint} />
         </View>
@@ -221,7 +230,8 @@ function Consistency({ activity }: { activity: Map<string, DayActivity> }) {
           <Text className="text-xs text-muted">Best</Text>
           <Text className="text-base font-bold text-ink">{plural(best, 'day')}</Text>
         </View>
-      </View>
+        <Icon name="chevron-forward" size={20} color={colors.muted} />
+      </Pressable>
       <ActivityHeatmap activity={activity} today={today} />
     </View>
   );

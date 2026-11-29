@@ -167,6 +167,16 @@ describe('Home screen', () => {
     expect(screen.getByText('You studied today. Nice work!')).toBeOnTheScreen();
   });
 
+  it('opens the study stats from the Consistency section', async () => {
+    mockedDecks.listDecks.mockResolvedValue([]);
+
+    await render(<HomeScreen />);
+
+    await fireEvent.press(await screen.findByText('0-day streak'));
+    await fireEvent.press(screen.getByLabelText('See all Consistency'));
+    expect(mockRouter.router.push.mock.calls).toEqual([['/consistency'], ['/consistency']]);
+  });
+
   it('shows how long you studied on the day you tap', async () => {
     mockedDecks.listDecks.mockResolvedValue([]);
     const today = new Date();
