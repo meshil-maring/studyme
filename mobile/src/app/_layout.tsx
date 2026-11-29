@@ -63,6 +63,7 @@ export default function RootLayout() {
                 <Stack.Screen name="help" options={{ title: 'Help & guide' }} />
                 <Stack.Screen name="help/[topic]" options={{ title: 'Help' }} />
                 <Stack.Screen name="favorites" options={{ title: 'Favourites' }} />
+                <Stack.Screen name="consistency" options={{ title: 'Consistency' }} />
                 <Stack.Screen name="card-editor" options={{ title: '', presentation: 'modal' }} />
                 <Stack.Screen name="coming-soon" options={{ title: '' }} />
                 <Stack.Screen name="account" options={{ title: 'Account' }} />
