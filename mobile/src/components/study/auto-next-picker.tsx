@@ -13,6 +13,7 @@ import {
 
 import { Icon, type IconName, useColors } from '@/components/ui';
 import { AUTO_NEXT_MAX, AUTO_NEXT_MIN, AUTO_NEXT_OPTIONS } from '@/data/settings';
+import { DEVICE_SCALE } from '@/lib/device-scale';
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
@@ -244,10 +245,10 @@ function TimeBox({
         // line height can come out too small for an input, which cuts off the top of the digits.
         style={{
           ...NO_WEB_FOCUS_RING,
-          width: 44,
-          height: 40,
-          fontSize: 18,
-          lineHeight: 24,
+          width: Math.round(52 * DEVICE_SCALE),
+          height: Math.round(48 * DEVICE_SCALE),
+          fontSize: Math.round(22 * DEVICE_SCALE),
+          lineHeight: Math.round(28 * DEVICE_SCALE),
           fontWeight: '700',
           color: colors.ink,
           textAlign: 'center',

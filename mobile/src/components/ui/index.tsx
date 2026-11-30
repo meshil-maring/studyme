@@ -5,6 +5,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { BASE_SCALE, DEVICE_SCALE } from '@/lib/device-scale';
 import { RATING_LABELS, type RatingFilter } from '@/lib/revision';
 
 import { lightColors, useColors } from './theme';
@@ -13,10 +14,10 @@ export type IconName = ComponentProps<typeof Ionicons>['name'];
 type SubjectIconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 /**
- * Icon and badge size multiplier. Keep in step with --spacing in src/global.css
- * (0.15rem there = 0.6 here) so icons match the rest of the layout.
+ * Icon and badge size multiplier, so icons match the rest of the layout: BASE_SCALE (in step
+ * with --spacing in src/global.css), made larger on tablets (lib/device-scale.ts).
  */
-export const SCALE = 0.6;
+export const SCALE = BASE_SCALE * DEVICE_SCALE;
 
 /** Scales a design size (in the original, full-size layout) to the app's size. */
 export function scaled(size: number) {

@@ -15,9 +15,13 @@ import { AccountProvider } from '@/providers/account';
 import { QueryProvider } from '@/providers/query';
 import { headerOptions } from '@/lib/header-options';
 import { moveToLocalhostIfNeeded } from '@/lib/dev-host';
+import { applyDeviceScale } from '@/lib/device-scale';
 
 // Development on the web: 127.0.0.1 can't reach the localhost server, so switch (lib/dev-host.ts).
 moveToLocalhostIfNeeded();
+
+// Tablets (iPad, Android tablets) draw everything larger (lib/device-scale.ts).
+applyDeviceScale();
 
 // The bottom tabs (Home, Notes, Flashcards, More) live in (tabs)/.
 // Screens opened from them (a deck, a study session…) are stacked on top here,
