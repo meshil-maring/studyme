@@ -59,6 +59,13 @@ describe('toggleSelectionHighlight', () => {
     );
   });
 
+  it('leaves out the numbers of a numbered list', () => {
+    const n = note('1. The computer takes an array.\n2. A single instruction is given.\n3. Results.');
+    expect(toggleSelectionHighlight(n, pick('1. The computer takes an array.\n2. A single instruction'))?.body).toBe(
+      '1. ==The computer takes an array.==\n2. ==A single instruction== is given.\n3. Results.',
+    );
+  });
+
   it('finds text in a Cornell row and changes only that row', () => {
     const n = note('', {
       style: 'cornell',

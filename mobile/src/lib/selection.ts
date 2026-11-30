@@ -46,8 +46,14 @@ type Indexed = { part: Part; word: HighlightWord; norm: string; index: number };
 
 /** The selection's words in the note, or null if they can't be found. */
 export function locateSelection(note: Note, selection: ReaderSelection): Located | null {
-  const wanted = selectionWords(selection.text);
-  if (wanted.length === 0) return null;
+  const withNumbers = selectionWords(selection.text);
+  if (withNumbers.length === 0) return null;
+  // A list's numbers ("1.", "2.") are shown on the page but aren't words of the text.
+  const withoutNumbers = selection.text
+    .split(/\s+/)
+    .filter((word) => !/^\d+[.)]$/.test(word))
+    .map(normalizeWord)
+    .filter(Boolean);
 
   const parts = noteParts(note).map((part) => {
     const shown = part.text.slice(part.from);
@@ -84,12 +90,14 @@ export function locateSelection(note: Note, selection: ReaderSelection): Located
   };
 
   // The page may show a few words the text doesn't have (a heading's number, a label) at either
-  // end: up to three are left out, fewest first.
+  // end: up to three are left out, fewest first. Then the same without a list's numbers.
   let found: Indexed[][] = [];
-  search: for (let drop = 0; drop <= Math.min(3, wanted.length - 1); drop++) {
-    for (let head = 0; head <= drop; head++) {
-      found = find(wanted.slice(head, wanted.length - (drop - head)));
-      if (found.length > 0) break search;
+  search: for (const wanted of [withNumbers, withoutNumbers]) {
+    for (let drop = 0; drop <= Math.min(3, wanted.length - 1); drop++) {
+      for (let head = 0; head <= drop; head++) {
+        found = find(wanted.slice(head, wanted.length - (drop - head)));
+        if (found.length > 0) break search;
+      }
     }
   }
   if (found.length === 0) return null;

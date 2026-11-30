@@ -79,6 +79,11 @@ export const TEXTBOOK_CSS = `
 .tb-article li{margin:.25em 0;padding-left:.2em}
 .tb-article li::marker{color:var(--tb-secondary)}
 .tb-article ol>li::marker{font-family:${FONTS.heading};font-size:.85em;font-weight:600}
+/* Lists numbered with real text (so the numbers can be selected), set where the marker would be. */
+.tb-article ol.tb-ol{list-style:none}
+.tb-article ol.tb-ol>li{position:relative}
+.tb-num{position:absolute;right:calc(100% + .2em);top:0;white-space:nowrap;font-family:${FONTS.heading};font-size:.85em;font-weight:600;
+  line-height:calc(1.7em / .85);color:var(--tb-secondary)}
 
 /* Chapter heading. */
 .tb-chapter{padding:40px 0 28px;margin-bottom:28px;border-bottom:1px solid var(--tb-border)}

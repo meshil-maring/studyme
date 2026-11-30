@@ -1,6 +1,6 @@
 // The parts of a chapter's text: paragraphs, headings, lists, tables, code and figures.
 // Textbook blocks (definitions, examples…) are in academic.tsx.
-import { createContext, Fragment, memo, useContext } from 'react';
+import { createContext, Fragment, memo, useContext, type ReactNode } from 'react';
 
 import { EnvBlock } from '@/components/textbook/academic';
 import { MathBlock } from '@/components/textbook/math';
@@ -68,16 +68,25 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
         </p>
       );
     case 'list': {
-      const items = node.items.map((item, i) =>
-        node.pages?.[i] ? (
-          <Question key={i} page={node.pages[i]} spans={item} Tag="li" />
+      // Numbers are text, not list markers, so they can be selected and copied with the item.
+      const items = node.items.map((item, i) => {
+        const number = node.ordered ? <ListNumber n={node.start + i} /> : null;
+        return node.pages?.[i] ? (
+          <Question key={i} page={node.pages[i]} spans={item} Tag="li" number={number} />
         ) : (
           <li key={i}>
+            {number}
             <Spans spans={item} />
           </li>
-        ),
+        );
+      });
+      return node.ordered ? (
+        <ol className="tb-ol" start={node.start}>
+          {items}
+        </ol>
+      ) : (
+        <ul>{items}</ul>
       );
-      return node.ordered ? <ol start={node.start}>{items}</ol> : <ul>{items}</ul>;
     }
     case 'math':
       return <MathBlock latex={node.latex} number={node.number} />;
@@ -111,12 +120,28 @@ const BOOKMARK_ICON = (
   </svg>
 );
 
+/** An ordered list item's number, set in the margin where a list marker would be. */
+function ListNumber({ n }: { n: number }) {
+  return <span className="tb-num">{n}. </span>;
+}
+
 /** A question ("Q1. …") with its own handwriting page: tap it, or its pen, to write the answer. */
-function Question({ page, spans, Tag }: { page: string; spans: Span[]; Tag: 'p' | 'li' }) {
+function Question({
+  page,
+  spans,
+  Tag,
+  number,
+}: {
+  page: string;
+  spans: Span[];
+  Tag: 'p' | 'li';
+  number?: ReactNode;
+}) {
   const title = plain(spans);
   const onClick = usePageOpener(page, title);
   const line = (
     <>
+      {number}
       <Spans spans={spans} />
       <PageButton page={page} title={title} />
     </>
