@@ -98,6 +98,7 @@ export type ColumnWidth = keyof typeof COLUMN_WIDTHS;
 
 export const FONTS = {
   body: "'StudyMe Serif', 'Source Serif 4', 'Literata', Georgia, 'Times New Roman', serif",
-  heading: "'StudyMe Sans', 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+  // One family for the whole reader: headings, numbers, labels and controls use the text's serif.
+  heading: "'StudyMe Serif', 'Source Serif 4', 'Literata', Georgia, 'Times New Roman', serif",
   code: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Roboto Mono', monospace",
 };

@@ -31,7 +31,6 @@ const face = (family, file, style) =>
 const textCss = [
   face('StudyMe Serif', fontFile('@fontsource-variable/source-serif-4', 'source-serif-4-latin-wght-normal.woff2'), 'normal'),
   face('StudyMe Serif', fontFile('@fontsource-variable/source-serif-4', 'source-serif-4-latin-wght-italic.woff2'), 'italic'),
-  face('StudyMe Sans', fontFile('@fontsource-variable/inter', 'inter-latin-wght-normal.woff2'), 'normal'),
 ].join('\n');
 
 mkdirSync(dirname(out), { recursive: true });
