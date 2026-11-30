@@ -1,11 +1,15 @@
 // Cloudflare Workers hosting for the web app (see README.md "Web app").
 // `npm run build:web` writes the site to dist/, together with public/_headers (the isolation headers
 // the web's local database needs). Any address that isn't a file opens the app, which shows the right screen.
+// worker/index.js runs before every file is served and asks for the access code (README.md "Access code").
 {
   "name": "studymeai",
   "compatibility_date": "2026-11-01",
+  "main": "./worker/index.js",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
   }
 }
