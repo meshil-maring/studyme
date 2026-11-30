@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 
 import { scaled, useColors } from '@/components/ui';
+import { utf8ToBase64 } from '@/lib/svg';
 
 // The pictures for folders, notes, "Good to know" and decks: a folder, a lined page and a
 // page with a bulb, all in the same thin outline with no fill, and a pink flashcard.
@@ -44,7 +45,8 @@ export function FileIcon({ kind, size = 48 }: { kind: FileKind; size?: number })
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" width="216" height="216">${SHAPES[kind](colors.muted)}</svg>`;
   return (
     <Image
-      source={{ uri: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` }}
+      // Base64, not utf8: Android loads images with Glide, which only reads base64 data URLs.
+      source={{ uri: `data:image/svg+xml;base64,${utf8ToBase64(svg)}` }}
       contentFit="contain"
       style={{ width: scaled(size), height: scaled(size) }}
     />
