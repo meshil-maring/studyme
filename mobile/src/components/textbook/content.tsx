@@ -122,7 +122,7 @@ const BOOKMARK_ICON = (
 
 /** An ordered list item's number, set in the margin where a list marker would be. */
 function ListNumber({ n }: { n: number }) {
-  return <span className="tb-num">{n}. </span>;
+  return <span className="tb-li-num">{n}. </span>;
 }
 
 /** A question ("Q1. …") with its own handwriting page: tap it, or its pen, to write the answer. */

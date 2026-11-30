@@ -82,7 +82,7 @@ export const TEXTBOOK_CSS = `
 /* Lists numbered with real text (so the numbers can be selected), set where the marker would be. */
 .tb-article ol.tb-ol{list-style:none}
 .tb-article ol.tb-ol>li{position:relative}
-.tb-num{position:absolute;right:calc(100% + .2em);top:0;white-space:nowrap;font-family:${FONTS.heading};font-size:.85em;font-weight:600;
+.tb-li-num{position:absolute;right:calc(100% + .2em);top:0;white-space:nowrap;font-family:${FONTS.heading};font-size:.85em;font-weight:600;
   line-height:calc(1.7em / .85);color:var(--tb-secondary)}
 
 /* Chapter heading. */
