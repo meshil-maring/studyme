@@ -91,6 +91,36 @@ export const encodeReaderData = (data: TextbookReaderData): string => encodeURIC
 export const decodeReaderData = (encoded: string): TextbookReaderData =>
   JSON.parse(decodeURIComponent(encoded)) as TextbookReaderData;
 
+/** The names of the reader's actions (every function prop of TextbookReaderProps). */
+const READER_ACTIONS: { [K in keyof Required<TextbookReaderActions>]: true } = {
+  onPrefsChange: true,
+  onBookmarksChange: true,
+  onNavigate: true,
+  onOpenImage: true,
+  onOpenTag: true,
+  onUseStandard: true,
+  onOpenPage: true,
+  onFocusChange: true,
+  onSelectionChange: true,
+  onSelectionAction: true,
+};
+
+/**
+ * A script that gives the reader's page its first props on Android, the way Expo's page expects
+ * them. Expo hands them over through react-native-webview's injectedJavaScriptObject, but on
+ * Android that version only sets it up as the page starts when there is also a before-content
+ * script, so the page found no props and stayed blank. This is that script (the web view's
+ * injectedJavaScriptBeforeContentLoaded), and it sets the props itself too; when the handover
+ * did work, its values are kept.
+ */
+export function readerStartScript(props: { data: string }): string {
+  const initial = JSON.stringify({ names: Object.keys(READER_ACTIONS), props });
+  return (
+    "window.$$EXPO_DOM_HOST_OS = window.$$EXPO_DOM_HOST_OS || 'android';\n" +
+    `window.$$EXPO_INITIAL_PROPS = window.$$EXPO_INITIAL_PROPS || ${initial};\ntrue;`
+  );
+}
+
 export type SelectionAction = 'highlight' | 'flashcard' | 'write' | 'copy';
 
 /** The actions on selected text, in order (the app's selection menu lists the same). */
