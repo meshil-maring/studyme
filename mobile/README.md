@@ -29,6 +29,40 @@ npx expo lint            # lint
   permissions, or an Expo SDK upgrade. Then also raise `version` in `app.json`, so updates made for the
   new build never reach phones running the old one (`runtimeVersion` follows the app version).
 
+## Web app
+
+The web app is hosted on **Cloudflare Pages**, which rebuilds it on every push to `main`, the same way
+Railway redeploys the server. It lives at the domain's main address, for example `studyme.app`, and the
+server at `api.studyme.app`. Both have to be on the same domain: browsers only send the sign-in cookie
+to the server when the page and the server share a site.
+
+`npm run build:web` builds it into `dist/`, along with `public/_headers` (the isolation headers that the
+web's local database needs) and `public/_redirects` (every address opens the app). The server address
+gets baked in at build time from `EXPO_PUBLIC_API_URL`, so a local build uses your `.env`.
+
+### Set it up (once)
+
+1. **Cloudflare → Workers & Pages → Create → Pages → Connect to Git**, then choose the repo:
+   - Production branch: `main`
+   - Root directory: `mobile`
+   - Build command: `npm run build:web`
+   - Build output directory: `dist`
+   - Environment variables: `NODE_VERSION` = `22`, `EXPO_PUBLIC_API_URL` = `https://api.<domain>`
+2. **Pages project → Custom domains → Set up a domain** → `<domain>`. Your domain must use Cloudflare
+   DNS. Add `www.<domain>` too if you want it.
+3. **Railway → server → Settings → Networking → Custom Domain** → `api.<domain>`. Railway shows a
+   CNAME record: add it in Cloudflare DNS with the proxy **off** (grey cloud), so Railway can issue the
+   certificate.
+4. **Railway → Variables**: `BETTER_AUTH_URL=https://api.<domain>` and
+   `CORS_ORIGINS=https://<domain>` (comma-separate `https://www.<domain>` if you added it).
+5. **Google / Microsoft / Facebook sign-in**: add the redirect URI
+   `https://api.<domain>/api/auth/callback/<provider>`. In Google, also add `https://<domain>` to the
+   authorised JavaScript origins.
+6. **Phones**: set `EXPO_PUBLIC_API_URL` in `eas.json` (preview) to `https://api.<domain>`, then
+   `npm run update:preview -- "New server address"`.
+7. **AI apps**: the MCP address becomes `https://api.<domain>/mcp`. Remove and re-add the connector
+   in Claude and ChatGPT.
+
 ## Folders
 
 ```
