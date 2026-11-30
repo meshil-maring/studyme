@@ -4,11 +4,12 @@ const { withUniwindConfig } = require('uniwind/metro');
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getDefaultConfig(__dirname);
 
-// expo-sqlite on web: load the .wasm file and enable SharedArrayBuffer.
+// expo-sqlite on web: load the .wasm file and enable SharedArrayBuffer (the same headers as
+// public/_headers; require-corp because Safari doesn't support credentialless).
 config.resolver.assetExts.push('wasm');
 config.server.enhanceMiddleware = (middleware) => {
   return (req, res, next) => {
-    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     middleware(req, res, next);
   };
