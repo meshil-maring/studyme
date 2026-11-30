@@ -29,6 +29,40 @@ npx expo lint            # lint
   permissions, or an Expo SDK upgrade. Then also raise `version` in `app.json`, so updates made for the
   new build never reach phones running the old one (`runtimeVersion` follows the app version).
 
+## Web app
+
+The web app is hosted on **Cloudflare Workers** (static assets, set up in `wrangler.jsonc`), which
+rebuilds it on every push to `main`, the same way Railway redeploys the server. It lives at
+https://studymeai.com and the server at https://api.studymeai.com. Both have to be on the same domain:
+browsers only send the sign-in cookie to the server when the page and the server share a site.
+
+`npm run build:web` builds it into `dist/`, along with `public/_headers` (the isolation headers that the
+web's local database needs). Any address that isn't a file opens the app (`not_found_handling` in
+`wrangler.jsonc`). The server address gets baked in at build time from `EXPO_PUBLIC_API_URL`, so a local
+build uses your `.env`. Try the built site locally with `npx wrangler dev`.
+
+### Set it up (once)
+
+1. **Cloudflare → Workers & Pages → Create → Import a repository**, then choose the repo:
+   - Root directory (path): `mobile`
+   - Build command: `npm run build:web`
+   - Deploy command: `npx wrangler deploy`
+   - Build variables: `NODE_VERSION` = `22`, `EXPO_PUBLIC_API_URL` = `https://api.studymeai.com`
+2. **Worker → Settings → Domains & Routes → Add → Custom domain** → `studymeai.com`, and again for
+   `www.studymeai.com`. The domain must use Cloudflare DNS.
+3. **Railway → server → Settings → Networking → Custom Domain** → `api.studymeai.com`. Railway shows a
+   CNAME record: add it in Cloudflare DNS with the proxy **off** (grey cloud), so Railway can issue the
+   certificate.
+4. **Railway → Variables**: `BETTER_AUTH_URL=https://api.studymeai.com` and
+   `CORS_ORIGINS=https://studymeai.com,https://www.studymeai.com`.
+5. **Google / Microsoft / Facebook sign-in**: add the redirect URI
+   `https://api.studymeai.com/api/auth/callback/<provider>`. In Google, also add
+   `https://studymeai.com` to the authorised JavaScript origins.
+6. **Phones**: `eas.json` (preview) points at `https://api.studymeai.com`; once that answers, run
+   `npm run update:preview -- "New server address"`.
+7. **AI apps**: the MCP address becomes `https://api.studymeai.com/mcp`. Remove and re-add the
+   connector in Claude and ChatGPT.
+
 ## Folders
 
 ```

@@ -72,7 +72,8 @@
     "lint": "expo lint",
     "test": "jest",
     "update:preview": "node scripts/publish-update.mjs preview",
-    "postinstall": "node scripts/build-textbook-fonts.mjs"
+    "postinstall": "node scripts/build-textbook-fonts.mjs",
+    "build:web": "expo export --platform web"
   },
   "private": true,
   "jest": {

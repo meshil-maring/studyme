@@ -1,4 +1,4 @@
-# Cloudflare Pages response headers for the web app (copied into dist/ by `expo export`).
+# Response headers for the web app on Cloudflare (copied into dist/ by `expo export`).
 # The local database (expo-sqlite on web) needs SharedArrayBuffer, which browsers only allow on
 # "cross-origin isolated" pages: the same two headers metro.config.js adds in development.
 /*
