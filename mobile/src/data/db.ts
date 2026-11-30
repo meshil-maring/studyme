@@ -287,6 +287,31 @@ const MIGRATIONS: string[] = [
   -- device sent.
   UPDATE sync_state SET value = '0' WHERE key = 'cursor';
   `,
+  // v19: a note's extra tabs next to its text: "Key points", "Questions & answers" (Q:/A: lines,
+  // see lib/note-tabs.ts) or any title. Made in the app or by AI apps (MCP add_note_tab).
+  `
+  CREATE TABLE IF NOT EXISTS note_tabs (
+    id          TEXT PRIMARY KEY NOT NULL,
+    note_id     TEXT NOT NULL REFERENCES notes(id),
+    kind        TEXT NOT NULL DEFAULT 'custom', -- 'key_points' | 'qa' | 'custom'
+    title       TEXT NOT NULL DEFAULT '',
+    body        TEXT NOT NULL DEFAULT '',
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_by  TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    deleted_at  TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_note_tabs_note_id ON note_tabs(note_id);
+  ${syncTriggers('note_tabs', 'NEW.id')}
+  CREATE TRIGGER IF NOT EXISTS notes_delete_tabs AFTER UPDATE OF deleted_at ON notes
+  WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
+  BEGIN
+    UPDATE note_tabs SET deleted_at = NEW.deleted_at WHERE note_id = NEW.id AND deleted_at IS NULL;
+  END;
+  -- Read the account again from the start: an older version of the app skipped tabs an AI app added.
+  UPDATE sync_state SET value = '0' WHERE key = 'cursor';
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

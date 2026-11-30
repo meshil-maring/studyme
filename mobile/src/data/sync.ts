@@ -18,6 +18,7 @@ export const SYNCED_TABLES = [
   'attachments',
   'note_attachments',
   'note_pages',
+  'note_tabs',
   'study_days',
   'study_events',
 ] as const;

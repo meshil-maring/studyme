@@ -1,0 +1,83 @@
+import { randomUUID } from 'expo-crypto';
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import { MAX_TABS_PER_NOTE, type NoteTab, type TabKind } from '@/lib/note-tabs';
+
+// A note's extra tabs (see lib/note-tabs.ts). Deleting a note deletes its tabs (db.ts, v19).
+
+type TabRow = {
+  id: string;
+  note_id: string;
+  kind: string;
+  title: string;
+  body: string;
+  position: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+const KINDS: TabKind[] = ['key_points', 'qa', 'custom'];
+
+function toTab(row: TabRow): NoteTab {
+  return {
+    id: row.id,
+    noteId: row.note_id,
+    kind: KINDS.includes(row.kind as TabKind) ? (row.kind as TabKind) : 'custom',
+    title: row.title,
+    body: row.body,
+    position: row.position,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** The note's tabs, in their order. */
+export async function listNoteTabs(db: SQLiteDatabase, noteId: string): Promise<NoteTab[]> {
+  const rows = await db.getAllAsync<TabRow>(
+    'SELECT * FROM note_tabs WHERE note_id = ? AND deleted_at IS NULL ORDER BY position, created_at',
+    noteId,
+  );
+  return rows.map(toTab);
+}
+
+/** Adds a tab at the end. Null when the note already has the most tabs it can. */
+export async function createNoteTab(
+  db: SQLiteDatabase,
+  noteId: string,
+  input: { kind: TabKind; title: string; body: string },
+): Promise<string | null> {
+  const existing = await listNoteTabs(db, noteId);
+  if (existing.length >= MAX_TABS_PER_NOTE) return null;
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO note_tabs (id, note_id, kind, title, body, position, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    noteId,
+    input.kind,
+    input.title.trim(),
+    input.body,
+    existing.reduce((max, t) => Math.max(max, t.position), -1) + 1,
+    now,
+    now,
+  );
+  return id;
+}
+
+export async function updateNoteTab(db: SQLiteDatabase, id: string, change: { title?: string; body?: string }): Promise<void> {
+  const now = new Date().toISOString();
+  if (change.title !== undefined && change.title.trim()) {
+    await db.runAsync('UPDATE note_tabs SET title = ?, updated_at = ? WHERE id = ?', change.title.trim(), now, id);
+  }
+  if (change.body !== undefined) {
+    await db.runAsync('UPDATE note_tabs SET body = ?, updated_at = ? WHERE id = ?', change.body, now, id);
+  }
+}
+
+export async function deleteNoteTab(db: SQLiteDatabase, id: string): Promise<void> {
+  const now = new Date().toISOString();
+  await db.runAsync('UPDATE note_tabs SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
+}

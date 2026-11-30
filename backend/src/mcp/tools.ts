@@ -11,6 +11,7 @@ import * as edits from './edits.ts';
 import * as noteImages from './note-images.ts';
 import { studyStats } from './stats.ts';
 import * as store from './store.ts';
+import * as tabs from './tabs.ts';
 
 /** Who is calling: the signed-in user, and the AI app's name (shown on notes it writes). */
 export type McpCaller = { userId: string; appName: string };
@@ -94,6 +95,9 @@ export const MCP_TOOL_NAMES = [
   'list_notes',
   'get_note',
   'create_note',
+  'add_note_tab',
+  'update_note_tab',
+  'delete_note_tabs',
   'add_good_to_know',
   'upload_image',
   'attach_image_to_note',
@@ -347,11 +351,87 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     'get_note',
     {
       title: 'Read a note',
-      description: "A note's full text, e.g. to make flashcards from it.",
+      description: "A note's full text, e.g. to make flashcards from it, and its tabs (Key points, Questions & answers…).",
       inputSchema: { note_id: z.string().min(1).describe('From list_notes.') },
       annotations: READ_ONLY,
     },
-    ({ note_id }) => run(() => store.getNote(db, userId, note_id)),
+    ({ note_id }) =>
+      run(async () => ({
+        ...(await store.getNote(db, userId, note_id)),
+        tabs: (await tabs.noteTabs(db, userId, note_id)).map(tabs.tabView),
+      })),
+  );
+
+  const questionAnswers = z
+    .array(
+      z.object({
+        question: text(1000).describe('One question, on one line.'),
+        answer: text(5000).describe(`Its answer. ${FORMATTING}`),
+      }),
+    )
+    .min(1)
+    .max(200);
+
+  server.registerTool(
+    'add_note_tab',
+    {
+      title: 'Add a tab to a note',
+      description:
+        'Adds a tab next to a note\'s text in the app, for revising it: kind "key_points" (the note\'s most important ' +
+        'points as short "- " bullets; titled "Key points" unless you give a title), kind "qa" (questions with their ' +
+        'answers, about what the note teaches: the app hides each answer until tapped and can turn them into ' +
+        'flashcards; titled "Questions & answers" unless you give a title), or kind "custom" with your own `title` ' +
+        '(e.g. "Formulas", "Past exam questions"). "key_points" and "custom" use `content`; "qa" uses `questions`. ' +
+        `A note can have up to ${tabs.MAX_TABS_PER_NOTE} tabs; get_note lists them, so add a tab only when the note ` +
+        `does not have one like it yet (else update it). ${FORMATTING}`,
+      inputSchema: {
+        note_id: z.string().min(1).describe('From list_notes.'),
+        kind: z.enum(['key_points', 'qa', 'custom']),
+        title: z.string().trim().max(60).optional().describe('The tab\'s name. Needed for "custom".'),
+        content: z.string().trim().max(50000).optional().describe('The tab\'s text, for "key_points" and "custom".'),
+        questions: questionAnswers.optional().describe('For "qa": the questions and their answers, in order.'),
+      },
+      annotations: ADDS,
+    },
+    ({ note_id, kind, title, content, questions }) =>
+      run(() =>
+        tabs.addTab(
+          db,
+          userId,
+          { noteId: note_id, kind, title, content: cleanDiagrams(content, 'content'), questions },
+          caller.appName,
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'update_note_tab',
+    {
+      title: "Edit a note's tab",
+      description:
+        'Changes a tab from get_note: its title, and its text (`content`, or for a "qa" tab all of its `questions`, ' +
+        `which replace the old ones). Pass only what should change. ${FORMATTING}`,
+      inputSchema: {
+        tab_id: z.string().min(1).describe('From get_note.'),
+        title: z.string().trim().max(60).optional(),
+        content: z.string().trim().max(50000).optional(),
+        questions: questionAnswers.optional(),
+      },
+      annotations: CHANGES,
+    },
+    ({ tab_id, title, content, questions }) =>
+      run(() => tabs.updateTab(db, userId, tab_id, { title, content: cleanDiagrams(content, 'content'), questions })),
+  );
+
+  server.registerTool(
+    'delete_note_tabs',
+    {
+      title: "Delete a note's tabs",
+      description: `Deletes tabs from notes (the notes themselves stay). ${ONLY_WHEN_ASKED}`,
+      inputSchema: { tab_ids: ids('tabs, from get_note', 50) },
+      annotations: REMOVES,
+    },
+    ({ tab_ids }) => run(() => tabs.deleteTabs(db, userId, tab_ids)),
   );
 
   server.registerTool(

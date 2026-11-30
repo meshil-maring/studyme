@@ -9,6 +9,8 @@ import FolderScreen from '@/app/folder/[id]';
 import NoteCardsScreen from '@/app/note-cards';
 import NoteEditorScreen from '@/app/note-editor';
 import NotePageScreen from '@/app/note-page';
+import NoteTabScreen from '@/app/note-tab';
+import * as noteTabs from '@/data/note-tabs';
 import * as notePages from '@/data/note-pages';
 import * as cards from '@/data/cards';
 import * as decks from '@/data/decks';
@@ -18,6 +20,7 @@ import * as notes from '@/data/notes';
 import * as settings from '@/data/settings';
 import * as tags from '@/data/tags';
 import type { FolderWithCounts, Note, Tag } from '@/data/types';
+import type { NoteTab } from '@/lib/note-tabs';
 import { mockRouter } from '@/test-utils/mock-router';
 
 // The header's right-hand buttons are drawn, so the note screen's Textbook switch can be pressed.
@@ -1472,6 +1475,13 @@ describe('Handwritten notes', () => {
   });
 });
 
+jest.mock('@/data/note-tabs', () => ({
+  listNoteTabs: jest.fn(() => Promise.resolve([])),
+  createNoteTab: jest.fn(() => Promise.resolve('t-new')),
+  updateNoteTab: jest.fn(() => Promise.resolve()),
+  deleteNoteTab: jest.fn(() => Promise.resolve()),
+}));
+
 jest.mock('@/data/note-pages', () => ({
   getNotePage: jest.fn(() => Promise.resolve(null)),
   listNotePages: jest.fn(() => Promise.resolve([])),
@@ -1657,5 +1667,88 @@ describe('Full screen writing', () => {
     expect(screen.getByLabelText(/^Handwriting page/)).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Exit full screen'));
     expect(screen.getByLabelText('Title')).toBeOnTheScreen();
+  });
+});
+
+describe('Tabs of a note', () => {
+  const tab = (overrides: Partial<NoteTab>): NoteTab => ({
+    id: 't-1',
+    noteId: 'n-1',
+    kind: 'key_points',
+    title: 'Key points',
+    body: '- One instruction',
+    position: 0,
+    createdBy: null,
+    createdAt: '2026-11-30T10:00:00.000Z',
+    updatedAt: '2026-11-30T10:00:00.000Z',
+    ...overrides,
+  });
+
+  it('offers to add a tab from the menu when the note has none, and shows no tab bar', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Some text.' }));
+    await render(<NoteScreen />);
+    await screen.findByText('Some text.');
+    expect(screen.queryByRole('tablist')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('More options'));
+    await fireEvent.press(screen.getByText('Add a tab (Key points, Q&A…)'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-tab', params: { noteId: 'n-1' } });
+  });
+
+  it('switches to a tab, hides answers until tapped, shows all, and makes flashcards', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Some text.' }));
+    jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([
+      tab({}),
+      tab({ id: 't-2', kind: 'qa', title: 'Questions & answers', body: 'Q: What is SIMD?\nA: One instruction, many data.\n\nQ: Why fast?\nA: In parallel.', createdBy: 'Claude' }),
+    ]);
+    await render(<NoteScreen />);
+
+    await fireEvent.press(await screen.findByRole('tab', { name: /Key points/ }));
+    expect(screen.getByText('One instruction')).toBeOnTheScreen();
+    expect(screen.queryByText('Some text.')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('tab', { name: /Questions & answers/ }));
+    expect(screen.getByText('Written with Claude')).toBeOnTheScreen();
+    expect(screen.getByText('What is SIMD?')).toBeOnTheScreen();
+    expect(screen.queryByText('One instruction, many data.')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Show the answer to question 1'));
+    expect(screen.getByText('One instruction, many data.')).toBeOnTheScreen();
+    expect(screen.queryByText('In parallel.')).toBeNull();
+    await fireEvent.press(screen.getByText('Show all answers'));
+    expect(screen.getByText('In parallel.')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('Make 2 flashcards'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-cards', params: { noteId: 'n-1', tabId: 't-2' } });
+
+    await fireEvent.press(screen.getByRole('tab', { name: /Notes/ }));
+    expect(screen.getByText('Some text.')).toBeOnTheScreen();
+  });
+
+  it('adds a questions tab from the tab screen', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1' });
+    await render(<NoteTabScreen />);
+    await fireEvent.press(screen.getByText('Questions & answers'));
+    expect(screen.getByLabelText('Tab title').props.value).toBe('Questions & answers');
+    await fireEvent.changeText(screen.getByLabelText('Question 1'), 'What is SIMD?');
+    await fireEvent.press(screen.getByText('Add tab'));
+    expect(noteTabs.createNoteTab).toHaveBeenCalledWith(expect.anything(), 'n-1', {
+      kind: 'qa',
+      title: 'Questions & answers',
+      body: 'Q: What is SIMD?\nA: ',
+    });
+    expect(mockRouter.router.back).toHaveBeenCalled();
+  });
+
+  it('makes cards from a questions tab', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1', tabId: 't-2' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'x' }));
+    jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([
+      tab({ id: 't-2', kind: 'qa', title: 'Quiz', body: 'Q: One?\nA: First.\n\nQ: Two?\nA: Second.' }),
+    ]);
+    await render(<NoteCardsScreen />);
+    expect(await screen.findByText(/Each question in "Quiz" is a card/)).toBeOnTheScreen();
+    expect(screen.getByLabelText('Question 2').props.value).toBe('Two?');
+    expect(screen.getByLabelText('Answer 2').props.value).toBe('Second.');
   });
 });
