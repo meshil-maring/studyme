@@ -72,6 +72,25 @@ export type TextbookReaderProps = {
   clearSelection?: number;
 };
 
+/** The reader's props that are functions (calls back into the app). */
+export type TextbookReaderActions = {
+  [K in keyof TextbookReaderProps as NonNullable<TextbookReaderProps[K]> extends (...args: never[]) => unknown
+    ? K
+    : never]: TextbookReaderProps[K];
+};
+/** The reader's props that are data. */
+export type TextbookReaderData = Omit<TextbookReaderProps, keyof TextbookReaderActions>;
+
+/**
+ * The reader's data as one string, for the Android web view. react-native-webview hands the
+ * first props to the page inside a JavaScript template string (`…`), which turns the JSON's
+ * escapes (\n, \", \\) back into the characters, so any note with a line break failed to parse
+ * and the reader stayed blank. URI-encoded, the data has no backslashes, backticks or "${".
+ */
+export const encodeReaderData = (data: TextbookReaderData): string => encodeURIComponent(JSON.stringify(data));
+export const decodeReaderData = (encoded: string): TextbookReaderData =>
+  JSON.parse(decodeURIComponent(encoded)) as TextbookReaderData;
+
 export type SelectionAction = 'highlight' | 'flashcard' | 'write' | 'copy';
 
 /** The actions on selected text, in order (the app's selection menu lists the same). */

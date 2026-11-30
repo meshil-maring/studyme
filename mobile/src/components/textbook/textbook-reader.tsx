@@ -4,11 +4,24 @@
 // where KaTeX and real typography are available; on the web it is simply part of the page.
 // Its props cross into the web view, so they are plain data (see types.ts).
 import type { DOMProps } from 'expo/dom';
+import { useMemo } from 'react';
 
 import { KATEX_CSS, TEXT_FONTS_CSS } from '@/components/textbook/fonts.generated';
 import { TEXTBOOK_CSS } from '@/components/textbook/textbook-styles';
 import { TextbookView } from '@/components/textbook/textbook-view';
-import type { TextbookReaderProps } from '@/components/textbook/types';
+import {
+  decodeReaderData,
+  type TextbookReaderActions,
+  type TextbookReaderProps,
+} from '@/components/textbook/types';
+
+/**
+ * The reader's props: all of them (on the web), or its actions plus its data as one encoded
+ * string (in the Android web view, see encodeReaderData).
+ */
+export type TextbookReaderInput = (TextbookReaderProps | (TextbookReaderActions & { data: string })) & {
+  dom?: DOMProps;
+};
 
 /** A short fingerprint of a stylesheet, so its href changes when it does. */
 function fingerprint(text: string): string {
@@ -22,8 +35,11 @@ function fingerprint(text: string): string {
 const FONTS_HREF = `studyme-textbook-fonts-${fingerprint(KATEX_CSS + TEXT_FONTS_CSS)}`;
 const STYLES_HREF = `studyme-textbook-${fingerprint(TEXTBOOK_CSS)}`;
 
-export default function TextbookReader(props: TextbookReaderProps & { dom?: DOMProps }) {
-  const { dom: _dom, ...rest } = props;
+export default function TextbookReader(props: TextbookReaderInput) {
+  const { dom: _dom, ...given } = props;
+  const encoded = 'data' in given ? given.data : null;
+  const decoded = useMemo(() => (encoded === null ? null : decodeReaderData(encoded)), [encoded]);
+  const rest: TextbookReaderProps = decoded ? { ...(given as TextbookReaderActions), ...decoded } : (given as TextbookReaderProps);
   return (
     <>
       {/* React puts these in <head> once, however many readers are open. */}

@@ -109,14 +109,15 @@ jest.mock('@/components/textbook/textbook-reader', () => {
   const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
     __esModule: true,
-    default: (props: {
-      chapter: { title: string; body: string };
-      next: { title: string } | null;
+    default: (given: {
+      // On Android the reader's data arrives as one encoded string (types.ts encodeReaderData).
+      data: string;
       onUseStandard: () => void;
       onNavigate: (to: 'previous' | 'next') => void;
-      focus: boolean;
       onFocusChange: (on: boolean) => void;
-    }) => (
+    }) => {
+      const props = { ...given, ...jest.requireActual('@/components/textbook/types').decodeReaderData(given.data) };
+      return (
       <View testID="textbook-reader">
         <Pressable onPress={() => props.onFocusChange(!props.focus)} accessibilityRole="button">
           <Text>{props.focus ? 'Exit focus' : 'Focus'}</Text>
@@ -132,7 +133,8 @@ jest.mock('@/components/textbook/textbook-reader', () => {
           </Pressable>
         ) : null}
       </View>
-    ),
+      );
+    },
   };
 });
 jest.mock('expo-speech', () => ({
