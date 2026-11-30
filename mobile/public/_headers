@@ -16,3 +16,10 @@
 /sounds/*
   Cache-Control: public, max-age=604800
   Access-Control-Allow-Origin: *
+
+# Installable web app (PWA): always check for a new service worker and manifest.
+/sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+  Cache-Control: no-cache

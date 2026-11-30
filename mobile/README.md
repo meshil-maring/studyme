@@ -41,6 +41,21 @@ web's local database needs). Any address that isn't a file opens the app (`not_f
 `wrangler.jsonc`). The server address gets baked in at build time from `EXPO_PUBLIC_API_URL`, so a local
 build uses your `.env`. Try the built site locally with `npx wrangler dev`.
 
+It installs as an app (PWA): `public/index.html` links `public/manifest.webmanifest` and the icons in
+`public/icons/`, and registers `public/sw.js` (not on localhost, so development never serves stale code).
+The service worker loads pages from the network first and keeps the last copy for offline use. To make
+every installed copy drop its cache, change `CACHE` in `sw.js`.
+
+### Access code
+
+The web app isn't public yet. `worker/index.js` runs before every file is served and shows a code form
+until the right code is entered; then a cookie keeps that browser in for a year. Without it, none of the
+app's files are sent. `/sounds/` (which the phone app streams), the icons and the manifest stay open.
+
+- The code is `24480` by default. To change it, add a **secret** named `ACCESS_CODE` under Cloudflare →
+  Worker → Settings → Variables and Secrets. Changing the code signs every browser out.
+- To make the site public, delete `main` and `run_worker_first` from `wrangler.jsonc`.
+
 ### Set it up (once)
 
 1. **Cloudflare → Workers & Pages → Create → Import a repository**, then choose the repo:
