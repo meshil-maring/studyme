@@ -13,6 +13,7 @@ import { NoteHighlighter } from '@/components/notes/highlighter';
 import { HandwritingList } from '@/components/notes/inline-handwriting';
 import { ArticleHeader, ArticleNote, CornellPaper } from '@/components/notes/note-layouts';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
+import { NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
 import { TextbookNote } from '@/components/notes/textbook-note';
 import { ReadAloudButton, ReadAloudPlayer, useReadAloud } from '@/components/notes/read-aloud';
 import { FocusSoundButton } from '@/components/study/focus-sound';
@@ -42,11 +43,13 @@ import {
   type NoteViewDefault,
 } from '@/data/settings';
 import { listNotePages } from '@/data/note-pages';
+import { listNoteTabs } from '@/data/note-tabs';
 import { listTagsForNotes } from '@/data/tags';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import { useReadingTime } from '@/hooks/use-reading-time';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
+import type { NoteTab } from '@/lib/note-tabs';
 import { useOptionalAccount } from '@/providers/account-context';
 import { bodyWithoutTitle, isGoodToKnow, suggestCards } from '@/lib/notes';
 import { looksLikeTextbook } from '@/lib/textbook';
@@ -72,6 +75,9 @@ export default function NoteScreen() {
   const [pageWriting, setPageWriting] = useState<Handwriting[]>([]);
   const [showPages, setShowPages] = useState(true);
   const writtenPages = useMemo(() => new Set(pageWriting.map((w) => w.page)), [pageWriting]);
+  // The note's tabs (Key points, Questions & answers…), and the one shown; null = the note itself.
+  const [tabs, setTabs] = useState<NoteTab[]>([]);
+  const [activeTab, setActiveTab] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   // The page scrolls to a section when one is picked from a plain note's contents.
@@ -99,7 +105,7 @@ export default function NoteScreen() {
     const n = await getNote(db, id);
     // Shown under "Continue Studying" on Home.
     if (n) void markNoteRead(db, n.id);
-    const [p, a, t, s, h, v, d, w, shown, sort] = await Promise.all([
+    const [p, a, t, s, h, v, d, w, shown, sort, tb] = await Promise.all([
       getFolderPath(db, n?.folderId ?? null),
       listNoteAttachments(db, id),
       listTagsForNotes(db, [id]),
@@ -111,7 +117,9 @@ export default function NoteScreen() {
       getShowNotePages(db),
       // Previous and Next follow the order the folder's list is in.
       getSortOrder(db, 'notes').catch(() => 'default' as const),
+      listNoteTabs(db, id),
     ]);
+    setTabs(tb);
     setPageWriting(w.map((x) => ({ page: x.page, title: x.title, sheets: inkPreviews(x.sheets) })));
     setShowPages(shown);
     setHandwriting(h);
@@ -236,6 +244,12 @@ export default function NoteScreen() {
     router.back();
   }
 
+  const addTab = () => router.push({ pathname: '/note-tab', params: { noteId: current.id } });
+  // A tab that was deleted (here or on another device) leaves the note showing.
+  const shownTab = focus ? null : (tabs.find((t) => t.id === activeTab) ?? null);
+  const tabBar =
+    tabs.length > 0 && !focus ? <NoteTabBar tabs={tabs} active={shownTab?.id ?? null} onSelect={setActiveTab} onAdd={addTab} /> : null;
+
   const steps =
     previous || next ? (
       <NoteSteps previous={previous} next={next} position={position} total={siblings.length} inFocus={focus && !isEmpty} />
@@ -278,6 +292,9 @@ export default function NoteScreen() {
                 onPress: togglePages,
               },
             ]
+          : []),
+        ...(tabs.length === 0
+          ? [{ icon: 'albums-outline' as const, label: 'Add a tab (Key points, Q&A…)', onPress: addTab }]
           : []),
         { icon: 'information-circle-outline', label: 'Details', onPress: () => setDetailsOpen(true) },
         { icon: 'create-outline', label: 'Edit note', onPress: edit },
@@ -328,6 +345,23 @@ export default function NoteScreen() {
     );
   }
 
+  // A tab of the note: Key points, Questions & answers or another page.
+  if (shownTab) {
+    return (
+      <View className="flex-1 bg-page">
+        {header}
+        {tabBar}
+        <NoteTabView
+          tab={shownTab}
+          bottomInset={insets.bottom}
+          onEdit={() => router.push({ pathname: '/note-tab', params: { noteId: current.id, tabId: shownTab.id } })}
+          onMakeCards={() => router.push({ pathname: '/note-cards', params: { noteId: current.id, tabId: shownTab.id } })}
+        />
+        {menu}
+      </View>
+    );
+  }
+
   // The textbook view: the reader has its own contents, reading settings, focus mode and previous / next.
   // Focus mode hides the app's header and the status bar, and the reader its side columns.
   if (textbook) {
@@ -341,6 +375,7 @@ export default function NoteScreen() {
         ) : (
           header
         )}
+        {tabBar}
         <TextbookNote
           focus={focus}
           onFocusChange={setFocus}
@@ -400,6 +435,7 @@ export default function NoteScreen() {
   return (
     <View className="flex-1 bg-page">
       {header}
+      {tabBar}
 
       <NoteLookProvider look={look}>
       <NoteImagesProvider images={images} sync={imageSync}>

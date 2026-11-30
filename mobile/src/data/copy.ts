@@ -136,6 +136,9 @@ async function copyNote(db: SQLiteDatabase, note: Row, folderId: string | null, 
   for (const page of await liveRows(db, 'note_pages', 'note_id', String(note.id))) {
     await insert(db, 'note_pages', { ...page, id: `${id}:${page.page}`, note_id: id });
   }
+  for (const tab of await liveRows(db, 'note_tabs', 'note_id', String(note.id))) {
+    await insert(db, 'note_tabs', { ...tab, id: randomUUID(), note_id: id, created_at: now, updated_at: now });
+  }
 }
 
 async function copyFolder(db: SQLiteDatabase, folder: Row, parentId: string | null, name: string): Promise<void> {

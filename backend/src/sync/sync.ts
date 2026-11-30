@@ -16,6 +16,8 @@ export const SYNCED_TABLES = [
   'note_attachments',
   // Handwriting pages for a note's headings and questions (drawn in the app; AI apps don't use them).
   'note_pages',
+  // A note's extra tabs: "Key points", "Questions & answers" or any title (AI apps add them too).
+  'note_tabs',
   // Cards and time studied per day on each device, for the streak (AI apps don't use them).
   'study_days',
   // Reviews, study sessions and goals, for the statistics (get_study_stats reads them).

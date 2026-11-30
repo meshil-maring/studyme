@@ -18,8 +18,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeckBadge, Icon, IconButton, plural, useColors } from '@/components/ui';
 import { createCard } from '@/data/cards';
 import { createDeck, listDecks } from '@/data/decks';
+import { listNoteTabs } from '@/data/note-tabs';
 import { getNote } from '@/data/notes';
 import type { DeckWithCount, Note } from '@/data/types';
+import { parseQuestions } from '@/lib/note-tabs';
 import { suggestCards } from '@/lib/notes';
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
@@ -36,14 +38,23 @@ const newKey = () => `card-${(counter += 1)}`;
  *
  * With `back` (and maybe `front`), it makes one card from text picked in the reader instead, and
  * goes back to the note once it is added: /note-cards?noteId=…&front=…&back=…
+ *
+ * With `tabId`, the cards are a Questions & answers tab's questions: /note-cards?noteId=…&tabId=…
  */
 export default function NoteCardsScreen() {
   const colors = useColors();
-  const { noteId, front: pickedFront, back: pickedBack } = useLocalSearchParams<{
+  const {
+    noteId,
+    front: pickedFront,
+    back: pickedBack,
+    tabId,
+  } = useLocalSearchParams<{
     noteId: string;
     front?: string;
     back?: string;
+    tabId?: string;
   }>();
+  const [fromTab, setFromTab] = useState<string | null>(null);
   const fromSelection = typeof pickedBack === 'string' && pickedBack.length > 0;
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
@@ -57,11 +68,16 @@ export default function NoteCardsScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getNote(db, noteId), listDecks(db)]).then(([n, d]) => {
+    Promise.all([getNote(db, noteId), listDecks(db), tabId ? listNoteTabs(db, noteId) : Promise.resolve([])]).then(([n, d, tabs]) => {
       if (cancelled || !n) return;
       setNote(n);
       setDecks(d);
-      if (fromSelection) {
+      const tab = tabs.find((t) => t.id === tabId);
+      if (tab) {
+        setFromTab(tab.title);
+        const qa = parseQuestions(tab.body).map((q) => ({ front: q.question, back: q.answer, key: newKey(), include: true }));
+        setCards(qa.length > 0 ? qa : [{ key: newKey(), front: '', back: '', include: true }]);
+      } else if (fromSelection) {
         setCards([{ key: newKey(), front: pickedFront ?? '', back: pickedBack, include: true }]);
       } else {
         const found = suggestCards(n).map((c) => ({ ...c, key: newKey(), include: true }));
@@ -124,7 +140,9 @@ export default function NoteCardsScreen() {
         <View className="flex-row items-start gap-3 rounded-2xl bg-primary-soft p-4">
           <Icon name="bulb-outline" size={22} color={colors.primary} />
           <Text className="flex-1 text-sm leading-5 text-ink">
-            {fromSelection
+            {fromTab
+              ? `Each question in "${fromTab}" is a card, with its answer on the back. Check them, change any you like, and untick the ones you don't want.`
+              : fromSelection
               ? pickedFront
                 ? 'Made from the text you picked. Check the question and answer, then add it.'
                 : 'The text you picked is the answer. Write the question for it, then add it.'
