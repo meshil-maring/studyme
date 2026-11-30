@@ -211,7 +211,7 @@ export function TextbookNote({
         if (next) onHighlight(next);
         else notify("That part can't be highlighted");
       } else {
-        const card = cardFromSelection(picked);
+        const card = cardFromSelection(picked, note);
         router.push({ pathname: '/note-cards', params: { noteId: note.id, front: card.front, back: card.back } });
       }
     },

@@ -224,17 +224,93 @@ export function formatPickedText(text: string): string {
     .join('\n');
 }
 
-/**
- * A first draft of a card from picked text. "Term: meaning" on the first line splits into question
- * and answer; else the section's title is the question and the text the answer.
- */
-export function cardFromSelection(selection: ReaderSelection): { front: string; back: string } {
-  const text = formatPickedText(selection.text);
-  const [first, ...rest] = text.split('\n');
-  const split = STARTS_WITH_MARKER.test(first) ? null : /^([^:–—]{2,80}?)\s*(?::|\s[–—]\s)\s*(.*)$/.exec(first);
-  if (split) {
-    const back = [split[2], ...rest].join('\n').trim();
-    if (back.length >= 2) return { front: split[1].trim(), back };
+/** A line of a card made from picked text. */
+type CardLine = { kind: 'heading' | 'bullet' | 'number' | 'text' | 'blank'; marker?: string; text: string };
+
+/** Words with their bold, italic and underline marks, as card text (highlights are left out). */
+function styledWords(shown: string, words: HighlightWord[]): string {
+  const marks = (w: HighlightWord) => `${w.bold ? '**' : ''}${w.underline ? '__' : ''}${w.italic ? '*' : ''}`;
+  const groups: { marks: string; text: string[] }[] = [];
+  for (const word of words) {
+    // The word as the note has it, so maths stays maths.
+    const text = shown.slice(word.start, word.end);
+    const last = groups[groups.length - 1];
+    if (last && last.marks === marks(word)) last.text.push(text);
+    else groups.push({ marks: marks(word), text: [text] });
   }
-  return { front: selection.section ?? '', back: text };
+  const close = (m: string) => [...(m.match(/\*\*|__|\*/g) ?? [])].reverse().join('');
+  return groups.map((g) => `${g.marks}${g.text.join(' ')}${close(g.marks)}`).join(' ');
+}
+
+/** The picked words as lines of the note: bullets, numbered points, headings and paragraphs kept. */
+function sourceLines(note: Note, selection: ReaderSelection): CardLine[] | null {
+  const located = locateSelection(note, selection);
+  if (!located) return null;
+  const shown = located.part.text.slice(located.part.from);
+  const from = located.words[0].start;
+  const to = located.words[located.words.length - 1].start;
+  const out: CardLine[] = [];
+  for (const line of highlightLines(shown)) {
+    if (line.kind === 'blank') {
+      if (out.length > 0 && out[out.length - 1].kind !== 'blank') out.push({ kind: 'blank', text: '' });
+      continue;
+    }
+    const words = line.words.filter((w) => w.start >= from && w.start <= to);
+    if (words.length === 0) continue;
+    if (line.kind === 'heading') {
+      out.push({ kind: 'heading', text: words.map((w) => shown.slice(w.start, w.end)).join(' ') });
+    } else {
+      const kind = line.kind === 'row' ? 'text' : line.kind;
+      out.push({ kind, marker: line.marker, text: styledWords(shown, words) });
+    }
+  }
+  while (out.length > 0 && out[out.length - 1].kind === 'blank') out.pop();
+  return out;
+}
+
+/** Picked text the note doesn't have (or with no note): its lines, tidied. */
+const plainLines = (text: string): CardLine[] =>
+  formatPickedText(text)
+    .split('\n')
+    .map((line) => (line === '' ? { kind: 'blank', text: '' } : { kind: 'text', text: line }));
+
+function lineText(line: CardLine): string {
+  if (line.kind === 'heading') return `**${line.text}**`;
+  if (line.kind === 'bullet') return `- ${line.text}`;
+  if (line.kind === 'number') return `${line.marker ?? '1.'} ${line.text}`;
+  return line.text;
+}
+
+const TERM = /^([^:–—]{2,80}?)\s*(?::|\s[–—]\s)\s*(.*)$/;
+
+/**
+ * A first draft of a card from picked text, keeping the note's bullets, numbered points, bold,
+ * italic and underline. A heading over the rest is the question; so is "Term:" in "Term: meaning";
+ * else the section's title is the question and the text the answer.
+ */
+export function cardFromSelection(selection: ReaderSelection, note?: Note): { front: string; back: string } {
+  let lines = (note && sourceLines(note, selection)) || plainLines(selection.text);
+  // Points the note ran together in one paragraph, each on a line of its own.
+  lines = lines.flatMap((line) =>
+    line.kind === 'text' && line.text ? formatPickedText(line.text).split('\n').map((text) => ({ ...line, text })) : [line],
+  );
+  if (lines.length === 0) return { front: selection.section ?? '', back: formatPickedText(selection.text) };
+  const back = (from: CardLine[]) => from.map(lineText).join('\n').trim();
+  const [first, ...rest] = lines;
+
+  if (first.kind === 'heading' && rest.some((l) => l.kind !== 'blank')) return { front: first.text, back: back(rest) };
+
+  // One point picked: just its text, without the bullet or number.
+  const single = lines.length === 1;
+  const firstText = single ? first.text : first.kind === 'text' && !STARTS_WITH_MARKER.test(first.text) ? first.text : null;
+  const split = firstText === null ? null : TERM.exec(firstText);
+  if (split) {
+    // "**Speed**: …" → "Speed"; marks around the term alone aren't needed on the question.
+    const term = split[1].trim().replace(/^(\*\*|__|\*)(.+)\1$/, '$2');
+    // A mark opened before the colon and closed after it ("**Speed: fast**") can't be split.
+    const balanced = (s: string) => (s.match(/\*\*/g)?.length ?? 0) % 2 === 0;
+    const answer = [split[2], ...rest.map(lineText)].join('\n').trim();
+    if (answer.length >= 2 && balanced(split[1]) && term.length >= 2) return { front: term, back: answer };
+  }
+  return { front: selection.section ?? '', back: single ? first.text : back(lines) };
 }

@@ -156,3 +156,45 @@ describe('cardFromSelection with points', () => {
     });
   });
 });
+
+describe('cardFromSelection keeps the note formatting', () => {
+  const body = [
+    '## Advantages',
+    '- **Faster** execution.',
+    '- Makes better use of *multiple* processors.',
+    '',
+    'Vector computing applies **one instruction** to many $x_i$ at once.',
+    '',
+    '1. **Single instruction:** The same instruction for all.',
+    '2. **High speed:** Less time.',
+  ].join('\n');
+  const n = note(body);
+
+  it('keeps bullets and bold, with a heading over them as the question', () => {
+    expect(cardFromSelection(pick('Advantages Faster execution. Makes better use of multiple processors.'), n)).toEqual({
+      front: 'Advantages',
+      back: '- **Faster** execution.\n- Makes better use of *multiple* processors.',
+    });
+  });
+
+  it('keeps bold and maths in a paragraph, and paragraphs apart', () => {
+    expect(
+      cardFromSelection(pick('Vector computing applies one instruction to many xi at once. Single instruction: The same', 0.5, 'Advantages'), n),
+    ).toEqual({
+      front: 'Advantages',
+      back: 'Vector computing applies **one instruction** to many $x_i$ at once.\n\n1. **Single instruction:** The same',
+    });
+  });
+
+  it('keeps numbered points with bold', () => {
+    expect(cardFromSelection(pick('Single instruction: The same instruction for all. High speed: Less time.', 0.9, 'Advantages'), n)).toEqual({
+      front: 'Advantages',
+      back: '1. **Single instruction:** The same instruction for all.\n2. **High speed:** Less time.',
+    });
+  });
+
+  it('makes one bold term with its meaning into question and answer', () => {
+    const terms = note('- **Speed**: distance over time\n- **Velocity**: speed with a direction');
+    expect(cardFromSelection(pick('Speed: distance over time'), terms)).toEqual({ front: 'Speed', back: 'distance over time' });
+  });
+});
