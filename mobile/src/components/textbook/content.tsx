@@ -229,21 +229,20 @@ function TextBlock({
       </li>
     );
   }
-  let first = true;
+  const firstText = pieces.findIndex((p) => p.kind === 'text');
   return (
     <>
       {pieces.map((piece, i) => {
         if (piece.kind === 'ink') return <Fragment key={i}>{inks(piece.anchors)}</Fragment>;
+        const first = i === firstText;
         const cls = first ? className : [className, 'tb-cont'].filter(Boolean).join(' ');
-        const out = (
+        return (
           <p key={i} className={cls || undefined} {...(first ? attrs : { 'data-block': block })}>
             {first ? before : null}
             {piece.content}
             {i === lastText ? after : null}
           </p>
         );
-        first = false;
-        return out;
       })}
       {inkAfter}
     </>
