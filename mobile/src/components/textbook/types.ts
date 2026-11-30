@@ -10,6 +10,8 @@ export type TextbookPrefs = {
   width: ColumnWidth;
   /** 'app' follows the app's light / dark setting. */
   theme: 'app' | TextbookTheme;
+  /** Handwriting tied to words: under their paragraph, or straight after their sentence. */
+  ink: 'paragraph' | 'sentence';
 };
 
 /** One of the note's images, by every name the text may use for it (attachment id or file id). */
@@ -48,6 +50,8 @@ export type TextbookReaderProps = {
   onUseStandard?: () => void | Promise<void>;
   /** Handwriting pages (by key, see lib/textbook.ts pageKey) that have writing on them. */
   writtenPages?: string[];
+  /** Of those, the ones tied to words in the text (lib/ink-anchors.ts), with the words as title. */
+  anchors?: { page: string; title: string }[];
   /** The writing to show with the text; empty or left out when it is hidden. */
   handwriting?: Handwriting[];
   /** A heading or question was tapped: open its handwriting page. */
@@ -55,6 +59,36 @@ export type TextbookReaderProps = {
   /** Focus mode: one centred column, no side columns (the app hides its own header). */
   focus?: boolean;
   onFocusChange?: (on: boolean) => void | Promise<void>;
+  /**
+   * Who shows the actions for selected text: 'native' when the app's web view puts them in the
+   * system's selection menu, 'page' when the reader shows its own bar over the selection (web).
+   */
+  selectionMenu?: 'native' | 'page';
+  /** The selection changed (null when nothing is selected). */
+  onSelectionChange?: (selection: ReaderSelectionInfo | null) => void | Promise<void>;
+  /** An action on the reader's own selection bar was picked. */
+  onSelectionAction?: (action: SelectionAction, selection: ReaderSelectionInfo) => void | Promise<void>;
+  /** Changing this number clears the selection (after an action has used it). */
+  clearSelection?: number;
 };
 
-export const DEFAULT_PREFS: TextbookPrefs = { size: 1, width: 'normal', theme: 'app' };
+export type SelectionAction = 'highlight' | 'flashcard' | 'write' | 'copy';
+
+/** The actions on selected text, in order (the app's selection menu lists the same). */
+export const SELECTION_ACTIONS: { action: SelectionAction; label: string }[] = [
+  { action: 'highlight', label: 'Highlight' },
+  { action: 'flashcard', label: 'Make flashcard' },
+  { action: 'write', label: 'Write by hand' },
+  { action: 'copy', label: 'Copy' },
+];
+
+/** The selection, as the reader sees it (see lib/selection.ts ReaderSelection). */
+export type ReaderSelectionInfo = {
+  text: string;
+  position: number | null;
+  section: string | null;
+  /** The handwriting page it belongs to (its question or exercise, else its heading), if any. */
+  page?: { key: string; title: string } | null;
+};
+
+export const DEFAULT_PREFS: TextbookPrefs = { size: 1, width: 'normal', theme: 'app', ink: 'paragraph' };

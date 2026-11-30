@@ -82,7 +82,7 @@ describe('maths', () => {
     expect(html).toContain('\\frac{1}{</code>');
     expect(html).toContain('<b>This equation could not be shown');
     expect(html).toContain('<pre>\\begin{matrix} a &amp; b</pre>');
-    expect(html).toContain('<p>After</p>');
+    expect(html).toContain('<p data-block="1">After</p>');
   });
 
   it('never runs or links what is written in a note', () => {
@@ -112,8 +112,8 @@ describe('textbook structure', () => {
     expect(html).toContain('<span class="tb-chapter-num">Chapter 2</span>Calculus</h1>');
     expect(html).toContain('1 min read');
     // The text before the first section introduces the chapter.
-    expect(html).toContain('<p class="tb-lead">Calculus studies change.</p>');
-    expect(html).toContain('<h2 id="sec-2-1" class="tb-h tb-h1" data-section="sec-2-1"><span class="tb-num">2.1</span>Limits</h2>');
+    expect(html).toContain('<p class="tb-lead" data-block="0">Calculus studies change.</p>');
+    expect(html).toContain('<h2 id="sec-2-1" class="tb-h tb-h1" data-section="sec-2-1" data-page="h:limits" data-page-title="2.1 Limits"><span class="tb-num">2.1</span>Limits</h2>');
   });
 
   it('sets definitions, theorems, proofs and remarks apart, each numbered as in a book', () => {
@@ -239,7 +239,7 @@ describe('themes and layout', () => {
   });
 
   it('applies the text size and column width', () => {
-    const html = page('x', { prefs: { size: 3, width: 'wide', theme: 'app' } });
+    const html = page('x', { prefs: { size: 3, width: 'wide', theme: 'app', ink: 'paragraph' } });
     expect(html).toContain('data-width="wide"');
     expect(html).toContain('--tb-scale:1.22');
   });
@@ -299,15 +299,22 @@ describe('lists', () => {
 describe('handwriting pages', () => {
   const body = '## Learning objectives\nText\nQ1. Solve $x+1=2$.\n:::exercise\nTry this.\n:::';
 
-  it('puts a pen on each heading, question and exercise, filled when its page has writing', () => {
+  it('marks each heading, question and exercise with its page for "Write by hand", with no pens', () => {
     const html = page(body, { onOpenPage: () => {}, writtenPages: ['h:learning-objectives'] });
     // The test chapter is "Chapter 2", so the first section is 2.1.
-    expect(html).toContain('aria-label="Open your handwritten notes for 2.1 Learning objectives"');
-    expect(html).toContain('aria-label="Write notes by hand for Q1. Solve x+1=2."');
-    expect(html).toContain('aria-label="Write notes by hand for Exercise 2.1"');
-    expect(html.match(/class="tb-pen"/g)).toHaveLength(3);
-    expect(html.match(/data-written="true"/g)).toHaveLength(1);
-    expect(html).toContain('tb-h-page');
+    expect(html).toContain('data-page="h:learning-objectives" data-page-title="2.1 Learning objectives"');
+    expect(html).toContain('data-page="q:q1-solve-x-1-2" data-page-title="Q1. Solve x+1=2."');
+    expect(html).toContain('data-page="ex:try-this" data-page-title="Exercise 2.1"');
+    expect(html).not.toContain('tb-pen');
+  });
+
+  it('numbers the places with handwritten notes 1, 2, 3 in reading order', () => {
+    const html = page(body, { onOpenPage: () => {}, writtenPages: ['ex:try-this', 'h:learning-objectives'] });
+    expect(html).toContain('aria-label="Your handwritten notes 1, for 2.1 Learning objectives"');
+    expect(html).toContain('aria-label="Your handwritten notes 2, for Exercise 2.1"');
+    expect(html.match(/class="tb-note-mark"/g)).toHaveLength(2);
+    // Nothing to open: no markers.
+    expect(page(body, { writtenPages: ['ex:try-this'] })).not.toContain('tb-note-mark');
   });
 
   it('shows the writing with its section, question and exercise, and the rest at the end', () => {
@@ -328,8 +335,42 @@ describe('handwriting pages', () => {
     expect(at('src="data:h:renamed"')).toBeGreaterThan(at('More'));
     expect(html.match(/class="tb-ink"/g)).toHaveLength(4);
   });
+});
 
-  it('shows no pens when the app has no handwriting pages to open', () => {
-    expect(page(body)).not.toContain('tb-pen');
+describe('handwritten notes tied to words', () => {
+  const body = '## Key points\n- **Processing:** The same operation is applied. Then it repeats.\n\nA paragraph. With two sentences.';
+  const ink = (page: string, title: string) => ({ page, title, sheets: [{ uri: `data:${page}`, ratio: 2 }] });
+  const notes = [ink('s:processing', 'Processing:'), ink('s:a-paragraph', 'A paragraph')];
+  const props = (place: 'paragraph' | 'sentence') => ({
+    onOpenPage: () => {},
+    prefs: { ...DEFAULT_PREFS, ink: place },
+    writtenPages: notes.map((n) => n.page),
+    anchors: notes.map(({ page: p, title }) => ({ page: p, title })),
+    handwriting: notes,
+  });
+
+  it('puts a small number after the words, the same as on the writing, under the paragraph', () => {
+    const html = page(body, props('paragraph'));
+    expect(html).toContain('<span class="tb-anchored"><strong>Processing:</strong></span><sup class="tb-note-mark"><button type="button" aria-label="Your handwritten notes 1, for Processing:"');
+    expect(html).toContain('<span class="tb-ink-num">1</span><span class="tb-ink-for">Notes · Processing:</span>');
+    // Under the paragraph: after all of its text.
+    const at = (text: string) => html.indexOf(text);
+    expect(at('src="data:s:processing"')).toBeGreaterThan(at('Then it repeats.'));
+    expect(at('src="data:s:a-paragraph"')).toBeGreaterThan(at('With two sentences.'));
+  });
+
+  it('puts the writing straight after the sentence, the rest of the paragraph going on after it', () => {
+    const html = page(body, props('sentence'));
+    const at = (text: string) => html.indexOf(text);
+    expect(at('src="data:s:processing"')).toBeGreaterThan(at('is applied.'));
+    expect(at('src="data:s:processing"')).toBeLessThan(at('Then it repeats.'));
+    expect(at('src="data:s:a-paragraph"')).toBeLessThan(at('With two sentences.'));
+    expect(html).toContain('<p class="tb-cont" data-block="1"> With two sentences.</p>');
+  });
+
+  it('puts writing whose words are gone at the end', () => {
+    const gone = ink('s:not-here', 'not here');
+    const html = page(body, { ...props('paragraph'), anchors: [{ page: gone.page, title: gone.title }], handwriting: [gone] });
+    expect(html.indexOf('src="data:s:not-here"')).toBeGreaterThan(html.indexOf('With two sentences.'));
   });
 });

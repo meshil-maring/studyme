@@ -3,7 +3,7 @@
 // Each kind has its own look, so they are easy to tell apart while skimming a chapter.
 import type { ReactNode } from 'react';
 
-import { PageButton, PageInk } from '@/components/textbook/pages';
+import { PageInk, PageMarker } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { EnvKind, Span } from '@/lib/rich-text';
 import { ENV_LABELS, type ExamplePart, type TextbookNode } from '@/lib/textbook';
@@ -172,13 +172,19 @@ function Parts({ parts, render }: { parts: ExamplePart[]; render: RenderNodes })
 function Exercise({ node, render }: { node: EnvNode; render: RenderNodes }) {
   const title = `Exercise${node.number ? ` ${node.number}` : ''}`;
   return (
-    <section className="tb-env tb-exercise" id={node.id} aria-label={`Exercise ${node.number ?? ''}`.trim()}>
+    <section
+      className="tb-env tb-exercise"
+      id={node.id}
+      aria-label={`Exercise ${node.number ?? ''}`.trim()}
+      data-page={node.page ?? undefined}
+      data-page-title={node.page ? title : undefined}
+    >
       <Label
         node={node}
         extra={
           <>
             {node.difficulty ? <span className={`tb-level tb-level-${node.difficulty}`}>{node.difficulty}</span> : null}
-            <PageButton page={node.page} title={title} />
+            <PageMarker page={node.page} title={title} />
           </>
         }
       />

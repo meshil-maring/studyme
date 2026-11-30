@@ -2,14 +2,30 @@
 // controls (side columns on wide screens, a drawer and a panel on phones), and previous / next
 // chapter at the end. Plain React DOM: it runs as part of the page on the web and inside the
 // reader's web view on Android (textbook-reader.tsx).
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 
 import { ChapterHeading, ICONS, ReadingControls, TableOfContents } from '@/components/textbook/chrome';
 import { ContentContext, FigureBlock, Nodes, type ContentContextValue } from '@/components/textbook/content';
 import { PageInk, PagesContext, type PagesContextValue } from '@/components/textbook/pages';
 import { TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/textbook/textbook-theme';
-import type { TextbookPrefs, TextbookReaderProps } from '@/components/textbook/types';
-import { buildTextbook, notePages, parseChapterTitle } from '@/lib/textbook';
+import {
+  SELECTION_ACTIONS,
+  type ReaderSelectionInfo,
+  type SelectionAction,
+  type TextbookPrefs,
+  type TextbookReaderProps,
+} from '@/components/textbook/types';
+import { anchorPage, anchorTitle, placeAnchors, readingOrder, textBlocks, type TextBlock } from '@/lib/ink-anchors';
+import { buildTextbook, notePages, parseChapterTitle, type TocEntry } from '@/lib/textbook';
 
 /** The theme's tokens as CSS variables on the reader's root. */
 function themeStyle(theme: TextbookTheme, scale: number): CSSProperties {
@@ -20,6 +36,157 @@ function themeStyle(theme: TextbookTheme, scale: number): CSSProperties {
   // The light / dark scheme for scrollbars and form controls.
   style.colorScheme = theme;
   return style as CSSProperties;
+}
+
+/** Room needed above the selection for the bar (the reader's toolbar is 50px). */
+const SELBAR_ROOM = 120;
+
+const icon = (path: ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {path}
+  </svg>
+);
+
+/** The reader's own selection bar (on the web): a short label and an icon for each action. */
+const SELBAR: Record<SelectionAction, { short: string; name: string; icon: ReactNode }> = {
+  highlight: {
+    short: 'Highlight',
+    name: 'Highlight',
+    icon: icon(
+      <>
+        <path d="m9 11-6 6v3h9l3-3" />
+        <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+      </>,
+    ),
+  },
+  flashcard: {
+    short: 'Flashcard',
+    name: 'Make flashcard',
+    icon: icon(
+      <>
+        <rect x="3" y="7" width="14" height="12" rx="2" />
+        <path d="M7 3h12a2 2 0 0 1 2 2v10" />
+      </>,
+    ),
+  },
+  write: {
+    short: 'Write',
+    name: 'Write by hand',
+    icon: icon(
+      <>
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+      </>,
+    ),
+  },
+  copy: {
+    short: 'Copy',
+    name: 'Copy',
+    icon: icon(
+      <>
+        <rect x="9" y="9" width="12" height="12" rx="2" />
+        <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+      </>,
+    ),
+  },
+};
+
+const countWords = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/**
+ * The selection in the chapter's text, or null if nothing (or nothing in the chapter) is
+ * selected: its text, how far through the chapter it starts (by words, leaving out the maths'
+ * hidden copy for screen readers) and the section it is in.
+ */
+/** Text the reader adds around the note's own (maths for screen readers, list numbers, note numbers, writing). */
+const NOT_NOTE_TEXT = '.katex-mathml, .tb-li-num, .tb-note-mark, .tb-ink';
+
+/** The note's own text nodes under `root`. */
+function textNodes(root: Node): Text[] {
+  const out: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement?.closest(NOT_NOTE_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(node as Text);
+  return out;
+}
+
+/**
+ * The handwriting page for picked words in a paragraph or list item (see lib/ink-anchors.ts):
+ * the words as far as the end of the block they start in, and about where in it they start.
+ */
+function anchorFor(article: Element, range: Range, start: Element, blocks: TextBlock[]) {
+  const blockEl = start.closest<HTMLElement>('[data-block]');
+  if (!blockEl?.dataset.block) return null;
+  const b = Number(blockEl.dataset.block);
+  // A paragraph cut by handwriting is several elements.
+  const pieces = [...article.querySelectorAll<HTMLElement>(`[data-block="${b}"]`)];
+  const clipped = range.cloneRange();
+  if (!pieces.some((p) => p.contains(range.endContainer))) {
+    const last = pieces[pieces.length - 1];
+    clipped.setEnd(last, last.childNodes.length);
+  }
+  let quote = '';
+  let offset = 0;
+  for (const node of pieces.flatMap(textNodes)) {
+    const data = node.data;
+    if (node === range.startContainer) offset += countWords(data.slice(0, range.startOffset));
+    else if (range.comparePoint(node, 0) < 0) offset += countWords(data);
+    if (!clipped.intersectsNode(node)) continue;
+    const from = node === clipped.startContainer ? clipped.startOffset : 0;
+    const to = node === clipped.endContainer ? clipped.endOffset : data.length;
+    quote += data.slice(from, to);
+  }
+  const key = anchorPage(blocks, b, quote, offset);
+  return key ? { key, title: anchorTitle(quote) } : null;
+}
+
+function readSelection(root: HTMLElement | null, toc: TocEntry[], blocks: TextBlock[]): ReaderSelectionInfo | null {
+  const selection = window.getSelection();
+  const article = root?.querySelector('.tb-article');
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !article) return null;
+  const range = selection.getRangeAt(0);
+  if (!article.contains(range.commonAncestorContainer)) return null;
+  const text = selection.toString().trim();
+  if (!text) return null;
+
+  let before = 0;
+  let total = 0;
+  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement?.closest(NOT_NOTE_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const words = countWords(node.textContent ?? '');
+    total += words;
+    if (node === range.startContainer) before += countWords((node.textContent ?? '').slice(0, range.startOffset));
+    else if (range.comparePoint(node, 0) < 0) before += words;
+  }
+
+  let section: string | null = null;
+  for (const heading of article.querySelectorAll<HTMLElement>('[data-section]')) {
+    if (range.comparePoint(heading, 0) > 0) break;
+    section = toc.find((entry) => entry.id === heading.dataset.section)?.title ?? section;
+  }
+
+  // Its handwriting page: a heading's own; else the picked words' (in a paragraph or list item);
+  // else the question or exercise it is in, or the last heading before it.
+  const start = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+  const inHeading = start?.closest<HTMLElement>('.tb-h[data-page]');
+  let page = inHeading ? null : start ? anchorFor(article, range, start, blocks) : null;
+  if (!page) {
+    let owner: HTMLElement | null = inHeading ?? start?.closest<HTMLElement>('[data-page]') ?? null;
+    if (!owner || !article.contains(owner)) {
+      owner = null;
+      for (const heading of article.querySelectorAll<HTMLElement>('.tb-h[data-page]')) {
+        if (range.comparePoint(heading, 0) > 0) break;
+        owner = heading;
+      }
+    }
+    page = owner?.dataset.page ? { key: owner.dataset.page, title: owner.dataset.pageTitle ?? '' } : null;
+  }
+  return { text, position: total > 0 ? before / total : null, section, page };
 }
 
 const call = (fn: ((...args: never[]) => unknown) | undefined, ...args: unknown[]) => {
@@ -43,6 +210,7 @@ export function TextbookView(props: TextbookReaderProps) {
   const heading = useMemo(() => parseChapterTitle(chapter.title), [chapter.title]);
   // Parsing and numbering happen once per note text, not on every scroll or setting change.
   const book = useMemo(() => buildTextbook(chapter.body, { chapter: heading.number }), [chapter.body, heading.number]);
+  const blocks = useMemo(() => textBlocks(book), [book]);
 
   const changePrefs = useCallback(
     (nextPrefs: TextbookPrefs) => {
@@ -101,6 +269,78 @@ export function TextbookView(props: TextbookReaderProps) {
     };
   }, [book]);
 
+  // Selected text: told to the app (debounced, a drag changes it many times), and on the web shown
+  // with the reader's own bar of actions over it.
+  const [selBar, setSelBar] = useState<{ x: number; y: number; below: boolean; info: ReaderSelectionInfo } | null>(
+    null,
+  );
+  const [copied, setCopied] = useState(false);
+  const shell = useRef<HTMLDivElement>(null);
+  const toc = book.toc;
+  const onSelectionChange = props.onSelectionChange;
+  const pageMenu = props.selectionMenu === 'page';
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last: string | null = null;
+    const report = () => {
+      const info = readSelection(scroller.current, toc, blocks);
+      const key = info ? `${info.text}\u0000${info.position}` : null;
+      if (key !== last) {
+        last = key;
+        call(onSelectionChange, info);
+      }
+      if (!pageMenu) return;
+      const range = info ? window.getSelection()?.getRangeAt(0) : null;
+      const box = shell.current?.getBoundingClientRect();
+      const rect = range?.getBoundingClientRect();
+      if (!info || !box || !rect) {
+        setSelBar(null);
+        return;
+      }
+      setCopied(false);
+      // Centred over the selection (kept inside the page once its width is known, below); under it
+      // when there's no room above, so it never covers the toolbar or the text just picked.
+      const x = rect.left + rect.width / 2 - box.left;
+      const room = rect.top - box.top;
+      setSelBar(
+        room > SELBAR_ROOM
+          ? { x, y: room - 10, below: false, info }
+          : { x, y: rect.bottom - box.top + 10, below: true, info },
+      );
+    };
+    const onChange = () => {
+      clearTimeout(timer);
+      timer = setTimeout(report, 150);
+    };
+    document.addEventListener('selectionchange', onChange);
+    // The bar is placed for where the text was; scrolling moves the text, so the bar goes.
+    const el = scroller.current;
+    const onScroll = () => pageMenu && setSelBar(null);
+    el?.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('selectionchange', onChange);
+      el?.removeEventListener('scroll', onScroll);
+    };
+  }, [toc, blocks, onSelectionChange, pageMenu]);
+
+  // The bar is centred over the selection but never runs off either side of the page.
+  const selBarRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = selBarRef.current;
+    const width = shell.current?.clientWidth;
+    if (!el || !selBar || !width) return;
+    const half = el.offsetWidth / 2;
+    el.style.left = `${Math.min(Math.max(selBar.x, half + 8), Math.max(half + 8, width - half - 8))}px`;
+  }, [selBar]);
+
+  // The app has used the selection: clear it.
+  useEffect(() => {
+    if (!props.clearSelection) return;
+    window.getSelection()?.removeAllRanges();
+    setSelBar(null);
+  }, [props.clearSelection]);
+
   // Escape closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -125,20 +365,42 @@ export function TextbookView(props: TextbookReaderProps) {
 
   // Handwriting pages: which have writing, and opening one (in the app, outside the reader).
   const writtenKey = (props.writtenPages ?? []).join('\n');
-  const pages: PagesContextValue = useMemo(
-    () => ({
-      written: new Set(writtenKey ? writtenKey.split('\n') : []),
+  // Notes tied to words: where they go, by block.
+  const anchorsKey = (props.anchors ?? []).map((a) => `${a.page}\u0000${a.title}`).join('\n');
+  const anchoring = useMemo(() => {
+    const anchors = anchorsKey
+      ? anchorsKey.split('\n').map((line) => {
+          const [page, title] = line.split('\u0000');
+          return { page, title };
+        })
+      : [];
+    return placeAnchors(blocks, anchors);
+  }, [blocks, anchorsKey]);
+
+  const pages: PagesContextValue = useMemo(() => {
+    const written = new Set(writtenKey ? writtenKey.split('\n') : []);
+    // Pages with writing, numbered in reading order for their markers.
+    const numbers = new Map<string, number>();
+    for (const page of readingOrder(book, anchoring.placed)) {
+      if (written.has(page) && !numbers.has(page)) numbers.set(page, numbers.size + 1);
+    }
+    return {
+      written,
+      numbers,
+      placed: anchoring.placed,
+      blockIndex: new Map(blocks.map((b, i) => [b.spans, i])),
+      inkPlace: prefs.ink,
       ink: new Map((props.handwriting ?? []).map((entry) => [entry.page, entry])),
       open: props.onOpenPage ? (page: string, title: string) => call(props.onOpenPage, page, title) : null,
-    }),
-    [writtenKey, props.handwriting, props.onOpenPage],
-  );
+    };
+  }, [writtenKey, book, blocks, anchoring, prefs.ink, props.handwriting, props.onOpenPage]);
 
-  // Writing whose heading or question has since been renamed or removed goes at the end.
+  // Writing whose heading, question or words have since been renamed or removed goes at the end.
   const leftOver = useMemo(() => {
     const placed = new Set(notePages(book).map((p) => p.page));
+    for (const list of anchoring.placed.values()) for (const a of list) placed.add(a.page);
     return (props.handwriting ?? []).filter((entry) => !placed.has(entry.page));
-  }, [book, props.handwriting]);
+  }, [book, anchoring, props.handwriting]);
 
   const sections = book.toc.filter((entry) => entry.level === 1).length;
   const article = useMemo(
@@ -157,7 +419,6 @@ export function TextbookView(props: TextbookReaderProps) {
           <Nodes nodes={book.nodes} lead />
           {leftOver.map((entry) => (
             <section key={entry.page}>
-              <p className="tb-ink-title">{entry.title}</p>
               <PageInk page={entry.page} title={entry.title} />
             </section>
           ))}
@@ -181,6 +442,7 @@ export function TextbookView(props: TextbookReaderProps) {
 
   return (
     <div
+      ref={shell}
       className="tb-shell"
       data-theme={theme}
       data-width={prefs.width}
@@ -295,6 +557,39 @@ export function TextbookView(props: TextbookReaderProps) {
             {controls}
           </div>
         </>
+      ) : null}
+
+      {selBar ? (
+        <div
+          ref={selBarRef}
+          className="tb-selbar"
+          role="toolbar"
+          aria-label="Selected text"
+          data-below={selBar.below}
+          style={{ left: selBar.x, top: selBar.y }}
+          // Pressing a button mustn't take the selection away before it is used.
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {SELECTION_ACTIONS.filter(
+            ({ action }) => action !== 'write' || (selBar.info.page && props.onOpenPage),
+          ).map(({ action }) => (
+            <button
+              key={action}
+              type="button"
+              aria-label={action === 'copy' && copied ? 'Copied' : SELBAR[action].name}
+              onClick={() => {
+                if (action === 'copy') {
+                  void navigator.clipboard?.writeText(selBar.info.text).then(() => setCopied(true));
+                  return;
+                }
+                call(props.onSelectionAction, action, selBar.info);
+              }}
+            >
+              {SELBAR[action].icon}
+              <span>{action === 'copy' && copied ? 'Copied' : SELBAR[action].short}</span>
+            </button>
+          ))}
+        </div>
       ) : null}
 
       {zoom ? (

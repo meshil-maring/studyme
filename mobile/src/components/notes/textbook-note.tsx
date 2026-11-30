@@ -1,16 +1,24 @@
 // A note in the textbook reader (components/textbook): gets what the reader needs (images,
 // saved reading settings and bookmarks, the theme) and handles what it asks for (open an
 // image or tag, go to the previous or next note, go back to the standard view).
+import * as Clipboard from 'expo-clipboard';
 import { File } from 'expo-file-system';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Platform, ToastAndroid, View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
 import TextbookReader from '@/components/textbook/textbook-reader';
 import { COLUMN_WIDTHS, TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/textbook/textbook-theme';
-import { DEFAULT_PREFS, type TextbookImage, type TextbookPrefs } from '@/components/textbook/types';
+import {
+  DEFAULT_PREFS,
+  SELECTION_ACTIONS,
+  type ReaderSelectionInfo,
+  type SelectionAction,
+  type TextbookImage,
+  type TextbookPrefs,
+} from '@/components/textbook/types';
 import { useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
 import { useReadingSize } from '@/components/ui/rich-text';
@@ -18,6 +26,8 @@ import { getNoteBookmarks, getTextbookPrefs, setNoteBookmarks, setTextbookPrefs 
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import type { Handwriting } from '@/lib/ink';
 import { bodyWithoutTitle, convertNote } from '@/lib/notes';
+import { cardFromSelection, selectionWords, toggleSelectionHighlight } from '@/lib/selection';
+import { isAnchorPage } from '@/lib/ink-anchors';
 import { tagColor } from '@/lib/tags';
 
 /** Images bigger than this aren't copied into the reader on a phone (they show as "can't load"). */
@@ -30,12 +40,23 @@ export function readPrefs(saved: unknown): TextbookPrefs | null {
   const size = typeof s.size === 'number' && Number.isInteger(s.size) && s.size >= 0 && s.size < TEXT_SCALES.length ? s.size : DEFAULT_PREFS.size;
   const width = typeof s.width === 'string' && s.width in COLUMN_WIDTHS ? (s.width as TextbookPrefs['width']) : DEFAULT_PREFS.width;
   const theme = s.theme === 'light' || s.theme === 'dark' || s.theme === 'app' ? s.theme : DEFAULT_PREFS.theme;
-  return { size, width, theme };
+  const ink = s.ink === 'paragraph' || s.ink === 'sentence' ? s.ink : DEFAULT_PREFS.ink;
+  return { size, width, theme, ink };
 }
 
 /** The reader's colours: its own choice, or the app's theme. */
 const readerTheme = (prefs: TextbookPrefs, app: string | undefined): TextbookTheme =>
   prefs.theme === 'app' ? (app === 'dark' ? 'dark' : 'light') : prefs.theme;
+
+/** The reader's selection actions, as items of the system's selection menu. */
+const MENU_ITEMS = SELECTION_ACTIONS.map(({ action, label }) => ({ key: action, label }));
+
+/** A short message: a toast on Android, an alert elsewhere. */
+function notify(message: string) {
+  if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
+  else if (Platform.OS === 'web') window.alert(message);
+  else Alert.alert(message);
+}
 
 const SIZE_FROM_READING: Record<string, number> = { sm: 0, base: 1, lg: 2, xl: 3 };
 
@@ -97,6 +118,7 @@ export function TextbookNote({
   onFocusChange,
   handwriting,
   showHandwriting,
+  onHighlight,
 }: {
   note: Note;
   path: FolderCrumb[];
@@ -114,6 +136,8 @@ export function TextbookNote({
   /** Headings and questions with handwritten notes, and whether to show the writing in the text. */
   handwriting: Handwriting[];
   showHandwriting: boolean;
+  /** The note with a highlight added or taken off from selected text, to save. */
+  onHighlight: (next: Note) => void;
 }) {
   const db = useSQLiteContext();
   const colors = useColors();
@@ -124,6 +148,10 @@ export function TextbookNote({
   const [viewing, setViewing] = useState<number | null>(null);
   const viewable = useMemo(() => images.filter((i) => i.uri !== ''), [images]);
   const writtenPages = useMemo(() => handwriting.map((h) => h.page), [handwriting]);
+  const anchors = useMemo(
+    () => handwriting.filter((h) => isAnchorPage(h.page)).map(({ page, title }) => ({ page, title })),
+    [handwriting],
+  );
   const shownHandwriting = useMemo(() => (showHandwriting ? handwriting : []), [handwriting, showHandwriting]);
   const onOpenPage = useCallback(
     (page: string, title: string) => router.push({ pathname: '/note-page', params: { noteId: note.id, page, title } }),
@@ -170,6 +198,50 @@ export function TextbookNote({
     [viewable],
   );
 
+  // Selected text: the reader reports it as it changes. The system's menu only gives the text, so
+  // where it was on the page comes from the last report (when it is about the same text).
+  const selection = useRef<ReaderSelectionInfo | null>(null);
+  const [clearSelection, setClearSelection] = useState(0);
+  const onSelectionChange = useCallback((info: ReaderSelectionInfo | null) => {
+    selection.current = info;
+  }, []);
+  const onSelectionAction = useCallback(
+    (action: SelectionAction, picked: ReaderSelectionInfo) => {
+      setClearSelection((n) => n + 1);
+      if (action === 'copy') {
+        void Clipboard.setStringAsync(picked.text);
+        // Android 13 and later show their own "copied" notice.
+        if (Platform.OS === 'android' && Number(Platform.Version) < 33) notify('Copied');
+      } else if (action === 'highlight') {
+        const next = toggleSelectionHighlight(note, picked);
+        if (next) onHighlight(next);
+        else notify("That part can't be highlighted");
+      } else if (action === 'write') {
+        if (picked.page) onOpenPage(picked.page.key, picked.page.title);
+        else notify('Pick text under a heading or question to write about it by hand');
+      } else {
+        const card = cardFromSelection(picked, note);
+        router.push({ pathname: '/note-cards', params: { noteId: note.id, front: card.front, back: card.back } });
+      }
+    },
+    [note, onHighlight, onOpenPage],
+  );
+  const onCustomMenuSelection = useCallback(
+    (event: { nativeEvent: { key: string; selectedText: string } }) => {
+      const { key, selectedText } = event.nativeEvent;
+      const action = SELECTION_ACTIONS.find((a) => a.action === key)?.action;
+      const text = selectedText.trim() || selection.current?.text || '';
+      if (!action || !text) return;
+      const last = selection.current;
+      const same = last !== null && selectionWords(last.text).join(' ') === selectionWords(text).join(' ');
+      onSelectionAction(
+        action,
+        same ? { ...last, text } : { text, position: null, section: last?.section ?? null, page: last?.page ?? null },
+      );
+    },
+    [onSelectionAction],
+  );
+
   if (!readerImages || !saved) {
     return (
       <View className="flex-1 items-center justify-center" style={{ backgroundColor: colors.page }}>
@@ -197,11 +269,21 @@ export function TextbookNote({
         onOpenTag={onOpenTag}
         onUseStandard={onUseStandard}
         writtenPages={writtenPages}
+        anchors={anchors}
         handwriting={shownHandwriting}
         onOpenPage={onOpenPage}
         focus={focus}
         onFocusChange={onFocusChange}
+        selectionMenu={Platform.OS === 'web' ? 'page' : 'native'}
+        onSelectionChange={onSelectionChange}
+        onSelectionAction={onSelectionAction}
+        clearSelection={clearSelection}
         dom={{
+          // react-native-webview, not Expo's own web view: only it can put the reader's actions
+          // in the system's selection menu (in place of Copy / Select all / Web search).
+          useExpoDOMWebView: false,
+          menuItems: MENU_ITEMS,
+          onCustomMenuSelection,
           // The page scrolls inside the reader (its own scroll box), so the web view itself never does.
           style: { flex: 1, backgroundColor: TEXTBOOK_THEMES[readerTheme(saved.prefs, theme)].page },
           containerStyle: { flex: 1 },

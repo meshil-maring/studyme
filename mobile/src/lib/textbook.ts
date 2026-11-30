@@ -271,7 +271,7 @@ const QUESTION = /^\s*(?:q\s?\d+[a-z]?|question\s+\d+[a-z]?)\s*(?:[.):\-–—]|
 export const isQuestion = (text: string) => QUESTION.test(text);
 
 /** Lowercase words joined by "-", in any alphabet (so Hindi or Bengali headings work too). */
-function pageSlug(text: string): string {
+export function pageSlug(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')

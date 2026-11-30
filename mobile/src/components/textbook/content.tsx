@@ -1,12 +1,13 @@
 // The parts of a chapter's text: paragraphs, headings, lists, tables, code and figures.
 // Textbook blocks (definitions, examples…) are in academic.tsx.
-import { createContext, Fragment, memo, useContext } from 'react';
+import { createContext, Fragment, memo, useContext, type ReactNode } from 'react';
 
 import { EnvBlock } from '@/components/textbook/academic';
 import { MathBlock } from '@/components/textbook/math';
-import { PageButton, PageInk, usePageOpener } from '@/components/textbook/pages';
+import { PageInk, PageMarker, PagesContext } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { TextbookImage } from '@/components/textbook/types';
+import { blockText, sliceSpans, type PlacedAnchor } from '@/lib/ink-anchors';
 import type { Span, TableRow } from '@/lib/rich-text';
 import { svgDataUri } from '@/lib/svg';
 import type { TextbookNode } from '@/lib/textbook';
@@ -63,21 +64,25 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
       return node.page ? (
         <Question page={node.page} spans={node.spans} Tag="p" />
       ) : (
-        <p className={lead ? 'tb-lead' : undefined}>
-          <Spans spans={node.spans} />
-        </p>
+        <TextBlock spans={node.spans} Tag="p" className={lead ? 'tb-lead' : undefined} />
       );
     case 'list': {
-      const items = node.items.map((item, i) =>
-        node.pages?.[i] ? (
-          <Question key={i} page={node.pages[i]} spans={item} Tag="li" />
+      // Numbers are text, not list markers, so they can be selected and copied with the item.
+      const items = node.items.map((item, i) => {
+        const number = node.ordered ? <ListNumber n={node.start + i} /> : null;
+        return node.pages?.[i] ? (
+          <Question key={i} page={node.pages[i]} spans={item} Tag="li" number={number} />
         ) : (
-          <li key={i}>
-            <Spans spans={item} />
-          </li>
-        ),
+          <TextBlock key={i} spans={item} Tag="li" before={number} />
+        );
+      });
+      return node.ordered ? (
+        <ol className="tb-ol" start={node.start}>
+          {items}
+        </ol>
+      ) : (
+        <ul>{items}</ul>
       );
-      return node.ordered ? <ol start={node.start}>{items}</ol> : <ul>{items}</ul>;
     }
     case 'math':
       return <MathBlock latex={node.latex} number={node.number} />;
@@ -111,37 +116,171 @@ const BOOKMARK_ICON = (
   </svg>
 );
 
-/** A question ("Q1. …") with its own handwriting page: tap it, or its pen, to write the answer. */
-function Question({ page, spans, Tag }: { page: string; spans: Span[]; Tag: 'p' | 'li' }) {
+/** An ordered list item's number, set in the margin where a list marker would be. */
+function ListNumber({ n }: { n: number }) {
+  return <span className="tb-li-num">{n}. </span>;
+}
+
+/** A question ("Q1. …") with its own handwriting page (select it and pick "Write by hand"). */
+function Question({
+  page,
+  spans,
+  Tag,
+  number,
+}: {
+  page: string;
+  spans: Span[];
+  Tag: 'p' | 'li';
+  number?: ReactNode;
+}) {
   const title = plain(spans);
-  const onClick = usePageOpener(page, title);
-  const line = (
-    <>
-      <Spans spans={spans} />
-      <PageButton page={page} title={title} />
-    </>
+  return (
+    <TextBlock
+      spans={spans}
+      Tag={Tag}
+      className="tb-question-line"
+      page={{ key: page, title }}
+      before={number}
+      after={<PageMarker page={page} title={title} />}
+      inkAfter={<PageInk page={page} title={title} />}
+    />
   );
-  // A list item can hold the writing; a paragraph can't, so there it follows the paragraph.
-  return Tag === 'li' ? (
-    <li className="tb-question-line" data-page={page} onClick={onClick}>
-      {line}
-      <PageInk page={page} title={title} />
-    </li>
-  ) : (
+}
+
+type Piece = { kind: 'text'; content: ReactNode } | { kind: 'ink'; anchors: PlacedAnchor[] };
+
+/**
+ * The text cut where notes tied to words in it go: the words in a thin box with a small number at
+ * its top right, and their writing after the sentence or (the other setting) at the end of the block.
+ */
+function textPieces(spans: Span[], anchors: PlacedAnchor[], place: 'paragraph' | 'sentence'): Piece[] {
+  if (anchors.length === 0) return [{ kind: 'text', content: <Spans spans={spans} /> }];
+  const total = blockText(spans).length;
+  const breaks = new Map<number, PlacedAnchor[]>();
+  for (const a of anchors) {
+    const at = place === 'sentence' ? a.sentenceEnd : total;
+    breaks.set(at, [...(breaks.get(at) ?? []), a]);
+  }
+  // Boxes don't overlap: words inside another note's words get only their number.
+  const boxes: PlacedAnchor[] = [];
+  for (const a of [...anchors].sort((x, y) => x.start - y.start)) {
+    if (boxes.length === 0 || a.start >= boxes[boxes.length - 1].end) boxes.push(a);
+  }
+  const cuts = [...new Set([...boxes.map((a) => a.start), ...anchors.map((a) => a.end), ...breaks.keys(), total])]
+    .filter((cut) => cut > 0)
+    .sort((a, b) => a - b);
+
+  const pieces: Piece[] = [];
+  let current: ReactNode[] = [];
+  // The box being filled (in an object, as closeBox empties it).
+  const open: { box: { anchor: PlacedAnchor; nodes: ReactNode[] } | null } = { box: null };
+  const closeBox = () => {
+    if (open.box) current.push(<span key={`b${current.length}`} className="tb-anchored">{open.box.nodes}</span>);
+    open.box = null;
+  };
+  let from = 0;
+  for (const cut of cuts) {
+    const text = <Spans key={`t${cut}`} spans={sliceSpans(spans, from, cut)} />;
+    const inside = boxes.find((a) => a.start <= from && cut <= a.end);
+    if (inside) {
+      if (open.box?.anchor !== inside) {
+        closeBox();
+        open.box = { anchor: inside, nodes: [] };
+      }
+      open.box.nodes.push(text);
+    } else {
+      closeBox();
+      current.push(text);
+    }
+    if (open.box?.anchor.end === cut) closeBox();
+    for (const a of anchors) if (a.end === cut) current.push(<PageMarker key={a.page} page={a.page} title={a.title} />);
+    const inks = breaks.get(cut);
+    if (inks) {
+      closeBox();
+      pieces.push({ kind: 'text', content: current });
+      pieces.push({ kind: 'ink', anchors: inks });
+      current = [];
+    }
+    from = cut;
+  }
+  closeBox();
+  if (current.length > 0) pieces.push({ kind: 'text', content: current });
+  return pieces;
+}
+
+/**
+ * A paragraph or list item, with the notes tied to words in it. A paragraph cut by writing goes
+ * on after it as a paragraph of its own (no first-line gap); in a list item the writing sits inside
+ * the item. data-block tells the selection which block it is in.
+ */
+function TextBlock({
+  spans,
+  Tag,
+  className,
+  page,
+  before,
+  after,
+  inkAfter,
+}: {
+  spans: Span[];
+  Tag: 'p' | 'li';
+  className?: string;
+  /** A question's own page (data-page, for the selection). */
+  page?: { key: string; title: string };
+  before?: ReactNode;
+  after?: ReactNode;
+  /** Writing that goes after the whole block (a question's own page). */
+  inkAfter?: ReactNode;
+}) {
+  const { placed, blockIndex, inkPlace } = useContext(PagesContext);
+  const pieces = textPieces(spans, placed.get(spans) ?? [], inkPlace);
+  const block = blockIndex.get(spans);
+  const lastText = pieces.map((p) => p.kind).lastIndexOf('text');
+  const inks = (anchors: PlacedAnchor[]) => anchors.map((a) => <PageInk key={a.page} page={a.page} title={a.title} />);
+  const attrs = { 'data-block': block, 'data-page': page?.key, 'data-page-title': page?.title };
+
+  if (Tag === 'li') {
+    return (
+      <li className={className} {...attrs}>
+        {before}
+        {pieces.map((piece, i) =>
+          piece.kind === 'text' ? (
+            <Fragment key={i}>
+              {piece.content}
+              {i === lastText ? after : null}
+            </Fragment>
+          ) : (
+            <Fragment key={i}>{inks(piece.anchors)}</Fragment>
+          ),
+        )}
+        {inkAfter}
+      </li>
+    );
+  }
+  const firstText = pieces.findIndex((p) => p.kind === 'text');
+  return (
     <>
-      <p className="tb-question-line" data-page={page} onClick={onClick}>
-        {line}
-      </p>
-      <PageInk page={page} title={title} />
+      {pieces.map((piece, i) => {
+        if (piece.kind === 'ink') return <Fragment key={i}>{inks(piece.anchors)}</Fragment>;
+        const first = i === firstText;
+        const cls = first ? className : [className, 'tb-cont'].filter(Boolean).join(' ');
+        return (
+          <p key={i} className={cls || undefined} {...(first ? attrs : { 'data-block': block })}>
+            {first ? before : null}
+            {piece.content}
+            {i === lastText ? after : null}
+          </p>
+        );
+      })}
+      {inkAfter}
     </>
   );
 }
 
-/** "2.1  Important properties", numbered as in a book. Tap it to write about it on its own page. */
+/** "2.1  Important properties", numbered as in a book. It has its own handwriting page. */
 function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading' }> }) {
   const { bookmarks } = useContext(ContentContext);
   const title = headingTitle(node);
-  const onClick = usePageOpener(node.page, title);
   const Tag = node.level === 1 ? 'h2' : node.level === 2 ? 'h3' : node.level === 3 ? 'h4' : 'h5';
   return (
     <div className="tb-h-wrap">
@@ -152,13 +291,14 @@ function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading
       ) : null}
       <Tag
         id={node.id}
-        className={`tb-h tb-h${node.level}${onClick ? ' tb-h-page' : ''}`}
+        className={`tb-h tb-h${node.level}`}
         data-section={node.level <= 2 ? node.id : undefined}
-        onClick={onClick}
+        data-page={node.page ?? undefined}
+        data-page-title={node.page ? title : undefined}
       >
         {node.number ? <span className="tb-num">{node.number}</span> : null}
         <Spans spans={node.spans} />
-        <PageButton page={node.page} title={title} />
+        <PageMarker page={node.page} title={title} />
       </Tag>
     </div>
   );
