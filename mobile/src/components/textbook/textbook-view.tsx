@@ -8,8 +8,13 @@ import { ChapterHeading, ICONS, ReadingControls, TableOfContents } from '@/compo
 import { ContentContext, FigureBlock, Nodes, type ContentContextValue } from '@/components/textbook/content';
 import { PageInk, PagesContext, type PagesContextValue } from '@/components/textbook/pages';
 import { TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/textbook/textbook-theme';
-import type { TextbookPrefs, TextbookReaderProps } from '@/components/textbook/types';
-import { buildTextbook, notePages, parseChapterTitle } from '@/lib/textbook';
+import {
+  SELECTION_ACTIONS,
+  type ReaderSelectionInfo,
+  type TextbookPrefs,
+  type TextbookReaderProps,
+} from '@/components/textbook/types';
+import { buildTextbook, notePages, parseChapterTitle, type TocEntry } from '@/lib/textbook';
 
 /** The theme's tokens as CSS variables on the reader's root. */
 function themeStyle(theme: TextbookTheme, scale: number): CSSProperties {
@@ -20,6 +25,43 @@ function themeStyle(theme: TextbookTheme, scale: number): CSSProperties {
   // The light / dark scheme for scrollbars and form controls.
   style.colorScheme = theme;
   return style as CSSProperties;
+}
+
+const countWords = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/**
+ * The selection in the chapter's text, or null if nothing (or nothing in the chapter) is
+ * selected: its text, how far through the chapter it starts (by words, leaving out the maths'
+ * hidden copy for screen readers) and the section it is in.
+ */
+function readSelection(root: HTMLElement | null, toc: TocEntry[]): ReaderSelectionInfo | null {
+  const selection = window.getSelection();
+  const article = root?.querySelector('.tb-article');
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !article) return null;
+  const range = selection.getRangeAt(0);
+  if (!article.contains(range.commonAncestorContainer)) return null;
+  const text = selection.toString().trim();
+  if (!text) return null;
+
+  let before = 0;
+  let total = 0;
+  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement?.closest('.katex-mathml') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const words = countWords(node.textContent ?? '');
+    total += words;
+    if (node === range.startContainer) before += countWords((node.textContent ?? '').slice(0, range.startOffset));
+    else if (range.comparePoint(node, 0) < 0) before += words;
+  }
+
+  let section: string | null = null;
+  for (const heading of article.querySelectorAll<HTMLElement>('[data-section]')) {
+    if (range.comparePoint(heading, 0) > 0) break;
+    section = toc.find((entry) => entry.id === heading.dataset.section)?.title ?? section;
+  }
+  return { text, position: total > 0 ? before / total : null, section };
 }
 
 const call = (fn: ((...args: never[]) => unknown) | undefined, ...args: unknown[]) => {
@@ -101,6 +143,62 @@ export function TextbookView(props: TextbookReaderProps) {
     };
   }, [book]);
 
+  // Selected text: told to the app (debounced, a drag changes it many times), and on the web shown
+  // with the reader's own bar of actions over it.
+  const [selBar, setSelBar] = useState<{ x: number; y: number; info: ReaderSelectionInfo } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const shell = useRef<HTMLDivElement>(null);
+  const toc = book.toc;
+  const onSelectionChange = props.onSelectionChange;
+  const pageMenu = props.selectionMenu === 'page';
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last: string | null = null;
+    const report = () => {
+      const info = readSelection(scroller.current, toc);
+      const key = info ? `${info.text}\u0000${info.position}` : null;
+      if (key !== last) {
+        last = key;
+        call(onSelectionChange, info);
+      }
+      if (!pageMenu) return;
+      const range = info ? window.getSelection()?.getRangeAt(0) : null;
+      const box = shell.current?.getBoundingClientRect();
+      const rect = range?.getBoundingClientRect();
+      if (!info || !box || !rect) {
+        setSelBar(null);
+        return;
+      }
+      setCopied(false);
+      setSelBar({
+        x: Math.min(Math.max(rect.left + rect.width / 2 - box.left, 120), box.width - 120),
+        y: Math.max(rect.top - box.top - 8, 56),
+        info,
+      });
+    };
+    const onChange = () => {
+      clearTimeout(timer);
+      timer = setTimeout(report, 150);
+    };
+    document.addEventListener('selectionchange', onChange);
+    // The bar is placed for where the text was; scrolling moves the text, so the bar goes.
+    const el = scroller.current;
+    const onScroll = () => pageMenu && setSelBar(null);
+    el?.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('selectionchange', onChange);
+      el?.removeEventListener('scroll', onScroll);
+    };
+  }, [toc, onSelectionChange, pageMenu]);
+
+  // The app has used the selection: clear it.
+  useEffect(() => {
+    if (!props.clearSelection) return;
+    window.getSelection()?.removeAllRanges();
+    setSelBar(null);
+  }, [props.clearSelection]);
+
   // Escape closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -181,6 +279,7 @@ export function TextbookView(props: TextbookReaderProps) {
 
   return (
     <div
+      ref={shell}
       className="tb-shell"
       data-theme={theme}
       data-width={prefs.width}
@@ -295,6 +394,33 @@ export function TextbookView(props: TextbookReaderProps) {
             {controls}
           </div>
         </>
+      ) : null}
+
+      {selBar ? (
+        <div
+          className="tb-selbar"
+          role="toolbar"
+          aria-label="Selected text"
+          style={{ left: selBar.x, top: selBar.y }}
+          // Pressing a button mustn't take the selection away before it is used.
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {SELECTION_ACTIONS.map(({ action, label }) => (
+            <button
+              key={action}
+              type="button"
+              onClick={() => {
+                if (action === 'copy') {
+                  void navigator.clipboard?.writeText(selBar.info.text).then(() => setCopied(true));
+                  return;
+                }
+                call(props.onSelectionAction, action, selBar.info);
+              }}
+            >
+              {action === 'copy' && copied ? 'Copied' : label}
+            </button>
+          ))}
+        </div>
       ) : null}
 
       {zoom ? (

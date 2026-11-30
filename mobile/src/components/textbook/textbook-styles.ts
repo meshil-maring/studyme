@@ -28,6 +28,13 @@ export const TEXTBOOK_CSS = `
 .tb-icon-btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;height:44px;
   padding:0 10px;border-radius:10px;color:var(--tb-heading);font:600 14px/1 ${FONTS.heading};cursor:pointer}
 .tb-icon-btn:hover{background:var(--tb-surface)}
+
+/* The bar over selected text (on the web; in the app the system's selection menu has the same actions). */
+.tb-selbar{position:absolute;z-index:20;display:flex;gap:2px;padding:4px;border-radius:12px;transform:translate(-50%,-100%);
+  background:var(--tb-heading);box-shadow:0 6px 20px var(--tb-shadow);font:600 14px/1 ${FONTS.heading}}
+.tb-selbar button{all:unset;cursor:pointer;padding:9px 12px;border-radius:8px;color:var(--tb-page);white-space:nowrap}
+.tb-selbar button:hover{background:color-mix(in srgb,var(--tb-page) 16%,transparent)}
+.tb-selbar button:focus-visible{outline:2px solid var(--tb-page);outline-offset:-2px}
 .tb-icon-btn:focus-visible,.tb-shell button:focus-visible,.tb-shell summary:focus-visible,.tb-shell a:focus-visible{outline:2px solid var(--tb-example);outline-offset:2px}
 .tb-icon-btn[aria-pressed=true]{color:var(--tb-example)}
 .tb-icon-btn svg{width:20px;height:20px;flex:none}

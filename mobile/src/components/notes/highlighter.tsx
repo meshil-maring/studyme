@@ -8,29 +8,7 @@ import { Button, useColors } from '@/components/ui';
 import { scaledText, useReadingSize } from '@/components/ui/rich-text';
 import type { Note } from '@/data/types';
 import { highlightLines, highlightRange, removeHighlight, type HighlightWord } from '@/lib/highlight';
-import { bodyWithoutTitle } from '@/lib/notes';
-
-type PartKey = 'body' | 'summary' | number;
-/** A part of the note that can be highlighted: the text, a Cornell row's notes, or the summary. */
-type Part = { key: PartKey; label?: string; text: string; from: number };
-
-function noteParts(note: Note): Part[] {
-  if (note.style !== 'cornell') {
-    // A first heading that only repeats the title isn't shown; what is shown is the end of the body.
-    const from = note.body.length - bodyWithoutTitle(note.body, note.title).length;
-    return [{ key: 'body', text: note.body, from }];
-  }
-  return [
-    ...note.rows.map((row, i) => ({ key: i, label: row.cue, text: row.notes, from: 0 })),
-    ...(note.summary ? [{ key: 'summary' as const, label: 'Summary', text: note.summary, from: 0 }] : []),
-  ];
-}
-
-function withPart(note: Note, key: PartKey, text: string): Note {
-  if (key === 'body') return { ...note, body: text };
-  if (key === 'summary') return { ...note, summary: text };
-  return { ...note, rows: note.rows.map((row, i) => (i === key ? { ...row, notes: text } : row)) };
-}
+import { noteParts, withPart, type Part, type PartKey } from '@/lib/selection';
 
 export function NoteHighlighter({
   note,

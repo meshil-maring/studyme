@@ -55,6 +55,29 @@ export type TextbookReaderProps = {
   /** Focus mode: one centred column, no side columns (the app hides its own header). */
   focus?: boolean;
   onFocusChange?: (on: boolean) => void | Promise<void>;
+  /**
+   * Who shows the actions for selected text: 'native' when the app's web view puts them in the
+   * system's selection menu, 'page' when the reader shows its own bar over the selection (web).
+   */
+  selectionMenu?: 'native' | 'page';
+  /** The selection changed (null when nothing is selected). */
+  onSelectionChange?: (selection: ReaderSelectionInfo | null) => void | Promise<void>;
+  /** An action on the reader's own selection bar was picked. */
+  onSelectionAction?: (action: SelectionAction, selection: ReaderSelectionInfo) => void | Promise<void>;
+  /** Changing this number clears the selection (after an action has used it). */
+  clearSelection?: number;
 };
+
+export type SelectionAction = 'highlight' | 'flashcard' | 'copy';
+
+/** The actions on selected text, in order (the app's selection menu lists the same). */
+export const SELECTION_ACTIONS: { action: SelectionAction; label: string }[] = [
+  { action: 'highlight', label: 'Highlight' },
+  { action: 'flashcard', label: 'Make flashcard' },
+  { action: 'copy', label: 'Copy' },
+];
+
+/** The selection, as the reader sees it (see lib/selection.ts ReaderSelection). */
+export type ReaderSelectionInfo = { text: string; position: number | null; section: string | null };
 
 export const DEFAULT_PREFS: TextbookPrefs = { size: 1, width: 'normal', theme: 'app' };

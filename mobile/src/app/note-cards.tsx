@@ -9,6 +9,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  ToastAndroid,
   View,
   type TextStyle,
 } from 'react-native';
@@ -32,10 +33,18 @@ const newKey = () => `card-${(counter += 1)}`;
 /**
  * Turns a note into flashcards. Cards found in the note are listed for the user to
  * check, change or untick, then added to a new or existing deck. URL: /note-cards?noteId=…
+ *
+ * With `back` (and maybe `front`), it makes one card from text picked in the reader instead, and
+ * goes back to the note once it is added: /note-cards?noteId=…&front=…&back=…
  */
 export default function NoteCardsScreen() {
   const colors = useColors();
-  const { noteId } = useLocalSearchParams<{ noteId: string }>();
+  const { noteId, front: pickedFront, back: pickedBack } = useLocalSearchParams<{
+    noteId: string;
+    front?: string;
+    back?: string;
+  }>();
+  const fromSelection = typeof pickedBack === 'string' && pickedBack.length > 0;
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
 
@@ -52,8 +61,12 @@ export default function NoteCardsScreen() {
       if (cancelled || !n) return;
       setNote(n);
       setDecks(d);
-      const found = suggestCards(n).map((c) => ({ ...c, key: newKey(), include: true }));
-      setCards(found.length > 0 ? found : [{ key: newKey(), front: '', back: '', include: true }]);
+      if (fromSelection) {
+        setCards([{ key: newKey(), front: pickedFront ?? '', back: pickedBack, include: true }]);
+      } else {
+        const found = suggestCards(n).map((c) => ({ ...c, key: newKey(), include: true }));
+        setCards(found.length > 0 ? found : [{ key: newKey(), front: '', back: '', include: true }]);
+      }
       // Add to the deck with the note's name if there is one; else make that deck.
       const same = d.find((deck) => deck.name.trim().toLowerCase() === n.title.trim().toLowerCase());
       setDeckId(same?.id ?? NEW_DECK);
@@ -62,6 +75,8 @@ export default function NoteCardsScreen() {
     return () => {
       cancelled = true;
     };
+    // The picked text is read once, when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, noteId]);
 
   function update(key: string, change: Partial<CardDraft>) {
@@ -77,7 +92,15 @@ export default function NoteCardsScreen() {
     try {
       const target = deckId === NEW_DECK ? await createDeck(db, { name: deckName }) : deckId;
       for (const card of ready) await createCard(db, target, { front: card.front, back: card.back });
-      router.replace({ pathname: '/deck/[id]', params: { id: target } });
+      if (fromSelection) {
+        // Back to reading where the text was picked.
+        const name = deckId === NEW_DECK ? deckName.trim() : decks.find((d) => d.id === deckId)?.name;
+        const message = `${ready.length === 1 ? 'Card' : plural(ready.length, 'card')} added to ${name ?? 'the deck'}`;
+        if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
+        router.back();
+      } else {
+        router.replace({ pathname: '/deck/[id]', params: { id: target } });
+      }
     } catch {
       setSaving(false);
       if (Platform.OS === 'web') window.alert('Could not add the cards. Please try again.');
@@ -85,13 +108,14 @@ export default function NoteCardsScreen() {
     }
   }
 
-  if (!note) return <Stack.Screen options={{ title: 'Make flashcards' }} />;
+  const title = fromSelection ? 'Make flashcard' : 'Make flashcards';
+  if (!note) return <Stack.Screen options={{ title }} />;
 
   const foundAny = suggestCards(note).length > 0;
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1 bg-page">
-      <Stack.Screen options={{ title: 'Make flashcards' }} />
+      <Stack.Screen options={{ title }} />
       <ScrollView
         className="flex-1"
         contentContainerClassName="w-full max-w-2xl self-center gap-4 px-4 pb-8 pt-2"
@@ -100,7 +124,11 @@ export default function NoteCardsScreen() {
         <View className="flex-row items-start gap-3 rounded-2xl bg-primary-soft p-4">
           <Icon name="bulb-outline" size={22} color={colors.primary} />
           <Text className="flex-1 text-sm leading-5 text-ink">
-            {foundAny
+            {fromSelection
+              ? pickedFront
+                ? 'Made from the text you picked. Check the question and answer, then add it.'
+                : 'The text you picked is the answer. Write the question for it, then add it.'
+              : foundAny
               ? `Found ${plural(suggestCards(note).length, 'card')} in "${note.title}". Check them, change any you like, and untick the ones you don't want.`
               : note.style === 'cornell'
                 ? 'Each cue with notes next to it becomes a card. Add some cues to your note, or write cards here.'
