@@ -1,12 +1,18 @@
 // Handwritten notes: a paper page to write on with a finger or a digital pen, the tools for
-// it (pen, highlighter, eraser, colours, undo, zoom), and the finished page shown in a note.
+// it (pen, highlighter, eraser, lasso, colours, undo, zoom), and the finished page shown in a note.
 //
 // The page is drawn as one SVG picture (see src/lib/ink.ts). The line being drawn right now is
-// drawn with small rounded views on top, so writing feels instant; once the picture with
-// the new line has loaded, those views go.
+// drawn on top of it — on the web as an SVG path changed directly on every pen move (no
+// re-render, so the ink keeps up with the pen), elsewhere as small rounded views. Once the
+// picture with the new line has loaded, those go.
+//
+// On the web (an iPad in Safari, say) the page reads pointer events itself, so it knows a pen
+// from a finger: once a pen has been used, only the pen writes, a palm resting on the page is
+// ignored, and fingers scroll, pinch to zoom, and tap with two fingers to undo (three to redo).
 
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
+import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
 import {
   BackHandler,
@@ -21,15 +27,19 @@ import {
 } from 'react-native';
 
 import { ColorPickerModal, useRecentColors } from '@/components/notes/color-picker';
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, type PageScroll } from '@/components/notes/ink-zoom';
+import { clampZoom, MAX_ZOOM, MIN_ZOOM, scrollableNode, ZOOM_STEP, type PageScroll } from '@/components/notes/ink-zoom';
 import { useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
+import { getSetting, setSetting, SETTINGS } from '@/data/settings';
 import { confirm } from '@/lib/confirm';
 import {
   emptyInk,
   clampMove,
+  eraseAt,
   hasInk,
+  HIGHLIGHTER_OPACITY,
   inkDataUri,
+  livePenPath,
   lowestPoint,
   moveStrokes,
   MAX_INK_LENGTH,
@@ -38,9 +48,11 @@ import {
   MORE_SPACE,
   PAGE_HEIGHT,
   PAGE_WIDTH,
+  penPath,
   serializeInk,
+  straightened,
   strokeAt,
-  strokeHit,
+  strokePath,
   strokesBounds,
   strokesInLasso,
   type Ink,
@@ -51,6 +63,8 @@ import {
 type McIcon = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 export type InkTool = 'pen' | 'highlighter' | 'eraser' | 'select' | 'hand';
+
+const WEB = Platform.OS === 'web';
 
 export const PEN_COLORS = [
   { color: '#1f2933', name: 'Black' },
@@ -67,13 +81,13 @@ export const HIGHLIGHTER_COLORS = [
 ];
 type SizedTool = Exclude<InkTool, 'hand' | 'select'>;
 const hasSizes = (tool: InkTool): tool is SizedTool => tool !== 'hand' && tool !== 'select';
-/** Thin, medium, thick — in page units (the page is 1000 wide). */
+/** Extra fine to thick — in page units (the page is 1000 wide). */
 const SIZES: Record<SizedTool, number[]> = {
-  pen: [3, 5, 9],
-  highlighter: [18, 28, 40],
-  eraser: [10, 22, 40],
+  pen: [2, 3.5, 5, 8],
+  highlighter: [14, 22, 30, 42],
+  eraser: [8, 16, 28, 44],
 };
-const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
+const SIZE_NAMES = ['Extra fine', 'Thin', 'Medium', 'Thick'];
 /** Points closer together than this (page units) are skipped, which keeps notes small. */
 const MIN_STEP = 1.5;
 const HISTORY = 100;
@@ -84,6 +98,63 @@ const DUPLICATE_SHIFT = 50;
  * pinch; later it is more likely a palm, and only ends the line.
  */
 const PINCH_SLOP = 24;
+/** Holding the pen still this long (ms) at the end of a nearly straight line straightens it. */
+const HOLD_TO_STRAIGHTEN = 550;
+
+/**
+ * Whether only a digital pen writes (fingers then scroll and zoom). Saved on the device. Until
+ * it has been chosen, using a pen turns it on, as most people with a pen rest their hand on
+ * the screen while writing.
+ */
+function usePenOnly() {
+  const db = useSQLiteContext();
+  const [on, setOn] = useState(false);
+  // '1', '0', or null until it has been chosen (or turned on by using a pen).
+  const choice = useRef<string | null>(null);
+  // Shown for a moment after a pen turned it on, so it doesn't come as a surprise.
+  const [justTurnedOn, setJustTurnedOn] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    getSetting(db, SETTINGS.inkPenOnly)
+      .then((saved) => {
+        if (!live || choice.current !== null) return;
+        choice.current = saved;
+        if (saved === '1') setOn(true);
+      })
+      .catch(() => {
+        // Without the setting, fingers write until a pen is used.
+      });
+    return () => {
+      live = false;
+    };
+  }, [db]);
+
+  useEffect(() => {
+    if (!justTurnedOn) return;
+    const timer = setTimeout(() => setJustTurnedOn(false), 6000);
+    return () => clearTimeout(timer);
+  }, [justTurnedOn]);
+
+  const set = useCallback(
+    (next: boolean) => {
+      choice.current = next ? '1' : '0';
+      setOn(next);
+      setJustTurnedOn(false);
+      setSetting(db, SETTINGS.inkPenOnly, choice.current).catch(() => {});
+    },
+    [db],
+  );
+
+  /** A pen touched the page. */
+  const sawPen = useCallback(() => {
+    if (choice.current !== null) return;
+    set(true);
+    setJustTurnedOn(true);
+  }, [set]);
+
+  return { on, set, sawPen, justTurnedOn };
+}
 
 /** Everything the handwriting editor keeps: the page, undo / redo and the chosen tool. */
 export function useInkEditor() {
@@ -96,10 +167,13 @@ export function useInkEditor() {
   const [penColor, setPenColor] = useState(PEN_COLORS[0].color);
   const [highlighterColor, setHighlighterColor] = useState(HIGHLIGHTER_COLORS[0].color);
   const [sizeIndex, setSizeIndex] = useState<Record<SizedTool, number>>({
-    pen: 1,
+    pen: 2,
     highlighter: 1,
     eraser: 1,
   });
+  /** The eraser rubs out whole lines, rather than only the part under it. */
+  const [eraseWhole, setEraseWhole] = useState(false);
+  const penOnly = usePenOnly();
   const [full, setFull] = useState(false);
   const [zoom, setZoomState] = useState(MIN_ZOOM);
   const setZoom = useCallback(
@@ -179,6 +253,14 @@ export function useInkEditor() {
     setSize: (index: number) => {
       if (hasSizes(tool)) setSizeIndex((s) => ({ ...s, [tool]: index }));
     },
+    eraseWhole,
+    setEraseWhole,
+    penOnly,
+    /**
+     * Fingers scroll the screen rather than write: with the hand tool, or on the web once only
+     * the pen writes. The screen's ScrollView should scroll then.
+     */
+    fingersScroll: tool === 'hand' || (WEB && penOnly.on),
     selection,
     select: setSelection,
     deselect: () => setSelection([]),
@@ -307,59 +389,6 @@ export function useInkSheets(editor: InkEditor) {
 
 export type InkSheets = ReturnType<typeof useInkSheets>;
 
-/**
- * "Page 2 of 3" with ‹ › to turn pages, Delete page and Add page. It is the toolbar's bottom
- * row, so it stays in sight however long the page is.
- */
-function SheetBar({ sheets }: { sheets: InkSheets }) {
-  const colors = useColors();
-  const { index, count } = sheets;
-  return (
-    <View className="flex-row items-center gap-2 border-t border-line pt-1">
-      <View className="flex-row items-center">
-        <Pressable
-          onPress={() => sheets.go(index - 1)}
-          disabled={index === 0}
-          accessibilityRole="button"
-          accessibilityLabel="Previous page"
-          accessibilityState={{ disabled: index === 0 }}
-          className={`h-10 w-10 items-center justify-center rounded-full active:bg-surface ${index === 0 ? 'opacity-30' : ''}`}
-        >
-          <MaterialCommunityIcons name="chevron-left" size={24} color={colors.ink} />
-        </Pressable>
-        <Text className="min-w-20 text-center text-sm font-semibold text-ink" accessibilityLiveRegion="polite">
-          Page {index + 1} of {count}
-        </Text>
-        <Pressable
-          onPress={() => sheets.go(index + 1)}
-          disabled={index >= count - 1}
-          accessibilityRole="button"
-          accessibilityLabel="Next page"
-          accessibilityState={{ disabled: index >= count - 1 }}
-          className={`h-10 w-10 items-center justify-center rounded-full active:bg-surface ${index >= count - 1 ? 'opacity-30' : ''}`}
-        >
-          <MaterialCommunityIcons name="chevron-right" size={24} color={colors.ink} />
-        </Pressable>
-      </View>
-      <View className="flex-1" />
-      {count > 1 ? (
-        <ToolButton icon="file-remove-outline" label="Delete page" onPress={() => void sheets.remove()} />
-      ) : null}
-      {sheets.canAdd ? (
-        <Pressable
-          onPress={sheets.add}
-          accessibilityRole="button"
-          accessibilityLabel="Add page"
-          className="h-10 flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 active:opacity-80"
-        >
-          <MaterialCommunityIcons name="file-plus-outline" size={20} color={colors.white} />
-          <Text className="text-sm font-bold text-white">Add page</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 // --- Full screen -------------------------------------------------------------------------
 
 /**
@@ -405,10 +434,46 @@ function ToolButton({
       accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
       className={`h-11 w-10 items-center justify-center rounded-xl ${
-        selected ? 'bg-primary' : 'active:bg-surface'
+        selected ? 'bg-primary-soft' : 'active:bg-surface'
       } ${disabled ? 'opacity-30' : ''}`}
     >
-      <MaterialCommunityIcons name={icon} size={24} color={selected ? colors.white : colors.ink} />
+      <MaterialCommunityIcons name={icon} size={23} color={selected ? colors.primary : colors.ink} />
+    </Pressable>
+  );
+}
+
+/**
+ * One of the writing tools. The pen and highlighter show their colour under the icon, as the
+ * tip of a real pen would; the chosen tool sits on a soft background.
+ */
+function ToolChoice({
+  icon,
+  label,
+  selected,
+  color,
+  onPress,
+}: {
+  icon: McIcon;
+  label: string;
+  selected: boolean;
+  color?: string;
+  onPress: () => void;
+}) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      className={`h-12 w-11 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
+    >
+      <MaterialCommunityIcons name={icon} size={24} color={selected ? colors.primary : colors.ink} />
+      {color ? (
+        <View style={{ marginTop: 2, width: 18, height: 4, borderRadius: 2, backgroundColor: color }} />
+      ) : (
+        <View style={{ marginTop: 2, height: 4 }} />
+      )}
     </Pressable>
   );
 }
@@ -423,22 +488,39 @@ function Swatch({ color, name, selected, onPress }: { color: string; name: strin
       accessibilityState={{ checked: selected }}
       className="h-11 w-9 items-center justify-center"
     >
+      {/* Chosen: a ring in the same colour round it, with a gap, as in drawing apps. */}
       <View
         style={{
-          width: 26,
-          height: 26,
-          borderRadius: 13,
-          backgroundColor: color,
-          borderWidth: selected ? 3 : 1,
-          borderColor: selected ? colors.primary : colors.line,
+          width: 30,
+          height: 30,
+          borderRadius: 15,
+          borderWidth: 2,
+          borderColor: selected ? color : 'transparent',
+          alignItems: 'center',
+          justifyContent: 'center',
         }}
-      />
+      >
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            backgroundColor: color,
+            borderWidth: 1,
+            borderColor: colors.line,
+          }}
+        />
+      </View>
     </Pressable>
   );
 }
 
+function Divider() {
+  return <View className="mx-1 h-7 w-px bg-line" />;
+}
+
 const TOOLS: { tool: InkTool; icon: McIcon; label: string }[] = [
-  { tool: 'pen', icon: 'pen', label: 'Pen' },
+  { tool: 'pen', icon: 'fountain-pen-tip', label: 'Pen' },
   { tool: 'highlighter', icon: 'marker', label: 'Highlighter' },
   { tool: 'eraser', icon: 'eraser', label: 'Eraser' },
   { tool: 'select', icon: 'lasso', label: 'Select' },
@@ -452,10 +534,13 @@ const PAPER_CHOICES: { paper: Paper; icon: McIcon; label: string }[] = [
   { paper: 'plain', icon: 'checkbox-blank-outline', label: 'Plain paper' },
 ];
 
+/** A width can be wide enough for the tools and their options in one row (a tablet). */
+const ONE_ROW = 760;
+
 /**
  * Pen, highlighter, eraser, select and scroll; colours and sizes for the chosen tool (or what
- * to do with the selection); undo and redo;
- * and, when `sheets` is given, the page controls (Page 1 of 2, Add page).
+ * to do with the selection); undo and redo; page options (paper, clearing it, the pen-only
+ * setting); zoom; and, when `sheets` is given, the page controls (Page 1 of 2, Add page).
  */
 export function InkToolbar({
   editor,
@@ -467,6 +552,87 @@ export function InkToolbar({
   /** Shows the full-screen button. */
   fullScreen?: FullScreen;
 }) {
+  const { tool, penOnly } = editor;
+  const [width, setWidth] = useState(0);
+  const [more, setMore] = useState(false);
+  const wide = width >= ONE_ROW;
+
+  const tools = (
+    <View className="flex-row items-center">
+      {TOOLS.map((t) => (
+        <ToolChoice
+          key={t.tool}
+          icon={t.icon}
+          label={t.label}
+          selected={tool === t.tool}
+          color={t.tool === 'pen' ? editor.penColor : t.tool === 'highlighter' ? editor.highlighterColor : undefined}
+          onPress={() => editor.setTool(t.tool)}
+        />
+      ))}
+    </View>
+  );
+  const actions = (
+    <View className="flex-row items-center">
+      <ToolButton icon="undo-variant" label="Undo" disabled={!editor.canUndo} onPress={editor.undo} />
+      <ToolButton icon="redo-variant" label="Redo" disabled={!editor.canRedo} onPress={editor.redo} />
+      {WEB ? (
+        <ToolButton
+          icon="hand-back-right-off-outline"
+          label={penOnly.on ? 'Pen only is on: fingers scroll and zoom. Turn off' : 'Pen only: let fingers scroll, not write'}
+          selected={penOnly.on}
+          onPress={() => penOnly.set(!penOnly.on)}
+        />
+      ) : null}
+      <ToolButton icon="dots-horizontal-circle-outline" label="Page options" selected={more} onPress={() => setMore((m) => !m)} />
+      {fullScreen ? (
+        <ToolButton
+          icon={fullScreen.on ? 'fullscreen-exit' : 'fullscreen'}
+          label={fullScreen.on ? 'Exit full screen' : 'Full screen'}
+          selected={fullScreen.on}
+          onPress={fullScreen.toggle}
+        />
+      ) : null}
+    </View>
+  );
+
+  return (
+    <View
+      className="gap-1 rounded-2xl border border-line bg-card px-1.5 py-1"
+      style={{ shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
+      onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
+    >
+      {wide ? (
+        <View className="flex-row items-center">
+          {tools}
+          <Divider />
+          <View className="flex-1">
+            <ToolOptions editor={editor} />
+          </View>
+          <Divider />
+          {actions}
+        </View>
+      ) : (
+        <>
+          <View className="flex-row flex-wrap items-center justify-between">
+            {tools}
+            {actions}
+          </View>
+          <ToolOptions editor={editor} />
+        </>
+      )}
+      {penOnly.justTurnedOn ? (
+        <Text className="px-2 pb-1 text-xs font-semibold text-primary" accessibilityLiveRegion="polite">
+          Pen found: now only the pen writes, so you can rest your hand on the page. Fingers scroll and pinch to zoom.
+        </Text>
+      ) : null}
+      {more ? <PageOptions editor={editor} /> : null}
+      <BottomBar editor={editor} sheets={sheets} />
+    </View>
+  );
+}
+
+/** Colours and sizes for the chosen tool, what to do with the selection, or a hint. */
+function ToolOptions({ editor }: { editor: InkEditor }) {
   const colors = useColors();
   const { tool } = editor;
   const picked = editor.selection.map((i) => editor.ink.strokes[i]).filter((s): s is Stroke => !!s);
@@ -486,113 +652,120 @@ export function InkToolbar({
   const [picking, setPicking] = useState(false);
   // A colour picked with the custom picker that isn't one of the ready-made ones.
   const custom = swatches.length > 0 && chosen && !swatches.some((s) => s.color === chosen) ? chosen : null;
+  const lineColor = tool === 'highlighter' ? editor.highlighterColor : editor.penColor;
+
+  if (tool === 'hand') {
+    return (
+      <Text className="px-2 py-2 text-xs text-muted">
+        Drag to scroll and pinch to zoom. Pick the pen to write again.
+      </Text>
+    );
+  }
+  if (selecting && picked.length === 0) {
+    return (
+      <Text className="px-2 py-2 text-xs text-muted">Draw a loop round your writing to select it, or tap a line.</Text>
+    );
+  }
 
   return (
-    <View className="gap-1 rounded-2xl border border-line bg-card px-1.5 py-1">
-      <View className="flex-row items-center">
-        {TOOLS.map((t) => (
-          <ToolButton
-            key={t.tool}
-            icon={t.icon}
-            label={t.label}
-            selected={tool === t.tool}
-            onPress={() => editor.setTool(t.tool)}
-          />
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <View className="flex-row items-center" accessibilityRole="radiogroup">
+        {swatches.map((s) => (
+          <Swatch key={s.color} color={s.color} name={s.name} selected={chosen === s.color} onPress={() => pick(s.color)} />
         ))}
-        <View className="mx-1 h-7 w-px bg-line" />
-        <ToolButton icon="undo-variant" label="Undo" disabled={!editor.canUndo} onPress={editor.undo} />
-        <ToolButton icon="redo-variant" label="Redo" disabled={!editor.canRedo} onPress={editor.redo} />
-        <View className="flex-1" />
-        <ToolButton icon="delete-outline" label="Clear the page" disabled={!hasInk(editor.ink)} onPress={editor.clear} />
-        {fullScreen ? (
-          <ToolButton
-            icon={fullScreen.on ? 'fullscreen-exit' : 'fullscreen'}
-            label={fullScreen.on ? 'Exit full screen' : 'Full screen'}
-            selected={fullScreen.on}
-            onPress={fullScreen.toggle}
-          />
+        {custom ? <Swatch color={custom} name={`Custom colour ${custom}`} selected onPress={() => setPicking(true)} /> : null}
+        {swatches.length > 0 ? (
+          <Pressable
+            onPress={() => setPicking(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Pick any colour"
+            className="h-11 w-9 items-center justify-center"
+          >
+            <View
+              className="items-center justify-center border border-dashed border-muted"
+              style={{ width: 26, height: 26, borderRadius: 13 }}
+            >
+              <MaterialCommunityIcons name="palette-outline" size={16} color={colors.ink} />
+            </View>
+          </Pressable>
         ) : null}
-      </View>
-
-      {tool === 'hand' ? (
-        <Text className="px-2 pb-1.5 text-xs text-muted">Scroll the page. Pick the pen to write again.</Text>
-      ) : selecting && picked.length === 0 ? (
-        <Text className="px-2 pb-1.5 text-xs text-muted">
-          Draw a loop round your writing to select it, or tap a line.
-        </Text>
-      ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <View className="flex-row items-center" accessibilityRole="radiogroup">
-            {swatches.map((s) => (
-              <Swatch key={s.color} color={s.color} name={s.name} selected={chosen === s.color} onPress={() => pick(s.color)} />
-            ))}
-            {custom ? <Swatch color={custom} name={`Custom colour ${custom}`} selected onPress={() => setPicking(true)} /> : null}
-            {swatches.length > 0 ? (
+        {swatches.length > 0 ? <Divider /> : null}
+        {selecting ? (
+          <>
+            <Text className="px-1.5 text-sm font-semibold text-ink" accessibilityLiveRegion="polite">
+              {picked.length} selected
+            </Text>
+            <ToolButton icon="content-copy" label="Duplicate the selection" onPress={editor.duplicateSelection} />
+            <ToolButton icon="delete-outline" label="Delete the selection" onPress={editor.deleteSelection} />
+            <ToolButton icon="selection-off" label="Select nothing" onPress={editor.deselect} />
+          </>
+        ) : (
+          SIZE_NAMES.map((name, index) => {
+            const selected = editor.sizeIndex === index;
+            const eraser = tool === 'eraser';
+            // Pen and highlighter: a short stroke as thick as the line will be. Eraser: its circle.
+            const thickness = tool === 'pen' ? 2 + index * 2 : 4 + index * 3;
+            const dot = 8 + index * 5;
+            return (
               <Pressable
-                onPress={() => setPicking(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Pick any colour"
-                className="h-11 w-9 items-center justify-center"
+                key={name}
+                onPress={() => editor.setSize(index)}
+                accessibilityRole="radio"
+                accessibilityLabel={`${name} ${eraser ? 'eraser' : 'line'}`}
+                accessibilityState={{ checked: selected }}
+                className={`h-11 w-10 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
               >
-                <View
-                  className="items-center justify-center border border-dashed border-muted"
-                  style={{ width: 26, height: 26, borderRadius: 13 }}
-                >
-                  <MaterialCommunityIcons name="palette-outline" size={16} color={colors.ink} />
-                </View>
-              </Pressable>
-            ) : null}
-            {swatches.length > 0 ? <View className="mx-1 h-7 w-px bg-line" /> : null}
-            {selecting ? (
-              <>
-                <Text className="px-1.5 text-sm font-semibold text-ink" accessibilityLiveRegion="polite">
-                  {picked.length} selected
-                </Text>
-                <ToolButton icon="content-copy" label="Duplicate the selection" onPress={editor.duplicateSelection} />
-                <ToolButton icon="delete-outline" label="Delete the selection" onPress={editor.deleteSelection} />
-                <ToolButton icon="selection-off" label="Select nothing" onPress={editor.deselect} />
-              </>
-            ) : null}
-            {selecting ? null : SIZE_NAMES.map((name, index) => {
-              const selected = editor.sizeIndex === index;
-              const dot = 6 + index * 5;
-              return (
-                <Pressable
-                  key={name}
-                  onPress={() => editor.setSize(index)}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${name} ${tool === 'eraser' ? 'eraser' : 'line'}`}
-                  accessibilityState={{ checked: selected }}
-                  className={`h-11 w-10 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
-                >
+                {eraser ? (
                   <View
                     style={{
                       width: dot,
                       height: dot,
                       borderRadius: dot / 2,
-                      backgroundColor: tool === 'eraser' ? 'transparent' : selected ? colors.primary : colors.muted,
-                      borderWidth: tool === 'eraser' ? 1.5 : 0,
+                      borderWidth: 1.5,
                       borderColor: selected ? colors.primary : colors.muted,
                     }}
                   />
-                </Pressable>
-              );
-            })}
-            <View className="mx-1 h-7 w-px bg-line" />
-            {PAPER_CHOICES.map((p) => (
-              <ToolButton
-                key={p.paper}
-                icon={p.icon}
-                label={p.label}
-                selected={editor.ink.paper === p.paper}
-                onPress={() => editor.setPaper(p.paper)}
-              />
-            ))}
-          </View>
-        </ScrollView>
-      )}
-      <ZoomBar editor={editor} />
-      {sheets ? <SheetBar sheets={sheets} /> : null}
+                ) : (
+                  <View
+                    style={{
+                      width: 22,
+                      height: thickness,
+                      borderRadius: thickness / 2,
+                      backgroundColor: lineColor,
+                      opacity: tool === 'highlighter' ? 0.6 : 1,
+                    }}
+                  />
+                )}
+              </Pressable>
+            );
+          })
+        )}
+        {tool === 'eraser' ? (
+          <>
+            <Divider />
+            <View className="flex-row rounded-full bg-surface p-0.5" accessibilityRole="radiogroup">
+              {[
+                { whole: false, text: 'Partial', label: 'Erase only the part of a line under the eraser' },
+                { whole: true, text: 'Whole line', label: 'Erase whole lines' },
+              ].map((mode) => {
+                const selected = editor.eraseWhole === mode.whole;
+                return (
+                  <Pressable
+                    key={mode.text}
+                    onPress={() => editor.setEraseWhole(mode.whole)}
+                    accessibilityRole="radio"
+                    accessibilityLabel={mode.label}
+                    accessibilityState={{ checked: selected }}
+                    className={`h-9 justify-center rounded-full px-3 ${selected ? 'bg-card' : ''}`}
+                  >
+                    <Text className={`text-xs font-bold ${selected ? 'text-primary' : 'text-muted'}`}>{mode.text}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
+      </View>
       <ColorPickerModal
         visible={picking}
         title={selecting ? 'Colour of the selection' : tool === 'highlighter' ? 'Highlighter colour' : 'Pen colour'}
@@ -605,16 +778,81 @@ export function InkToolbar({
           setPicking(false);
         }}
       />
+    </ScrollView>
+  );
+}
+
+/** Paper, clearing the page, and (on the web) whether only a pen writes. */
+function PageOptions({ editor }: { editor: InkEditor }) {
+  const colors = useColors();
+  const { penOnly } = editor;
+  return (
+    <View className="gap-2 border-t border-line px-1 pb-1 pt-2">
+      <View className="flex-row flex-wrap items-center gap-1">
+        <Text className="px-1 text-xs font-bold uppercase tracking-wider text-muted">Paper</Text>
+        {PAPER_CHOICES.map((p) => (
+          <ToolButton
+            key={p.paper}
+            icon={p.icon}
+            label={p.label}
+            selected={editor.ink.paper === p.paper}
+            onPress={() => editor.setPaper(p.paper)}
+          />
+        ))}
+        <View className="flex-1" />
+        <Pressable
+          onPress={editor.clear}
+          disabled={!hasInk(editor.ink)}
+          accessibilityRole="button"
+          accessibilityLabel="Clear the page"
+          accessibilityState={{ disabled: !hasInk(editor.ink) }}
+          className={`h-10 flex-row items-center gap-1.5 rounded-full px-3 active:bg-surface ${hasInk(editor.ink) ? '' : 'opacity-30'}`}
+        >
+          <MaterialCommunityIcons name="delete-outline" size={20} color={colors.alert} />
+          <Text className="text-sm font-semibold text-alert">Clear page</Text>
+        </Pressable>
+      </View>
+      <View className="flex-row items-center gap-3 px-2">
+        <MaterialCommunityIcons name="vector-line" size={22} color={colors.muted} />
+        <Text className="flex-1 text-xs text-muted">
+          Tip: hold the pen still at the end of a line to make it straight, then move it to place the end.
+        </Text>
+      </View>
+      {WEB ? (
+        <Pressable
+          onPress={() => penOnly.set(!penOnly.on)}
+          accessibilityRole="switch"
+          accessibilityLabel="Only the pen writes"
+          accessibilityState={{ checked: penOnly.on }}
+          className="flex-row items-center gap-3 rounded-xl px-2 py-2 active:bg-surface"
+        >
+          <MaterialCommunityIcons name="draw-pen" size={22} color={penOnly.on ? colors.primary : colors.muted} />
+          <View className="flex-1">
+            <Text className="text-sm font-semibold text-ink">Only the pen writes</Text>
+            <Text className="text-xs text-muted">
+              Rest your hand on the page while you write. Fingers scroll, pinch to zoom, two-finger tap undoes and
+              three-finger tap redoes.
+            </Text>
+          </View>
+          <View
+            className={`h-7 w-12 justify-center rounded-full px-0.5 ${penOnly.on ? 'bg-primary' : 'bg-line'}`}
+            style={{ alignItems: penOnly.on ? 'flex-end' : 'flex-start' }}
+          >
+            <View className="h-6 w-6 rounded-full bg-white" />
+          </View>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
-/** Zoom out, how far zoomed (tap to fit the page again) and zoom in. */
-function ZoomBar({ editor }: { editor: InkEditor }) {
+/** Zoom, and the page controls: "‹ Page 2 of 3 ›", Delete page, Add page. */
+function BottomBar({ editor, sheets }: { editor: InkEditor; sheets?: InkSheets }) {
+  const colors = useColors();
   const { zoom, setZoom } = editor;
   const percent = `${Math.round(zoom * 100)}%`;
   return (
-    <View className="flex-row items-center border-t border-line pt-1">
+    <View className="flex-row flex-wrap items-center border-t border-line pt-1">
       <ToolButton icon="magnify-minus-outline" label="Zoom out" disabled={zoom <= MIN_ZOOM} onPress={() => setZoom(zoom / ZOOM_STEP)} />
       <Pressable
         onPress={() => setZoom(MIN_ZOOM)}
@@ -627,9 +865,50 @@ function ZoomBar({ editor }: { editor: InkEditor }) {
         </Text>
       </Pressable>
       <ToolButton icon="magnify-plus-outline" label="Zoom in" disabled={zoom >= MAX_ZOOM} onPress={() => setZoom(zoom * ZOOM_STEP)} />
-      <Text className="flex-1 pr-2 text-right text-xs text-muted" numberOfLines={1}>
-        Pinch to zoom
-      </Text>
+      <View className="flex-1" />
+      {sheets ? (
+        <View className="flex-row items-center gap-1">
+          <Pressable
+            onPress={() => sheets.go(sheets.index - 1)}
+            disabled={sheets.index === 0}
+            accessibilityRole="button"
+            accessibilityLabel="Previous page"
+            accessibilityState={{ disabled: sheets.index === 0 }}
+            className={`h-10 w-9 items-center justify-center rounded-full active:bg-surface ${sheets.index === 0 ? 'opacity-30' : ''}`}
+          >
+            <MaterialCommunityIcons name="chevron-left" size={24} color={colors.ink} />
+          </Pressable>
+          <Text className="min-w-20 text-center text-sm font-semibold text-ink" accessibilityLiveRegion="polite">
+            Page {sheets.index + 1} of {sheets.count}
+          </Text>
+          <Pressable
+            onPress={() => sheets.go(sheets.index + 1)}
+            disabled={sheets.index >= sheets.count - 1}
+            accessibilityRole="button"
+            accessibilityLabel="Next page"
+            accessibilityState={{ disabled: sheets.index >= sheets.count - 1 }}
+            className={`h-10 w-9 items-center justify-center rounded-full active:bg-surface ${
+              sheets.index >= sheets.count - 1 ? 'opacity-30' : ''
+            }`}
+          >
+            <MaterialCommunityIcons name="chevron-right" size={24} color={colors.ink} />
+          </Pressable>
+          {sheets.count > 1 ? (
+            <ToolButton icon="file-remove-outline" label="Delete page" onPress={() => void sheets.remove()} />
+          ) : null}
+          {sheets.canAdd ? (
+            <Pressable
+              onPress={sheets.add}
+              accessibilityRole="button"
+              accessibilityLabel="Add page"
+              className="h-10 flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 active:opacity-80"
+            >
+              <MaterialCommunityIcons name="file-plus-outline" size={20} color={colors.white} />
+              <Text className="text-sm font-bold text-white">Add page</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -694,38 +973,61 @@ type Pinch = {
   dy: number;
 };
 
+type Fingers = { distance: number; midX: number; midY: number };
+
 /** The distance between the first two fingers and the point midway, or null with fewer. */
-function twoFingers(e: GestureResponderEvent) {
+function twoFingers(e: GestureResponderEvent): Fingers | null {
   const [a, b] = e.nativeEvent.touches ?? [];
   if (!a || !b) return null;
-  return {
-    distance: Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)),
-    midX: (a.pageX + b.pageX) / 2,
-    midY: (a.pageY + b.pageY) / 2,
-  };
+  return fingersBetween(a.pageX, a.pageY, b.pageX, b.pageY);
 }
 
-/** Stops the browser scrolling or selecting text while writing with a touch screen or pen. */
-const WEB_NO_TOUCH_SCROLL = (Platform.OS === 'web'
-  ? { touchAction: 'none', userSelect: 'none', cursor: 'crosshair' }
+function fingersBetween(ax: number, ay: number, bx: number, by: number): Fingers {
+  return { distance: Math.max(1, Math.hypot(ax - bx, ay - by)), midX: (ax + bx) / 2, midY: (ay + by) / 2 };
+}
+
+/** The line being drawn: points in page units, and the pen's pressure (1–100) when it has one. */
+type LiveLine = { p: number[]; f: number[] | null; straight: boolean };
+
+/** Stops the browser scrolling, zooming, selecting text or showing a magnifier on the page. */
+const WEB_PAGE_STYLE = (WEB
+  ? { touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: 'crosshair' }
   : {}) as unknown as ViewStyle;
-/** With the hand tool the browser scrolls, but leaves pinching to the page. */
-const WEB_SCROLL_ONLY = (Platform.OS === 'web' ? { touchAction: 'pan-x pan-y' } : {}) as unknown as ViewStyle;
+const WEB_HAND_STYLE = (WEB ? { cursor: 'grab' } : {}) as unknown as ViewStyle;
+
+/** A touch this big (CSS pixels across) is a palm or the side of a hand, not a fingertip. */
+const PALM_SIZE = 45;
+/** Touches that land this soon (ms) after the pen lifts are taken for the hand that held it. */
+const AFTER_PEN = 300;
+/** A finger has to move this far (CSS pixels) before it scrolls, so a resting hand doesn't. */
+const FINGER_SLOP = 10;
+/** A tap with two or three fingers is quicker than this (ms). */
+const TAP_TIME = 300;
+
+/** A finger on the page that scrolls and zooms (web). */
+type WebFinger = { x: number; y: number; startX: number; startY: number };
 
 /**
  * The paper page. Write with a finger, a digital pen or a mouse. When the hand tool is
- * picked, touches go to the screen's scrolling instead. With the select tool, a loop drawn
- * round some writing (or a tap on a line) selects it; drag inside the box to move it.
- * Pinch with two fingers to zoom (Ctrl + scroll with a mouse) and move around.
+ * picked, touches scroll instead. With the select tool, a loop drawn round some writing (or a
+ * tap on a line) selects it; drag inside the box to move it. Pinch with two fingers to zoom
+ * (Ctrl + scroll with a mouse) and move around.
  */
 export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScroll?: PageScroll }) {
   const colors = useColors();
   const { ink, tool, selection, zoom, setZoom } = editor;
   const [width, setWidth] = useState(0);
   const scale = width / PAGE_WIDTH;
-  // The line being drawn now (page units), and the page as it was when erasing started.
+  // The line being drawn now. It lives in a ref so pen moves don't re-render the page; on the
+  // web it is drawn straight into an SVG path, elsewhere `live` is set to show it with views.
+  const liveLine = useRef<LiveLine | null>(null);
   const [live, setLive] = useState<number[] | null>(null);
-  const erasingFrom = useRef<Ink | null>(null);
+  const livePen = useRef<SVGPathElement | null>(null);
+  const liveHighlight = useRef<SVGPathElement | null>(null);
+  const cursor = useRef<SVGCircleElement | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // While erasing: the page as it was when the eraser went down, as it is now, and where the eraser last was.
+  const erasing = useRef<{ before: Ink; now: Ink; x: number; y: number } | null>(null);
   // The loop being drawn round writing to select it (page units).
   const [lasso, setLasso] = useState<number[] | null>(null);
   // Moving the selection: where the drag started, and how far it has gone (page units).
@@ -756,7 +1058,7 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
   const count = base.strokes.length;
 
   // How many lines the picture showed when it last finished loading, and whether nothing was
-  // selected then; newer lines are drawn as views until the picture catches up.
+  // selected then; newer lines are drawn on top until the picture catches up.
   const [shown, setShown] = useState({ count: 0, plain: true });
 
   // After selecting nothing, the page's picture still leaves out the lines that were selected
@@ -774,6 +1076,7 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
   const across = useRef<ComponentRef<typeof ScrollView>>(null);
   const acrossX = useRef(0);
   const frameView = useRef<ComponentRef<typeof View>>(null);
+  const pageView = useRef<ComponentRef<typeof View>>(null);
   const pinch = useRef<Pinch | null>(null);
   // Where the page's top-left corner is on screen, and how far the finger has gone from where it began.
   const corner = useRef({ x: 0, y: 0 });
@@ -785,7 +1088,13 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
   const pinchScroll = useRef<{ dx: number; dy: number } | null>(null);
 
   function scrollPage(dx: number, dy: number) {
-    across.current?.scrollTo({ x: Math.max(0, acrossX.current + dx), animated: false });
+    const node = scrollableNode(across.current);
+    if (node) {
+      node.scrollLeft += dx;
+      acrossX.current = node.scrollLeft;
+    } else {
+      across.current?.scrollTo({ x: Math.max(0, acrossX.current + dx), animated: false });
+    }
     pageScroll?.scrollBy(dy);
   }
 
@@ -803,31 +1112,19 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
     requestAnimationFrame(() => scrollPage(by.dx, by.dy));
   }
 
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const node = frameView.current as unknown as HTMLElement | null;
-    if (!node?.addEventListener) return;
-    // A pinch on a laptop's touchpad arrives as Ctrl + scroll.
-    const wheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      setZoom((now) => now * Math.exp(-e.deltaY / 200));
-    };
-    node.addEventListener('wheel', wheel, { passive: false });
-    return () => node.removeEventListener('wheel', wheel);
-  }, [setZoom]);
-
   /** Drops what the first finger had started: it turned out to be half of a pinch. */
   function cancelTouch() {
-    if (erasingFrom.current) editor.preview(erasingFrom.current);
-    erasingFrom.current = null;
+    if (erasing.current) editor.preview(erasing.current.before);
+    erasing.current = null;
     dragFrom.current = null;
-    setLive(null);
+    liveLine.current = null;
+    stopHold();
+    drawLive();
     setLasso(null);
     setOffset([0, 0]);
   }
 
-  function beginPinch(fingers: { distance: number; midX: number; midY: number }) {
+  function beginPinch(fingers: Fingers) {
     pinch.current = {
       ...fingers,
       focusX: fingers.midX - corner.current.x,
@@ -838,7 +1135,7 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
     };
   }
 
-  function movePinch(fingers: { distance: number; midX: number; midY: number }) {
+  function movePinch(fingers: Fingers) {
     const from = pinch.current;
     if (!from) return;
     const next = {
@@ -866,19 +1163,154 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
   }
 
   const drawing = tool !== 'hand';
+
+  // --- Drawing, in page units (both the web and the app's own touch handling use these) ---
+
+  /** Shows the line being drawn as it is now. */
+  function drawLive() {
+    const line = liveLine.current;
+    if (!WEB) {
+      setLive(line ? line.p : null);
+      return;
+    }
+    const highlighter = tool === 'highlighter';
+    livePen.current?.setAttribute('d', line && !highlighter ? livePenPath(line.p, line.f ?? undefined, editor.size) : '');
+    liveHighlight.current?.setAttribute('d', line && highlighter ? strokePath(line.p) : '');
+  }
+
+  function stopHold() {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  }
+
+  /** Straightens the line if the pen stays still for a moment and it is nearly straight already. */
+  function armHold() {
+    stopHold();
+    holdTimer.current = setTimeout(() => {
+      holdTimer.current = null;
+      const line = liveLine.current;
+      if (!line || line.straight) return;
+      const p = straightened(line.p);
+      if (!p) return;
+      liveLine.current = { p, f: line.f ? [line.f[0], line.f[line.f.length - 1]] : null, straight: true };
+      drawLive();
+    }, HOLD_TO_STRAIGHTEN);
+  }
+  useEffect(() => stopHold, []);
+
+  /** Rubs out along the way from where the eraser was to (x, y), so a quick swipe misses nothing. */
+  function eraseTo(x: number, y: number) {
+    const e = erasing.current;
+    if (!e) return;
+    const step = Math.max(2, editor.size / 2);
+    const steps = Math.max(1, Math.ceil(Math.hypot(x - e.x, y - e.y) / step));
+    let now = e.now;
+    for (let i = 1; i <= steps; i++) {
+      now = eraseAt(now, e.x + ((x - e.x) * i) / steps, e.y + ((y - e.y) * i) / steps, editor.size, editor.eraseWhole);
+    }
+    e.x = x;
+    e.y = y;
+    if (now !== e.now) {
+      e.now = now;
+      editor.preview(now);
+    }
+  }
+
+  const insideSelection = (x: number, y: number) =>
+    !!bounds && x >= bounds.left - pad && x <= bounds.right + pad && y >= bounds.top - pad && y <= bounds.bottom + pad;
+
+  function beginAt(x: number, y: number, pressure: number | null) {
+    if (tool === 'eraser') {
+      erasing.current = { before: ink, now: ink, x, y };
+      eraseTo(x, y);
+    } else if (tool === 'select') {
+      if (insideSelection(x, y)) {
+        dragFrom.current = [x, y];
+        setOffset([0, 0]);
+      } else {
+        // The old selection stays until the new loop is finished.
+        setLasso([x, y]);
+      }
+    } else {
+      liveLine.current = { p: [x, y], f: pressure === null ? null : [pressure], straight: false };
+      drawLive();
+      armHold();
+    }
+  }
+
+  /** The pen moved to (x, y). `draw` = false leaves showing it until a batch of moves is done. */
+  function moveTo(x: number, y: number, pressure: number | null, draw = true) {
+    if (tool === 'eraser') return eraseTo(x, y);
+    if (tool === 'select') {
+      const from = dragFrom.current;
+      if (from && bounds) setOffset(clampMove(bounds, x - from[0], y - from[1], ink.height));
+      else setLasso((points) => (points ? addPoint(points, x, y) : points));
+      return;
+    }
+    const line = liveLine.current;
+    if (!line) return;
+    if (line.straight) {
+      // A straightened line: the pen moves its far end.
+      line.p = [line.p[0], line.p[1], x, y];
+      if (line.f) line.f = [line.f[0], pressure ?? line.f[1]];
+    } else {
+      const next = addPoint(line.p, x, y);
+      if (next === line.p) return;
+      line.p = next;
+      if (line.f) line.f = [...line.f, pressure ?? line.f[line.f.length - 1]];
+      armHold();
+    }
+    if (draw) drawLive();
+  }
+
+  function finishLine() {
+    if (tool === 'eraser') {
+      const e = erasing.current;
+      erasing.current = null;
+      if (e && e.now !== e.before) editor.remember(e.before);
+      return;
+    }
+    if (tool === 'select') {
+      if (dragFrom.current) {
+        dragFrom.current = null;
+        if (offset[0] !== 0 || offset[1] !== 0) editor.moveSelection(offset[0], offset[1]);
+        setOffset([0, 0]);
+        return;
+      }
+      if (!lasso) return;
+      const b = strokesBounds([{ c: '', w: 0, p: lasso }]);
+      // A tap (or a very small loop) picks the line under the finger.
+      if (!b || Math.max(b.right - b.left, b.bottom - b.top) < 16) {
+        const hit = strokeAt(ink, lasso[0], lasso[1], 16);
+        editor.select(hit >= 0 ? [hit] : []);
+      } else {
+        editor.select(strokesInLasso(ink, lasso));
+      }
+      setLasso(null);
+      return;
+    }
+    const line = liveLine.current;
+    liveLine.current = null;
+    stopHold();
+    drawLive();
+    if (!line) return;
+    const highlighter = tool === 'highlighter';
+    editor.addStroke({
+      c: highlighter ? editor.highlighterColor : editor.penColor,
+      w: editor.size,
+      ...(highlighter ? { h: 1 as const } : {}),
+      p: line.p,
+      ...(line.f && !highlighter ? { f: line.f } : {}),
+    });
+  }
+
+  // --- The app's own touch handling (phones and tablets running the app) ---
+
   const pointOf = (e: GestureResponderEvent) => {
     const x = Math.round(Math.min(PAGE_WIDTH, Math.max(0, e.nativeEvent.locationX / scale)));
     const y = Math.round(Math.min(ink.height, Math.max(0, e.nativeEvent.locationY / scale)));
     return [x, y] as const;
   };
-
-  function erase(x: number, y: number) {
-    const kept = ink.strokes.filter((s) => !strokeHit(s, x, y, editor.size));
-    if (kept.length !== ink.strokes.length) editor.preview({ ...ink, strokes: kept });
-  }
-
-  const insideSelection = (x: number, y: number) =>
-    !!bounds && x >= bounds.left - pad && x <= bounds.right + pad && y >= bounds.top - pad && y <= bounds.bottom + pad;
 
   function start(e: GestureResponderEvent) {
     if (scale <= 0) return;
@@ -890,21 +1322,7 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
     const fingers = twoFingers(e);
     if (fingers) return beginPinch(fingers);
     if (!drawing) return;
-    const [x, y] = pointOf(e);
-    if (tool === 'eraser') {
-      erasingFrom.current = ink;
-      erase(x, y);
-    } else if (tool === 'select') {
-      if (insideSelection(x, y)) {
-        dragFrom.current = [x, y];
-        setOffset([0, 0]);
-      } else {
-        // The old selection stays until the new loop is finished.
-        setLasso([x, y]);
-      }
-    } else {
-      setLive([x, y]);
-    }
+    beginAt(...pointOf(e), null);
   }
 
   function move(e: GestureResponderEvent) {
@@ -930,15 +1348,7 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
     if (!drawing) return;
     const { pageX = 0, pageY = 0 } = e.nativeEvent;
     travel.current = Math.max(travel.current, Math.hypot(pageX - began.current.x, pageY - began.current.y));
-    const [x, y] = pointOf(e);
-    if (tool === 'eraser') return erase(x, y);
-    if (tool === 'select') {
-      const from = dragFrom.current;
-      if (from && bounds) setOffset(clampMove(bounds, x - from[0], y - from[1], ink.height));
-      else setLasso((points) => (points ? addPoint(points, x, y) : points));
-      return;
-    }
-    setLive((points) => (points ? addPoint(points, x, y) : points));
+    moveTo(...pointOf(e), null);
   }
 
   function finish() {
@@ -950,42 +1360,291 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
     finishLine();
   }
 
-  function finishLine() {
-    if (tool === 'eraser') {
-      const before = erasingFrom.current;
-      erasingFrom.current = null;
-      if (before && before !== ink) editor.remember(before);
+  // --- The web: pointer events, which tell a pen from a finger ---
+
+  // The pointer writing now (pen, mouse, or a finger when fingers write), and where it is on screen.
+  const writer = useRef<{ id: number; type: string; x: number; y: number } | null>(null);
+  // Fingers scrolling or pinching, and touches taken for a palm (ignored until lifted).
+  const fingers = useRef(new Map<number, WebFinger>());
+  const palms = useRef(new Set<number>());
+  const penLifted = useRef(0);
+  // The fingers now on the page: when they came down, the most there were, and whether they moved.
+  const fingerTap = useRef<{ at: number; most: number; moved: boolean; scrolled: boolean } | null>(null);
+  // After a pinch, the finger still down doesn't scroll.
+  const fingersDone = useRef(false);
+  // Scrolling speed (px per ms) for a flick, and the frame of the glide after it.
+  const velocity = useRef({ x: 0, y: 0, t: 0 });
+  const glide = useRef<number | null>(null);
+
+  const pressureOf = (e: PointerEvent) =>
+    e.pointerType === 'pen' && e.pressure > 0 ? Math.min(100, Math.max(1, Math.round(e.pressure * 100))) : null;
+
+  function pagePoint(e: PointerEvent, node: HTMLElement) {
+    const r = node.getBoundingClientRect();
+    const k = r.width > 0 ? PAGE_WIDTH / r.width : 1;
+    const x = Math.round(Math.min(PAGE_WIDTH, Math.max(0, (e.clientX - r.left) * k)));
+    const y = Math.round(Math.min(ink.height, Math.max(0, (e.clientY - r.top) * k)));
+    return [x, y] as const;
+  }
+
+  /** The eraser's circle, or a dot where a hovering pen would write. Hidden with `at` null. */
+  function showCursor(at: readonly [number, number] | null, hovering: boolean) {
+    const c = cursor.current;
+    if (!c) return;
+    const kind = tool === 'eraser' ? 'eraser' : hovering && (tool === 'pen' || tool === 'highlighter') ? 'tip' : null;
+    if (!at || !kind) {
+      c.setAttribute('visibility', 'hidden');
       return;
     }
-    if (tool === 'select') {
-      if (dragFrom.current) {
-        dragFrom.current = null;
-        if (offset[0] !== 0 || offset[1] !== 0) editor.moveSelection(offset[0], offset[1]);
-        setOffset([0, 0]);
+    c.setAttribute('visibility', 'visible');
+    c.setAttribute('cx', String(at[0]));
+    c.setAttribute('cy', String(at[1]));
+    c.setAttribute('r', String(kind === 'eraser' ? editor.size : Math.max(1.5, editor.size / 2)));
+    c.setAttribute('fill', kind === 'eraser' ? 'rgba(255,255,255,0.5)' : tool === 'highlighter' ? editor.highlighterColor : editor.penColor);
+    c.setAttribute('fill-opacity', kind === 'tip' && tool === 'highlighter' ? String(HIGHLIGHTER_OPACITY) : '1');
+    c.setAttribute('stroke', kind === 'eraser' ? colors.muted : 'none');
+  }
+
+  function stopGlide() {
+    if (glide.current !== null) cancelAnimationFrame(glide.current);
+    glide.current = null;
+  }
+
+  /** After a flick, the page keeps scrolling and slows down. */
+  function startGlide() {
+    let { x: vx, y: vy } = velocity.current;
+    if (Math.hypot(vx, vy) < 0.3) return;
+    let last = performance.now();
+    const frameStep = (now: number) => {
+      const dt = Math.min(32, now - last);
+      last = now;
+      scrollPage(-vx * dt, -vy * dt);
+      const decay = Math.pow(0.95, dt / 16);
+      vx *= decay;
+      vy *= decay;
+      glide.current = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(frameStep) : null;
+    };
+    glide.current = requestAnimationFrame(frameStep);
+  }
+
+  function twoWebFingers(): Fingers | null {
+    const [a, b] = [...fingers.current.values()];
+    return a && b ? fingersBetween(a.x, a.y, b.x, b.y) : null;
+  }
+
+  function addFinger(e: PointerEvent, node: HTMLElement) {
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY });
+    const n = fingers.current.size;
+    if (n === 1) {
+      fingerTap.current = { at: performance.now(), most: 1, moved: false, scrolled: false };
+      fingersDone.current = false;
+      velocity.current = { x: 0, y: 0, t: performance.now() };
+    } else if (fingerTap.current) {
+      fingerTap.current.most = Math.max(fingerTap.current.most, n);
+    }
+    if (n === 2) {
+      const r = node.getBoundingClientRect();
+      corner.current = { x: r.left, y: r.top };
+      const two = twoWebFingers();
+      if (two) beginPinch(two);
+    }
+  }
+
+  function moveFinger(e: PointerEvent) {
+    const f = fingers.current.get(e.pointerId);
+    if (!f) return;
+    const dx = e.clientX - f.x;
+    const dy = e.clientY - f.y;
+    f.x = e.clientX;
+    f.y = e.clientY;
+    const tap = fingerTap.current;
+    if (tap && Math.hypot(f.x - f.startX, f.y - f.startY) > FINGER_SLOP) tap.moved = true;
+    if (pinch.current) {
+      const two = twoWebFingers();
+      if (two) movePinch(two);
+      return;
+    }
+    if (fingers.current.size !== 1 || fingersDone.current || !tap?.moved) return;
+    tap.scrolled = true;
+    scrollPage(-dx, -dy);
+    const now = performance.now();
+    const dt = Math.max(1, now - velocity.current.t);
+    velocity.current = { x: 0.8 * (dx / dt) + 0.2 * velocity.current.x, y: 0.8 * (dy / dt) + 0.2 * velocity.current.y, t: now };
+  }
+
+  function removeFinger(e: PointerEvent) {
+    fingers.current.delete(e.pointerId);
+    if (pinch.current && fingers.current.size < 2) {
+      endPinch();
+      fingersDone.current = true;
+    }
+    if (fingers.current.size > 0) return;
+    const tap = fingerTap.current;
+    fingerTap.current = null;
+    fingersDone.current = false;
+    if (!tap) return;
+    if (!tap.moved && performance.now() - tap.at < TAP_TIME) {
+      if (tap.most === 2) editor.undo();
+      else if (tap.most === 3) editor.redo();
+      return;
+    }
+    // Still moving when lifted: glide on.
+    if (tap.scrolled && tap.most === 1 && performance.now() - velocity.current.t < 60) startGlide();
+  }
+
+  /** The pen came down while fingers were scrolling: they stop, and are ignored until lifted. */
+  function dropFingers() {
+    if (pinch.current) endPinch();
+    for (const id of fingers.current.keys()) palms.current.add(id);
+    fingers.current.clear();
+    fingerTap.current = null;
+  }
+
+  function webDown(e: PointerEvent, node: HTMLElement) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    stopGlide();
+    const touch = e.pointerType === 'touch';
+    const pen = e.pointerType === 'pen';
+    if (pen) editor.penOnly.sawPen();
+    // A pen in use (now or just now) makes every touch a hand; with pen-only on, fingers scroll.
+    const penOnly = editor.penOnly.on || pen;
+    if (touch) {
+      const palm = e.width > PALM_SIZE || e.height > PALM_SIZE;
+      const penWriting = writer.current?.type === 'pen';
+      const justLifted = penOnly && performance.now() - penLifted.current < AFTER_PEN;
+      if (palm || penWriting || justLifted) {
+        palms.current.add(e.pointerId);
         return;
       }
-      if (!lasso) return;
-      const b = strokesBounds([{ c: '', w: 0, p: lasso }]);
-      // A tap (or a very small loop) picks the line under the finger.
-      if (!b || Math.max(b.right - b.left, b.bottom - b.top) < 16) {
-        const hit = strokeAt(ink, lasso[0], lasso[1], 16);
-        editor.select(hit >= 0 ? [hit] : []);
+    }
+    try {
+      node.setPointerCapture(e.pointerId);
+    } catch {
+      // Capturing only keeps the moves coming when the pen leaves the page.
+    }
+    if (!drawing || (touch && (penOnly || fingers.current.size > 0))) return addFinger(e, node);
+    if (touch && writer.current) {
+      // A second finger while a finger writes: soon after the first, it is a pinch; later, a palm.
+      const first = writer.current;
+      writer.current = null;
+      if (travel.current < PINCH_SLOP) {
+        cancelTouch();
+        fingers.current.set(first.id, { x: first.x, y: first.y, startX: first.x, startY: first.y });
+        fingerTap.current = { at: performance.now(), most: 1, moved: false, scrolled: false };
+        addFinger(e, node);
       } else {
-        editor.select(strokesInLasso(ink, lasso));
+        finishLine();
+        palms.current.add(first.id);
+        palms.current.add(e.pointerId);
       }
-      setLasso(null);
       return;
     }
-    if (!live) return;
-    const highlighter = tool === 'highlighter';
-    editor.addStroke({
-      c: highlighter ? editor.highlighterColor : editor.penColor,
-      w: editor.size,
-      ...(highlighter ? { h: 1 as const } : {}),
-      p: live,
-    });
-    setLive(null);
+    if (writer.current) return;
+    if (fingers.current.size > 0) dropFingers();
+    writer.current = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY };
+    began.current = { x: e.clientX, y: e.clientY };
+    travel.current = 0;
+    const at = pagePoint(e, node);
+    showCursor(at, false);
+    beginAt(...at, pressureOf(e));
   }
+
+  function webMove(e: PointerEvent, node: HTMLElement) {
+    if (palms.current.has(e.pointerId)) return;
+    if (fingers.current.has(e.pointerId)) return moveFinger(e);
+    const w = writer.current;
+    if (w && w.id === e.pointerId) {
+      w.x = e.clientX;
+      w.y = e.clientY;
+      travel.current = Math.max(travel.current, Math.hypot(e.clientX - began.current.x, e.clientY - began.current.y));
+      // A pen reports more often than the screen redraws; the in-between points make smoother lines.
+      const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+      for (const each of coalesced.length > 0 ? coalesced : [e]) moveTo(...pagePoint(each, node), pressureOf(each), false);
+      drawLive();
+      showCursor(pagePoint(e, node), false);
+      return;
+    }
+    // A pen hovering over the page (or a mouse): show where it would write.
+    if (e.pointerType !== 'touch' && e.buttons === 0) showCursor(pagePoint(e, node), true);
+  }
+
+  function webUp(e: PointerEvent) {
+    if (palms.current.delete(e.pointerId)) return;
+    if (fingers.current.has(e.pointerId)) return removeFinger(e);
+    const w = writer.current;
+    if (!w || w.id !== e.pointerId) return;
+    writer.current = null;
+    if (w.type === 'pen') penLifted.current = performance.now();
+    if (w.type === 'touch' || tool !== 'eraser') showCursor(null, false);
+    finishLine();
+  }
+
+  // The listeners are added once; they call the newest handlers, which see the newest page.
+  const handlers = useRef({ webDown, webMove, webUp, showCursor, scrollPage, fingersScroll: editor.fingersScroll });
+  handlers.current = { webDown, webMove, webUp, showCursor, scrollPage, fingersScroll: editor.fingersScroll };
+
+  useEffect(() => {
+    if (!WEB) return;
+    const node = pageView.current as unknown as HTMLElement | null;
+    if (!node?.addEventListener) return;
+    const down = (e: PointerEvent) => handlers.current.webDown(e, node);
+    const moved = (e: PointerEvent) => handlers.current.webMove(e, node);
+    const up = (e: PointerEvent) => handlers.current.webUp(e);
+    const leave = (e: PointerEvent) => {
+      if (e.buttons === 0) handlers.current.showCursor(null, false);
+    };
+    // Safari can still start scrolling, zooming or selecting from touches; the page handles them.
+    const stop = (e: Event) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    node.addEventListener('pointerdown', down);
+    node.addEventListener('pointermove', moved);
+    node.addEventListener('pointerup', up);
+    node.addEventListener('pointercancel', up);
+    node.addEventListener('pointerleave', leave);
+    node.addEventListener('touchstart', stop, { passive: false });
+    node.addEventListener('touchmove', stop, { passive: false });
+    node.addEventListener('contextmenu', stop);
+    return () => {
+      node.removeEventListener('pointerdown', down);
+      node.removeEventListener('pointermove', moved);
+      node.removeEventListener('pointerup', up);
+      node.removeEventListener('pointercancel', up);
+      node.removeEventListener('pointerleave', leave);
+      node.removeEventListener('touchstart', stop);
+      node.removeEventListener('touchmove', stop);
+      node.removeEventListener('contextmenu', stop);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!WEB) return;
+    const node = frameView.current as unknown as HTMLElement | null;
+    if (!node?.addEventListener) return;
+    const wheel = (e: WheelEvent) => {
+      // A pinch on a laptop's touchpad arrives as Ctrl + scroll.
+      if (e.ctrlKey) {
+        e.preventDefault();
+        setZoom((now) => now * Math.exp(-e.deltaY / 200));
+        return;
+      }
+      // While writing, the screen doesn't scroll by itself; a mouse wheel or touchpad still does.
+      if (!handlers.current.fingersScroll) {
+        e.preventDefault();
+        handlers.current.scrollPage(e.deltaX, e.deltaY);
+      }
+    };
+    node.addEventListener('wheel', wheel, { passive: false });
+    return () => node.removeEventListener('wheel', wheel);
+  }, [setZoom]);
+
+  useEffect(() => stopGlide, []);
+
+  // A new tool: the eraser's circle (or the pen's dot) from the last one goes.
+  useEffect(() => {
+    cursor.current?.setAttribute('visibility', 'hidden');
+  }, [tool]);
 
   const liveColor = tool === 'highlighter' ? editor.highlighterColor : editor.penColor;
   // Lines saved but not in the picture yet (it is still loading).
@@ -999,12 +1658,14 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
           ref={across}
           horizontal
           // While writing, touches on the page draw instead of scrolling; the hand tool scrolls.
-          scrollEnabled={!drawing && !preview}
+          // On the web the page scrolls itself.
+          scrollEnabled={!WEB && !drawing && !preview}
           onScroll={(e) => (acrossX.current = e.nativeEvent.contentOffset.x)}
           scrollEventThrottle={16}
           contentContainerStyle={{ flexGrow: 1 }}
         >
           <View
+            ref={pageView}
             onLayout={(e: LayoutChangeEvent) => {
               setWidth(e.nativeEvent.layout.width);
               keepPlace();
@@ -1012,8 +1673,9 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
             accessibilityLabel={`Handwriting page. ${total === 0 ? 'Nothing written yet.' : `${total} lines written.`}${
               selection.length > 0 ? ` ${selection.length} selected.` : ''
             }`}
-            onStartShouldSetResponder={(e) => drawing || !!twoFingers(e)}
-            onMoveShouldSetResponder={(e) => drawing || !!twoFingers(e)}
+            // On the web, pointer events (above) do all of this.
+            onStartShouldSetResponder={(e) => !WEB && (drawing || !!twoFingers(e))}
+            onMoveShouldSetResponder={(e) => !WEB && (drawing || !!twoFingers(e))}
             onResponderTerminationRequest={() => false}
             onResponderGrant={start}
             onResponderMove={move}
@@ -1022,7 +1684,8 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
             className="overflow-hidden rounded-xl border border-line"
             style={[
               { width: frame > 0 ? frame * zoom : '100%', height: ink.height * scale || 300 },
-              drawing ? WEB_NO_TOUCH_SCROLL : WEB_SCROLL_ONLY,
+              WEB_PAGE_STYLE,
+              drawing ? null : WEB_HAND_STYLE,
               preview
                 ? {
                     transformOrigin: `${preview.focusX}px ${preview.focusY}px`,
@@ -1043,11 +1706,13 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
                   onLoad={() => setShown({ count, plain: selection.length === 0 })}
                 />
               ) : null}
-              {waiting.map((s, i) => (
-                <View key={`w${i}`} style={{ position: 'absolute', inset: 0, opacity: s.h ? 0.35 : 1 }}>
-                  <ViewStroke points={s.p} width={s.w} color={s.c} scale={scale} />
-                </View>
-              ))}
+              {!WEB
+                ? waiting.map((s, i) => (
+                    <View key={`w${i}`} style={{ position: 'absolute', inset: 0, opacity: s.h ? HIGHLIGHTER_OPACITY : 1 }}>
+                      <ViewStroke points={s.p} width={s.w} color={s.c} scale={scale} />
+                    </View>
+                  ))
+                : null}
               {shownLayer ? (
                 <Image
                   source={{ uri: shownLayer.uri }}
@@ -1087,8 +1752,31 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
                   <ViewStroke points={lasso} width={scale > 0 ? 2 / scale : 2} color={colors.primary} scale={scale} />
                 </View>
               ) : null}
-              {live ? (
-                <View style={{ position: 'absolute', inset: 0, opacity: tool === 'highlighter' ? 0.35 : 1 }}>
+              {WEB ? (
+                // The newest lines and the one being drawn, drawn the same way as the page's picture.
+                <svg
+                  viewBox={`0 0 ${PAGE_WIDTH} ${ink.height}`}
+                  preserveAspectRatio="none"
+                  style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', overflow: 'visible' }}
+                >
+                  <g fill="none" strokeLinecap="round" strokeLinejoin="round" strokeOpacity={HIGHLIGHTER_OPACITY}>
+                    {waiting
+                      .filter((s) => s.h)
+                      .map((s, i) => (
+                        <path key={`h${i}`} d={strokePath(s.p)} stroke={s.c} strokeWidth={s.w} />
+                      ))}
+                    <path ref={liveHighlight} stroke={editor.highlighterColor} strokeWidth={editor.size} />
+                  </g>
+                  {waiting
+                    .filter((s) => !s.h)
+                    .map((s, i) => (
+                      <path key={`p${i}`} d={penPath(s)} fill={s.c} />
+                    ))}
+                  <path ref={livePen} fill={editor.penColor} />
+                  <circle ref={cursor} visibility="hidden" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                </svg>
+              ) : live ? (
+                <View style={{ position: 'absolute', inset: 0, opacity: tool === 'highlighter' ? HIGHLIGHTER_OPACITY : 1 }}>
                   <ViewStroke points={live} width={editor.size} color={liveColor} scale={scale} />
                 </View>
               ) : null}

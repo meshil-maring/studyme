@@ -21,6 +21,11 @@ export const SETTINGS = {
   pomodoro: 'pomodoro',
   /** Custom pen and highlighter colours picked before, newest first, as JSON. */
   inkColors: 'ink_colors',
+  /**
+   * Handwriting: '1' = only a digital pen writes and fingers scroll and zoom; '0' = fingers
+   * write too. Unset until a pen is first used, which turns it on.
+   */
+  inkPenOnly: 'ink_pen_only',
   /** Whether Notes lists folders and notes apart, under headings ('0' = one list). */
   noteSections: 'note_sections',
   /** The study reminder on this device, as JSON (data/reminders.ts). */

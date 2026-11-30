@@ -236,7 +236,7 @@ export default function NoteEditorScreen() {
           scrollEventThrottle={16}
           className="flex-1"
           contentContainerClassName="w-full gap-2 px-2 pb-6"
-          scrollEnabled={inkEditor.tool === 'hand'}
+          scrollEnabled={inkEditor.fingersScroll}
           stickyHeaderIndices={[0]}
         >
           <View className="bg-page py-1">
@@ -261,8 +261,8 @@ export default function NoteEditorScreen() {
             className="flex-1"
             contentContainerClassName="w-full max-w-2xl self-center gap-4 px-4 pb-8 pt-1"
             keyboardShouldPersistTaps="handled"
-            // While writing, touches on the page draw instead of scrolling; the hand tool scrolls.
-            scrollEnabled={!handwritten || inkEditor.tool === 'hand'}
+            // While writing, touches on the page draw instead of scrolling (unless fingers scroll: the hand tool, or pen-only on the web).
+            scrollEnabled={!handwritten || inkEditor.fingersScroll}
             // The handwriting tools stay at the top while scrolling down a long page.
             stickyHeaderIndices={handwritten ? [3] : undefined}
           >

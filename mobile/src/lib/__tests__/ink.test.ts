@@ -22,6 +22,9 @@ import {
   strokePath,
   type Ink,
   inkPreviews,
+  eraseAt,
+  eraseFromStroke,
+  straightened,
 } from '@/lib/ink';
 
 const page = (strokes: Ink['strokes'], extra: Partial<Ink> = {}): Ink => ({ ...emptyInk(), strokes, ...extra });
@@ -205,5 +208,71 @@ describe('previews of handwriting shown in a note', () => {
     const previews = inkPreviews([drawn(20), emptyInk(), drawn(495)]);
     expect(previews.map((p) => p.ratio)).toEqual([1000 / 200, 1000 / 540]);
     expect(previews[0].uri).toMatch(/^data:image\/svg\+xml;base64,/);
+  });
+});
+
+describe('pen pressure', () => {
+  it('keeps a pressure for each point, and drops it when it does not fit the line', () => {
+    const body = (f: unknown, h?: 1) => JSON.stringify({ v: 1, strokes: [{ c: '#000000', w: 5, p: [0, 0, 10, 10], f, h }] });
+    expect(parseInk(body([30, 140])).strokes[0].f).toEqual([30, 100]);
+    expect(parseInk(body([30])).strokes[0].f).toBeUndefined();
+    expect(parseInk(body(['a', 3])).strokes[0].f).toBeUndefined();
+    // The highlighter is always the same width.
+    expect(parseInk(body([30, 40], 1)).strokes[0].f).toBeUndefined();
+  });
+
+  it('draws pen lines as filled outlines and highlighter lines as see-through strokes', () => {
+    const svg = inkToSvg(
+      page([
+        { c: '#1f2933', w: 5, p: [10, 10, 60, 60, 120, 80], f: [20, 60, 90] },
+        { c: '#f5d90a', w: 20, h: 1, p: [10, 100, 200, 100] },
+      ]),
+    );
+    expect(svg).toMatch(/<path d="M[^"]+Z" fill="#1f2933"\/>/);
+    expect(svg).toContain('stroke="#f5d90a" stroke-width="20" stroke-opacity="0.35"');
+  });
+});
+
+describe('erasing part of a line', () => {
+  const line = { c: '#1f2933', w: 4, p: [0, 0, 100, 0, 200, 0], f: [10, 50, 90] };
+
+  it('cuts a line in two where the eraser crosses it', () => {
+    const pieces = eraseFromStroke(line, 100, 0, 10)!;
+    expect(pieces).toHaveLength(2);
+    expect(pieces[0].p).toEqual([0, 0, 88, 0]);
+    expect(pieces[1].p).toEqual([112, 0, 200, 0]);
+    // Pressure is kept along the line.
+    expect(pieces[0].f).toEqual([10, 45]);
+    expect(pieces[1].f).toEqual([55, 90]);
+  });
+
+  it('leaves lines the eraser misses alone, and rubs out what is all under it', () => {
+    expect(eraseFromStroke(line, 100, 50, 10)).toBeNull();
+    expect(eraseFromStroke({ c: '#000000', w: 4, p: [5, 5] }, 6, 6, 10)).toEqual([]);
+    expect(eraseFromStroke({ c: '#000000', w: 4, p: [0, 0, 4, 0] }, 2, 0, 10)).toEqual([]);
+  });
+
+  it('trims the end of a line', () => {
+    expect(eraseFromStroke({ c: '#000000', w: 4, p: [0, 0, 100, 0] }, 100, 0, 10)!.map((s) => s.p)).toEqual([[0, 0, 88, 0]]);
+  });
+
+  it('rubs out whole lines, or only parts of them, and gives the same page when nothing changed', () => {
+    const ink = page([line, { c: '#d64545', w: 4, p: [0, 300, 200, 300] }]);
+    expect(eraseAt(ink, 100, 0, 10, true).strokes).toEqual([ink.strokes[1]]);
+    const partly = eraseAt(ink, 100, 0, 10, false);
+    expect(partly.strokes).toHaveLength(3);
+    expect(partly.strokes[2]).toBe(ink.strokes[1]);
+    expect(eraseAt(ink, 500, 500, 10, false)).toBe(ink);
+  });
+});
+
+describe('straightened', () => {
+  it('turns a nearly straight line into a straight one', () => {
+    expect(straightened([0, 0, 50, 4, 100, -3, 200, 2])).toEqual([0, 0, 200, 2]);
+  });
+
+  it('leaves curves and short marks', () => {
+    expect(straightened([0, 0, 50, 60, 100, 0])).toBeNull();
+    expect(straightened([0, 0, 10, 0])).toBeNull();
   });
 });

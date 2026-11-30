@@ -1,7 +1,7 @@
 // Zooming the handwriting page: the limits, and scrolling the screen around it so the spot
 // being zoomed stays put.
 import { useCallback, useMemo, useRef, type ComponentRef } from 'react';
-import type { NativeScrollEvent, NativeSyntheticEvent, ScrollView } from 'react-native';
+import { Platform, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from 'react-native';
 
 /** 1 = the page fits the width of the screen. */
 export const MIN_ZOOM = 1;
@@ -18,6 +18,13 @@ export type PageScroll = {
   scrollBy: (dy: number) => void;
 };
 
+/** On the web, the element a ScrollView scrolls (null elsewhere). */
+export function scrollableNode(view: ComponentRef<typeof ScrollView> | null): HTMLElement | null {
+  if (Platform.OS !== 'web' || !view) return null;
+  const node = (view as unknown as { getScrollableNode?: () => unknown }).getScrollableNode?.();
+  return node && typeof (node as HTMLElement).scrollTop === 'number' ? (node as HTMLElement) : null;
+}
+
 /** Give `ref` and `onScroll` to the screen's ScrollView, and `pageScroll` to the InkCanvas. */
 export function usePageScroll() {
   const scroller = useRef<ComponentRef<typeof ScrollView> | null>(null);
@@ -33,7 +40,17 @@ export function usePageScroll() {
   const pageScroll: PageScroll = useMemo(
     () => ({
       offset: () => y.current,
-      scrollBy: (dy) => scroller.current?.scrollTo({ y: Math.max(0, y.current + dy), animated: false }),
+      scrollBy: (dy) => {
+        // On the web, move the scrolling element itself: scroll events come later, so many
+        // small moves in a row (a finger scrolling) would each start from an old place.
+        const node = scrollableNode(scroller.current);
+        if (node) {
+          node.scrollTop += dy;
+          y.current = node.scrollTop;
+          return;
+        }
+        scroller.current?.scrollTo({ y: Math.max(0, y.current + dy), animated: false });
+      },
     }),
     [],
   );

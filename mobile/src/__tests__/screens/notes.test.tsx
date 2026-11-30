@@ -1402,6 +1402,7 @@ describe('Handwritten notes', () => {
     expect(screen.getByLabelText('Handwriting page. 2 lines written.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Undo'));
     expect(screen.getByLabelText('Handwriting page. 1 lines written.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Page options'));
     await fireEvent.press(screen.getByLabelText('Squared paper'));
     await fireEvent.press(screen.getByLabelText('Save'));
 

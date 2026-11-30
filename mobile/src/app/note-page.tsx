@@ -117,7 +117,7 @@ export default function NotePageScreen() {
           className="flex-1"
           contentContainerClassName={full ? 'w-full gap-2 px-2 pb-6' : 'w-full max-w-3xl self-center gap-3 px-4 pb-8 pt-1'}
           // While writing, touches on the page draw instead of scrolling; the hand tool scrolls.
-          scrollEnabled={editor.tool === 'hand'}
+          scrollEnabled={editor.fingersScroll}
           stickyHeaderIndices={[full ? 0 : 1]}
         >
           {full ? null : (
