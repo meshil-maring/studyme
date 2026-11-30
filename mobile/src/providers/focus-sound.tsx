@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 
 import { getSetting, setSetting, SETTINGS } from '@/data/settings';
 import { DEFAULT_FOCUS_VOLUME, FOCUS_SOUNDS, findFocusSound, parseFocusPrefs, type FocusSound } from '@/lib/focus-sounds';
+import { downloadedSoundIds, downloadSound, removeSoundDownload, soundSource } from '@/lib/sound-downloads';
 
 type FocusSoundState = {
   /** The sound picked (playing or not); the last one used is remembered. */
@@ -17,7 +18,18 @@ type FocusSoundState = {
   /** Play the picked sound, or stop it. */
   toggle: () => void;
   setVolume: (volume: number) => void;
+  /** Sounds saved on this phone, which play without internet. The rest stream. */
+  downloaded: Set<string>;
+  /** Sounds being downloaded now. */
+  downloading: Set<string>;
+  download: (soundId: string) => Promise<void>;
+  removeDownload: (soundId: string) => void;
+  /** Why the last sound or download failed (usually no internet), until the next try. */
+  error: string | null;
 };
+
+const OFFLINE_PLAY = "Couldn't play this sound. Check your internet, or download sounds to play them offline.";
+const OFFLINE_DOWNLOAD = "Couldn't download. Check your internet and try again.";
 
 const FocusSoundContext = createContext<FocusSoundState | null>(null);
 
@@ -33,6 +45,9 @@ export function FocusSoundProvider({ children }: { children: ReactNode }) {
   const [playing, setPlaying] = useState(false);
   const player = useRef<AudioPlayer | null>(null);
   const loadedId = useRef<string | null>(null);
+  const [downloaded, setDownloaded] = useState<Set<string>>(() => downloadedSoundIds());
+  const [downloading, setDownloading] = useState<Set<string>>(() => new Set());
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,12 +96,22 @@ export function FocusSoundProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       const sound = findFocusSound(id);
       if (!sound) return;
+      setError(null);
+      // The saved copy when there is one, else streamed from the website.
+      const source = soundSource(sound, downloaded.has(sound.id));
       if (!player.current) {
-        player.current = createAudioPlayer(sound.source);
-        loadedId.current = sound.id;
-      } else if (loadedId.current !== sound.id) {
-        player.current.replace(sound.source);
-        loadedId.current = sound.id;
+        player.current = createAudioPlayer(source);
+        // A streamed sound fails without internet: say so, and show it stopped.
+        player.current.addListener('playbackStatusUpdate', (status) => {
+          if (status.error) {
+            setError(OFFLINE_PLAY);
+            setPlaying(false);
+          }
+        });
+        loadedId.current = source;
+      } else if (loadedId.current !== source) {
+        player.current.replace(source);
+        loadedId.current = source;
       }
       player.current.loop = true;
       player.current.volume = volume;
@@ -95,7 +120,7 @@ export function FocusSoundProvider({ children }: { children: ReactNode }) {
       setPlaying(true);
       save({ soundId: sound.id, volume });
     },
-    [volume, save],
+    [volume, save, downloaded],
   );
 
   const stop = useCallback(() => {
@@ -117,9 +142,61 @@ export function FocusSoundProvider({ children }: { children: ReactNode }) {
     [soundId, save],
   );
 
+  const download = useCallback(async (id: string) => {
+    const sound = findFocusSound(id);
+    if (!sound) return;
+    setError(null);
+    setDownloading((prev) => new Set(prev).add(id));
+    try {
+      await downloadSound(sound);
+      setDownloaded((prev) => new Set(prev).add(id));
+    } catch {
+      setError(OFFLINE_DOWNLOAD);
+    } finally {
+      setDownloading((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, []);
+
+  const removeDownload = useCallback((id: string) => {
+    const sound = findFocusSound(id);
+    if (!sound) return;
+    // The sound playing keeps its file open on some phones: switch it to streaming first.
+    if (player.current && loadedId.current === soundSource(sound, true)) {
+      const online = soundSource(sound, false);
+      player.current.replace(online);
+      loadedId.current = online;
+      if (playing) player.current.play();
+    }
+    removeSoundDownload(sound);
+    setDownloaded((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, [playing]);
+
   const sound = findFocusSound(soundId) ?? FOCUS_SOUNDS[0];
   return (
-    <FocusSoundContext.Provider value={{ sound, playing, volume, play, stop, toggle, setVolume }}>
+    <FocusSoundContext.Provider
+      value={{
+        sound,
+        playing,
+        volume,
+        play,
+        stop,
+        toggle,
+        setVolume,
+        downloaded,
+        downloading,
+        download,
+        removeDownload,
+        error,
+      }}
+    >
       {children}
     </FocusSoundContext.Provider>
   );
