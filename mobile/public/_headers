@@ -10,3 +10,9 @@
 # Built files have a hash in their name, so they can be cached for good.
 /_expo/static/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Study sounds: the app streams or downloads them from here. A week of caching, since a sound can
+# be remade (scripts/generate-focus-sounds.mjs) under the same name.
+/sounds/*
+  Cache-Control: public, max-age=604800
+  Access-Control-Allow-Origin: *

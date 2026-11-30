@@ -13,6 +13,7 @@ jest.mock('expo-audio', () => ({
     pause: jest.fn(),
     replace: jest.fn(),
     remove: jest.fn(),
+    addListener: jest.fn(() => ({ remove: jest.fn() })),
     loop: false,
     volume: 1,
   })),

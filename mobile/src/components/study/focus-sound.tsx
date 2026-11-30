@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Icon, scaled, useColors } from '@/components/ui';
 import { FOCUS_SOUNDS, FOCUS_VOLUMES, type FocusSound } from '@/lib/focus-sounds';
+import { CAN_DOWNLOAD_SOUNDS } from '@/lib/sound-downloads';
 import {
   CUSTOM_LIMITS,
   CUSTOM_PRESET_ID,
@@ -83,6 +84,7 @@ export function FocusSoundSheet({ visible, onClose }: { visible: boolean; onClos
         <Text className="mb-3 text-sm text-muted">Both keep going while you move between screens.</Text>
         <ScrollView contentContainerClassName="gap-2 pb-2">
           <PomodoroPanel />
+          <SoundsNote />
           <Group title="Music" sounds={music} current={sound.id} playing={playing} onPick={play} />
           <Group title="Background sounds" sounds={noise} current={sound.id} playing={playing} onPick={play} />
           <Text className="mt-3 text-sm font-semibold uppercase tracking-wider text-muted">Volume</Text>
@@ -258,6 +260,71 @@ function LengthStepper({
   );
 }
 
+/** Sounds stream from the internet; on a phone you can keep them for offline. Also shows a failed play or download. */
+function SoundsNote() {
+  const colors = useColors();
+  const { downloaded, downloading, download, error } = useFocusSound();
+  const missing = FOCUS_SOUNDS.filter((s) => !downloaded.has(s.id) && !downloading.has(s.id));
+  const downloadAll = async () => {
+    // One at a time, so a slow connection isn't asked for everything at once.
+    for (const s of missing) await download(s.id);
+  };
+  return (
+    <View className="gap-2">
+      {error ? (
+        <View className="flex-row items-center gap-2 rounded-xl bg-surface px-3 py-2" accessibilityRole="alert">
+          <Icon name="cloud-offline-outline" size={20} color={colors.alert} />
+          <Text className="flex-1 text-sm text-ink">{error}</Text>
+        </View>
+      ) : null}
+      {CAN_DOWNLOAD_SOUNDS ? (
+        <View className="flex-row items-center gap-2">
+          <Text className="flex-1 text-sm text-muted">
+            Sounds play online. Tap the cloud on one to download it and play it without internet.
+          </Text>
+          {missing.length > 0 && downloading.size === 0 ? (
+            <Pressable
+              onPress={downloadAll}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Download all sounds, about 10 MB"
+              className="flex-row items-center gap-1 rounded-full bg-surface px-3 py-2 active:bg-line"
+            >
+              <Icon name="cloud-download-outline" size={18} color={colors.primary} />
+              <Text className="text-sm font-semibold text-primary">Download all</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** The cloud on a sound tile: download it, see it downloading, or remove the saved copy. */
+function DownloadButton({ sound }: { sound: FocusSound }) {
+  const colors = useColors();
+  const { downloaded, downloading, download, removeDownload } = useFocusSound();
+  if (!CAN_DOWNLOAD_SOUNDS) return null;
+  if (downloading.has(sound.id)) {
+    return <ActivityIndicator size="small" color={colors.primary} accessibilityLabel={`Downloading ${sound.title}`} />;
+  }
+  const saved = downloaded.has(sound.id);
+  return (
+    <Pressable
+      onPress={() => (saved ? removeDownload(sound.id) : download(sound.id))}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={saved ? `Remove ${sound.title} download` : `Download ${sound.title} for offline`}
+    >
+      <Icon
+        name={saved ? 'checkmark-circle' : 'cloud-download-outline'}
+        size={20}
+        color={saved ? colors.primary : colors.muted}
+      />
+    </Pressable>
+  );
+}
+
 function Group({
   title,
   sounds,
@@ -293,7 +360,10 @@ function Group({
             >
               <View className="flex-row items-center justify-between">
                 <Icon name={s.icon} size={24} color={isPlaying ? colors.primary : colors.ink} />
-                {isPlaying ? <Icon name="volume-high" size={18} color={colors.primary} /> : null}
+                <View className="flex-row items-center gap-2">
+                  {isPlaying ? <Icon name="volume-high" size={18} color={colors.primary} /> : null}
+                  <DownloadButton sound={s} />
+                </View>
               </View>
               <Text className={`text-base font-semibold ${isPlaying ? 'text-primary' : 'text-ink'}`} numberOfLines={1}>
                 {s.title}

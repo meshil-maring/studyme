@@ -1,9 +1,15 @@
 // Background sounds to study to: made by scripts/generate-focus-sounds.mjs, so they are free to
 // ship with no credits needed. Each file is a seamless loop, and the player repeats it.
 //
+// The sounds are not inside the app (that kept it ~10 MB smaller). They live in public/sounds/,
+// which the website serves at https://studymeai.com/sounds/: the app streams them from there, and
+// on a phone you can download any of them to play without internet (see lib/sound-downloads.ts).
+//
 // To add a track (your own, or one from a free library such as Pixabay Music or a CC0 track
 // from the Free Music Archive — check its licence lets you put it in an app), drop the file in
-// assets/sounds/ and add an entry here. Short loops keep the app small.
+// public/sounds/ and add an entry here. It reaches phones once the website is deployed.
+
+import { Platform } from 'react-native';
 
 import type { IconName } from '@/components/ui';
 
@@ -13,8 +19,17 @@ export type FocusSound = {
   description: string;
   icon: IconName;
   kind: 'music' | 'noise';
-  source: number; // require()d asset
+  /** The file's name in public/sounds/. */
+  file: string;
 };
+
+// Where phones fetch the sounds: the website. Written out in full so Expo fills it in.
+const SOUNDS_SITE = (process.env.EXPO_PUBLIC_WEB_URL || 'https://studymeai.com').replace(/\/+$/, '');
+
+/** Where a sound is streamed or downloaded from. The web app uses its own site. */
+export function soundUrl(sound: FocusSound): string {
+  return Platform.OS === 'web' ? `/sounds/${sound.file}` : `${SOUNDS_SITE}/sounds/${sound.file}`;
+}
 
 export const FOCUS_SOUNDS: FocusSound[] = [
   {
@@ -23,7 +38,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Slow, warm chords',
     icon: 'cloudy-night-outline',
     kind: 'music',
-    source: require('../../assets/sounds/calm-pads.wav'),
+    file: 'calm-pads.wav',
   },
   {
     id: 'lofi-beat',
@@ -31,7 +46,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Soft drums and mellow chords',
     icon: 'headset-outline',
     kind: 'music',
-    source: require('../../assets/sounds/lofi-beat.wav'),
+    file: 'lofi-beat.wav',
   },
   {
     id: 'soft-keys',
@@ -39,7 +54,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Gentle lo-fi piano',
     icon: 'musical-notes-outline',
     kind: 'music',
-    source: require('../../assets/sounds/soft-keys.wav'),
+    file: 'soft-keys.wav',
   },
   {
     id: 'night-piano',
@@ -47,7 +62,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Slow, quiet piano',
     icon: 'moon-outline',
     kind: 'music',
-    source: require('../../assets/sounds/night-piano.wav'),
+    file: 'night-piano.wav',
   },
   {
     id: 'chimes',
@@ -55,7 +70,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Wind chimes over a hum',
     icon: 'sparkles-outline',
     kind: 'music',
-    source: require('../../assets/sounds/chimes.wav'),
+    file: 'chimes.wav',
   },
   {
     id: 'deep-space',
@@ -63,7 +78,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'A low, drifting drone',
     icon: 'planet-outline',
     kind: 'music',
-    source: require('../../assets/sounds/deep-space.wav'),
+    file: 'deep-space.wav',
   },
   {
     id: 'rain',
@@ -71,7 +86,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Steady rainfall',
     icon: 'rainy-outline',
     kind: 'noise',
-    source: require('../../assets/sounds/rain.wav'),
+    file: 'rain.wav',
   },
   {
     id: 'ocean-waves',
@@ -79,7 +94,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Waves on a beach',
     icon: 'boat-outline',
     kind: 'noise',
-    source: require('../../assets/sounds/ocean-waves.wav'),
+    file: 'ocean-waves.wav',
   },
   {
     id: 'stream',
@@ -87,7 +102,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Running, bubbling water',
     icon: 'leaf-outline',
     kind: 'noise',
-    source: require('../../assets/sounds/stream.wav'),
+    file: 'stream.wav',
   },
   {
     id: 'fire',
@@ -95,7 +110,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'A cosy fireplace',
     icon: 'flame-outline',
     kind: 'noise',
-    source: require('../../assets/sounds/fire.wav'),
+    file: 'fire.wav',
   },
   {
     id: 'wind',
@@ -103,7 +118,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Gusts rising and falling',
     icon: 'cloudy-outline',
     kind: 'noise',
-    source: require('../../assets/sounds/wind.wav'),
+    file: 'wind.wav',
   },
   {
     id: 'white-noise',
@@ -111,7 +126,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Bright hiss, hides chatter',
     icon: 'radio-outline',
     kind: 'noise',
-    source: require('../../assets/sounds/white-noise.wav'),
+    file: 'white-noise.wav',
   },
   {
     id: 'pink-noise',
@@ -119,7 +134,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Soft hiss, like a fan',
     icon: 'pulse-outline',
     kind: 'noise',
-    source: require('../../assets/sounds/pink-noise.wav'),
+    file: 'pink-noise.wav',
   },
   {
     id: 'brown-noise',
@@ -127,7 +142,7 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     description: 'Deep, low rumble',
     icon: 'water-outline',
     kind: 'noise',
-    source: require('../../assets/sounds/brown-noise.wav'),
+    file: 'brown-noise.wav',
   },
 ];
 

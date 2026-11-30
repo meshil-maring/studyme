@@ -1,4 +1,4 @@
-// Builds the study sounds in assets/sounds/: background sounds (rain, waves, fire, wind, a stream,
+// Builds the study sounds in public/sounds/ (served by the website, so they don't make the app bigger):
 // white, pink and brown noise) and calm music loops (pads, keys, lo-fi beat, piano, chimes, drone).
 //
 // Every sound is made here from maths (no recordings, no samples), so the app can ship them
@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = join(root, 'assets/sounds');
+const outDir = join(root, 'public/sounds');
 // Samples per second: 22050 is plenty for soft background sound and half the size of CD quality.
 // Deep, dark sounds use 16000 to keep the app smaller. Set per sound before it is made (see Build).
 let RATE = 22050;

@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { createAudioPlayer } from 'expo-audio';
 
 import { FocusSoundButton } from '@/components/study/focus-sound';
 import { getSetting, setSetting } from '@/data/settings';
 import { parseFocusPrefs } from '@/lib/focus-sounds';
+import { downloadSound, removeSoundDownload } from '@/lib/sound-downloads';
 import { FocusSoundProvider } from '@/providers/focus-sound';
 import { PomodoroProvider } from '@/providers/pomodoro';
 
@@ -18,6 +19,16 @@ jest.mock('@/data/settings', () => ({
   setSetting: jest.fn(async () => {}),
 }));
 
+// Downloads use the phone's storage: here a saved sound is just a local file name.
+jest.mock('@/lib/sound-downloads', () => ({
+  CAN_DOWNLOAD_SOUNDS: true,
+  downloadedSoundIds: () => new Set(),
+  soundSource: (sound: { file: string }, downloaded: boolean) =>
+    downloaded ? `file:///sounds/${sound.file}` : `https://studymeai.com/sounds/${sound.file}`,
+  downloadSound: jest.fn(async () => {}),
+  removeSoundDownload: jest.fn(),
+}));
+
 const mockedCreate = jest.mocked(createAudioPlayer);
 
 function lastPlayer() {
@@ -25,6 +36,7 @@ function lastPlayer() {
     play: jest.Mock;
     pause: jest.Mock;
     replace: jest.Mock;
+    addListener: jest.Mock;
     loop: boolean;
     volume: number;
   };
@@ -103,5 +115,42 @@ describe('Study sounds', () => {
     await openSheet();
     await fireEvent.press(await screen.findByText('Play Soft keys'));
     expect(lastPlayer().volume).toBe(0.5);
+  });
+
+  it('streams a sound from the website until it is downloaded', async () => {
+    await openSheet();
+    await fireEvent.press(screen.getByRole('button', { name: /^Rain/ }));
+    expect(mockedCreate).toHaveBeenLastCalledWith('https://studymeai.com/sounds/rain.wav');
+  });
+
+  it('downloads a sound, plays the saved copy, and removes it', async () => {
+    await openSheet();
+    await fireEvent.press(screen.getByRole('button', { name: 'Download Rain for offline' }));
+    expect(downloadSound).toHaveBeenCalledWith(expect.objectContaining({ id: 'rain' }));
+
+    await fireEvent.press(await screen.findByRole('button', { name: /^Rain/ }));
+    expect(mockedCreate).toHaveBeenLastCalledWith('file:///sounds/rain.wav');
+
+    // Removing the copy of the sound playing switches it back to streaming.
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Rain download' }));
+    expect(removeSoundDownload).toHaveBeenCalledWith(expect.objectContaining({ id: 'rain' }));
+    expect(lastPlayer().replace).toHaveBeenLastCalledWith('https://studymeai.com/sounds/rain.wav');
+    expect(screen.getByRole('button', { name: 'Download Rain for offline' })).toBeOnTheScreen();
+  });
+
+  it('says so when a download fails', async () => {
+    jest.mocked(downloadSound).mockRejectedValueOnce(new Error('offline'));
+    await openSheet();
+    await fireEvent.press(screen.getByRole('button', { name: 'Download Rain for offline' }));
+    expect(await screen.findByText(/Couldn't download/)).toBeOnTheScreen();
+  });
+
+  it('says so and stops when a streamed sound cannot play (no internet)', async () => {
+    await openSheet();
+    await fireEvent.press(screen.getByRole('button', { name: /^Rain/ }));
+    const onStatus = lastPlayer().addListener.mock.calls[0][1] as (status: { error: string | null }) => void;
+    await act(async () => onStatus({ error: 'network' }));
+    expect(screen.getByText(/Couldn't play this sound/)).toBeOnTheScreen();
+    expect(screen.getByText('Play Rain')).toBeOnTheScreen();
   });
 });
