@@ -14,6 +14,7 @@ import { COLUMN_WIDTHS, TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from 
 import {
   DEFAULT_PREFS,
   encodeReaderData,
+  readerStartScript,
   SELECTION_ACTIONS,
   type ReaderSelectionInfo,
   type TextbookReaderData,
@@ -61,7 +62,6 @@ function notify(message: string) {
 }
 
 const SIZE_FROM_READING: Record<string, number> = { sm: 0, base: 1, lg: 2, xl: 3 };
-
 /**
  * The note's text as one chapter. Cornell notes become sections: each cue a heading with its
  * notes under it, and the summary last (the same as switching the note to plain).
@@ -271,6 +271,12 @@ export function TextbookNote({
     () => (readerData && Platform.OS !== 'web' ? { data: encodeReaderData(readerData) } : readerData),
     [readerData],
   );
+  // The page's first props on Android, set by the web view's own start script (see
+  // readerStartScript). Kept from when the note's reader opened: later changes go as updates.
+  const [startScript, setStartScript] = useState<{ id: string; script: string } | null>(null);
+  if (Platform.OS === 'android' && readerInput && 'data' in readerInput && startScript?.id !== note.id) {
+    setStartScript({ id: note.id, script: readerStartScript(readerInput) });
+  }
 
   if (!readerInput || !saved) {
     return (
@@ -301,6 +307,9 @@ export function TextbookNote({
           useExpoDOMWebView: false,
           menuItems: MENU_ITEMS,
           onCustomMenuSelection,
+          ...(Platform.OS === 'android' && startScript?.id === note.id
+            ? { injectedJavaScriptBeforeContentLoaded: startScript.script }
+            : null),
           // The page scrolls inside the reader (its own scroll box), so the web view itself never does.
           style: { flex: 1, backgroundColor: TEXTBOOK_THEMES[readerTheme(saved.prefs, theme)].page },
           containerStyle: { flex: 1 },

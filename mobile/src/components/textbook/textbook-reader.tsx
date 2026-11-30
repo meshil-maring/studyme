@@ -40,6 +40,8 @@ export default function TextbookReader(props: TextbookReaderInput) {
   const encoded = 'data' in given ? given.data : null;
   const decoded = useMemo(() => (encoded === null ? null : decodeReaderData(encoded)), [encoded]);
   const rest: TextbookReaderProps = decoded ? { ...(given as TextbookReaderActions), ...decoded } : (given as TextbookReaderProps);
+  // Until the app's data has arrived (it comes again once the page says it is ready).
+  if (!rest.chapter) return null;
   return (
     <>
       {/* React puts these in <head> once, however many readers are open. */}
