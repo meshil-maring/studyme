@@ -30,11 +30,17 @@ export const TEXTBOOK_CSS = `
 .tb-icon-btn:hover{background:var(--tb-surface)}
 
 /* The bar over selected text (on the web; in the app the system's selection menu has the same actions). */
-.tb-selbar{position:absolute;z-index:20;display:flex;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 16px);gap:2px;padding:4px;border-radius:12px;transform:translate(-50%,-100%);
-  background:var(--tb-heading);box-shadow:0 6px 20px var(--tb-shadow);font:600 14px/1 ${FONTS.heading}}
-.tb-selbar button{all:unset;cursor:pointer;padding:9px 12px;border-radius:8px;color:var(--tb-page);white-space:nowrap}
-.tb-selbar button:hover{background:color-mix(in srgb,var(--tb-page) 16%,transparent)}
-.tb-selbar button:focus-visible{outline:2px solid var(--tb-page);outline-offset:-2px}
+.tb-selbar{position:absolute;z-index:20;display:flex;align-items:stretch;max-width:calc(100% - 16px);padding:4px;border-radius:14px;
+  transform:translate(-50%,-100%);background:#1E2228;border:1px solid rgba(255,255,255,.08);
+  box-shadow:0 10px 28px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.18);font:600 12.5px/1 ${FONTS.heading}}
+.tb-selbar[data-below=true]{transform:translate(-50%,0)}
+.tb-selbar button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  min-width:58px;padding:8px 8px 7px;border-radius:10px;color:#E8EAED;white-space:nowrap}
+.tb-selbar button+button{position:relative}
+.tb-selbar button+button::before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:1px;background:rgba(255,255,255,.1)}
+.tb-selbar button svg{width:18px;height:18px;color:#9DB8E0}
+.tb-selbar button:hover,.tb-selbar button:active{background:rgba(255,255,255,.08)}
+.tb-selbar button:focus-visible{outline:2px solid #9DB8E0;outline-offset:-2px}
 .tb-icon-btn:focus-visible,.tb-shell button:focus-visible,.tb-shell summary:focus-visible,.tb-shell a:focus-visible{outline:2px solid var(--tb-example);outline-offset:2px}
 .tb-icon-btn[aria-pressed=true]{color:var(--tb-example)}
 .tb-icon-btn svg{width:20px;height:20px;flex:none}
@@ -109,17 +115,20 @@ export const TEXTBOOK_CSS = `
 @media (max-width:767px){.tb-h-mark{left:auto;right:0}}
 
 /* Handwriting shown with the text (pages are opened from the selection menu: "Write by hand"). */
-/* The small raised number after a heading, question, exercise or words with handwritten notes (tap
-   to open them). Not selectable, so the number never joins the selected text. */
-.tb-note-mark{line-height:0;user-select:none;-webkit-user-select:none}
-.tb-note-mark button{all:unset;cursor:pointer;padding:0 .15em;margin-left:.05em;color:var(--tb-example);
-  font:700 .7em/1 ${FONTS.heading};font-variant-numeric:tabular-nums}
-.tb-note-mark button:focus-visible{outline:2px solid var(--tb-link);outline-offset:1px;border-radius:2px}
+/* The number of a heading's, question's, exercise's or words' handwritten notes: a small round
+   badge (tap to open them). Not selectable, so the number never joins the selected text. */
+.tb-note-mark{line-height:0;vertical-align:top;user-select:none;-webkit-user-select:none}
+.tb-note-mark button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+  position:relative;top:-.35em;min-width:1.4em;height:1.4em;padding:0 .3em;margin-left:.15em;border-radius:999px;
+  background:var(--tb-example);color:var(--tb-page);font:700 .62em/1 ${FONTS.heading};font-variant-numeric:tabular-nums;
+  box-shadow:0 0 0 2px var(--tb-page)}
+.tb-note-mark button:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
+.tb-h .tb-note-mark button{top:-.2em;font-size:.5em}
 .tb-label .tb-note-mark{margin-left:auto}
-/* Words with handwritten notes: a thin box around them, their number at its top right. */
-.tb-anchored{border:1.5px solid var(--tb-example);border-radius:3px;padding:0 .2em;margin:0 .05em;
-  -webkit-box-decoration-break:clone;box-decoration-break:clone}
-.tb-anchored+.tb-note-mark button{margin-left:-.1em}
+/* Words with handwritten notes: a soft box around them, their number on its top right corner. */
+.tb-anchored{border:1px solid color-mix(in srgb,var(--tb-example) 75%,transparent);border-radius:5px;padding:0 .14em;
+  background:color-mix(in srgb,var(--tb-example) 10%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.tb-anchored+.tb-note-mark button{margin-left:-.55em;top:-.75em}
 /* The handwriting's label: its number and what it is about. */
 .tb-ink-label{display:flex;align-items:baseline;gap:.5em;min-width:0;font:600 .78em/1.3 ${FONTS.heading};color:var(--tb-secondary)}
 .tb-ink-num{flex:none;color:var(--tb-example);font-weight:700}

@@ -2,7 +2,16 @@
 // controls (side columns on wide screens, a drawer and a panel on phones), and previous / next
 // chapter at the end. Plain React DOM: it runs as part of the page on the web and inside the
 // reader's web view on Android (textbook-reader.tsx).
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 
 import { ChapterHeading, ICONS, ReadingControls, TableOfContents } from '@/components/textbook/chrome';
 import { ContentContext, FigureBlock, Nodes, type ContentContextValue } from '@/components/textbook/content';
@@ -11,6 +20,7 @@ import { TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/t
 import {
   SELECTION_ACTIONS,
   type ReaderSelectionInfo,
+  type SelectionAction,
   type TextbookPrefs,
   type TextbookReaderProps,
 } from '@/components/textbook/types';
@@ -27,6 +37,59 @@ function themeStyle(theme: TextbookTheme, scale: number): CSSProperties {
   style.colorScheme = theme;
   return style as CSSProperties;
 }
+
+/** Room needed above the selection for the bar (the reader's toolbar is 50px). */
+const SELBAR_ROOM = 120;
+
+const icon = (path: ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {path}
+  </svg>
+);
+
+/** The reader's own selection bar (on the web): a short label and an icon for each action. */
+const SELBAR: Record<SelectionAction, { short: string; name: string; icon: ReactNode }> = {
+  highlight: {
+    short: 'Highlight',
+    name: 'Highlight',
+    icon: icon(
+      <>
+        <path d="m9 11-6 6v3h9l3-3" />
+        <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+      </>,
+    ),
+  },
+  flashcard: {
+    short: 'Flashcard',
+    name: 'Make flashcard',
+    icon: icon(
+      <>
+        <rect x="3" y="7" width="14" height="12" rx="2" />
+        <path d="M7 3h12a2 2 0 0 1 2 2v10" />
+      </>,
+    ),
+  },
+  write: {
+    short: 'Write',
+    name: 'Write by hand',
+    icon: icon(
+      <>
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+      </>,
+    ),
+  },
+  copy: {
+    short: 'Copy',
+    name: 'Copy',
+    icon: icon(
+      <>
+        <rect x="9" y="9" width="12" height="12" rx="2" />
+        <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+      </>,
+    ),
+  },
+};
 
 const countWords = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
@@ -208,7 +271,9 @@ export function TextbookView(props: TextbookReaderProps) {
 
   // Selected text: told to the app (debounced, a drag changes it many times), and on the web shown
   // with the reader's own bar of actions over it.
-  const [selBar, setSelBar] = useState<{ x: number; y: number; info: ReaderSelectionInfo } | null>(null);
+  const [selBar, setSelBar] = useState<{ x: number; y: number; below: boolean; info: ReaderSelectionInfo } | null>(
+    null,
+  );
   const [copied, setCopied] = useState(false);
   const shell = useRef<HTMLDivElement>(null);
   const toc = book.toc;
@@ -233,8 +298,15 @@ export function TextbookView(props: TextbookReaderProps) {
         return;
       }
       setCopied(false);
-      // Centred over the selection; kept inside the page once its width is known (below).
-      setSelBar({ x: rect.left + rect.width / 2 - box.left, y: Math.max(rect.top - box.top - 8, 56), info });
+      // Centred over the selection (kept inside the page once its width is known, below); under it
+      // when there's no room above, so it never covers the toolbar or the text just picked.
+      const x = rect.left + rect.width / 2 - box.left;
+      const room = rect.top - box.top;
+      setSelBar(
+        room > SELBAR_ROOM
+          ? { x, y: room - 10, below: false, info }
+          : { x, y: rect.bottom - box.top + 10, below: true, info },
+      );
     };
     const onChange = () => {
       clearTimeout(timer);
@@ -493,16 +565,18 @@ export function TextbookView(props: TextbookReaderProps) {
           className="tb-selbar"
           role="toolbar"
           aria-label="Selected text"
+          data-below={selBar.below}
           style={{ left: selBar.x, top: selBar.y }}
           // Pressing a button mustn't take the selection away before it is used.
           onMouseDown={(e) => e.preventDefault()}
         >
           {SELECTION_ACTIONS.filter(
             ({ action }) => action !== 'write' || (selBar.info.page && props.onOpenPage),
-          ).map(({ action, label }) => (
+          ).map(({ action }) => (
             <button
               key={action}
               type="button"
+              aria-label={action === 'copy' && copied ? 'Copied' : SELBAR[action].name}
               onClick={() => {
                 if (action === 'copy') {
                   void navigator.clipboard?.writeText(selBar.info.text).then(() => setCopied(true));
@@ -511,7 +585,8 @@ export function TextbookView(props: TextbookReaderProps) {
                 call(props.onSelectionAction, action, selBar.info);
               }}
             >
-              {action === 'copy' && copied ? 'Copied' : label}
+              {SELBAR[action].icon}
+              <span>{action === 'copy' && copied ? 'Copied' : SELBAR[action].short}</span>
             </button>
           ))}
         </div>
