@@ -10,6 +10,9 @@ export const TEXTBOOK_CSS = `
 .tb-shell{position:absolute;inset:0;overflow:hidden;background:var(--tb-page);color:var(--tb-text);
   -webkit-text-size-adjust:100%;text-size-adjust:100%;--tb-body:17px;--tb-measure:${COLUMN_WIDTHS.normal}px}
 .tb-shell *,.tb-shell *::before,.tb-shell *::after{box-sizing:border-box}
+/* The page shows its own bar for selected text (web), so iPhone and iPad Safari's Copy / Translate /
+   Share menu, which would sit on top of it, is turned off. Text can still be selected. */
+.tb-shell[data-page-menu=true] .tb-scroll{-webkit-touch-callout:none}
 .tb-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;scroll-behavior:smooth;overscroll-behavior:contain}
 @media (prefers-reduced-motion:reduce){.tb-scroll{scroll-behavior:auto}}
 .tb-shell[data-width=narrow]{--tb-measure:${COLUMN_WIDTHS.narrow}px}

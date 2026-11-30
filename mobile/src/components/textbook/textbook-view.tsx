@@ -40,9 +40,6 @@ function themeStyle(theme: TextbookTheme, scale: number): CSSProperties {
 
 /** Room needed above the selection for the bar (the reader's toolbar is 50px). */
 const SELBAR_ROOM = 120;
-/** On touch screens: the gap under the selection that clears its round drag handle, and the room the bar needs there. */
-const TOUCH_HANDLE_GAP = 30;
-const SELBAR_ROOM_BELOW_TOUCH = 110;
 
 const icon = (path: ReactNode) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -303,18 +300,13 @@ export function TextbookView(props: TextbookReaderProps) {
       setCopied(false);
       // Centred over the selection (kept inside the page once its width is known, below); under it
       // when there's no room above, so it never covers the toolbar or the text just picked.
-      // On touch screens it goes under the selection instead: the system's own Copy / Share menu
-      // (which a page can't move or hide) sits above it, and under it the bar clears the drag handle.
       const x = rect.left + rect.width / 2 - box.left;
       const room = rect.top - box.top;
-      const roomBelow = box.bottom - rect.bottom;
-      const above = { x, y: room - 10, below: false, info };
-      const below = (gap: number) => ({ x, y: rect.bottom - box.top + gap, below: true, info });
-      if (window.matchMedia?.('(pointer: coarse)').matches) {
-        setSelBar(roomBelow > SELBAR_ROOM_BELOW_TOUCH || room <= SELBAR_ROOM ? below(TOUCH_HANDLE_GAP) : above);
-      } else {
-        setSelBar(room > SELBAR_ROOM ? above : below(10));
-      }
+      setSelBar(
+        room > SELBAR_ROOM
+          ? { x, y: room - 10, below: false, info }
+          : { x, y: rect.bottom - box.top + 10, below: true, info },
+      );
     };
     const onChange = () => {
       clearTimeout(timer);
@@ -455,6 +447,7 @@ export function TextbookView(props: TextbookReaderProps) {
       data-theme={theme}
       data-width={prefs.width}
       data-focus={focus}
+      data-page-menu={pageMenu}
       style={themeStyle(theme, TEXT_SCALES[prefs.size] ?? 1)}
     >
       <div className="tb-scroll" ref={scroller} data-testid="textbook-scroll">
