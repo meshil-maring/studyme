@@ -113,7 +113,7 @@ describe('textbook structure', () => {
     expect(html).toContain('1 min read');
     // The text before the first section introduces the chapter.
     expect(html).toContain('<p class="tb-lead">Calculus studies change.</p>');
-    expect(html).toContain('<h2 id="sec-2-1" class="tb-h tb-h1" data-section="sec-2-1"><span class="tb-num">2.1</span>Limits</h2>');
+    expect(html).toContain('<h2 id="sec-2-1" class="tb-h tb-h1" data-section="sec-2-1" data-page="h:limits" data-page-title="2.1 Limits"><span class="tb-num">2.1</span>Limits</h2>');
   });
 
   it('sets definitions, theorems, proofs and remarks apart, each numbered as in a book', () => {
@@ -299,15 +299,13 @@ describe('lists', () => {
 describe('handwriting pages', () => {
   const body = '## Learning objectives\nText\nQ1. Solve $x+1=2$.\n:::exercise\nTry this.\n:::';
 
-  it('puts a pen on each heading, question and exercise, filled when its page has writing', () => {
+  it('marks each heading, question and exercise with its page for "Write by hand", with no pens', () => {
     const html = page(body, { onOpenPage: () => {}, writtenPages: ['h:learning-objectives'] });
     // The test chapter is "Chapter 2", so the first section is 2.1.
-    expect(html).toContain('aria-label="Open your handwritten notes for 2.1 Learning objectives"');
-    expect(html).toContain('aria-label="Write notes by hand for Q1. Solve x+1=2."');
-    expect(html).toContain('aria-label="Write notes by hand for Exercise 2.1"');
-    expect(html.match(/class="tb-pen"/g)).toHaveLength(3);
-    expect(html.match(/data-written="true"/g)).toHaveLength(1);
-    expect(html).toContain('tb-h-page');
+    expect(html).toContain('data-page="h:learning-objectives" data-page-title="2.1 Learning objectives"');
+    expect(html).toContain('data-page="q:q1-solve-x-1-2" data-page-title="Q1. Solve x+1=2."');
+    expect(html).toContain('data-page="ex:try-this" data-page-title="Exercise 2.1"');
+    expect(html).not.toContain('tb-pen');
   });
 
   it('shows the writing with its section, question and exercise, and the rest at the end', () => {
@@ -327,9 +325,5 @@ describe('handwriting pages', () => {
     at('src="data:ex:try-this"');
     expect(at('src="data:h:renamed"')).toBeGreaterThan(at('More'));
     expect(html.match(/class="tb-ink"/g)).toHaveLength(4);
-  });
-
-  it('shows no pens when the app has no handwriting pages to open', () => {
-    expect(page(body)).not.toContain('tb-pen');
   });
 });

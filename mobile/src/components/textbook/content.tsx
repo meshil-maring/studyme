@@ -4,7 +4,7 @@ import { createContext, Fragment, memo, useContext, type ReactNode } from 'react
 
 import { EnvBlock } from '@/components/textbook/academic';
 import { MathBlock } from '@/components/textbook/math';
-import { PageButton, PageInk, usePageOpener } from '@/components/textbook/pages';
+import { PageInk } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { TextbookImage } from '@/components/textbook/types';
 import type { Span, TableRow } from '@/lib/rich-text';
@@ -125,7 +125,7 @@ function ListNumber({ n }: { n: number }) {
   return <span className="tb-li-num">{n}. </span>;
 }
 
-/** A question ("Q1. …") with its own handwriting page: tap it, or its pen, to write the answer. */
+/** A question ("Q1. …") with its own handwriting page (select it and pick "Write by hand"). */
 function Question({
   page,
   spans,
@@ -138,23 +138,21 @@ function Question({
   number?: ReactNode;
 }) {
   const title = plain(spans);
-  const onClick = usePageOpener(page, title);
   const line = (
     <>
       {number}
       <Spans spans={spans} />
-      <PageButton page={page} title={title} />
     </>
   );
   // A list item can hold the writing; a paragraph can't, so there it follows the paragraph.
   return Tag === 'li' ? (
-    <li className="tb-question-line" data-page={page} onClick={onClick}>
+    <li className="tb-question-line" data-page={page} data-page-title={title}>
       {line}
       <PageInk page={page} title={title} />
     </li>
   ) : (
     <>
-      <p className="tb-question-line" data-page={page} onClick={onClick}>
+      <p className="tb-question-line" data-page={page} data-page-title={title}>
         {line}
       </p>
       <PageInk page={page} title={title} />
@@ -162,11 +160,10 @@ function Question({
   );
 }
 
-/** "2.1  Important properties", numbered as in a book. Tap it to write about it on its own page. */
+/** "2.1  Important properties", numbered as in a book. It has its own handwriting page. */
 function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading' }> }) {
   const { bookmarks } = useContext(ContentContext);
   const title = headingTitle(node);
-  const onClick = usePageOpener(node.page, title);
   const Tag = node.level === 1 ? 'h2' : node.level === 2 ? 'h3' : node.level === 3 ? 'h4' : 'h5';
   return (
     <div className="tb-h-wrap">
@@ -177,13 +174,13 @@ function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading
       ) : null}
       <Tag
         id={node.id}
-        className={`tb-h tb-h${node.level}${onClick ? ' tb-h-page' : ''}`}
+        className={`tb-h tb-h${node.level}`}
         data-section={node.level <= 2 ? node.id : undefined}
-        onClick={onClick}
+        data-page={node.page ?? undefined}
+        data-page-title={node.page ? title : undefined}
       >
         {node.number ? <span className="tb-num">{node.number}</span> : null}
         <Spans spans={node.spans} />
-        <PageButton page={node.page} title={title} />
       </Tag>
     </div>
   );

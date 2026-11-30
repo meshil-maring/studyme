@@ -61,7 +61,19 @@ function readSelection(root: HTMLElement | null, toc: TocEntry[]): ReaderSelecti
     if (range.comparePoint(heading, 0) > 0) break;
     section = toc.find((entry) => entry.id === heading.dataset.section)?.title ?? section;
   }
-  return { text, position: total > 0 ? before / total : null, section };
+
+  // Its handwriting page: the question or exercise it is in, else the last heading before it.
+  const start = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+  let owner: HTMLElement | null = start?.closest<HTMLElement>('[data-page]') ?? null;
+  if (!owner || !article.contains(owner)) {
+    owner = null;
+    for (const heading of article.querySelectorAll<HTMLElement>('.tb-h[data-page]')) {
+      if (range.comparePoint(heading, 0) > 0) break;
+      owner = heading;
+    }
+  }
+  const page = owner?.dataset.page ? { key: owner.dataset.page, title: owner.dataset.pageTitle ?? '' } : null;
+  return { text, position: total > 0 ? before / total : null, section, page };
 }
 
 const call = (fn: ((...args: never[]) => unknown) | undefined, ...args: unknown[]) => {
@@ -405,7 +417,9 @@ export function TextbookView(props: TextbookReaderProps) {
           // Pressing a button mustn't take the selection away before it is used.
           onMouseDown={(e) => e.preventDefault()}
         >
-          {SELECTION_ACTIONS.map(({ action, label }) => (
+          {SELECTION_ACTIONS.filter(
+            ({ action }) => action !== 'write' || (selBar.info.page && props.onOpenPage),
+          ).map(({ action, label }) => (
             <button
               key={action}
               type="button"

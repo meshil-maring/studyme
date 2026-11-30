@@ -68,16 +68,23 @@ export type TextbookReaderProps = {
   clearSelection?: number;
 };
 
-export type SelectionAction = 'highlight' | 'flashcard' | 'copy';
+export type SelectionAction = 'highlight' | 'flashcard' | 'write' | 'copy';
 
 /** The actions on selected text, in order (the app's selection menu lists the same). */
 export const SELECTION_ACTIONS: { action: SelectionAction; label: string }[] = [
   { action: 'highlight', label: 'Highlight' },
   { action: 'flashcard', label: 'Make flashcard' },
+  { action: 'write', label: 'Write by hand' },
   { action: 'copy', label: 'Copy' },
 ];
 
 /** The selection, as the reader sees it (see lib/selection.ts ReaderSelection). */
-export type ReaderSelectionInfo = { text: string; position: number | null; section: string | null };
+export type ReaderSelectionInfo = {
+  text: string;
+  position: number | null;
+  section: string | null;
+  /** The handwriting page it belongs to (its question or exercise, else its heading), if any. */
+  page?: { key: string; title: string } | null;
+};
 
 export const DEFAULT_PREFS: TextbookPrefs = { size: 1, width: 'normal', theme: 'app' };

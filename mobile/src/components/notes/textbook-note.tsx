@@ -210,12 +210,15 @@ export function TextbookNote({
         const next = toggleSelectionHighlight(note, picked);
         if (next) onHighlight(next);
         else notify("That part can't be highlighted");
+      } else if (action === 'write') {
+        if (picked.page) onOpenPage(picked.page.key, picked.page.title);
+        else notify('Pick text under a heading or question to write about it by hand');
       } else {
         const card = cardFromSelection(picked, note);
         router.push({ pathname: '/note-cards', params: { noteId: note.id, front: card.front, back: card.back } });
       }
     },
-    [note, onHighlight],
+    [note, onHighlight, onOpenPage],
   );
   const onCustomMenuSelection = useCallback(
     (event: { nativeEvent: { key: string; selectedText: string } }) => {
@@ -225,7 +228,10 @@ export function TextbookNote({
       if (!action || !text) return;
       const last = selection.current;
       const same = last !== null && selectionWords(last.text).join(' ') === selectionWords(text).join(' ');
-      onSelectionAction(action, same ? { ...last, text } : { text, position: null, section: last?.section ?? null });
+      onSelectionAction(
+        action,
+        same ? { ...last, text } : { text, position: null, section: last?.section ?? null, page: last?.page ?? null },
+      );
     },
     [onSelectionAction],
   );
