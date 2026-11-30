@@ -10,6 +10,8 @@ export type TextbookPrefs = {
   width: ColumnWidth;
   /** 'app' follows the app's light / dark setting. */
   theme: 'app' | TextbookTheme;
+  /** Handwriting tied to words: under their paragraph, or straight after their sentence. */
+  ink: 'paragraph' | 'sentence';
 };
 
 /** One of the note's images, by every name the text may use for it (attachment id or file id). */
@@ -48,6 +50,8 @@ export type TextbookReaderProps = {
   onUseStandard?: () => void | Promise<void>;
   /** Handwriting pages (by key, see lib/textbook.ts pageKey) that have writing on them. */
   writtenPages?: string[];
+  /** Of those, the ones tied to words in the text (lib/ink-anchors.ts), with the words as title. */
+  anchors?: { page: string; title: string }[];
   /** The writing to show with the text; empty or left out when it is hidden. */
   handwriting?: Handwriting[];
   /** A heading or question was tapped: open its handwriting page. */
@@ -87,4 +91,4 @@ export type ReaderSelectionInfo = {
   page?: { key: string; title: string } | null;
 };
 
-export const DEFAULT_PREFS: TextbookPrefs = { size: 1, width: 'normal', theme: 'app' };
+export const DEFAULT_PREFS: TextbookPrefs = { size: 1, width: 'normal', theme: 'app', ink: 'paragraph' };

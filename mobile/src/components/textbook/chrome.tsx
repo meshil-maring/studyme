@@ -200,6 +200,17 @@ export function ReadingControls({
         <div className="tb-control-label">Theme</div>
         {segmented(prefs.theme, [['app', 'App'], ['light', 'Light'], ['dark', 'Dark']], (theme) => onChange({ ...prefs, theme }))}
       </div>
+      <div>
+        <div className="tb-control-label">Handwritten notes</div>
+        {segmented(
+          prefs.ink,
+          [
+            ['paragraph', 'Under paragraph'],
+            ['sentence', 'After sentence'],
+          ],
+          (ink) => onChange({ ...prefs, ink }),
+        )}
+      </div>
       <button type="button" className="tb-link-btn" onClick={onUseStandard}>
         Switch to the standard note view
       </button>

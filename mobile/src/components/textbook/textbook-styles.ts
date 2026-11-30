@@ -109,18 +109,23 @@ export const TEXTBOOK_CSS = `
 @media (max-width:767px){.tb-h-mark{left:auto;right:0}}
 
 /* Handwriting shown with the text (pages are opened from the selection menu: "Write by hand"). */
-/* The numbered square by a heading, question or exercise with handwritten notes. Not selectable,
-   so its number never joins the selected text. */
-.tb-note-mark{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;vertical-align:.15em;
-  min-width:1.35rem;height:1.35rem;padding:0 .3rem;margin-left:.3em;border-radius:4px;background:var(--tb-example);color:#fff;
-  font:700 .75rem/1 ${FONTS.heading};font-variant-numeric:tabular-nums;cursor:pointer;user-select:none;-webkit-user-select:none}
-.tb-note-mark:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
+/* The small raised number after a heading, question, exercise or words with handwritten notes (tap
+   to open them). Not selectable, so the number never joins the selected text. */
+.tb-note-mark{line-height:0;user-select:none;-webkit-user-select:none}
+.tb-note-mark button{all:unset;cursor:pointer;padding:0 .15em;margin-left:.05em;color:var(--tb-example);
+  font:700 .7em/1 ${FONTS.heading};font-variant-numeric:tabular-nums}
+.tb-note-mark button:focus-visible{outline:2px solid var(--tb-link);outline-offset:1px;border-radius:2px}
 .tb-label .tb-note-mark{margin-left:auto}
-.tb-ink{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;width:100%;margin:.8em 0;clear:both}
+/* The handwriting's label: its number and what it is about. */
+.tb-ink-label{display:flex;align-items:baseline;gap:.5em;min-width:0;font:600 .78em/1.3 ${FONTS.heading};color:var(--tb-secondary)}
+.tb-ink-num{flex:none;color:var(--tb-example);font-weight:700}
+.tb-ink-for{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A paragraph that goes on after handwriting in its middle. */
+.tb-article p.tb-cont{text-indent:0}
+.tb-ink{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;width:100%;margin:.8em 0;clear:both}
 button.tb-ink{cursor:pointer}
 button.tb-ink:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
 .tb-ink img{display:block;width:100%;height:auto;border:1px solid var(--tb-border);border-radius:8px}
-.tb-ink-title{margin:1.6em 0 0;font-weight:650;color:var(--tb-secondary)}
 
 /* Maths. */
 .tb-article .katex{font-size:1.08em;text-rendering:auto}

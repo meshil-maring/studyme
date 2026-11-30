@@ -4,9 +4,10 @@ import { createContext, Fragment, memo, useContext, type ReactNode } from 'react
 
 import { EnvBlock } from '@/components/textbook/academic';
 import { MathBlock } from '@/components/textbook/math';
-import { PageInk, PageMarker } from '@/components/textbook/pages';
+import { PageInk, PageMarker, PagesContext } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { TextbookImage } from '@/components/textbook/types';
+import { blockText, sliceSpans, type PlacedAnchor } from '@/lib/ink-anchors';
 import type { Span, TableRow } from '@/lib/rich-text';
 import { svgDataUri } from '@/lib/svg';
 import type { TextbookNode } from '@/lib/textbook';
@@ -63,9 +64,7 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
       return node.page ? (
         <Question page={node.page} spans={node.spans} Tag="p" />
       ) : (
-        <p className={lead ? 'tb-lead' : undefined}>
-          <Spans spans={node.spans} />
-        </p>
+        <TextBlock spans={node.spans} Tag="p" className={lead ? 'tb-lead' : undefined} />
       );
     case 'list': {
       // Numbers are text, not list markers, so they can be selected and copied with the item.
@@ -74,10 +73,7 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
         return node.pages?.[i] ? (
           <Question key={i} page={node.pages[i]} spans={item} Tag="li" number={number} />
         ) : (
-          <li key={i}>
-            {number}
-            <Spans spans={item} />
-          </li>
+          <TextBlock key={i} spans={item} Tag="li" before={number} />
         );
       });
       return node.ordered ? (
@@ -138,25 +134,118 @@ function Question({
   number?: ReactNode;
 }) {
   const title = plain(spans);
-  const line = (
-    <>
-      {number}
-      <Spans spans={spans} />
-      <PageMarker page={page} title={title} />
-    </>
+  return (
+    <TextBlock
+      spans={spans}
+      Tag={Tag}
+      className="tb-question-line"
+      page={{ key: page, title }}
+      before={number}
+      after={<PageMarker page={page} title={title} />}
+      inkAfter={<PageInk page={page} title={title} />}
+    />
   );
-  // A list item can hold the writing; a paragraph can't, so there it follows the paragraph.
-  return Tag === 'li' ? (
-    <li className="tb-question-line" data-page={page} data-page-title={title}>
-      {line}
-      <PageInk page={page} title={title} />
-    </li>
-  ) : (
+}
+
+type Piece = { kind: 'text'; content: ReactNode } | { kind: 'ink'; anchors: PlacedAnchor[] };
+
+/**
+ * The text cut where notes tied to words in it go: a raised number after the words, and their
+ * writing after the sentence or (the other setting) at the end of the block.
+ */
+function textPieces(spans: Span[], anchors: PlacedAnchor[], place: 'paragraph' | 'sentence'): Piece[] {
+  if (anchors.length === 0) return [{ kind: 'text', content: <Spans spans={spans} /> }];
+  const total = blockText(spans).length;
+  const breaks = new Map<number, PlacedAnchor[]>();
+  for (const a of anchors) {
+    const at = place === 'sentence' ? a.sentenceEnd : total;
+    breaks.set(at, [...(breaks.get(at) ?? []), a]);
+  }
+  const cuts = [...new Set([...anchors.map((a) => a.end), ...breaks.keys(), total])].sort((a, b) => a - b);
+  const pieces: Piece[] = [];
+  let current: ReactNode[] = [];
+  let from = 0;
+  for (const cut of cuts) {
+    current.push(<Spans key={`t${cut}`} spans={sliceSpans(spans, from, cut)} />);
+    for (const a of anchors) if (a.end === cut) current.push(<PageMarker key={a.page} page={a.page} title={a.title} />);
+    const inks = breaks.get(cut);
+    if (inks) {
+      pieces.push({ kind: 'text', content: current });
+      pieces.push({ kind: 'ink', anchors: inks });
+      current = [];
+    }
+    from = cut;
+  }
+  if (current.length > 0) pieces.push({ kind: 'text', content: current });
+  return pieces;
+}
+
+/**
+ * A paragraph or list item, with the notes tied to words in it. A paragraph cut by writing goes
+ * on after it as a paragraph of its own (no first-line gap); in a list item the writing sits inside
+ * the item. data-block tells the selection which block it is in.
+ */
+function TextBlock({
+  spans,
+  Tag,
+  className,
+  page,
+  before,
+  after,
+  inkAfter,
+}: {
+  spans: Span[];
+  Tag: 'p' | 'li';
+  className?: string;
+  /** A question's own page (data-page, for the selection). */
+  page?: { key: string; title: string };
+  before?: ReactNode;
+  after?: ReactNode;
+  /** Writing that goes after the whole block (a question's own page). */
+  inkAfter?: ReactNode;
+}) {
+  const { placed, blockIndex, inkPlace } = useContext(PagesContext);
+  const pieces = textPieces(spans, placed.get(spans) ?? [], inkPlace);
+  const block = blockIndex.get(spans);
+  const lastText = pieces.map((p) => p.kind).lastIndexOf('text');
+  const inks = (anchors: PlacedAnchor[]) => anchors.map((a) => <PageInk key={a.page} page={a.page} title={a.title} />);
+  const attrs = { 'data-block': block, 'data-page': page?.key, 'data-page-title': page?.title };
+
+  if (Tag === 'li') {
+    return (
+      <li className={className} {...attrs}>
+        {before}
+        {pieces.map((piece, i) =>
+          piece.kind === 'text' ? (
+            <Fragment key={i}>
+              {piece.content}
+              {i === lastText ? after : null}
+            </Fragment>
+          ) : (
+            <Fragment key={i}>{inks(piece.anchors)}</Fragment>
+          ),
+        )}
+        {inkAfter}
+      </li>
+    );
+  }
+  let first = true;
+  return (
     <>
-      <p className="tb-question-line" data-page={page} data-page-title={title}>
-        {line}
-      </p>
-      <PageInk page={page} title={title} />
+      {pieces.map((piece, i) => {
+        if (piece.kind === 'ink') return <Fragment key={i}>{inks(piece.anchors)}</Fragment>;
+        const cls = first ? className : [className, 'tb-cont'].filter(Boolean).join(' ');
+        const out = (
+          <p key={i} className={cls || undefined} {...(first ? attrs : { 'data-block': block })}>
+            {first ? before : null}
+            {piece.content}
+            {i === lastText ? after : null}
+          </p>
+        );
+        first = false;
+        return out;
+      })}
+      {inkAfter}
     </>
   );
 }

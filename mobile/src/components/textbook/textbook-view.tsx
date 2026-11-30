@@ -14,6 +14,7 @@ import {
   type TextbookPrefs,
   type TextbookReaderProps,
 } from '@/components/textbook/types';
+import { anchorPage, anchorTitle, placeAnchors, readingOrder, textBlocks, type TextBlock } from '@/lib/ink-anchors';
 import { buildTextbook, notePages, parseChapterTitle, type TocEntry } from '@/lib/textbook';
 
 /** The theme's tokens as CSS variables on the reader's root. */
@@ -34,7 +35,51 @@ const countWords = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N
  * selected: its text, how far through the chapter it starts (by words, leaving out the maths'
  * hidden copy for screen readers) and the section it is in.
  */
-function readSelection(root: HTMLElement | null, toc: TocEntry[]): ReaderSelectionInfo | null {
+/** Text the reader adds around the note's own (maths for screen readers, list numbers, note numbers, writing). */
+const NOT_NOTE_TEXT = '.katex-mathml, .tb-li-num, .tb-note-mark, .tb-ink';
+
+/** The note's own text nodes under `root`. */
+function textNodes(root: Node): Text[] {
+  const out: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node.parentElement?.closest(NOT_NOTE_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(node as Text);
+  return out;
+}
+
+/**
+ * The handwriting page for picked words in a paragraph or list item (see lib/ink-anchors.ts):
+ * the words as far as the end of the block they start in, and about where in it they start.
+ */
+function anchorFor(article: Element, range: Range, start: Element, blocks: TextBlock[]) {
+  const blockEl = start.closest<HTMLElement>('[data-block]');
+  if (!blockEl?.dataset.block) return null;
+  const b = Number(blockEl.dataset.block);
+  // A paragraph cut by handwriting is several elements.
+  const pieces = [...article.querySelectorAll<HTMLElement>(`[data-block="${b}"]`)];
+  const clipped = range.cloneRange();
+  if (!pieces.some((p) => p.contains(range.endContainer))) {
+    const last = pieces[pieces.length - 1];
+    clipped.setEnd(last, last.childNodes.length);
+  }
+  let quote = '';
+  let offset = 0;
+  for (const node of pieces.flatMap(textNodes)) {
+    const data = node.data;
+    if (node === range.startContainer) offset += countWords(data.slice(0, range.startOffset));
+    else if (range.comparePoint(node, 0) < 0) offset += countWords(data);
+    if (!clipped.intersectsNode(node)) continue;
+    const from = node === clipped.startContainer ? clipped.startOffset : 0;
+    const to = node === clipped.endContainer ? clipped.endOffset : data.length;
+    quote += data.slice(from, to);
+  }
+  const key = anchorPage(blocks, b, quote, offset);
+  return key ? { key, title: anchorTitle(quote) } : null;
+}
+
+function readSelection(root: HTMLElement | null, toc: TocEntry[], blocks: TextBlock[]): ReaderSelectionInfo | null {
   const selection = window.getSelection();
   const article = root?.querySelector('.tb-article');
   if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !article) return null;
@@ -47,7 +92,7 @@ function readSelection(root: HTMLElement | null, toc: TocEntry[]): ReaderSelecti
   let total = 0;
   const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
-      node.parentElement?.closest('.katex-mathml') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      node.parentElement?.closest(NOT_NOTE_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const words = countWords(node.textContent ?? '');
@@ -62,17 +107,22 @@ function readSelection(root: HTMLElement | null, toc: TocEntry[]): ReaderSelecti
     section = toc.find((entry) => entry.id === heading.dataset.section)?.title ?? section;
   }
 
-  // Its handwriting page: the question or exercise it is in, else the last heading before it.
+  // Its handwriting page: a heading's own; else the picked words' (in a paragraph or list item);
+  // else the question or exercise it is in, or the last heading before it.
   const start = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
-  let owner: HTMLElement | null = start?.closest<HTMLElement>('[data-page]') ?? null;
-  if (!owner || !article.contains(owner)) {
-    owner = null;
-    for (const heading of article.querySelectorAll<HTMLElement>('.tb-h[data-page]')) {
-      if (range.comparePoint(heading, 0) > 0) break;
-      owner = heading;
+  const inHeading = start?.closest<HTMLElement>('.tb-h[data-page]');
+  let page = inHeading ? null : start ? anchorFor(article, range, start, blocks) : null;
+  if (!page) {
+    let owner: HTMLElement | null = inHeading ?? start?.closest<HTMLElement>('[data-page]') ?? null;
+    if (!owner || !article.contains(owner)) {
+      owner = null;
+      for (const heading of article.querySelectorAll<HTMLElement>('.tb-h[data-page]')) {
+        if (range.comparePoint(heading, 0) > 0) break;
+        owner = heading;
+      }
     }
+    page = owner?.dataset.page ? { key: owner.dataset.page, title: owner.dataset.pageTitle ?? '' } : null;
   }
-  const page = owner?.dataset.page ? { key: owner.dataset.page, title: owner.dataset.pageTitle ?? '' } : null;
   return { text, position: total > 0 ? before / total : null, section, page };
 }
 
@@ -97,6 +147,7 @@ export function TextbookView(props: TextbookReaderProps) {
   const heading = useMemo(() => parseChapterTitle(chapter.title), [chapter.title]);
   // Parsing and numbering happen once per note text, not on every scroll or setting change.
   const book = useMemo(() => buildTextbook(chapter.body, { chapter: heading.number }), [chapter.body, heading.number]);
+  const blocks = useMemo(() => textBlocks(book), [book]);
 
   const changePrefs = useCallback(
     (nextPrefs: TextbookPrefs) => {
@@ -167,7 +218,7 @@ export function TextbookView(props: TextbookReaderProps) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let last: string | null = null;
     const report = () => {
-      const info = readSelection(scroller.current, toc);
+      const info = readSelection(scroller.current, toc, blocks);
       const key = info ? `${info.text}\u0000${info.position}` : null;
       if (key !== last) {
         last = key;
@@ -199,7 +250,7 @@ export function TextbookView(props: TextbookReaderProps) {
       document.removeEventListener('selectionchange', onChange);
       el?.removeEventListener('scroll', onScroll);
     };
-  }, [toc, onSelectionChange, pageMenu]);
+  }, [toc, blocks, onSelectionChange, pageMenu]);
 
   // The bar is centred over the selection but never runs off either side of the page.
   const selBarRef = useRef<HTMLDivElement>(null);
@@ -242,26 +293,42 @@ export function TextbookView(props: TextbookReaderProps) {
 
   // Handwriting pages: which have writing, and opening one (in the app, outside the reader).
   const writtenKey = (props.writtenPages ?? []).join('\n');
+  // Notes tied to words: where they go, by block.
+  const anchorsKey = (props.anchors ?? []).map((a) => `${a.page}\u0000${a.title}`).join('\n');
+  const anchoring = useMemo(() => {
+    const anchors = anchorsKey
+      ? anchorsKey.split('\n').map((line) => {
+          const [page, title] = line.split('\u0000');
+          return { page, title };
+        })
+      : [];
+    return placeAnchors(blocks, anchors);
+  }, [blocks, anchorsKey]);
+
   const pages: PagesContextValue = useMemo(() => {
     const written = new Set(writtenKey ? writtenKey.split('\n') : []);
     // Pages with writing, numbered in reading order for their markers.
     const numbers = new Map<string, number>();
-    for (const { page } of notePages(book)) {
+    for (const page of readingOrder(book, anchoring.placed)) {
       if (written.has(page) && !numbers.has(page)) numbers.set(page, numbers.size + 1);
     }
     return {
       written,
       numbers,
+      placed: anchoring.placed,
+      blockIndex: new Map(blocks.map((b, i) => [b.spans, i])),
+      inkPlace: prefs.ink,
       ink: new Map((props.handwriting ?? []).map((entry) => [entry.page, entry])),
       open: props.onOpenPage ? (page: string, title: string) => call(props.onOpenPage, page, title) : null,
     };
-  }, [writtenKey, book, props.handwriting, props.onOpenPage]);
+  }, [writtenKey, book, blocks, anchoring, prefs.ink, props.handwriting, props.onOpenPage]);
 
-  // Writing whose heading or question has since been renamed or removed goes at the end.
+  // Writing whose heading, question or words have since been renamed or removed goes at the end.
   const leftOver = useMemo(() => {
     const placed = new Set(notePages(book).map((p) => p.page));
+    for (const list of anchoring.placed.values()) for (const a of list) placed.add(a.page);
     return (props.handwriting ?? []).filter((entry) => !placed.has(entry.page));
-  }, [book, props.handwriting]);
+  }, [book, anchoring, props.handwriting]);
 
   const sections = book.toc.filter((entry) => entry.level === 1).length;
   const article = useMemo(
@@ -280,7 +347,6 @@ export function TextbookView(props: TextbookReaderProps) {
           <Nodes nodes={book.nodes} lead />
           {leftOver.map((entry) => (
             <section key={entry.page}>
-              <p className="tb-ink-title">{entry.title}</p>
               <PageInk page={entry.page} title={entry.title} />
             </section>
           ))}

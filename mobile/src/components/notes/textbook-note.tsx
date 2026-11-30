@@ -27,6 +27,7 @@ import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import type { Handwriting } from '@/lib/ink';
 import { bodyWithoutTitle, convertNote } from '@/lib/notes';
 import { cardFromSelection, selectionWords, toggleSelectionHighlight } from '@/lib/selection';
+import { isAnchorPage } from '@/lib/ink-anchors';
 import { tagColor } from '@/lib/tags';
 
 /** Images bigger than this aren't copied into the reader on a phone (they show as "can't load"). */
@@ -39,7 +40,8 @@ export function readPrefs(saved: unknown): TextbookPrefs | null {
   const size = typeof s.size === 'number' && Number.isInteger(s.size) && s.size >= 0 && s.size < TEXT_SCALES.length ? s.size : DEFAULT_PREFS.size;
   const width = typeof s.width === 'string' && s.width in COLUMN_WIDTHS ? (s.width as TextbookPrefs['width']) : DEFAULT_PREFS.width;
   const theme = s.theme === 'light' || s.theme === 'dark' || s.theme === 'app' ? s.theme : DEFAULT_PREFS.theme;
-  return { size, width, theme };
+  const ink = s.ink === 'paragraph' || s.ink === 'sentence' ? s.ink : DEFAULT_PREFS.ink;
+  return { size, width, theme, ink };
 }
 
 /** The reader's colours: its own choice, or the app's theme. */
@@ -146,6 +148,10 @@ export function TextbookNote({
   const [viewing, setViewing] = useState<number | null>(null);
   const viewable = useMemo(() => images.filter((i) => i.uri !== ''), [images]);
   const writtenPages = useMemo(() => handwriting.map((h) => h.page), [handwriting]);
+  const anchors = useMemo(
+    () => handwriting.filter((h) => isAnchorPage(h.page)).map(({ page, title }) => ({ page, title })),
+    [handwriting],
+  );
   const shownHandwriting = useMemo(() => (showHandwriting ? handwriting : []), [handwriting, showHandwriting]);
   const onOpenPage = useCallback(
     (page: string, title: string) => router.push({ pathname: '/note-page', params: { noteId: note.id, page, title } }),
@@ -263,6 +269,7 @@ export function TextbookNote({
         onOpenTag={onOpenTag}
         onUseStandard={onUseStandard}
         writtenPages={writtenPages}
+        anchors={anchors}
         handwriting={shownHandwriting}
         onOpenPage={onOpenPage}
         focus={focus}
