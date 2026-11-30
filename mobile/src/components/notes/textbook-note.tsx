@@ -13,8 +13,10 @@ import TextbookReader from '@/components/textbook/textbook-reader';
 import { COLUMN_WIDTHS, TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/textbook/textbook-theme';
 import {
   DEFAULT_PREFS,
+  encodeReaderData,
   SELECTION_ACTIONS,
   type ReaderSelectionInfo,
+  type TextbookReaderData,
   type SelectionAction,
   type TextbookImage,
   type TextbookPrefs,
@@ -242,7 +244,35 @@ export function TextbookNote({
     [onSelectionAction],
   );
 
-  if (!readerImages || !saved) {
+  const readerData: TextbookReaderData | null = useMemo(
+    () =>
+      readerImages && saved
+        ? {
+            chapter,
+            images: readerImages,
+            extraImages: extraImageIds,
+            appTheme: theme === 'dark' ? 'dark' : 'light',
+            prefs: saved.prefs,
+            bookmarks: saved.bookmarks,
+            previous: previous ? { title: previous.title } : null,
+            next: next ? { title: next.title } : null,
+            writtenPages,
+            anchors,
+            handwriting: shownHandwriting,
+            focus,
+            selectionMenu: Platform.OS === 'web' ? 'page' : 'native',
+            clearSelection,
+          }
+        : null,
+    [chapter, readerImages, extraImageIds, theme, saved, previous, next, writtenPages, anchors, shownHandwriting, focus, clearSelection],
+  );
+  // In the Android web view the data goes as one encoded string (see encodeReaderData).
+  const readerInput = useMemo(
+    () => (readerData && Platform.OS !== 'web' ? { data: encodeReaderData(readerData) } : readerData),
+    [readerData],
+  );
+
+  if (!readerInput || !saved) {
     return (
       <View className="flex-1 items-center justify-center" style={{ backgroundColor: colors.page }}>
         <ActivityIndicator color={colors.primary} />
@@ -254,30 +284,17 @@ export function TextbookNote({
     <View className="flex-1" testID="textbook-note">
       <TextbookReader
         key={note.id}
-        chapter={chapter}
-        images={readerImages}
-        extraImages={extraImageIds}
-        appTheme={theme === 'dark' ? 'dark' : 'light'}
-        prefs={saved.prefs}
-        bookmarks={saved.bookmarks}
-        previous={previous ? { title: previous.title } : null}
-        next={next ? { title: next.title } : null}
+        {...readerInput}
         onPrefsChange={onPrefsChange}
         onBookmarksChange={onBookmarksChange}
         onNavigate={onNavigate}
         onOpenImage={onOpenImage}
         onOpenTag={onOpenTag}
         onUseStandard={onUseStandard}
-        writtenPages={writtenPages}
-        anchors={anchors}
-        handwriting={shownHandwriting}
         onOpenPage={onOpenPage}
-        focus={focus}
         onFocusChange={onFocusChange}
-        selectionMenu={Platform.OS === 'web' ? 'page' : 'native'}
         onSelectionChange={onSelectionChange}
         onSelectionAction={onSelectionAction}
-        clearSelection={clearSelection}
         dom={{
           // react-native-webview, not Expo's own web view: only it can put the reader's actions
           // in the system's selection menu (in place of Copy / Select all / Web search).
