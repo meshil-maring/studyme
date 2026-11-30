@@ -30,7 +30,7 @@ export const TEXTBOOK_CSS = `
 .tb-icon-btn:hover{background:var(--tb-surface)}
 
 /* The bar over selected text (on the web; in the app the system's selection menu has the same actions). */
-.tb-selbar{position:absolute;z-index:20;display:flex;gap:2px;padding:4px;border-radius:12px;transform:translate(-50%,-100%);
+.tb-selbar{position:absolute;z-index:20;display:flex;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 16px);gap:2px;padding:4px;border-radius:12px;transform:translate(-50%,-100%);
   background:var(--tb-heading);box-shadow:0 6px 20px var(--tb-shadow);font:600 14px/1 ${FONTS.heading}}
 .tb-selbar button{all:unset;cursor:pointer;padding:9px 12px;border-radius:8px;color:var(--tb-page);white-space:nowrap}
 .tb-selbar button:hover{background:color-mix(in srgb,var(--tb-page) 16%,transparent)}
@@ -109,6 +109,13 @@ export const TEXTBOOK_CSS = `
 @media (max-width:767px){.tb-h-mark{left:auto;right:0}}
 
 /* Handwriting shown with the text (pages are opened from the selection menu: "Write by hand"). */
+/* The numbered square by a heading, question or exercise with handwritten notes. Not selectable,
+   so its number never joins the selected text. */
+.tb-note-mark{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;vertical-align:.15em;
+  min-width:1.35rem;height:1.35rem;padding:0 .3rem;margin-left:.3em;border-radius:4px;background:var(--tb-example);color:#fff;
+  font:700 .75rem/1 ${FONTS.heading};font-variant-numeric:tabular-nums;cursor:pointer;user-select:none;-webkit-user-select:none}
+.tb-note-mark:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
+.tb-label .tb-note-mark{margin-left:auto}
 .tb-ink{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;width:100%;margin:.8em 0;clear:both}
 button.tb-ink{cursor:pointer}
 button.tb-ink:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}

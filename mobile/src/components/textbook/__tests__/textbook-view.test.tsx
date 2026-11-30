@@ -308,6 +308,15 @@ describe('handwriting pages', () => {
     expect(html).not.toContain('tb-pen');
   });
 
+  it('numbers the places with handwritten notes 1, 2, 3 in reading order', () => {
+    const html = page(body, { onOpenPage: () => {}, writtenPages: ['ex:try-this', 'h:learning-objectives'] });
+    expect(html).toContain('aria-label="Your handwritten notes 1, for 2.1 Learning objectives"');
+    expect(html).toContain('aria-label="Your handwritten notes 2, for Exercise 2.1"');
+    expect(html.match(/class="tb-note-mark"/g)).toHaveLength(2);
+    // Nothing to open: no markers.
+    expect(page(body, { writtenPages: ['ex:try-this'] })).not.toContain('tb-note-mark');
+  });
+
   it('shows the writing with its section, question and exercise, and the rest at the end', () => {
     const entry = (key: string) => ({ page: key, title: key, sheets: [{ uri: `data:${key}`, ratio: 2 }] });
     const html = page(`${body}\n## Next part\nMore`, {

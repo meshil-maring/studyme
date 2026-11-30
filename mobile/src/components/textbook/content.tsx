@@ -4,7 +4,7 @@ import { createContext, Fragment, memo, useContext, type ReactNode } from 'react
 
 import { EnvBlock } from '@/components/textbook/academic';
 import { MathBlock } from '@/components/textbook/math';
-import { PageInk } from '@/components/textbook/pages';
+import { PageInk, PageMarker } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { TextbookImage } from '@/components/textbook/types';
 import type { Span, TableRow } from '@/lib/rich-text';
@@ -142,6 +142,7 @@ function Question({
     <>
       {number}
       <Spans spans={spans} />
+      <PageMarker page={page} title={title} />
     </>
   );
   // A list item can hold the writing; a paragraph can't, so there it follows the paragraph.
@@ -181,6 +182,7 @@ function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading
       >
         {node.number ? <span className="tb-num">{node.number}</span> : null}
         <Spans spans={node.spans} />
+        <PageMarker page={node.page} title={title} />
       </Tag>
     </div>
   );

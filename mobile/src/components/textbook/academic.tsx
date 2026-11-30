@@ -3,7 +3,7 @@
 // Each kind has its own look, so they are easy to tell apart while skimming a chapter.
 import type { ReactNode } from 'react';
 
-import { PageInk } from '@/components/textbook/pages';
+import { PageInk, PageMarker } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { EnvKind, Span } from '@/lib/rich-text';
 import { ENV_LABELS, type ExamplePart, type TextbookNode } from '@/lib/textbook';
@@ -181,7 +181,12 @@ function Exercise({ node, render }: { node: EnvNode; render: RenderNodes }) {
     >
       <Label
         node={node}
-        extra={node.difficulty ? <span className={`tb-level tb-level-${node.difficulty}`}>{node.difficulty}</span> : undefined}
+        extra={
+          <>
+            {node.difficulty ? <span className={`tb-level tb-level-${node.difficulty}`}>{node.difficulty}</span> : null}
+            <PageMarker page={node.page} title={title} />
+          </>
+        }
       />
       <div className="tb-env-body">
         {render(node.children)}

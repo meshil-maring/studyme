@@ -2,7 +2,7 @@
 // controls (side columns on wide screens, a drawer and a panel on phones), and previous / next
 // chapter at the end. Plain React DOM: it runs as part of the page on the web and inside the
 // reader's web view on Android (textbook-reader.tsx).
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { ChapterHeading, ICONS, ReadingControls, TableOfContents } from '@/components/textbook/chrome';
 import { ContentContext, FigureBlock, Nodes, type ContentContextValue } from '@/components/textbook/content';
@@ -182,11 +182,8 @@ export function TextbookView(props: TextbookReaderProps) {
         return;
       }
       setCopied(false);
-      setSelBar({
-        x: Math.min(Math.max(rect.left + rect.width / 2 - box.left, 120), box.width - 120),
-        y: Math.max(rect.top - box.top - 8, 56),
-        info,
-      });
+      // Centred over the selection; kept inside the page once its width is known (below).
+      setSelBar({ x: rect.left + rect.width / 2 - box.left, y: Math.max(rect.top - box.top - 8, 56), info });
     };
     const onChange = () => {
       clearTimeout(timer);
@@ -203,6 +200,16 @@ export function TextbookView(props: TextbookReaderProps) {
       el?.removeEventListener('scroll', onScroll);
     };
   }, [toc, onSelectionChange, pageMenu]);
+
+  // The bar is centred over the selection but never runs off either side of the page.
+  const selBarRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = selBarRef.current;
+    const width = shell.current?.clientWidth;
+    if (!el || !selBar || !width) return;
+    const half = el.offsetWidth / 2;
+    el.style.left = `${Math.min(Math.max(selBar.x, half + 8), Math.max(half + 8, width - half - 8))}px`;
+  }, [selBar]);
 
   // The app has used the selection: clear it.
   useEffect(() => {
@@ -235,14 +242,20 @@ export function TextbookView(props: TextbookReaderProps) {
 
   // Handwriting pages: which have writing, and opening one (in the app, outside the reader).
   const writtenKey = (props.writtenPages ?? []).join('\n');
-  const pages: PagesContextValue = useMemo(
-    () => ({
-      written: new Set(writtenKey ? writtenKey.split('\n') : []),
+  const pages: PagesContextValue = useMemo(() => {
+    const written = new Set(writtenKey ? writtenKey.split('\n') : []);
+    // Pages with writing, numbered in reading order for their markers.
+    const numbers = new Map<string, number>();
+    for (const { page } of notePages(book)) {
+      if (written.has(page) && !numbers.has(page)) numbers.set(page, numbers.size + 1);
+    }
+    return {
+      written,
+      numbers,
       ink: new Map((props.handwriting ?? []).map((entry) => [entry.page, entry])),
       open: props.onOpenPage ? (page: string, title: string) => call(props.onOpenPage, page, title) : null,
-    }),
-    [writtenKey, props.handwriting, props.onOpenPage],
-  );
+    };
+  }, [writtenKey, book, props.handwriting, props.onOpenPage]);
 
   // Writing whose heading or question has since been renamed or removed goes at the end.
   const leftOver = useMemo(() => {
@@ -410,6 +423,7 @@ export function TextbookView(props: TextbookReaderProps) {
 
       {selBar ? (
         <div
+          ref={selBarRef}
           className="tb-selbar"
           role="toolbar"
           aria-label="Selected text"
