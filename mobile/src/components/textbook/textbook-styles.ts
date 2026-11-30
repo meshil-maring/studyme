@@ -116,6 +116,10 @@ export const TEXTBOOK_CSS = `
   font:700 .7em/1 ${FONTS.heading};font-variant-numeric:tabular-nums}
 .tb-note-mark button:focus-visible{outline:2px solid var(--tb-link);outline-offset:1px;border-radius:2px}
 .tb-label .tb-note-mark{margin-left:auto}
+/* Words with handwritten notes: a thin box around them, their number at its top right. */
+.tb-anchored{border:1.5px solid var(--tb-example);border-radius:3px;padding:0 .2em;margin:0 .05em;
+  -webkit-box-decoration-break:clone;box-decoration-break:clone}
+.tb-anchored+.tb-note-mark button{margin-left:-.1em}
 /* The handwriting's label: its number and what it is about. */
 .tb-ink-label{display:flex;align-items:baseline;gap:.5em;min-width:0;font:600 .78em/1.3 ${FONTS.heading};color:var(--tb-secondary)}
 .tb-ink-num{flex:none;color:var(--tb-example);font-weight:700}

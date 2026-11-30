@@ -15,8 +15,8 @@ export const isAnchorPage = (page: string) => page.startsWith(ANCHOR_PREFIX);
 /** A run of text that notes can be tied to: a paragraph or a list item, in reading order. */
 export type TextBlock = { spans: Span[]; text: string };
 
-/** Where a note's words are in a block: just after them, and the end of their sentence. */
-export type PlacedAnchor = { page: string; title: string; end: number; sentenceEnd: number };
+/** Where a note's words are in a block (from the start of their first word to just after them), and the end of their sentence. */
+export type PlacedAnchor = { page: string; title: string; start: number; end: number; sentenceEnd: number };
 
 /** The text of a block as the reader joins it (offsets into this place the number). */
 export const blockText = (spans: Span[]) => spans.map((s) => s.text).join('');
@@ -46,7 +46,7 @@ function tokens(text: string): Token[] {
   return out;
 }
 
-type Match = { block: number; first: number; end: number };
+type Match = { block: number; first: number; start: number; end: number };
 
 /** Every place the words are found, in reading order. A match can start or end part way through a word. */
 function findAll(blocks: TextBlock[], words: string[]): Match[] {
@@ -62,7 +62,7 @@ function findAll(blocks: TextBlock[], words: string[]): Match[] {
           : toks[at].norm.endsWith(words[0]) &&
             last.norm.startsWith(words[words.length - 1]) &&
             words.slice(1, -1).every((w, k) => toks[at + 1 + k].norm === w);
-      if (ok) out.push({ block: b, first: at, end: last.end });
+      if (ok) out.push({ block: b, first: at, start: toks[at].start, end: last.end });
     }
   });
   return out;
@@ -116,7 +116,7 @@ export function placeAnchors(
     stop.lastIndex = Math.max(0, match.end - 1);
     const found = stop.exec(block.text);
     const list = placed.get(block.spans) ?? [];
-    list.push({ page, title, end: match.end, sentenceEnd: found ? found.index + 1 : block.text.length });
+    list.push({ page, title, start: match.start, end: match.end, sentenceEnd: found ? found.index + 1 : block.text.length });
     placed.set(block.spans, list.sort((a, b) => a.end - b.end));
   }
   return { placed, missing };

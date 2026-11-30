@@ -351,7 +351,7 @@ describe('handwritten notes tied to words', () => {
 
   it('puts a small number after the words, the same as on the writing, under the paragraph', () => {
     const html = page(body, props('paragraph'));
-    expect(html).toContain('<strong>Processing:</strong><sup class="tb-note-mark"><button type="button" aria-label="Your handwritten notes 1, for Processing:"');
+    expect(html).toContain('<span class="tb-anchored"><strong>Processing:</strong></span><sup class="tb-note-mark"><button type="button" aria-label="Your handwritten notes 1, for Processing:"');
     expect(html).toContain('<span class="tb-ink-num">1</span><span class="tb-ink-for">Notes · Processing:</span>');
     // Under the paragraph: after all of its text.
     const at = (text: string) => html.indexOf(text);

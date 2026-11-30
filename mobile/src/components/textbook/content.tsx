@@ -150,8 +150,8 @@ function Question({
 type Piece = { kind: 'text'; content: ReactNode } | { kind: 'ink'; anchors: PlacedAnchor[] };
 
 /**
- * The text cut where notes tied to words in it go: a raised number after the words, and their
- * writing after the sentence or (the other setting) at the end of the block.
+ * The text cut where notes tied to words in it go: the words in a thin box with a small number at
+ * its top right, and their writing after the sentence or (the other setting) at the end of the block.
  */
 function textPieces(spans: Span[], anchors: PlacedAnchor[], place: 'paragraph' | 'sentence'): Piece[] {
   if (anchors.length === 0) return [{ kind: 'text', content: <Spans spans={spans} /> }];
@@ -161,21 +161,49 @@ function textPieces(spans: Span[], anchors: PlacedAnchor[], place: 'paragraph' |
     const at = place === 'sentence' ? a.sentenceEnd : total;
     breaks.set(at, [...(breaks.get(at) ?? []), a]);
   }
-  const cuts = [...new Set([...anchors.map((a) => a.end), ...breaks.keys(), total])].sort((a, b) => a - b);
+  // Boxes don't overlap: words inside another note's words get only their number.
+  const boxes: PlacedAnchor[] = [];
+  for (const a of [...anchors].sort((x, y) => x.start - y.start)) {
+    if (boxes.length === 0 || a.start >= boxes[boxes.length - 1].end) boxes.push(a);
+  }
+  const cuts = [...new Set([...boxes.map((a) => a.start), ...anchors.map((a) => a.end), ...breaks.keys(), total])]
+    .filter((cut) => cut > 0)
+    .sort((a, b) => a - b);
+
   const pieces: Piece[] = [];
   let current: ReactNode[] = [];
+  // The box being filled (in an object, as closeBox empties it).
+  const open: { box: { anchor: PlacedAnchor; nodes: ReactNode[] } | null } = { box: null };
+  const closeBox = () => {
+    if (open.box) current.push(<span key={`b${current.length}`} className="tb-anchored">{open.box.nodes}</span>);
+    open.box = null;
+  };
   let from = 0;
   for (const cut of cuts) {
-    current.push(<Spans key={`t${cut}`} spans={sliceSpans(spans, from, cut)} />);
+    const text = <Spans key={`t${cut}`} spans={sliceSpans(spans, from, cut)} />;
+    const inside = boxes.find((a) => a.start <= from && cut <= a.end);
+    if (inside) {
+      if (open.box?.anchor !== inside) {
+        closeBox();
+        open.box = { anchor: inside, nodes: [] };
+      }
+      open.box.nodes.push(text);
+    } else {
+      closeBox();
+      current.push(text);
+    }
+    if (open.box?.anchor.end === cut) closeBox();
     for (const a of anchors) if (a.end === cut) current.push(<PageMarker key={a.page} page={a.page} title={a.title} />);
     const inks = breaks.get(cut);
     if (inks) {
+      closeBox();
       pieces.push({ kind: 'text', content: current });
       pieces.push({ kind: 'ink', anchors: inks });
       current = [];
     }
     from = cut;
   }
+  closeBox();
   if (current.length > 0) pieces.push({ kind: 'text', content: current });
   return pieces;
 }

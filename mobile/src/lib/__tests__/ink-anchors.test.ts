@@ -38,10 +38,10 @@ describe('ink anchors', () => {
       { page: 's:gone', title: 'words no longer here' },
     ]);
     expect(placed.get(blocks[0].spans)).toEqual([
-      { page: 's:same-operation', title: 'same operation', end: 30, sentenceEnd: 42 },
+      { page: 's:same-operation', title: 'same operation', start: 16, end: 30, sentenceEnd: 42 },
     ]);
     expect(placed.get(blocks[2].spans)).toEqual([
-      { page: 's:processing~2', title: 'Processing:', end: 11, sentenceEnd: 27 },
+      { page: 's:processing~2', title: 'Processing:', start: 0, end: 11, sentenceEnd: 27 },
     ]);
     expect(missing).toEqual(['s:gone']);
   });
