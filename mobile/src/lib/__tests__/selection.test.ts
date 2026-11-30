@@ -1,5 +1,11 @@
 import type { Note } from '@/data/types';
-import { cardFromSelection, locateSelection, toggleSelectionHighlight, type ReaderSelection } from '@/lib/selection';
+import {
+  cardFromSelection,
+  formatPickedText,
+  locateSelection,
+  toggleSelectionHighlight,
+  type ReaderSelection,
+} from '@/lib/selection';
 
 const note = (body: string, extra: Partial<Note> = {}): Note => ({
   id: 'n1',
@@ -101,5 +107,52 @@ describe('cardFromSelection', () => {
       back: 'Faster execution.',
     });
     expect(cardFromSelection(pick('Faster execution.'))).toEqual({ front: '', back: 'Faster execution.' });
+  });
+});
+
+describe('formatPickedText', () => {
+  it('puts numbered points run together in a paragraph each on a line', () => {
+    expect(
+      formatPickedText(
+        '1. Many data elements are processed at the same time. 2.Single instruction: The same instruction is applied. 3.High speed: It can reduce processing time.',
+      ),
+    ).toBe(
+      '1. Many data elements are processed at the same time.\n2. Single instruction: The same instruction is applied.\n3. High speed: It can reduce processing time.',
+    );
+  });
+
+  it('handles letters, roman numerals and brackets', () => {
+    expect(formatPickedText('Types: a. Vector b. SIMD c. Systolic')).toBe('Types:\na. Vector\nb. SIMD\nc. Systolic');
+    expect(formatPickedText('Steps: i. Load. ii. Apply. iii. Store.')).toBe('Steps:\ni. Load.\nii. Apply.\niii. Store.');
+    expect(formatPickedText('Steps: 1) Load. 2) Apply. (3) Store.')).toBe('Steps:\n1) Load.\n2) Apply.\n(3) Store.');
+  });
+
+  it('keeps lines and paragraphs, with at most one empty line between paragraphs', () => {
+    expect(formatPickedText('First   paragraph.\n\n\n\nSecond one.\n1. One\n2. Two')).toBe(
+      'First paragraph.\n\nSecond one.\n1. One\n2. Two',
+    );
+  });
+
+  it('leaves sentences without points alone', () => {
+    expect(formatPickedText('It is fast, i.e. it saves time. Version 2. 3.5 is out.')).toBe(
+      'It is fast, i.e. it saves time. Version 2. 3.5 is out.',
+    );
+    expect(formatPickedText('Plan A. It works.')).toBe('Plan A. It works.');
+  });
+});
+
+describe('cardFromSelection with points', () => {
+  it('keeps the points on their own lines in the answer, with the section as the question', () => {
+    expect(cardFromSelection(pick('1. Many elements at once. 2.Single instruction: same for all.', 0.5, 'Parallel processing'))).toEqual({
+      front: 'Parallel processing',
+      back: '1. Many elements at once.\n2. Single instruction: same for all.',
+    });
+  });
+
+  it('splits "Heading:" over a list into question and answer', () => {
+    expect(cardFromSelection(pick('Advantages:\n1. Faster execution.\n2. Better use of processors.'))).toEqual({
+      front: 'Advantages',
+      back: '1. Faster execution.\n2. Better use of processors.',
+    });
   });
 });

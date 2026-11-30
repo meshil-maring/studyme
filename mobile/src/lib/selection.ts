@@ -131,10 +131,110 @@ export function toggleSelectionHighlight(note: Note, selection: ReaderSelection)
   return text === part.text ? null : withPart(note, part.key, text);
 }
 
-/** A first draft of a card from picked text: "term: meaning" splits, else the section asks for it. */
+// A list marker: "1." "2)" "(3)" "a." "b)" "(c)" "iv." "IV)", not followed by more of a word or
+// number ("e.g.", "3.5"). Group 1 is the number, letter or numeral.
+const MARKER_BODY = String.raw`\(?(\d{1,2}|[a-zA-Z]|[ivxIVX]{1,4})[.)]`;
+const MARKER_AT = new RegExp(String.raw`(^|\s)${MARKER_BODY}(?![a-zA-Z]\.|\d)(?=\s*\S)`, 'g');
+/** A marker at the start of a line, maybe without a space after it ("2.Single"). */
+const LINE_MARKER = new RegExp(String.raw`^(${MARKER_BODY})(?=[^\s.)\d])`);
+const STARTS_WITH_MARKER = new RegExp(String.raw`^${MARKER_BODY}\s`);
+
+const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10 };
+function romanValue(text: string): number | null {
+  if (!/^[ivx]+$/i.test(text)) return null;
+  let total = 0;
+  const digits = [...text.toLowerCase()].map((c) => ROMAN[c]);
+  digits.forEach((d, i) => (total += d < (digits[i + 1] ?? 0) ? -d : d));
+  return total;
+}
+
+/** The ways a marker can count: as a number, a letter or a roman numeral (keyed so kinds don't mix). */
+function markerValues(label: string): { kind: string; value: number }[] {
+  if (/^\d+$/.test(label)) return [{ kind: 'number', value: Number(label) }];
+  const out: { kind: string; value: number }[] = [];
+  const upper = label === label.toUpperCase();
+  if (label.length === 1) out.push({ kind: upper ? 'LETTER' : 'letter', value: label.toLowerCase().charCodeAt(0) - 96 });
+  const roman = romanValue(label);
+  if (roman !== null) out.push({ kind: upper ? 'ROMAN' : 'roman', value: roman });
+  return out;
+}
+
+/**
+ * Where points that run on inside a line start: markers that count on from each other
+ * (1, 2, 3 / a, b, c / i, ii, iii), two or more of them, so a lone "A." in a sentence stays.
+ */
+function pointStarts(text: string): number[] {
+  type Found = { at: number; values: { kind: string; value: number }[] };
+  const found: Found[] = [];
+  for (const m of text.matchAll(MARKER_AT)) {
+    found.push({ at: m.index + m[1].length, values: markerValues(m[2]) });
+  }
+  const used = new Set<number>();
+  const starts: number[] = [];
+  for (;;) {
+    let best: number[] = [];
+    for (let i = 0; i < found.length; i++) {
+      if (used.has(i)) continue;
+      for (const { kind, value } of found[i].values) {
+        const chain = [i];
+        let next = value + 1;
+        for (let j = i + 1; j < found.length; j++) {
+          if (used.has(j)) continue;
+          if (found[j].values.some((v) => v.kind === kind && v.value === next)) {
+            chain.push(j);
+            next++;
+          }
+        }
+        if (chain.length > best.length) best = chain;
+      }
+    }
+    if (best.length < 2) return starts.sort((a, b) => a - b);
+    for (const i of best) {
+      used.add(i);
+      starts.push(found[i].at);
+    }
+  }
+}
+
+/**
+ * Picked text tidied for a card: each line's spaces tidied, at most one empty line between
+ * paragraphs, and numbered or lettered points ("1. … 2. …", "a) … b) …", "i. … ii. …") each on a
+ * line of their own, also when the note ran them together in one paragraph.
+ */
+export function formatPickedText(text: string): string {
+  let out = text
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u00a0/g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  // Last first, so the places of the earlier ones don't move.
+  for (const at of pointStarts(out).reverse()) {
+    if (at === 0 || out[at - 1] === '\n') continue;
+    out = `${out.slice(0, at).trimEnd()}\n${out.slice(at)}`;
+  }
+
+  // "2.Single" → "2. Single".
+  return out
+    .split('\n')
+    .map((line) => line.replace(LINE_MARKER, '$1 '))
+    .join('\n');
+}
+
+/**
+ * A first draft of a card from picked text. "Term: meaning" on the first line splits into question
+ * and answer; else the section's title is the question and the text the answer.
+ */
 export function cardFromSelection(selection: ReaderSelection): { front: string; back: string } {
-  const text = selection.text.replace(/\s+/g, ' ').trim();
-  const split = /^([^:–—]{2,80}?)\s*(?::|\s[–—]\s)\s*(.{2,})$/.exec(text);
-  if (split) return { front: split[1].trim(), back: split[2].trim() };
+  const text = formatPickedText(selection.text);
+  const [first, ...rest] = text.split('\n');
+  const split = STARTS_WITH_MARKER.test(first) ? null : /^([^:–—]{2,80}?)\s*(?::|\s[–—]\s)\s*(.*)$/.exec(first);
+  if (split) {
+    const back = [split[2], ...rest].join('\n').trim();
+    if (back.length >= 2) return { front: split[1].trim(), back };
+  }
   return { front: selection.section ?? '', back: text };
 }
