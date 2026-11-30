@@ -1,9 +1,12 @@
 # Response headers for the web app on Cloudflare (copied into dist/ by `expo export`).
 # The local database (expo-sqlite on web) needs SharedArrayBuffer, which browsers only allow on
 # "cross-origin isolated" pages: the same two headers metro.config.js adds in development.
+# require-corp, not credentialless: Safari (and so every browser on iPhone and iPad) only knows
+# require-corp. It blocks images and frames from other sites unless they allow it; the app loads none
+# (attachments are data: URLs, and fetch() to the server and file storage uses CORS).
 /*
   Cross-Origin-Opener-Policy: same-origin
-  Cross-Origin-Embedder-Policy: credentialless
+  Cross-Origin-Embedder-Policy: require-corp
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
 

@@ -104,6 +104,12 @@ class OpenFailed extends Component<BoundaryProps, { error: unknown }> {
   }
 }
 
+function errorDetail(error: unknown): string {
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const isolated = typeof window !== 'undefined' && window.crossOriginIsolated ? '' : ' (page not cross-origin isolated)';
+  return `${message.slice(0, 300)}${isolated}`;
+}
+
 function CannotOpen({ error, attempt, onRetry }: { error: unknown; attempt: number; onRetry: () => void }) {
   const inUse = isDatabaseInUse(error);
   const retrying = inUse && attempt < AUTO_RETRIES;
@@ -148,6 +154,12 @@ function CannotOpen({ error, attempt, onRetry }: { error: unknown; attempt: numb
               ? 'Reload the page to try again. If it keeps happening, close other StudyMe tabs and restart the browser.'
               : 'Close the app completely and open it again.'}
         </Text>
+        {/* The browser's own reason, as there's no developer console to read on a phone or tablet. */}
+        {!inUse && Platform.OS === 'web' ? (
+          <Text selectable className="text-center text-xs text-muted">
+            {errorDetail(error)}
+          </Text>
+        ) : null}
       </View>
       <Button label="Try again" icon="refresh" onPress={onRetry} />
     </View>
