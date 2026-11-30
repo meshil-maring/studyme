@@ -30,12 +30,12 @@ export const TEXTBOOK_CSS = `
 .tb-icon-btn:hover{background:var(--tb-surface)}
 
 /* The bar over selected text (on the web; in the app the system's selection menu has the same actions). */
-.tb-selbar{position:absolute;z-index:20;display:flex;align-items:stretch;max-width:calc(100% - 16px);padding:4px;border-radius:14px;
+.tb-selbar{position:absolute;z-index:20;display:flex;flex-wrap:nowrap;align-items:stretch;width:max-content;padding:4px;border-radius:14px;
   transform:translate(-50%,-100%);background:#1E2228;border:1px solid rgba(255,255,255,.08);
   box-shadow:0 10px 28px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.18);font:600 12.5px/1 ${FONTS.heading}}
 .tb-selbar[data-below=true]{transform:translate(-50%,0)}
 .tb-selbar button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
-  min-width:58px;padding:8px 8px 7px;border-radius:10px;color:#E8EAED;white-space:nowrap}
+  flex:none;min-width:56px;padding:8px 7px 7px;border-radius:10px;color:#E8EAED;white-space:nowrap}
 .tb-selbar button+button{position:relative}
 .tb-selbar button+button::before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:1px;background:rgba(255,255,255,.1)}
 .tb-selbar button svg{width:18px;height:18px;color:#9DB8E0}
