@@ -194,8 +194,6 @@ async function upsertRow(db: SQLiteDatabase, change: SyncChange): Promise<void> 
  * recently; that local change will be sent next time instead.
  */
 async function applyRemoteChanges(db: SQLiteDatabase, changes: SyncChange[]): Promise<void> {
-  // Rows can arrive before the deck or folder they belong to; check links at commit instead.
-  await db.execAsync('PRAGMA defer_foreign_keys = ON');
   const ordered = [...changes].sort((a, b) => SYNCED_TABLES.indexOf(a.table) - SYNCED_TABLES.indexOf(b.table));
   for (const change of ordered) {
     if (!isSyncedTable(change.table)) continue;
@@ -341,24 +339,33 @@ export async function runSync(
     const outgoing = await collectChanges(db);
     const response = await transport({ cursor, changes: outgoing.changes });
 
-    await db.withTransactionAsync(async () => {
-      await setState(db, 'applying', '1');
-      try {
-        // Clear what was sent, unless it was changed again while the request was out.
-        for (const entry of outgoing.sent) {
-          await db.runAsync(
-            'DELETE FROM sync_outbox WHERE table_name = ? AND row_id = ? AND changed_at = ?',
-            entry.table_name,
-            entry.row_id,
-            entry.changed_at,
-          );
+    // The server sends rows in the order they last changed, a page at a time, so a note edited
+    // after its tags, tabs or handwriting comes in a later page than them. Links to rows still
+    // to come can't be checked yet: checking is off while the server's rows are saved (it can
+    // only be switched outside a transaction). The app's own writes keep the links right.
+    await db.execAsync('PRAGMA foreign_keys = OFF');
+    try {
+      await db.withTransactionAsync(async () => {
+        await setState(db, 'applying', '1');
+        try {
+          // Clear what was sent, unless it was changed again while the request was out.
+          for (const entry of outgoing.sent) {
+            await db.runAsync(
+              'DELETE FROM sync_outbox WHERE table_name = ? AND row_id = ? AND changed_at = ?',
+              entry.table_name,
+              entry.row_id,
+              entry.changed_at,
+            );
+          }
+          await applyRemoteChanges(db, response.changes);
+          await setState(db, 'cursor', String(response.cursor));
+        } finally {
+          await db.runAsync("DELETE FROM sync_state WHERE key = 'applying'");
         }
-        await applyRemoteChanges(db, response.changes);
-        await setState(db, 'cursor', String(response.cursor));
-      } finally {
-        await db.runAsync("DELETE FROM sync_state WHERE key = 'applying'");
-      }
-    });
+      });
+    } finally {
+      await db.execAsync('PRAGMA foreign_keys = ON');
+    }
 
     sent += outgoing.changes.length;
     received += response.changes.length;
@@ -385,6 +392,8 @@ export async function clearAccountData(db: SQLiteDatabase): Promise<string[]> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
       DELETE FROM note_tags;
+      DELETE FROM note_tabs;
+      DELETE FROM note_pages;
       DELETE FROM note_attachments;
       DELETE FROM attachments;
       DELETE FROM notes;

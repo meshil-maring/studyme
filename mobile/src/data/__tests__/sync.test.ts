@@ -6,7 +6,10 @@ import { addAttachment, deleteAttachment, listAttachmentsForCards } from '@/data
 import { createCard, deleteCard, listCards, setFavorite, updateCard } from '@/data/cards';
 import { createDeck, deleteDeck, getDeck, listDecks, updateDeck } from '@/data/decks';
 import { createFolder } from '@/data/folders';
-import { addNoteAttachment, createNote, getNote, listNoteAttachments } from '@/data/notes';
+import { getNotePage, listNotePages, saveNotePage } from '@/data/note-pages';
+import { createNoteTab, listNoteTabs } from '@/data/note-tabs';
+import { addNoteAttachment, createNote, deleteNote, getNote, listNoteAttachments, updateNote } from '@/data/notes';
+import { emptyInk } from '@/lib/ink';
 import {
   clearAccountData,
   countPendingChanges,
@@ -21,8 +24,11 @@ import {
 import { createTag, listTagsForNotes, setNoteTags } from '@/data/tags';
 import { createTestDb } from '@/test-utils/test-db';
 
-/** An in-memory stand-in for the server's /api/sync, with the same rules. */
-function fakeServer() {
+/**
+ * An in-memory stand-in for the server's /api/sync, with the same rules: rows come back in
+ * the order they last changed, at most `pageSize` at a time.
+ */
+function fakeServer(pageSize = Infinity) {
   let rev = 0;
   const rows = new Map<string, SyncChange & { rev: number }>();
   const requests: SyncRequest[] = [];
@@ -39,7 +45,10 @@ function fakeServer() {
       }
       rows.set(key, { ...c, rev: ++rev });
     }
-    const changed = [...rows.values()].filter((r) => r.rev > request.cursor).sort((a, b) => a.rev - b.rev);
+    const newer = [...rows.values()].filter((r) => r.rev > request.cursor).sort((a, b) => a.rev - b.rev);
+    const changed = newer.slice(0, pageSize);
+    const more = newer.length > changed.length;
+    const cursor = changed.length > 0 ? changed[changed.length - 1].rev : request.cursor;
     const changes = changed.map(({ rev: _rev, ...c }) => c);
     for (const key of rejected) {
       if (!changed.some((c) => `${c.table}/${c.id}` === key)) {
@@ -47,7 +56,7 @@ function fakeServer() {
         changes.push(c);
       }
     }
-    return { cursor: rev, changes, more: false };
+    return { cursor: more ? cursor : rev, changes, more };
   }
   return { sync, rows, requests };
 }
@@ -187,6 +196,57 @@ describe('sync', () => {
     await runSync(phone, 'user-1', server.sync);
     await runSync(tablet, 'user-1', server.sync);
     expect(await listDecks(tablet)).toEqual([]);
+  });
+
+  it('brings notes with their tags, tabs and handwriting when a note changed after them, a page at a time', async () => {
+    const noteId = await createNote(phone, null, { title: 'SIMD', style: 'plain', body: 'One instruction.' });
+    const tagId = await createTag(phone, { name: 'Exam' });
+    await setNoteTags(phone, noteId, [tagId]);
+    await createNoteTab(phone, noteId, { kind: 'key_points', title: 'Key points', body: '- One' });
+    const ink = { ...emptyInk(), strokes: [{ c: '#1f2933', w: 5, p: [1, 1, 9, 9] }] };
+    await saveNotePage(phone, noteId, 's:processing~2', 'Processing:', [ink]);
+    await runSync(phone, 'user-1', server.sync);
+    // The note changes after its tag, tab and page: on the server it is now the newest row.
+    await updateNote(phone, noteId, { title: 'SIMD', style: 'plain', body: 'One ==instruction==.' });
+    await runSync(phone, 'user-1', server.sync);
+
+    // A new device reads the account two rows at a time: the tag link, tab and page come before their note.
+    const paged = fakeServer(2);
+    for (const [key, row] of server.rows) paged.rows.set(key, row);
+    await runSync(tablet, 'user-1', paged.sync);
+
+    expect((await getNote(tablet, noteId))?.body).toBe('One ==instruction==.');
+    expect((await listTagsForNotes(tablet, [noteId])).get(noteId)?.map((t) => t.name)).toEqual(['Exam']);
+    expect((await listNoteTabs(tablet, noteId)).map((t) => t.title)).toEqual(['Key points']);
+    expect(await getNotePage(tablet, noteId, 's:processing~2')).toEqual([ink]);
+  });
+
+  it('syncs tabs and handwriting both ways, and their deletes with the note', async () => {
+    const noteId = await createNote(phone, null, { title: 'SIMD', style: 'plain', body: 'x' });
+    await runSync(phone, 'user-1', server.sync);
+    await runSync(tablet, 'user-1', server.sync);
+    await createNoteTab(tablet, noteId, { kind: 'qa', title: 'Quiz', body: 'Q: A?\nA: B.' });
+    await runSync(tablet, 'user-1', server.sync);
+    await runSync(phone, 'user-1', server.sync);
+    expect((await listNoteTabs(phone, noteId)).map((t) => t.body)).toEqual(['Q: A?\nA: B.']);
+
+    await deleteNote(phone, noteId);
+    await runSync(phone, 'user-1', server.sync);
+    await runSync(tablet, 'user-1', server.sync);
+    expect(await getNote(tablet, noteId)).toBeNull();
+    expect(await listNoteTabs(tablet, noteId)).toEqual([]);
+    expect(await listNotePages(tablet, noteId)).toEqual([]);
+  });
+
+  it('clears notes with tabs and handwriting on sign-out', async () => {
+    const noteId = await createNote(phone, null, { title: 'SIMD', style: 'plain', body: 'x' });
+    await createNoteTab(phone, noteId, { kind: 'key_points', title: 'Key points', body: '- One' });
+    await saveNotePage(phone, noteId, 'h:intro', 'Intro', [{ ...emptyInk(), strokes: [{ c: '#000', w: 5, p: [1, 1, 2, 2] }] }]);
+    await runSync(phone, 'user-1', server.sync);
+    await clearAccountData(phone);
+    expect(await getNote(phone, noteId)).toBeNull();
+    expect(await listNoteTabs(phone, noteId)).toEqual([]);
+    expect(await listNotePages(phone, noteId)).toEqual([]);
   });
 
   it('clears account data on sign-out', async () => {
