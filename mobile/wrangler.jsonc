@@ -1,0 +1,11 @@
+// Cloudflare Workers hosting for the web app (see README.md "Web app").
+// `npm run build:web` writes the site to dist/, together with public/_headers (the isolation headers
+// the web's local database needs). Any address that isn't a file opens the app, which shows the right screen.
+{
+  "name": "studyme",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
