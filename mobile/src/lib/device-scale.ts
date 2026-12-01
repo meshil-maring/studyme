@@ -5,7 +5,7 @@ import { Uniwind } from 'uniwind';
  * How big the app is drawn.
  *
  * Phones use the sizes in src/global.css as they are; icons use BASE_SCALE of their design size
- * (keep it in step with --spacing there: 0.18rem = 72% of Tailwind's 0.25rem).
+ * (keep it in step with --spacing there: 0.17rem = 68% of Tailwind's 0.25rem).
  *
  * Tablets are held further from the eyes and have far more room, so, like most apps, they get
  * everything a bit larger. A tablet is a device whose short side is at least 600dp — Android's
@@ -13,8 +13,8 @@ import { Uniwind } from 'uniwind';
  * decided from the screen, not the window, so iPad Split View doesn't change sizes mid-use.
  * The web keeps the phone sizes (browsers have their own zoom).
  */
-export const BASE_SCALE = 0.72;
-export const TABLET_BOOST = 1.15;
+export const BASE_SCALE = 0.68;
+export const TABLET_BOOST = 1.25;
 
 const screen = Dimensions.get('screen');
 export const IS_TABLET =
