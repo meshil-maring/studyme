@@ -622,6 +622,7 @@ export function FolderBrowser({
           {
             icon: 'folder-open-outline',
             label: 'New folder',
+            tint: 'calm',
             onPress: () => {
               // So the new folder can be seen.
               stopSelecting();
@@ -629,7 +630,7 @@ export function FolderBrowser({
               setForm({ mode: 'create' });
             },
           },
-          { icon: 'create-outline', label: 'New note', onPress: newNote },
+          { icon: 'create-outline', label: 'New note', tint: 'cta', onPress: newNote },
         ]}
       />
 
@@ -639,16 +640,17 @@ export function FolderBrowser({
         onClose={() => setMoreOpen(false)}
         actions={[
           { icon: 'cut-outline', label: 'Cut', onPress: () => clipPicked('cut') },
-          { icon: 'arrow-redo-outline', label: 'Move', onPress: () => setMoving(true) },
+          { icon: 'arrow-redo-outline', label: 'Move', tint: 'primary', onPress: () => setMoving(true) },
           {
             icon: pickedAreFavorites ? 'star' : 'star-outline',
             label: pickedAreFavorites ? 'Unfavourite' : 'Favourite',
+            tint: 'warning',
             onPress: () => favoritePicked(!pickedAreFavorites),
           },
           // Rename and Details are about one thing.
           ...(pickedCount === 1
             ? [
-                { icon: 'pencil-outline' as const, label: 'Rename', onPress: renamePicked },
+                { icon: 'pencil-outline' as const, label: 'Rename', divider: true, onPress: renamePicked },
                 { icon: 'information-circle-outline' as const, label: 'Details', onPress: detailsOfPicked },
               ]
             : []),

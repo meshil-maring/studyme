@@ -14,8 +14,6 @@ const DAY_LABEL_WIDTH = scaled(46);
 const MONTH_LABEL_HEIGHT = scaled(26);
 const DAY_LABELS: Record<number, string> = { 1: 'Mon', 3: 'Wed', 5: 'Fri' };
 
-// Calm teal shades from "none" to "a lot".
-
 
 /**
  * 0 = no study, 1–4 = how much: cards reviewed that day, or minutes studied

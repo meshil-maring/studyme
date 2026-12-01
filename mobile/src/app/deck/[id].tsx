@@ -172,12 +172,19 @@ export default function DeckScreen() {
   function groupActions(group: CardGroup): SheetAction[] {
     const index = groups.findIndex((g) => g.id === group.id);
     const actions: SheetAction[] = [
-      { icon: 'add-circle-outline', label: 'Add card to this group', onPress: () => openEditor(undefined, group.id) },
-      { icon: 'create-outline', label: 'Rename group', onPress: () => setGroupForm(group) },
+      { icon: 'add-circle-outline', label: 'Add card to this group', tint: 'cta', onPress: () => openEditor(undefined, group.id) },
+      { icon: 'create-outline', label: 'Rename group', tint: 'primary', onPress: () => setGroupForm(group) },
     ];
-    if (index > 0) actions.push({ icon: 'arrow-up', label: 'Move up', onPress: () => moveGroup(db, group.id, -1).then(refresh) });
+    // Reordering is its own group.
+    if (index > 0)
+      actions.push({ icon: 'arrow-up', label: 'Move up', divider: true, onPress: () => moveGroup(db, group.id, -1).then(refresh) });
     if (index < groups.length - 1)
-      actions.push({ icon: 'arrow-down', label: 'Move down', onPress: () => moveGroup(db, group.id, 1).then(refresh) });
+      actions.push({
+        icon: 'arrow-down',
+        label: 'Move down',
+        divider: index === 0,
+        onPress: () => moveGroup(db, group.id, 1).then(refresh),
+      });
     actions.push({ icon: 'trash-outline', label: 'Delete group', tone: 'danger', onPress: () => handleDeleteGroup(group) });
     return actions;
   }
@@ -185,9 +192,9 @@ export default function DeckScreen() {
   function moveActions(card: Card): SheetAction[] {
     const actions: SheetAction[] = groups
       .filter((g) => g.id !== card.groupId)
-      .map((g) => ({ icon: 'folder-outline', label: g.name, onPress: () => moveCardTo(card, g.id) }));
+      .map((g): SheetAction => ({ icon: 'folder-outline', label: g.name, tint: 'calm', onPress: () => moveCardTo(card, g.id) }));
     if (card.groupId && groups.some((g) => g.id === card.groupId))
-      actions.push({ icon: 'remove-circle-outline', label: 'Out of its group', onPress: () => moveCardTo(card, null) });
+      actions.push({ icon: 'remove-circle-outline', label: 'Out of its group', divider: actions.length > 0, onPress: () => moveCardTo(card, null) });
     return actions;
   }
 
@@ -281,10 +288,11 @@ export default function DeckScreen() {
   function moreActions(): SheetAction[] {
     const actions: SheetAction[] = [
       { icon: 'cut-outline', label: 'Cut', onPress: () => clipPicked('cut') },
-      { icon: 'arrow-redo-outline', label: 'Move', onPress: openMoveSheet },
+      { icon: 'arrow-redo-outline', label: 'Move', tint: 'primary', onPress: openMoveSheet },
       {
         icon: pickedAreFavorites ? 'star' : 'star-outline',
         label: pickedAreFavorites ? 'Unstar' : 'Star',
+        tint: 'warning',
         onPress: () => favoritePicked(!pickedAreFavorites),
       },
     ];
@@ -295,6 +303,7 @@ export default function DeckScreen() {
         {
           icon: 'create-outline',
           label: 'Edit',
+          divider: true,
           onPress: () => {
             stopSelecting();
             openEditor(only);
@@ -308,26 +317,28 @@ export default function DeckScreen() {
 
   function pickedGroupActions(): SheetAction[] {
     const actions: SheetAction[] = [
-      { icon: 'add-circle-outline', label: 'New group…', onPress: () => setGroupForm('new-picked') },
-      ...groups.map((g): SheetAction => ({ icon: 'folder-outline', label: g.name, onPress: () => groupPicked(g.id) })),
+      { icon: 'add-circle-outline', label: 'New group…', tint: 'cta', onPress: () => setGroupForm('new-picked') },
+      ...groups.map((g, i): SheetAction => ({ icon: 'folder-outline', label: g.name, tint: 'calm', divider: i === 0, onPress: () => groupPicked(g.id) })),
     ];
     if (pickedCards().some((card) => card.groupId && groups.some((g) => g.id === card.groupId)))
-      actions.push({ icon: 'remove-circle-outline', label: 'Out of their group', onPress: () => groupPicked(null) });
+      actions.push({ icon: 'remove-circle-outline', label: 'Out of their group', divider: true, onPress: () => groupPicked(null) });
     return actions;
   }
 
   function cardActions(card: Card): SheetAction[] {
     const favorite = card.favoritedAt !== null;
     const actions: SheetAction[] = [
-      { icon: 'information-circle-outline', label: 'Details', onPress: () => setDetailsFor(card) },
+      { icon: 'create-outline', label: 'Edit card', tint: 'primary', onPress: () => openEditor(card) },
       {
         icon: favorite ? 'star' : 'star-outline',
         label: favorite ? 'Remove from favourites' : 'Add to favourites',
+        tint: 'warning',
         onPress: () => toggleFavorite(card),
       },
-      { icon: 'create-outline', label: 'Edit card', onPress: () => openEditor(card) },
     ];
-    if (groups.length > 0) actions.push({ icon: 'folder-outline', label: 'Move to group', onPress: () => setMovingCard(card) });
+    if (groups.length > 0)
+      actions.push({ icon: 'folder-outline', label: 'Move to group', tint: 'calm', onPress: () => setMovingCard(card) });
+    actions.push({ icon: 'information-circle-outline', label: 'Details', divider: true, onPress: () => setDetailsFor(card) });
     actions.push({ icon: 'trash-outline', label: 'Delete card', tone: 'danger', onPress: () => handleDelete(card) });
     return actions;
   }
@@ -798,7 +809,7 @@ export default function DeckScreen() {
       <ActionSheet
         visible={pickedSheet === 'move'}
         title={otherDecks.length > 0 ? `Move ${plural(picked.size, 'card')} to` : 'No other decks yet'}
-        actions={otherDecks.map((d) => ({ icon: 'layers-outline', label: d.name, onPress: () => movePicked(d) }))}
+        actions={otherDecks.map((d) => ({ icon: 'layers-outline', label: d.name, tint: 'primary', onPress: () => movePicked(d) }))}
         onClose={() => setPickedSheet(null)}
       />
       <ActionSheet
