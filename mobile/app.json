@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "StudyMe",
+    "name": "StudyMeAI",
     "slug": "flashcards",
     "version": "1.0.1",
     "orientation": "portrait",
@@ -53,13 +53,13 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow StudyMe to record audio for your flashcards."
+          "microphonePermission": "Allow StudyMeAI to record audio for your flashcards."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow StudyMe to add pictures from your library to your flashcards."
+          "photosPermission": "Allow StudyMeAI to add pictures from your library to your flashcards."
         }
       ],
       "expo-secure-store",

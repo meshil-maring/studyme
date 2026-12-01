@@ -21,5 +21,5 @@ setInterval(sweep, 60 * 60 * 1000).unref();
 void sweep();
 
 serve({ fetch: app.fetch, port: env.port }, (info) => {
-  console.log(`StudyMe API on http://localhost:${info.port} (sign-in with: ${['email', ...Object.keys(env.social)].join(', ')})`);
+  console.log(`StudyMeAI API on http://localhost:${info.port} (sign-in with: ${['email', ...Object.keys(env.social)].join(', ')})`);
 });

@@ -63,6 +63,15 @@ const card = z.object({
     ),
 });
 const cards = z.array(card).min(1).max(200);
+const fromNote = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    'The note these cards are made from (its id from list_notes or create_note). Always give it when the cards ' +
+      "come from one of the user's notes: the app links each card to the note, so the student can open it while " +
+      'revising. Leave out when the cards are not from a note.',
+  );
 const folderPath = z
   .array(text(100))
   .max(10)
@@ -227,15 +236,15 @@ function decodeBase64(value: string): { bytes: Uint8Array; type: string | null }
   return { bytes: new Uint8Array(Buffer.from(body, 'base64')), type: dataUrl?.[1] ?? null };
 }
 
-/** The StudyMe MCP server for one request from one user. */
+/** The StudyMeAI MCP server for one request from one user. */
 export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptions): McpServer {
   const { userId } = caller;
   const fetchImage = images.fetchImage ?? defaultFetchImage;
   const server = new McpServer(
-    { name: 'studyme', title: 'StudyMe', version: '1.0.0' },
+    { name: 'studyme', title: 'StudyMeAI', version: '1.0.0' },
     {
       instructions:
-        "StudyMe is the user's study app: flashcard decks and notes in folders. Use these tools to read what the user " +
+        "StudyMeAI is the user's study app: flashcard decks and notes in folders. Use these tools to read what the user " +
         'already has and to add new decks, cards and notes for them. Look before you add: check list_decks before ' +
         'making a deck, and list_folders before choosing where a note goes, so you reuse what exists. Keep cards short ' +
         'and focused on one fact each. To put a picture in a note, upload it with upload_image, then attach it with ' +
@@ -295,12 +304,13 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
         name: text(200).describe('Deck name, e.g. "Biology: Cell Structure".'),
         description: z.string().trim().max(1000).optional().describe('One line about what the deck covers.'),
         cards,
+        note_id: fromNote,
       },
       annotations: ADDS,
     },
-    ({ name, description, cards }) =>
+    ({ name, description, cards, note_id }) =>
       run(async () => {
-        const deck = await store.createDeck(db, userId, { name, description, cards }, caller.appName);
+        const deck = await store.createDeck(db, userId, { name, description, cards, noteId: note_id }, caller.appName);
         return { deckId: deck.id, name, cardsAdded: deck.cardIds.length, groupsMade: deck.groupsMade };
       }),
   );
@@ -312,12 +322,12 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
       description:
         "Adds cards (up to 200) to an existing deck, optionally into groups (each card's `group`; use get_deck to " +
         `see the deck's groups). ${FORMATTING}`,
-      inputSchema: { deck_id: z.string().min(1).describe('From list_decks.'), cards },
+      inputSchema: { deck_id: z.string().min(1).describe('From list_decks.'), cards, note_id: fromNote },
       annotations: ADDS,
     },
-    ({ deck_id, cards }) =>
+    ({ deck_id, cards, note_id }) =>
       run(async () => {
-        const added = await store.addCards(db, userId, deck_id, cards, caller.appName);
+        const added = await store.addCards(db, userId, deck_id, cards, caller.appName, note_id);
         return { deckId: deck_id, cardsAdded: added.cardIds.length, groupsMade: added.groupsMade };
       }),
   );
@@ -351,7 +361,8 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     'get_note',
     {
       title: 'Read a note',
-      description: "A note's full text, e.g. to make flashcards from it, and its tabs (Key points, Questions & answers…).",
+      description: "A note's full text, e.g. to make flashcards from it (then pass its id as `note_id` to create_deck or " +
+        'add_cards, so the cards link back to it), and its tabs (Key points, Questions & answers…).',
       inputSchema: { note_id: z.string().min(1).describe('From list_notes.') },
       annotations: READ_ONLY,
     },
@@ -499,7 +510,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     {
       title: 'Upload an image',
       description:
-        `Saves a PNG, JPEG or WebP image (up to ${mb(images.config.maxImageBytes)}) to the user's StudyMe account ` +
+        `Saves a PNG, JPEG or WebP image (up to ${mb(images.config.maxImageBytes)}) to the user's StudyMeAI account ` +
         'and returns its attachment_id. Give the image in ONE of these ways: `image` (ChatGPT fills this in with a ' +
         'file the user attached), `image_url` (a public https link to the image), or `image_base64` (the file\'s ' +
         "bytes, only if you really have them; never make them up). If you can't give the image any of these ways " +

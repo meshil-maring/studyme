@@ -12,7 +12,7 @@ const ITEMS: MenuItem[] = [
   {
     icon: 'compass-outline',
     title: 'App tour',
-    subtitle: 'A quick walk through how StudyMe works',
+    subtitle: 'A quick walk through how StudyMeAI works',
     href: '/welcome',
   },
   {

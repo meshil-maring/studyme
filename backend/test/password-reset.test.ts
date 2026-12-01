@@ -39,7 +39,7 @@ describe('forgot password', () => {
     await server.signUp('forgetful@example.com', 'old-password-1');
     const { sent, link } = await requestLink('forgetful@example.com');
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ to: 'forgetful@example.com', subject: 'Reset your StudyMe password' });
+    expect(sent[0]).toMatchObject({ to: 'forgetful@example.com', subject: 'Reset your StudyMeAI password' });
     expect(sent[0].html).toContain('Choose a new password');
 
     const landing = await openLink(link!);

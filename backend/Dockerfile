@@ -1,4 +1,4 @@
-# The StudyMe server (Railway builds this; it works the same on any host that runs containers).
+# The StudyMeAI server (Railway builds this; it works the same on any host that runs containers).
 FROM node:22-slim
 WORKDIR /app
 

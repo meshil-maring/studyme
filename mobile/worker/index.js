@@ -85,7 +85,7 @@ function gatePage(next, wrong) {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex" />
 <meta name="theme-color" content="#208AEF" />
-<title>StudyMe</title>
+<title>StudyMeAI</title>
 <link rel="icon" href="/favicon.ico" />
 <style>
   * { box-sizing: border-box; }
@@ -113,7 +113,7 @@ function gatePage(next, wrong) {
 <body>
 <form method="post" action="/__access">
   <img src="/icons/icon-192.png" alt="" />
-  <h1>StudyMe</h1>
+  <h1>StudyMeAI</h1>
   <p>Enter the access code to continue.</p>
   <input name="code" type="password" inputmode="numeric" autocomplete="off" autofocus required aria-label="Access code" />
   <input name="next" type="hidden" value="${escapeHtml(next)}" />

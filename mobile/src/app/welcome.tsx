@@ -15,7 +15,7 @@ const WELCOME_PAGES: Page[] = [
   {
     icon: 'school',
     color: lightColors.primary,
-    title: 'Welcome to StudyMe',
+    title: 'Welcome to StudyMeAI',
     text: 'Make flashcards, study them, and revise smarter. Here is how it works in four quick steps.',
     points: [
       { icon: 'layers-outline', color: lightColors.primary, text: 'Keep your cards in decks, one per subject' },

@@ -52,7 +52,7 @@ export function uploadPageRoutes(deps: ImageDeps, secret: string) {
         200,
         'Upload an image',
         `<h1>Upload an image</h1>
-<p>Choose the picture your AI app asked for. It goes to your StudyMe account and can then be added to a note.</p>
+<p>Choose the picture your AI app asked for. It goes to your StudyMeAI account and can then be added to a note.</p>
 <form class="card" method="post" enctype="multipart/form-data">
   <label>Image (PNG, JPEG or WebP, up to ${escapeHtml(mb(deps.config.maxImageBytes))})
     <input type="file" name="image" accept="image/png,image/jpeg,image/webp" required>
@@ -85,7 +85,7 @@ export function uploadPageRoutes(deps: ImageDeps, secret: string) {
             c,
             200,
             'Uploaded',
-            `${stored.fileName} is in your StudyMe account. Go back to your AI app and tell it the image is uploaded.`,
+            `${stored.fileName} is in your StudyMeAI account. Go back to your AI app and tell it the image is uploaded.`,
           );
         } catch (error) {
           if (error instanceof ImageError) return message(c, error.status, 'Could not upload', error.message);

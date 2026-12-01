@@ -31,7 +31,7 @@ export function page(title: string, body: string, script = ''): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>${escapeHtml(title)} · StudyMe</title>
+<title>${escapeHtml(title)} · StudyMeAI</title>
 <style>
   :root { --primary:#2f6bd8; --primary-dark:#2455b0; --page:#f9fafb; --surface:#eef1f5; --line:#e1e5eb;
           --ink:#1f2933; --muted:#5c6773; --alert:#dc3b3b; --white:#fff; }
@@ -67,7 +67,7 @@ export function page(title: string, body: string, script = ''): string {
 </style>
 </head>
 <body><main>
-<div class="brand">StudyMe</div>
+<div class="brand">StudyMeAI</div>
 ${body}
 </main>
 ${script}

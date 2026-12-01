@@ -106,7 +106,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     files: readFiles(source, isDev),
     email: {
       resendApiKey: source.RESEND_API_KEY || undefined,
-      from: source.EMAIL_FROM || 'StudyMe <onboarding@resend.dev>',
+      from: source.EMAIL_FROM || 'StudyMeAI <onboarding@resend.dev>',
     },
     isDev,
   };
