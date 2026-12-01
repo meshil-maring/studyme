@@ -1,0 +1,257 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import type { ReactNode } from 'react';
+
+import AiNoteScreen from '@/app/ai-note';
+import NoteAiScreen from '@/app/note-ai';
+import NoteCardsScreen from '@/app/note-cards';
+import * as cards from '@/data/cards';
+import * as decks from '@/data/decks';
+import * as noteTabs from '@/data/note-tabs';
+import * as notes from '@/data/notes';
+import type { Note } from '@/data/types';
+import { AI_AUTHOR, noteForAi } from '@/lib/ai';
+import { useAccount, useOptionalAccount } from '@/providers/account-context';
+import { AiRequestError, fetchAiStatus, runAi } from '@/services/ai-api';
+import { mockRouter } from '@/test-utils/mock-router';
+import { createTestQueryClient, TestQueryProvider } from '@/test-utils/query';
+
+jest.mock('expo-router', () => jest.requireActual('@/test-utils/mock-router').mockRouter);
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('expo-sqlite', () => {
+  const db = {};
+  return { useSQLiteContext: () => db };
+});
+jest.mock('@/providers/account-context', () => ({ useAccount: jest.fn(), useOptionalAccount: jest.fn() }));
+jest.mock('@/services/auth-client', () => ({ authFetchOptions: jest.fn() }));
+jest.mock('@/services/ai-api', () => {
+  const actual = jest.requireActual('@/services/ai-api');
+  const { useQuery } = jest.requireActual('@tanstack/react-query');
+  const fetchAiStatus = jest.fn();
+  return {
+    ...actual,
+    fetchAiStatus,
+    runAi: jest.fn(),
+    // The real hook calls the module's own fetchAiStatus; this one calls the mock.
+    useAiStatus: (userId: string | null) =>
+      useQuery({ queryKey: actual.aiStatusKey(userId), queryFn: () => fetchAiStatus(), enabled: userId !== null }),
+  };
+});
+jest.mock('@/data/notes', () => ({
+  ...jest.requireActual('@/data/notes'),
+  getNote: jest.fn(),
+  createNote: jest.fn(async () => 'new-note'),
+  updateNote: jest.fn(async () => undefined),
+}));
+jest.mock('@/data/note-tabs', () => ({
+  listNoteTabs: jest.fn(async () => []),
+  createNoteTab: jest.fn(async () => 'tab-1'),
+  updateNoteTab: jest.fn(async () => undefined),
+}));
+jest.mock('@/data/folders', () => ({
+  ...jest.requireActual('@/data/folders'),
+  getFolderPath: jest.fn(async () => []),
+  listAllFolders: jest.fn(async () => []),
+}));
+jest.mock('@/data/decks', () => ({ listDecks: jest.fn(async () => []), createDeck: jest.fn(async () => 'deck-1') }));
+jest.mock('@/data/cards', () => ({ createCard: jest.fn(async () => 'card-1') }));
+
+const usage = { used: 1, limit: 30, left: 29 };
+const signedIn = { user: { id: 'u1', name: 'Asha', email: 'asha@example.com' }, isPending: false };
+
+const NOTE: Note = {
+  id: 'n1',
+  folderId: 'f1',
+  title: 'Photosynthesis',
+  style: 'plain',
+  body: 'Plants make glucose using light.',
+  rows: [],
+  summary: '',
+  createdBy: null,
+  favoritedAt: null,
+  createdAt: '2026-11-01T00:00:00.000Z',
+  updatedAt: '2026-11-01T00:00:00.000Z',
+  deletedAt: null,
+};
+
+function wrap(children: ReactNode) {
+  return <TestQueryProvider client={createTestQueryClient()}>{children}</TestQueryProvider>;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(useAccount).mockReturnValue(signedIn as never);
+  jest.mocked(useOptionalAccount).mockReturnValue(signedIn as never);
+  jest.mocked(fetchAiStatus).mockResolvedValue({ enabled: true, actions: [], usage: { used: 0, limit: 30, left: 30 } });
+  jest.mocked(notes.getNote).mockResolvedValue(NOTE);
+  mockRouter.useLocalSearchParams.mockReturnValue({});
+});
+
+describe('AI assistant gate', () => {
+  it('asks a guest to sign in', async () => {
+    jest.mocked(useAccount).mockReturnValue({ user: null, isPending: false } as never);
+    jest.mocked(useOptionalAccount).mockReturnValue({ user: null, isPending: false } as never);
+    await render(wrap(<AiNoteScreen />));
+    expect(screen.getByText('Sign in to use the AI assistant')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Sign in'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/account');
+    expect(fetchAiStatus).not.toHaveBeenCalled();
+  });
+
+  it('says when the server has no AI set up', async () => {
+    jest.mocked(fetchAiStatus).mockResolvedValue({ enabled: false, actions: [], usage: { used: 0, limit: 30, left: 30 } });
+    await render(wrap(<AiNoteScreen />));
+    expect(await screen.findByText('AI assistant coming soon')).toBeTruthy();
+  });
+});
+
+describe('Make a note with AI', () => {
+  it('writes a note, shows it to check, and saves it', async () => {
+    jest.mocked(runAi).mockResolvedValue({ title: 'The Water Cycle', body: '## Evaporation\nWater turns to vapour.', usage } as never);
+    await render(wrap(<AiNoteScreen />));
+    expect(await screen.findByText('30 of 30 AI requests left today')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('Topic'), 'water cycle');
+    await fireEvent.changeText(screen.getByLabelText('Level (optional)'), 'Class 7');
+    await fireEvent.press(screen.getByText('Short'));
+    await fireEvent.press(screen.getByText('Write my note'));
+
+    expect(runAi).toHaveBeenCalledWith('make_note', { topic: 'water cycle', level: 'Class 7', length: 'short' });
+    expect(await screen.findByDisplayValue('The Water Cycle')).toBeTruthy();
+    expect(screen.getByText('Water turns to vapour.')).toBeTruthy();
+    expect(screen.getByText('29 of 30 AI requests left today')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText('Save note'));
+    await waitFor(() =>
+      expect(notes.createNote).toHaveBeenCalledWith(expect.anything(), null, {
+        title: 'The Water Cycle',
+        style: 'plain',
+        body: '## Evaporation\nWater turns to vapour.',
+        createdBy: AI_AUTHOR,
+      }),
+    );
+    expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/note/[id]', params: { id: 'new-note' } });
+  });
+
+  it('shows the server’s message when the AI fails', async () => {
+    jest.mocked(runAi).mockRejectedValue(new AiRequestError("You've used all 30 AI requests for today.", 429, { used: 30, limit: 30, left: 0 }));
+    await render(wrap(<AiNoteScreen />));
+    await fireEvent.changeText(await screen.findByLabelText('Topic'), 'atoms');
+    await fireEvent.press(screen.getByText('Write my note'));
+    expect(await screen.findByText("You've used all 30 AI requests for today.")).toBeTruthy();
+    expect(screen.getByText(/No AI requests left today/)).toBeTruthy();
+  });
+});
+
+describe('AI assistant for a note', () => {
+  beforeEach(() => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n1' });
+  });
+
+  it('simplifies the note and replaces its text', async () => {
+    jest.mocked(runAi).mockResolvedValue({ body: 'Plants use **light** to make food.', usage } as never);
+    await render(wrap(<NoteAiScreen />));
+    await fireEvent.press(await screen.findByLabelText('Simplify: Easier words'));
+    await fireEvent.press(screen.getByText('Ask AI'));
+    expect(runAi).toHaveBeenCalledWith('enhance_note', { title: 'Photosynthesis', body: NOTE.body, mode: 'simplify' });
+
+    await fireEvent.press(await screen.findByText('Replace my note'));
+    await waitFor(() =>
+      expect(notes.updateNote).toHaveBeenCalledWith(expect.anything(), 'n1', {
+        title: 'Photosynthesis',
+        style: 'plain',
+        body: 'Plants use **light** to make food.',
+      }),
+    );
+    expect(mockRouter.router.back).toHaveBeenCalled();
+  });
+
+  it('needs instructions for its own change', async () => {
+    await render(wrap(<NoteAiScreen />));
+    await fireEvent.press(await screen.findByLabelText('Your own: Say what to change'));
+    await fireEvent.press(screen.getByText('Ask AI'));
+    expect(runAi).not.toHaveBeenCalled();
+  });
+
+  it('adds a key points tab written by the AI', async () => {
+    jest.mocked(runAi).mockResolvedValue({ body: '- Needs **light**', usage } as never);
+    await render(wrap(<NoteAiScreen />));
+    await fireEvent.press(await screen.findByLabelText('Key points tab: The most important points, short'));
+    await fireEvent.press(screen.getByText('Ask AI'));
+    await fireEvent.press(await screen.findByText('Add tab to note'));
+    await waitFor(() =>
+      expect(noteTabs.createNoteTab).toHaveBeenCalledWith(expect.anything(), 'n1', {
+        kind: 'key_points',
+        title: 'Key points',
+        body: '- Needs **light**',
+        createdBy: AI_AUTHOR,
+      }),
+    );
+  });
+
+  it('sends flashcards to the review screen with the chosen count', async () => {
+    await render(wrap(<NoteAiScreen />));
+    await fireEvent.press(await screen.findByLabelText('Make flashcards: Check them, then add to a deck'));
+    await fireEvent.press(screen.getByText('20'));
+    await fireEvent.press(screen.getByText('Ask AI'));
+    expect(mockRouter.router.replace).toHaveBeenCalledWith({
+      pathname: '/note-cards',
+      params: { noteId: 'n1', ai: '1', count: '20' },
+    });
+    expect(runAi).not.toHaveBeenCalled();
+  });
+
+  it('turns away handwritten notes', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue({ ...NOTE, style: 'handwritten', body: '{"strokes":[]}' });
+    await render(wrap(<NoteAiScreen />));
+    expect(await screen.findByText("Handwritten notes aren't supported yet")).toBeTruthy();
+  });
+});
+
+describe('Flashcards with AI', () => {
+  it('lists the AI’s cards to check, then adds them to a deck', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n1', ai: '1', count: '2' });
+    jest.mocked(runAi).mockResolvedValue({
+      cards: [
+        { front: 'What do plants make?', back: 'Glucose' },
+        { front: 'What do they need?', back: 'Light' },
+      ],
+      usage,
+    } as never);
+    await render(wrap(<NoteCardsScreen />));
+    expect(await screen.findByDisplayValue('What do plants make?')).toBeTruthy();
+    expect(runAi).toHaveBeenCalledWith('flashcards', { title: 'Photosynthesis', body: NOTE.body, count: 2, instructions: undefined });
+
+    await fireEvent.press(screen.getByText('Add 2 cards'));
+    await waitFor(() => expect(cards.createCard).toHaveBeenCalledTimes(2));
+    expect(decks.createDeck).toHaveBeenCalledWith(expect.anything(), { name: 'Photosynthesis' });
+    expect(cards.createCard).toHaveBeenCalledWith(expect.anything(), 'deck-1', {
+      front: 'What do plants make?',
+      back: 'Glucose',
+      noteId: 'n1',
+      createdBy: AI_AUTHOR,
+    });
+  });
+});
+
+describe('noteForAi', () => {
+  it('reads a Cornell note’s cues, notes and summary', () => {
+    expect(
+      noteForAi({
+        style: 'cornell',
+        body: '',
+        rows: [
+          { cue: 'Light', notes: 'Needed to make glucose' },
+          { cue: '', notes: '' },
+          { cue: '', notes: 'Happens in chloroplasts' },
+        ],
+        summary: 'Plants make food.',
+      }),
+    ).toBe('## Light\nNeeded to make glucose\n\nHappens in chloroplasts\n\n## Summary\nPlants make food.');
+  });
+
+  it('has nothing to read in a handwritten note', () => {
+    expect(noteForAi({ style: 'handwritten', body: '{"strokes":[]}', rows: [], summary: '' })).toBe('');
+  });
+});

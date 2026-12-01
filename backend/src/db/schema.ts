@@ -1,4 +1,4 @@
-import { bigint, index, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
 import { user } from './auth-schema.ts';
 
@@ -52,4 +52,17 @@ export const files = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }),
   },
   (t) => [index('files_user_idx').on(t.userId), index('files_expires_idx').on(t.expiresAt)],
+);
+
+/** How many in-app AI requests each user made each day (UTC, 'YYYY-MM-DD'), for the daily limit. */
+export const aiUsage = pgTable(
+  'ai_usage',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    day: text('day').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
 );

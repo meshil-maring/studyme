@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import { cors } from 'hono/cors';
 
+import { openRouterModel, type AiModel } from './ai/model.ts';
+import { aiRoutes } from './ai/routes.ts';
 import type { Auth } from './auth/auth.ts';
 import { accountPages } from './auth/pages.ts';
 import type { Db } from './db/client.ts';
@@ -49,6 +51,7 @@ export function createApp({
   env,
   files = createStorage(env),
   fetchImage,
+  aiModel = openRouterModel(env.ai, env.baseURL),
 }: {
   db: Db;
   auth: Auth;
@@ -56,6 +59,8 @@ export function createApp({
   files?: { storage: FileStorage; disk: ReturnType<typeof diskStorage> | null };
   /** Downloads image links for upload_image; tests pass one that doesn't use the network. */
   fetchImage?: ImageFetcher;
+  /** Answers the in-app AI assistant's requests; tests pass a fake one. */
+  aiModel?: AiModel;
 }) {
   const app = new Hono();
 
@@ -82,6 +87,7 @@ export function createApp({
   app.use('/.well-known/*', openCors);
   // Sync answers are repetitive JSON (notes, cards), so they shrink a lot.
   app.use('/api/sync', compress());
+  app.use('/api/ai/*', compress());
 
   // Shows what is running, to check that a deploy went out: the commit Railway built
   // (it sets RAILWAY_GIT_COMMIT_SHA; the Dockerfile keeps it as GIT_COMMIT), when this
@@ -116,6 +122,7 @@ export function createApp({
   app.route('/api/sync', syncRoutes(db, auth, files.storage));
   if (files.disk) app.route(LOCAL_FILES_PATH, localFileRoutes(files.disk, env.files));
   app.route('/api/files', fileRoutes(db, auth, files.storage, env.files));
+  app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel));
   const imageDeps = { db, storage: files.storage, config: env.files };
   app.route('/mcp', mcpRoutes(db, auth, env, { ...imageDeps, baseURL: env.baseURL, secret: env.secret, fetchImage }));
   app.route(UPLOAD_PAGE_PATH, uploadPageRoutes(imageDeps, env.secret));

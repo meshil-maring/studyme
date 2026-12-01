@@ -1,0 +1,85 @@
+import { useQuery } from '@tanstack/react-query';
+
+import { API_URL } from '@/services/api';
+
+// The AI assistant inside the app (backend/src/ai/). It only writes text: the screens show it
+// for the student to check, then save it on the device like anything they wrote themselves.
+
+export type AiUsage = { used: number; limit: number; left: number };
+export type AiStatus = { enabled: boolean; actions: string[]; usage: AiUsage };
+
+export type EnhanceMode = 'improve' | 'simplify' | 'expand' | 'shorten' | 'fix' | 'examples' | 'custom';
+export type NoteLength = 'short' | 'medium' | 'detailed';
+
+/** What each action is given, and what it answers (besides `usage`). */
+type Actions = {
+  make_note: {
+    input: { topic: string; source?: string; level?: string; length: NoteLength; instructions?: string };
+    output: { title: string; body: string };
+  };
+  enhance_note: {
+    input: { title: string; body: string; mode: EnhanceMode; instructions?: string };
+    output: { body: string };
+  };
+  flashcards: {
+    input: { title: string; body: string; count: number; instructions?: string };
+    output: { cards: { front: string; back: string }[] };
+  };
+  key_points: { input: { title: string; body: string; instructions?: string }; output: { body: string } };
+  questions: {
+    input: { title: string; body: string; count: number; instructions?: string };
+    output: { body: string; count: number };
+  };
+};
+export type AiAction = keyof Actions;
+
+/** A message to show the student; `status` 429 = out of requests for today (or the AI is busy). */
+export class AiRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly usage?: AiUsage,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // Loaded when needed, so screens that only might use the assistant don't load the sign-in client.
+  const { authFetchOptions } = await import('@/services/auth-client');
+  const { credentials, headers } = await authFetchOptions();
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/api/ai${path}`, {
+      ...init,
+      credentials,
+      headers: { ...headers, 'Content-Type': 'application/json' },
+    });
+  } catch {
+    throw new AiRequestError('Could not reach StudyMeAI. Check your internet connection and try again.', 0);
+  }
+  const body = (await res.json().catch(() => null)) as (T & { error?: string; usage?: AiUsage }) | null;
+  if (!res.ok || !body) {
+    const message =
+      body?.error ?? (res.status === 401 ? 'Your session ended. Please sign in again.' : `The server said ${res.status}.`);
+    throw new AiRequestError(message, res.status, body?.usage);
+  }
+  return body;
+}
+
+/** Whether the server has the assistant set up, and how many requests are left today. */
+export function fetchAiStatus(): Promise<AiStatus> {
+  return call<AiStatus>('');
+}
+
+export function runAi<A extends AiAction>(action: A, input: Actions[A]['input']): Promise<Actions[A]['output'] & { usage: AiUsage }> {
+  return call(`/${action}`, { method: 'POST', body: JSON.stringify(input) });
+}
+
+/** The query key for fetchAiStatus, per signed-in user. */
+export const aiStatusKey = (userId: string | null) => ['ai-status', userId] as const;
+
+/** Whether the AI assistant is set up, and the signed-in user's requests left today. Off for guests. */
+export function useAiStatus(userId: string | null) {
+  return useQuery({ queryKey: aiStatusKey(userId), queryFn: fetchAiStatus, enabled: userId !== null, retry: 1 });
+}

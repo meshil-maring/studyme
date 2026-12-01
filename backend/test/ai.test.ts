@@ -1,0 +1,159 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { tidyDiagrams } from '../src/ai/actions.ts';
+import { AiError, type ModelRequest } from '../src/ai/model.ts';
+import { createTestServer } from './helpers.ts';
+
+/** What the fake model answers next, and what it was asked. */
+let answer: string | Error = '';
+const asked: ModelRequest[] = [];
+
+let server: Awaited<ReturnType<typeof createTestServer>>;
+beforeAll(async () => {
+  server = await createTestServer(
+    { OPENROUTER_API_KEY: 'test-key', AI_DAILY_LIMIT: '3', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model' },
+    {
+      aiModel: async (request) => {
+        asked.push(request);
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    },
+  );
+});
+afterAll(() => server.close());
+
+const post = (cookie: string, action: string, body: unknown) =>
+  server.request(`/api/ai/${action}`, { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(body) });
+
+const NOTE = { title: 'Photosynthesis', body: 'Plants make glucose from carbon dioxide and water using light.' };
+
+describe('AI assistant', () => {
+  it('needs a signed-in user', async () => {
+    expect((await server.request('/api/ai')).status).toBe(401);
+    expect((await server.request('/api/ai/flashcards', { method: 'POST', body: '{}' })).status).toBe(401);
+  });
+
+  it('says it is set up, with the actions and today’s usage', async () => {
+    const { cookie } = await server.signUp('ai-status@example.com');
+    const res = await server.request('/api/ai', { headers: { Cookie: cookie } });
+    expect(await res.json()).toEqual({
+      enabled: true,
+      actions: ['make_note', 'enhance_note', 'flashcards', 'key_points', 'questions'],
+      usage: { used: 0, limit: 3, left: 3 },
+    });
+  });
+
+  it('makes a note, reading its title and cleaning its diagrams', async () => {
+    const { cookie } = await server.signUp('ai-note@example.com');
+    answer =
+      'TITLE: The Water Cycle\n\n## Evaporation\nWater turns to vapour.\n\n:::diagram The cycle\n' +
+      '<svg viewBox="0 0 10 10"><script>alert(1)</script><circle r="2" onclick="x()"/></svg>\n:::';
+    const res = await post(cookie, 'make_note', { topic: 'water cycle', level: 'Class 7', length: 'short' });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { title: string; body: string; usage: { used: number } };
+    expect(body.title).toBe('The Water Cycle');
+    expect(body.body).toMatch(/^## Evaporation/);
+    expect(body.body).not.toMatch(/script|onclick/);
+    expect(body.usage.used).toBe(1);
+    const request = asked.at(-1)!;
+    expect(request.model).toBe('smart-model');
+    expect(request.maxTokens).toBe(3000);
+    expect(request.messages[1].content).toContain('Level: Class 7');
+  });
+
+  it('asks for a topic or some text to make a note from', async () => {
+    const { cookie } = await server.signUp('ai-empty@example.com');
+    const res = await post(cookie, 'make_note', { topic: '' });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/topic/);
+  });
+
+  it('enhances a note, and needs instructions for a custom change', async () => {
+    const { cookie } = await server.signUp('ai-enhance@example.com');
+    answer = '```markdown\n## Photosynthesis\nPlants **make glucose**.\n:::image abc-123\n```';
+    const res = await post(cookie, 'enhance_note', { ...NOTE, mode: 'simplify' });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { body: string }).body).toBe('## Photosynthesis\nPlants **make glucose**.\n:::image abc-123');
+    expect(asked.at(-1)!.messages[1].content).toContain('simpler words');
+
+    expect((await post(cookie, 'enhance_note', { ...NOTE, mode: 'custom' })).status).toBe(400);
+    expect((await post(cookie, 'enhance_note', { ...NOTE, mode: 'nonsense' })).status).toBe(400);
+  });
+
+  it('makes flashcards with the fast model, from JSON wrapped in words', async () => {
+    const { cookie } = await server.signUp('ai-cards@example.com');
+    answer = 'Here you go:\n{"cards": [{"front": "What do plants make?", "back": "Glucose"}, {"front": " ", "back": "x"}, {"front": "Q2", "back": "A2"}]}';
+    const res = await post(cookie, 'flashcards', { ...NOTE, count: 5 });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { cards: unknown[] }).cards).toEqual([
+      { front: 'What do plants make?', back: 'Glucose' },
+      { front: 'Q2', back: 'A2' },
+    ]);
+    expect(asked.at(-1)!.model).toBe('fast-model');
+    expect(asked.at(-1)!.json).toBe(true);
+  });
+
+  it('writes key points and questions in the app’s tab format', async () => {
+    const { cookie } = await server.signUp('ai-tabs@example.com');
+    answer = '- **Light** is needed\n- Makes **glucose**';
+    expect(((await (await post(cookie, 'key_points', NOTE)).json()) as { body: string }).body).toBe(
+      '- **Light** is needed\n- Makes **glucose**',
+    );
+    answer = '{"questions": [{"question": "What is made?", "answer": "Glucose"}, {"question": "What is needed?", "answer": "Light\\nand water"}]}';
+    const res = await post(cookie, 'questions', { ...NOTE, count: 5 });
+    expect(await res.json()).toMatchObject({
+      body: 'Q: What is made?\nA: Glucose\n\nQ: What is needed?\nA: Light\nand water',
+      count: 2,
+    });
+  });
+
+  it('stops at the daily limit, and doesn’t count requests that failed', async () => {
+    const { cookie } = await server.signUp('ai-limit@example.com');
+    answer = new AiError('The AI is busy right now. Try again in a minute.', 429);
+    const failed = await post(cookie, 'key_points', NOTE);
+    expect(failed.status).toBe(429);
+    expect(((await failed.json()) as { error: string }).error).toMatch(/busy/);
+
+    answer = 'not json at all';
+    expect((await post(cookie, 'flashcards', NOTE)).status).toBe(502);
+
+    answer = '- point';
+    for (let i = 0; i < 3; i++) expect((await post(cookie, 'key_points', NOTE)).status).toBe(200);
+    const blocked = await post(cookie, 'key_points', NOTE);
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toMatchObject({ error: expect.stringMatching(/all 3 AI requests/), usage: { left: 0 } });
+
+    // Another user still has theirs.
+    const other = await server.signUp('ai-limit-2@example.com');
+    expect((await post(other.cookie, 'key_points', NOTE)).status).toBe(200);
+  });
+
+  it('answers unknown actions with 404', async () => {
+    const { cookie } = await server.signUp('ai-unknown@example.com');
+    expect((await post(cookie, 'constructor', NOTE)).status).toBe(404);
+    expect((await post(cookie, 'write_essay', NOTE)).status).toBe(404);
+  });
+});
+
+describe('AI assistant without an API key', () => {
+  it('says it is not set up', async () => {
+    const off = await createTestServer();
+    try {
+      const { cookie } = await off.signUp('ai-off@example.com');
+      const status = await off.request('/api/ai', { headers: { Cookie: cookie } });
+      expect(await status.json()).toMatchObject({ enabled: false });
+      const res = await off.request('/api/ai/key_points', { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(NOTE) });
+      expect(res.status).toBe(503);
+    } finally {
+      await off.close();
+    }
+  });
+});
+
+describe('tidyDiagrams', () => {
+  it('leaves out a diagram that has no whole SVG, keeping the rest', () => {
+    const text = 'Intro\n\n:::diagram Broken\n<svg viewBox="0 0 1 1"><circle/>\n:::\n\nAfter';
+    expect(tidyDiagrams(text)).toBe('Intro\n\nAfter');
+  });
+});

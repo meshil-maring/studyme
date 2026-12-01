@@ -19,11 +19,11 @@ export type McpCaller = { userId: string; appName: string };
 /** What the image tools need: file storage and its limits, and where upload links point. */
 export type McpImageOptions = ImageDeps & { baseURL: string; secret: string; fetchImage?: ImageFetcher };
 
-const FORMATTING =
+export const FORMATTING =
   'Text can use light formatting: "# Heading", "## Subheading", "### Heading 3", "#### Heading 4", "- bullet", "1. numbered", tables ("| A | B |" rows, with a "|---|---|" line under the header row), **bold**, *italic*, __underline__, ==highlight==.';
 
 /** Boxes and diagrams, for notes only (they'd crowd a flashcard). */
-const NOTE_EXTRAS =
+export const NOTE_EXTRAS =
   'Notes can also have boxes, each on its own lines and closed by a line with only ":::": ' +
   '":::good Advantages" (its "- " points show with a green ✓), ":::bad Limitations" (red ✗) and ":::note Title" ' +
   '(a purple box for other groups of points, e.g. measures or key facts). A :::good box straight after a :::bad ' +

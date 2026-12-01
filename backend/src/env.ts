@@ -30,6 +30,19 @@ export type FilesConfig = {
   imageUploadsPerHour: number;
 };
 
+/** The in-app AI assistant (see src/ai/), through OpenRouter. Off without an API key. */
+export type AiConfig = {
+  apiKey?: string;
+  /** OpenRouter's API, e.g. https://openrouter.ai/api/v1 */
+  baseURL: string;
+  /** For writing and improving notes. */
+  model: string;
+  /** For quick jobs: flashcards, key points, questions. */
+  fastModel: string;
+  /** Most AI requests one user may make in a day (UTC). */
+  dailyLimit: number;
+};
+
 export type Env = {
   port: number;
   baseURL: string;
@@ -48,6 +61,7 @@ export type Env = {
   files: FilesConfig;
   /** Sending emails (password reset). Without a Resend key they are printed while developing. */
   email: { resendApiKey?: string; from: string };
+  ai: AiConfig;
   isDev: boolean;
 };
 
@@ -107,6 +121,13 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     email: {
       resendApiKey: source.RESEND_API_KEY || undefined,
       from: source.EMAIL_FROM || 'StudyMeAI <onboarding@resend.dev>',
+    },
+    ai: {
+      apiKey: source.OPENROUTER_API_KEY || undefined,
+      baseURL: (source.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
+      model: source.AI_MODEL || 'anthropic/claude-sonnet-5.5',
+      fastModel: source.AI_FAST_MODEL || 'anthropic/claude-haiku-5.5',
+      dailyLimit: Number(source.AI_DAILY_LIMIT || 30),
     },
     isDev,
   };

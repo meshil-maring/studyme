@@ -85,19 +85,27 @@ export async function listCardsForDecks(db: SQLiteDatabase, deckIds: string[]): 
  * A card's text, and optionally its group (null = not in a group). `noteId` is the note a new card
  * is made from; it is only set when the card is created.
  */
-export type CardInput = { front: string; back: string; groupId?: string | null; noteId?: string | null };
+export type CardInput = {
+  front: string;
+  back: string;
+  groupId?: string | null;
+  noteId?: string | null;
+  /** Who made a new card, e.g. the AI assistant; only set when it is created. */
+  createdBy?: string | null;
+};
 
 export async function createCard(db: SQLiteDatabase, deckId: string, input: CardInput): Promise<string> {
   const id = randomUUID();
   const now = new Date().toISOString();
   await db.runAsync(
-    'INSERT INTO cards (id, deck_id, group_id, note_id, front, back, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO cards (id, deck_id, group_id, note_id, front, back, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     deckId,
     input.groupId ?? null,
     input.noteId ?? null,
     input.front.trim(),
     input.back.trim(),
+    input.createdBy?.trim() || null,
     now,
     now,
   );

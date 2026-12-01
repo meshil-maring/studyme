@@ -46,21 +46,22 @@ export async function listNoteTabs(db: SQLiteDatabase, noteId: string): Promise<
 export async function createNoteTab(
   db: SQLiteDatabase,
   noteId: string,
-  input: { kind: TabKind; title: string; body: string },
+  input: { kind: TabKind; title: string; body: string; createdBy?: string | null },
 ): Promise<string | null> {
   const existing = await listNoteTabs(db, noteId);
   if (existing.length >= MAX_TABS_PER_NOTE) return null;
   const id = randomUUID();
   const now = new Date().toISOString();
   await db.runAsync(
-    `INSERT INTO note_tabs (id, note_id, kind, title, body, position, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO note_tabs (id, note_id, kind, title, body, position, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     noteId,
     input.kind,
     input.title.trim(),
     input.body,
     existing.reduce((max, t) => Math.max(max, t.position), -1) + 1,
+    input.createdBy?.trim() || null,
     now,
     now,
   );

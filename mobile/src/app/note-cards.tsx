@@ -15,14 +15,17 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AiErrorBox, AiUsageLine, AiWorking, useUpdateAiUsage } from '@/components/ai/ai-parts';
 import { DeckBadge, Icon, IconButton, plural, useColors } from '@/components/ui';
 import { createCard } from '@/data/cards';
 import { createDeck, listDecks } from '@/data/decks';
 import { listNoteTabs } from '@/data/note-tabs';
 import { getNote } from '@/data/notes';
 import type { DeckWithCount, Note } from '@/data/types';
+import { AI_AUTHOR, noteForAi } from '@/lib/ai';
 import { parseQuestions } from '@/lib/note-tabs';
 import { suggestCards } from '@/lib/notes';
+import { AiRequestError, runAi } from '@/services/ai-api';
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 const NEW_DECK = 'new';
@@ -40,6 +43,9 @@ const newKey = () => `card-${(counter += 1)}`;
  * goes back to the note once it is added: /note-cards?noteId=…&front=…&back=…
  *
  * With `tabId`, the cards are a Questions & answers tab's questions: /note-cards?noteId=…&tabId=…
+ *
+ * With `ai=1`, the AI assistant writes `count` cards from the note (with the student's `wish`, if
+ * any): /note-cards?noteId=…&ai=1&count=15[&wish=…]
  */
 export default function NoteCardsScreen() {
   const colors = useColors();
@@ -48,12 +54,22 @@ export default function NoteCardsScreen() {
     front: pickedFront,
     back: pickedBack,
     tabId,
+    ai,
+    count: aiCount,
+    wish,
   } = useLocalSearchParams<{
     noteId: string;
     front?: string;
     back?: string;
     tabId?: string;
+    ai?: string;
+    count?: string;
+    wish?: string;
   }>();
+  const fromAi = ai === '1';
+  const [aiState, setAiState] = useState<'idle' | 'working' | 'error'>(fromAi ? 'working' : 'idle');
+  const [aiError, setAiError] = useState('');
+  const updateUsage = useUpdateAiUsage();
   const [fromTab, setFromTab] = useState<string | null>(null);
   const fromSelection = typeof pickedBack === 'string' && pickedBack.length > 0;
   const db = useSQLiteContext();
@@ -66,6 +82,25 @@ export default function NoteCardsScreen() {
   const [deckName, setDeckName] = useState('');
   const [saving, setSaving] = useState(false);
 
+  async function askAi(n: Note) {
+    setAiState('working');
+    try {
+      const result = await runAi('flashcards', {
+        title: n.title,
+        body: noteForAi(n),
+        count: Math.min(50, Math.max(1, Number(aiCount) || 15)),
+        instructions: wish || undefined,
+      });
+      updateUsage(result.usage);
+      setCards(result.cards.map((c) => ({ ...c, key: newKey(), include: true })));
+      setAiState('idle');
+    } catch (e) {
+      if (e instanceof AiRequestError) updateUsage(e.usage);
+      setAiError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setAiState('error');
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     Promise.all([getNote(db, noteId), listDecks(db), tabId ? listNoteTabs(db, noteId) : Promise.resolve([])]).then(([n, d, tabs]) => {
@@ -77,6 +112,8 @@ export default function NoteCardsScreen() {
         setFromTab(tab.title);
         const qa = parseQuestions(tab.body).map((q) => ({ front: q.question, back: q.answer, key: newKey(), include: true }));
         setCards(qa.length > 0 ? qa : [{ key: newKey(), front: '', back: '', include: true }]);
+      } else if (fromAi) {
+        void askAi(n);
       } else if (fromSelection) {
         setCards([{ key: newKey(), front: pickedFront ?? '', back: pickedBack, include: true }]);
       } else {
@@ -107,7 +144,8 @@ export default function NoteCardsScreen() {
     setSaving(true);
     try {
       const target = deckId === NEW_DECK ? await createDeck(db, { name: deckName }) : deckId;
-      for (const card of ready) await createCard(db, target, { front: card.front, back: card.back, noteId });
+      const by = fromAi ? { createdBy: AI_AUTHOR } : {};
+      for (const card of ready) await createCard(db, target, { front: card.front, back: card.back, noteId, ...by });
       if (fromSelection) {
         // Back to reading where the text was picked.
         const name = deckId === NEW_DECK ? deckName.trim() : decks.find((d) => d.id === deckId)?.name;
@@ -124,7 +162,7 @@ export default function NoteCardsScreen() {
     }
   }
 
-  const title = fromSelection ? 'Make flashcard' : 'Make flashcards';
+  const title = fromSelection ? 'Make flashcard' : fromAi ? 'Flashcards with AI' : 'Make flashcards';
   if (!note) return <Stack.Screen options={{ title }} />;
 
   const foundAny = suggestCards(note).length > 0;
@@ -140,7 +178,11 @@ export default function NoteCardsScreen() {
         <View className="flex-row items-start gap-3 rounded-2xl bg-primary-soft p-4">
           <Icon name="bulb-outline" size={22} color={colors.primary} />
           <Text className="flex-1 text-sm leading-5 text-ink">
-            {fromTab
+            {fromAi
+              ? aiState === 'working'
+                ? `The AI is writing flashcards from "${note.title}".`
+                : `The AI made ${plural(cards.length, 'card')} from "${note.title}". Check them (AI can make mistakes), change any you like, and untick the ones you don't want.`
+              : fromTab
               ? `Each question in "${fromTab}" is a card, with its answer on the back. Check them, change any you like, and untick the ones you don't want.`
               : fromSelection
               ? pickedFront
@@ -153,6 +195,9 @@ export default function NoteCardsScreen() {
                 : 'Lines like "Speed: distance ÷ time" and headings with text under them become cards. None found, so write cards here.'}
           </Text>
         </View>
+
+        {fromAi && aiState === 'working' ? <AiWorking label="Writing flashcards…" /> : null}
+        {fromAi && aiState === 'error' ? <AiErrorBox message={aiError} onRetry={() => void askAi(note)} /> : null}
 
         {cards.map((card, index) => (
           <View
@@ -255,6 +300,11 @@ export default function NoteCardsScreen() {
               {saving ? 'Adding…' : ready.length > 0 ? `Add ${plural(ready.length, 'card')}` : 'Add cards'}
             </Text>
           </Pressable>
+          {fromAi ? (
+            <View className="mt-2">
+              <AiUsageLine />
+            </View>
+          ) : null}
         </View>
       </View>
     </KeyboardAvoidingView>

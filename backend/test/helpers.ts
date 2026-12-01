@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
 import { openDatabase } from '../src/db/client.ts';
+import type { AiModel } from '../src/ai/model.ts';
 import type { Email } from '../src/email.ts';
 import { readEnv } from '../src/env.ts';
 import type { ImageFetcher } from '../src/files/fetch-image.ts';
@@ -15,6 +16,8 @@ export type TestServerOptions = {
   fetchImage?: ImageFetcher;
   /** Wraps the file storage, e.g. to make it fail. */
   wrapStorage?: (storage: FileStorage) => FileStorage;
+  /** Stands in for OpenRouter. */
+  aiModel?: AiModel;
 };
 
 export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options: TestServerOptions = {}) {
@@ -32,7 +35,7 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
   const auth = createAuth(database.db, env, { send: async (email) => void emails.push(email) });
   const created = createStorage(env);
   const files = { ...created, storage: options.wrapStorage ? options.wrapStorage(created.storage) : created.storage };
-  const app = createApp({ db: database.db, auth, env, files, fetchImage: options.fetchImage });
+  const app = createApp({ db: database.db, auth, env, files, fetchImage: options.fetchImage, aiModel: options.aiModel });
 
   const request = (path: string, init: RequestInit = {}) =>
     app.request(`http://localhost:4000${path}`, {
