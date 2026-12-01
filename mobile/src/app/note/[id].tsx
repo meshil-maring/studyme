@@ -19,7 +19,7 @@ import { ReadAloudButton, ReadAloudPlayer, useReadAloud } from '@/components/not
 import { FocusSoundButton } from '@/components/study/focus-sound';
 import { PatrickHand_400Regular, useFonts } from '@expo-google-fonts/patrick-hand';
 
-import { ActionSheet } from '@/components/ui/action-sheet';
+import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
 import { DetailsSheet, historyDetails } from '@/components/ui/details-sheet';
 import {
   NoteLookProvider,
@@ -266,49 +266,62 @@ export default function NoteScreen() {
     <ActionSheet
       visible={menuOpen}
       title={current.title}
+      subtitle={handwritten ? 'Handwritten note' : cornell ? 'Cornell note' : 'Note'}
       onClose={() => setMenuOpen(false)}
-      actions={[
-        ...(handwritten
-          ? []
-          : [
-              ...(isEmpty ? [] : [{ icon: 'color-wand-outline' as const, label: 'Highlight words', onPress: highlight }]),
-              {
-                icon: 'copy-outline' as const,
-                label: suggested > 0 ? `Make flashcards (${suggested} found)` : 'Make flashcards',
-                onPress: () => router.push({ pathname: '/note-cards', params: { noteId: current.id } }),
-              },
-            ]),
-        ...(cardCount > 0
-          ? [{ icon: 'albums-outline' as const, label: `See flashcards (${cardCount})`, onPress: openCards }]
-          : []),
-        current.favoritedAt
-          ? { icon: 'star', label: 'Remove from favourites', onPress: toggleFavorite }
-          : { icon: 'star-outline', label: 'Add to favourites', onPress: toggleFavorite },
-        ...(cornell && !textbook
-          ? [
-              {
-                icon: 'pencil-outline' as const,
-                label: handwriting ? 'Use normal font' : 'Use handwritten font',
-                onPress: toggleHandwriting,
-              },
-            ]
-          : []),
-        ...(!handwritten && pageWriting.length > 0
-          ? [
-              {
-                icon: showPages ? ('eye-off-outline' as const) : ('eye-outline' as const),
-                label: showPages ? 'Hide my handwriting' : 'Show my handwriting',
-                onPress: togglePages,
-              },
-            ]
-          : []),
-        ...(tabs.length === 0
-          ? [{ icon: 'albums-outline' as const, label: 'Add a tab (Key points, Q&A…)', onPress: addTab }]
-          : []),
-        { icon: 'information-circle-outline', label: 'Details', onPress: () => setDetailsOpen(true) },
-        { icon: 'create-outline', label: 'Edit note', onPress: edit },
-        { icon: 'trash-outline', label: 'Delete note', tone: 'danger', onPress: handleDelete },
-      ]}
+      actions={(
+        [
+          // Study
+          ...(handwritten
+            ? []
+            : [
+                ...(isEmpty
+                  ? []
+                  : [{ icon: 'color-wand-outline' as const, label: 'Highlight words', tint: 'warning' as const, onPress: highlight }]),
+                {
+                  icon: 'copy-outline' as const,
+                  label: 'Make flashcards',
+                  tint: 'cta' as const,
+                  badge: suggested > 0 ? `${suggested} found` : undefined,
+                  onPress: () => router.push({ pathname: '/note-cards', params: { noteId: current.id } }),
+                },
+              ]),
+          ...(cardCount > 0
+            ? [{ icon: 'layers-outline' as const, label: 'See flashcards', tint: 'primary' as const, badge: cardCount, onPress: openCards }]
+            : []),
+        ] as SheetAction[]
+      )
+        .concat(
+          // This note
+          [
+            current.favoritedAt
+              ? { icon: 'star', label: 'Remove from favourites', tint: 'warning', onPress: toggleFavorite }
+              : { icon: 'star-outline', label: 'Add to favourites', tint: 'warning', onPress: toggleFavorite },
+            ...(cornell && !textbook
+              ? [
+                  {
+                    icon: 'pencil-outline' as const,
+                    label: handwriting ? 'Use normal font' : 'Use handwritten font',
+                    onPress: toggleHandwriting,
+                  },
+                ]
+              : []),
+            ...(!handwritten && pageWriting.length > 0
+              ? [
+                  {
+                    icon: showPages ? ('eye-off-outline' as const) : ('eye-outline' as const),
+                    label: showPages ? 'Hide my handwriting' : 'Show my handwriting',
+                    onPress: togglePages,
+                  },
+                ]
+              : []),
+            ...(tabs.length === 0
+              ? [{ icon: 'albums-outline' as const, label: 'Add a tab (Key points, Q&A…)', tint: 'calm' as const, onPress: addTab }]
+              : []),
+            { icon: 'information-circle-outline', label: 'Details', onPress: () => setDetailsOpen(true) },
+            { icon: 'create-outline', label: 'Edit note', onPress: edit },
+          ].map((action, i) => (i === 0 ? { ...action, divider: true } : action)) as SheetAction[],
+        )
+        .concat([{ icon: 'trash-outline', label: 'Delete note', tone: 'danger', onPress: handleDelete }])}
     />
     <DetailsSheet
       visible={detailsOpen}

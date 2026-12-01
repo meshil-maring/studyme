@@ -50,7 +50,7 @@ export const lightColors = {
   noteBorder: '#c9bdf0',
   noteFill: '#f8f5ff',
   /** The study heatmap, from no activity to a lot. */
-  heat: ['#e1e5eb', '#bfe6df', '#86d0c4', '#45b0a2', '#1f8a7d'],
+  heat: ['#e1e5eb', '#fde3c0', '#fbc986', '#f6a94a', '#e07c12'],
 };
 
 export type Colors = typeof lightColors;
@@ -93,7 +93,7 @@ export const darkColors: Colors = {
   badIcon: '#f07070',
   noteBorder: '#4d4480',
   noteFill: '#1f1b2e',
-  heat: ['#2f3740', '#1d4a43', '#22695f', '#2a8e80', '#3cb8a8'],
+  heat: ['#2f3740', '#4f3b1c', '#7d5620', '#b57a24', '#ffab26'],
 };
 
 /** Other colours for part of the app (the statistics pages, components/stats/stats-look.tsx). */

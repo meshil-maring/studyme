@@ -8,9 +8,13 @@ export type SheetAction = {
   label: string;
   onPress: () => void;
   tone?: 'default' | 'danger';
+  /** Colours the icon tile, to tell the kinds of action apart at a glance. */
+  tint?: 'primary' | 'calm' | 'cta' | 'warning';
+  /** A small count or word at the end of the row, e.g. 6. */
+  badge?: string | number;
   /** Makes it an on / off switch, showing this state. The sheet stays open, so the change is seen. */
   checked?: boolean;
-  /** A thin line above, to set it apart from the actions before it. */
+  /** Starts a new group (its own card), to set it apart from the actions before it. */
   divider?: boolean;
 };
 
@@ -18,51 +22,91 @@ export type SheetAction = {
 export function ActionSheet({
   visible,
   title,
+  subtitle,
   actions,
   onClose,
 }: {
   visible: boolean;
   title: string;
+  subtitle?: string;
   actions: SheetAction[];
   onClose: () => void;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+
+  // Split into groups: at a divider, and before the first danger action.
+  const groups: SheetAction[][] = [];
+  actions.forEach((action, i) => {
+    const previous = actions[i - 1];
+    const startsGroup =
+      i === 0 || action.divider || (action.tone === 'danger' && previous?.tone !== 'danger');
+    if (startsGroup) groups.push([action]);
+    else groups[groups.length - 1].push(action);
+  });
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable className="flex-1 bg-black/40" onPress={onClose} accessibilityLabel="Close menu" />
-      <View className="rounded-t-3xl bg-page px-5 pt-3" style={{ paddingBottom: insets.bottom + scaled(16) }}>
-        <View className="mb-4 h-1.5 w-12 self-center rounded-full bg-line" />
-        <Text className="mb-3 text-xl font-bold text-ink" numberOfLines={1}>
-          {title}
-        </Text>
-        <View className="gap-2">
-          {actions.map((action) => {
-            const danger = action.tone === 'danger';
-            const isSwitch = action.checked !== undefined;
-            return (
-              <View key={action.label} className="gap-2">
-                {action.divider ? <View className="mx-1 my-1 h-px bg-line" /> : null}
-                <Pressable
-                  onPress={() => {
-                    if (!isSwitch) onClose();
-                    action.onPress();
-                  }}
-                  accessibilityRole={isSwitch ? 'switch' : 'button'}
-                  accessibilityState={isSwitch ? { checked: action.checked } : undefined}
-                  className="flex-row items-center gap-4 rounded-2xl bg-surface p-4 active:bg-line"
-                >
-                  <Icon name={action.icon} size={24} color={danger ? colors.alert : colors.ink} />
-                  <Text className={`flex-1 text-base font-semibold ${danger ? 'text-alert' : 'text-ink'}`}>{action.label}</Text>
-                  {isSwitch ? (
-                    <View className={`h-6 w-11 justify-center rounded-full px-0.5 ${action.checked ? 'bg-primary' : 'bg-line'}`}>
-                      <View className={`h-5 w-5 rounded-full bg-white ${action.checked ? 'self-end' : 'self-start'}`} />
-                    </View>
-                  ) : null}
-                </Pressable>
-              </View>
-            );
-          })}
+      <Pressable className="flex-1 bg-black/50" onPress={onClose} accessibilityLabel="Close menu" />
+      <View
+        className="w-full self-center rounded-t-3xl border-t border-line bg-page px-4 pt-2"
+        style={{ maxWidth: scaled(560), paddingBottom: insets.bottom + scaled(12) }}
+      >
+        <View className="mb-3 h-1 w-10 self-center rounded-full bg-line" />
+        <View className="mb-3 px-1">
+          <Text className="text-lg font-bold text-ink" numberOfLines={1}>
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text className="text-sm text-muted" numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+        <View className="gap-3">
+          {groups.map((group, g) => (
+            <View key={g} className="overflow-hidden rounded-2xl bg-surface">
+              {group.map((action, i) => {
+                const danger = action.tone === 'danger';
+                const isSwitch = action.checked !== undefined;
+                const accent = danger ? colors.alert : action.tint ? colors[action.tint] : colors.muted;
+                return (
+                  <View key={action.label}>
+                    {i > 0 ? <View className="h-px bg-line" style={{ marginLeft: scaled(56) }} /> : null}
+                    <Pressable
+                      onPress={() => {
+                        if (!isSwitch) onClose();
+                        action.onPress();
+                      }}
+                      accessibilityRole={isSwitch ? 'switch' : 'button'}
+                      accessibilityState={isSwitch ? { checked: action.checked } : undefined}
+                      className="flex-row items-center gap-3 px-3 py-2.5 active:bg-line"
+                    >
+                      <View
+                        className="items-center justify-center rounded-xl"
+                        style={{ width: scaled(32), height: scaled(32), backgroundColor: `${accent}22` }}
+                      >
+                        <Icon name={action.icon} size={18} color={accent} />
+                      </View>
+                      <Text className={`flex-1 text-base font-medium ${danger ? 'text-alert' : 'text-ink'}`}>
+                        {action.label}
+                      </Text>
+                      {action.badge !== undefined ? (
+                        <View className="min-w-6 items-center rounded-full bg-line px-2 py-0.5">
+                          <Text className="text-xs font-semibold text-muted">{action.badge}</Text>
+                        </View>
+                      ) : null}
+                      {isSwitch ? (
+                        <View className={`h-6 w-11 justify-center rounded-full px-0.5 ${action.checked ? 'bg-primary' : 'bg-line'}`}>
+                          <View className={`h-5 w-5 rounded-full bg-white ${action.checked ? 'self-end' : 'self-start'}`} />
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
         </View>
       </View>
     </Modal>
