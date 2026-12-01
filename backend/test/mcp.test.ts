@@ -244,6 +244,49 @@ describe('connecting an AI app', () => {
     expect(broken.text).toMatch(/no complete <svg>/);
   });
 
+  it('links cards made from a note to that note, and turns away a note that does not exist', async () => {
+    const clientId = await registerClient('Claude');
+    const { cookie } = await server.signUp('note-cards@example.com');
+    const token = await connect(cookie, clientId);
+
+    const note = await callTool(token, 'create_note', { title: 'Motion', style: 'plain', body: 'Speed: distance ÷ time' });
+    const noteId = note.data.noteId as string;
+    const deck = await callTool(token, 'create_deck', {
+      name: 'Physics',
+      cards: [{ front: 'Speed?', back: 'distance ÷ time' }],
+      note_id: noteId,
+    });
+    await callTool(token, 'add_cards', { deck_id: deck.data.deckId, cards: [{ front: 'Unit of force?', back: 'Newton' }] });
+    await callTool(token, 'add_cards', { deck_id: deck.data.deckId, cards: [{ front: 'v = ?', back: 's / t' }], note_id: noteId });
+
+    const full = await callTool(token, 'get_deck', { deck_id: deck.data.deckId });
+    expect(full.data.cards.map((c: { front: string; noteId?: string }) => [c.front, c.noteId ?? null])).toEqual([
+      ['Speed?', noteId],
+      ['Unit of force?', null],
+      ['v = ?', noteId],
+    ]);
+
+    // The app gets the link with the card.
+    const sync = await server.request('/api/sync', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: JSON.stringify({ cursor: 0, changes: [] }),
+    });
+    const { changes } = (await sync.json()) as SyncResponse;
+    const linked = changes.filter((c) => c.table === 'cards' && c.data.note_id === noteId);
+    expect(linked.map((c) => c.data.front).sort()).toEqual(['Speed?', 'v = ?']);
+
+    const missing = await callTool(token, 'add_cards', {
+      deck_id: deck.data.deckId,
+      cards: [{ front: 'a', back: 'b' }],
+      note_id: 'nope',
+    });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain('list_notes');
+    const unchanged = await callTool(token, 'get_deck', { deck_id: deck.data.deckId });
+    expect(unchanged.data.cards).toHaveLength(3);
+  });
+
   it('lets the AI app sort cards into groups inside a deck, reusing groups by name', async () => {
     const clientId = await registerClient('Claude');
     const { cookie } = await server.signUp('grouper@example.com');

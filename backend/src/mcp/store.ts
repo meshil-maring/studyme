@@ -14,7 +14,15 @@ import { lockUser, writeChanges, type Change, type SyncedTable } from '../sync/s
 type Row = Record<string, unknown> & { id: string };
 
 export type DeckRow = Row & { name: string; description: string; created_at: string; updated_at: string };
-export type CardRow = Row & { deck_id: string; group_id?: string | null; front: string; back: string; created_at: string };
+export type CardRow = Row & {
+  deck_id: string;
+  group_id?: string | null;
+  /** The note the card was made from; the app opens it from the card. */
+  note_id?: string | null;
+  front: string;
+  back: string;
+  created_at: string;
+};
 export type CardGroupRow = Row & { deck_id: string; name: string; position: number; created_at: string };
 export type FolderRow = Row & { parent_id: string | null; name: string };
 export type NoteRow = Row & {
@@ -176,7 +184,7 @@ export async function getDeck(db: Db, userId: string, deckId: string) {
     groups: groups.map((g) => g.name),
     cards: cards.map((c) => {
       const group = c.group_id ? groupNames.get(c.group_id) : undefined;
-      return { id: c.id, front: c.front, back: c.back, ...(group ? { group } : {}) };
+      return { id: c.id, front: c.front, back: c.back, ...(group ? { group } : {}), ...(c.note_id ? { noteId: c.note_id } : {}) };
     }),
   };
 }
@@ -214,7 +222,23 @@ export function resolveGroups(deckId: string, existing: CardGroupRow[], cards: C
   return { groupIds, newRows, groupNames: newRows.map((r) => r.data.name as string) };
 }
 
-function cardRows(deckId: string, cards: CardInput[], groupIds: (string | null)[], now: string, createdBy: string) {
+/** Checks that the cards' note exists, so a card never links to a note the user can't open. */
+async function checkNote(db: Db, userId: string, noteId: string | undefined): Promise<string | null> {
+  if (!noteId) return null;
+  if (!(await liveRow<NoteRow>(db, userId, 'notes', noteId))) {
+    throw new ToolError(`No note with id ${noteId}. Use list_notes to see the notes.`);
+  }
+  return noteId;
+}
+
+function cardRows(
+  deckId: string,
+  cards: CardInput[],
+  groupIds: (string | null)[],
+  now: string,
+  createdBy: string,
+  noteId: string | null,
+) {
   // A millisecond apart, so the app shows them in the order given.
   const start = Date.parse(now);
   return cards.map((card, i) => {
@@ -227,6 +251,7 @@ function cardRows(deckId: string, cards: CardInput[], groupIds: (string | null)[
         id,
         deck_id: deckId,
         group_id: groupIds[i] ?? null,
+        note_id: noteId,
         front: card.front.trim(),
         back: card.back.trim(),
         created_at: at,
@@ -244,13 +269,14 @@ function cardRows(deckId: string, cards: CardInput[], groupIds: (string | null)[
 export async function createDeck(
   db: Db,
   userId: string,
-  input: { name: string; description?: string; cards: CardInput[] },
+  input: { name: string; description?: string; cards: CardInput[]; noteId?: string },
   createdBy: string,
 ): Promise<{ id: string; cardIds: string[]; groupsMade: string[] }> {
+  const noteId = await checkNote(db, userId, input.noteId);
   const id = randomUUID();
   const now = new Date().toISOString();
   const groups = resolveGroups(id, [], input.cards, now);
-  const cards = cardRows(id, input.cards, groups.groupIds, now, createdBy);
+  const cards = cardRows(id, input.cards, groups.groupIds, now, createdBy, noteId);
   await save(db, userId, [
     {
       table: 'decks',
@@ -279,12 +305,14 @@ export async function addCards(
   deckId: string,
   cards: CardInput[],
   createdBy: string,
+  fromNote?: string,
 ): Promise<{ cardIds: string[]; groupsMade: string[] }> {
   const deck = await liveRow<DeckRow>(db, userId, 'decks', deckId);
   if (!deck) throw new ToolError(`No deck with id ${deckId}. Use list_decks to see the decks.`);
+  const noteId = await checkNote(db, userId, fromNote);
   const now = new Date().toISOString();
   const groups = resolveGroups(deckId, await deckGroups(db, userId, deckId), cards, now);
-  const rows = cardRows(deckId, cards, groups.groupIds, now, createdBy);
+  const rows = cardRows(deckId, cards, groups.groupIds, now, createdBy, noteId);
   await save(db, userId, [...groups.newRows, ...rows]);
   return { cardIds: rows.map((r) => r.id), groupsMade: groups.groupNames };
 }

@@ -63,6 +63,15 @@ const card = z.object({
     ),
 });
 const cards = z.array(card).min(1).max(200);
+const fromNote = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    'The note these cards are made from (its id from list_notes or create_note). Always give it when the cards ' +
+      "come from one of the user's notes: the app links each card to the note, so the student can open it while " +
+      'revising. Leave out when the cards are not from a note.',
+  );
 const folderPath = z
   .array(text(100))
   .max(10)
@@ -295,12 +304,13 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
         name: text(200).describe('Deck name, e.g. "Biology: Cell Structure".'),
         description: z.string().trim().max(1000).optional().describe('One line about what the deck covers.'),
         cards,
+        note_id: fromNote,
       },
       annotations: ADDS,
     },
-    ({ name, description, cards }) =>
+    ({ name, description, cards, note_id }) =>
       run(async () => {
-        const deck = await store.createDeck(db, userId, { name, description, cards }, caller.appName);
+        const deck = await store.createDeck(db, userId, { name, description, cards, noteId: note_id }, caller.appName);
         return { deckId: deck.id, name, cardsAdded: deck.cardIds.length, groupsMade: deck.groupsMade };
       }),
   );
@@ -312,12 +322,12 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
       description:
         "Adds cards (up to 200) to an existing deck, optionally into groups (each card's `group`; use get_deck to " +
         `see the deck's groups). ${FORMATTING}`,
-      inputSchema: { deck_id: z.string().min(1).describe('From list_decks.'), cards },
+      inputSchema: { deck_id: z.string().min(1).describe('From list_decks.'), cards, note_id: fromNote },
       annotations: ADDS,
     },
-    ({ deck_id, cards }) =>
+    ({ deck_id, cards, note_id }) =>
       run(async () => {
-        const added = await store.addCards(db, userId, deck_id, cards, caller.appName);
+        const added = await store.addCards(db, userId, deck_id, cards, caller.appName, note_id);
         return { deckId: deck_id, cardsAdded: added.cardIds.length, groupsMade: added.groupsMade };
       }),
   );
@@ -351,7 +361,8 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     'get_note',
     {
       title: 'Read a note',
-      description: "A note's full text, e.g. to make flashcards from it, and its tabs (Key points, Questions & answers…).",
+      description: "A note's full text, e.g. to make flashcards from it (then pass its id as `note_id` to create_deck or " +
+        'add_cards, so the cards link back to it), and its tabs (Key points, Questions & answers…).',
       inputSchema: { note_id: z.string().min(1).describe('From list_notes.') },
       annotations: READ_ONLY,
     },
