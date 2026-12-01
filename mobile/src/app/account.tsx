@@ -330,7 +330,7 @@ function SignInForm() {
         <Text className="text-base text-muted">
           {mode === "forgot"
             ? "Enter the email you signed up with. We'll send you a link to choose a new password."
-            : "Back up your decks and notes, use them on every device, and connect AI apps to StudyMe. Everything you made as a guest moves into your account."}
+            : "Back up your decks and notes, use them on every device, and connect AI apps to StudyMeAI. Everything you made as a guest moves into your account."}
         </Text>
       </View>
 
@@ -439,7 +439,7 @@ function SignInForm() {
         >
           <Icon name="mail-outline" size={22} color={colors.primary} />
           <Text className="flex-1 text-sm text-ink">
-            {`If ${resetSentTo} has a StudyMe account, a link to choose a new password is on its way. It works for 1 hour. Check your spam folder too.`}
+            {`If ${resetSentTo} has a StudyMeAI account, a link to choose a new password is on its way. It works for 1 hour. Check your spam folder too.`}
           </Text>
         </View>
       ) : null}

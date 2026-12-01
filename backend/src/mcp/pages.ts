@@ -7,9 +7,9 @@ import { oauthClient } from '../db/schema.ts';
 import { SOCIAL_PROVIDERS, type Env } from '../env.ts';
 import { escapeHtml, page, PASSWORD_TOGGLE_SCRIPT, passwordField } from '../html.ts';
 
-// The pages an AI app sends the user to while connecting to StudyMe (OAuth):
+// The pages an AI app sends the user to while connecting to StudyMeAI (OAuth):
 //   /oauth/sign-in   sign in (or create an account), then the flow carries on by itself
-//   /oauth/consent   "Allow ChatGPT to use your StudyMe?" → Allow / Deny
+//   /oauth/consent   "Allow ChatGPT to use your StudyMeAI?" → Allow / Deny
 // Both get the authorization request as a signed query string from Better Auth, and send it
 // back as `oauth_query` so Better Auth can continue where it left off.
 
@@ -62,7 +62,7 @@ export function oauthPages(db: Db, auth: Auth, env: Env) {
       .join('\n');
     const body = `
 <h1>Sign in to connect</h1>
-<p><strong>${escapeHtml(appName)}</strong> wants to use your StudyMe decks and notes. Sign in with the account you use in the app.</p>
+<p><strong>${escapeHtml(appName)}</strong> wants to use your StudyMeAI decks and notes. Sign in with the account you use in the app.</p>
 <form id="form" class="card" novalidate>
   ${socialButtons ? `${socialButtons}<div class="or">or use your email</div>` : ''}
   <label id="name-field" hidden>Name <input name="name" autocomplete="name"></label>
@@ -70,7 +70,7 @@ export function oauthPages(db: Db, auth: Auth, env: Env) {
   ${passwordField('Password', 'password', 'current-password')}
   <div id="error" class="error" role="alert"></div>
   <button type="submit" class="primary" id="submit">Sign in</button>
-  <button type="button" class="link" id="switch">New to StudyMe? Create an account</button>
+  <button type="button" class="link" id="switch">New to StudyMeAI? Create an account</button>
 </form>`;
     const script = `<script>
 ${CLIENT_HELPERS}
@@ -81,7 +81,7 @@ document.getElementById('switch').addEventListener('click', () => {
   mode = mode === 'sign-in' ? 'sign-up' : 'sign-in';
   document.getElementById('name-field').hidden = mode === 'sign-in';
   document.getElementById('submit').textContent = mode === 'sign-in' ? 'Sign in' : 'Create account';
-  document.getElementById('switch').textContent = mode === 'sign-in' ? 'New to StudyMe? Create an account' : 'Have an account? Sign in';
+  document.getElementById('switch').textContent = mode === 'sign-in' ? 'New to StudyMeAI? Create an account' : 'Have an account? Sign in';
   form.password.autocomplete = mode === 'sign-in' ? 'current-password' : 'new-password';
   showError('');
 });
@@ -112,7 +112,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     const appName = (await clientName(db, c.req.query('client_id'))) ?? 'This AI app';
     const body = `
-<h1>Allow ${escapeHtml(appName)} to use StudyMe?</h1>
+<h1>Allow ${escapeHtml(appName)} to use StudyMeAI?</h1>
 <div class="card">
   <p>${escapeHtml(appName)} will be able to:</p>
   <ul>

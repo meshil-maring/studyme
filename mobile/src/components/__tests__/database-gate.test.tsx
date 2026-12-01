@@ -62,7 +62,7 @@ describe('DatabaseGate', () => {
     await render(app);
     await wait(500);
     expect(screen.queryByText('Home')).toBeNull();
-    expect(screen.queryByText('StudyMe is open in another tab')).toBeNull(); // still quietly retrying
+    expect(screen.queryByText('StudyMeAI is open in another tab')).toBeNull(); // still quietly retrying
     mockOpen.broken = false; // the old page let go
     await wait(1000);
     expect(screen.getByText('Home')).toBeOnTheScreen();
@@ -74,10 +74,10 @@ describe('DatabaseGate', () => {
     mockOpen.broken = true;
     await render(app);
     await wait(5000);
-    expect(screen.queryByText('StudyMe is open in another tab')).toBeNull(); // still trying, for about 9 s
+    expect(screen.queryByText('StudyMeAI is open in another tab')).toBeNull(); // still trying, for about 9 s
     // Each step (an open failing, then the wait before the next try) takes a turn of the timers.
     for (let i = 0; i < 30; i++) await wait(500);
-    expect(screen.getByText('StudyMe is open in another tab')).toBeOnTheScreen();
+    expect(screen.getByText('StudyMeAI is open in another tab')).toBeOnTheScreen();
 
     const opensBefore = mockOpen.opens;
     await wait(5000);

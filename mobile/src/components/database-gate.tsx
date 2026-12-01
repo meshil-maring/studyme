@@ -130,9 +130,9 @@ function CannotOpen({ error, attempt, onRetry }: { error: unknown; attempt: numb
     return (
       <View className="flex-1 items-center justify-center gap-4 bg-page p-6">
         <View className="w-full max-w-md gap-2">
-          <Text className="text-center text-xl font-extrabold text-ink">Open StudyMe at {local}</Text>
+          <Text className="text-center text-xl font-extrabold text-ink">Open StudyMeAI at {local}</Text>
           <Text className="text-center text-base text-muted">
-            Browsers only let StudyMe save your notes and cards at localhost or on a secure (https) address,
+            Browsers only let StudyMeAI save your notes and cards at localhost or on a secure (https) address,
             not at {here.host}.
           </Text>
         </View>
@@ -145,13 +145,13 @@ function CannotOpen({ error, attempt, onRetry }: { error: unknown; attempt: numb
     <View className="flex-1 items-center justify-center gap-4 bg-page p-6">
       <View className="w-full max-w-md gap-2">
         <Text className="text-center text-xl font-extrabold text-ink">
-          {inUse ? 'StudyMe is open in another tab' : "Your notes and cards couldn't be opened"}
+          {inUse ? 'StudyMeAI is open in another tab' : "Your notes and cards couldn't be opened"}
         </Text>
         <Text className="text-center text-base text-muted">
           {inUse
-            ? 'Your notes and cards can be open in only one tab at a time. Close the other StudyMe tab, then try again.'
+            ? 'Your notes and cards can be open in only one tab at a time. Close the other StudyMeAI tab, then try again.'
             : Platform.OS === 'web'
-              ? 'Reload the page to try again. If it keeps happening, close other StudyMe tabs and restart the browser.'
+              ? 'Reload the page to try again. If it keeps happening, close other StudyMeAI tabs and restart the browser.'
               : 'Close the app completely and open it again.'}
         </Text>
         {/* The browser's own reason, as there's no developer console to read on a phone or tablet. */}

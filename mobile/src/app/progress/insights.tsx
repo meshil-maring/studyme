@@ -86,7 +86,7 @@ function Insights({ data }: { data: StudyData }) {
 
       <Section title="Ask your AI app">
         <Text className="text-sm text-ink">
-          Connect Claude or ChatGPT, then ask: “Look at my StudyMe study stats and make me a study plan for this week.”
+          Connect Claude or ChatGPT, then ask: “Look at my StudyMeAI study stats and make me a study plan for this week.”
         </Text>
         <Text className="text-xs text-muted">
           A connected AI app can read your study numbers and difficult cards. Its advice is its own suggestion, not a measurement.

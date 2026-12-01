@@ -1,4 +1,4 @@
-# StudyMe app
+# StudyMeAI app
 
 Expo (React Native) + TypeScript, Expo Router, Uniwind (Tailwind), expo-sqlite.
 

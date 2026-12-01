@@ -9,7 +9,7 @@ import { escapeHtml, page, PASSWORD_TOGGLE_SCRIPT, passwordField } from '../html
 const EXPIRED = `
 <h1>This link has expired</h1>
 <div class="card">
-  <p>Password reset links work once, for 1 hour. In StudyMe, choose <strong>Sign in → Forgot password?</strong>
+  <p>Password reset links work once, for 1 hour. In StudyMeAI, choose <strong>Sign in → Forgot password?</strong>
   to get a new one.</p>
 </div>`;
 
@@ -56,10 +56,10 @@ form.addEventListener('submit', async (event) => {
       throw new Error(data.message || 'Something went wrong. Please try again.');
     }
     form.outerHTML = '<div class="card"><p class="done"><strong>Your password has been changed.</strong></p>'
-      + '<p>Go back to StudyMe and sign in with your new password.</p></div>';
+      + '<p>Go back to StudyMeAI and sign in with your new password.</p></div>';
     document.querySelector('h1').textContent = 'Password changed';
   } catch (e) {
-    errorBox.textContent = e.message || 'Could not reach StudyMe. Check your connection and try again.';
+    errorBox.textContent = e.message || 'Could not reach StudyMeAI. Check your connection and try again.';
     form.querySelector('button[type=submit]').disabled = false;
   }
 });

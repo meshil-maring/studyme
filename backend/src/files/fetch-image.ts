@@ -113,7 +113,7 @@ function getOnce(url: URL, timeoutMs: number): Promise<IncomingMessage> {
         method: 'GET',
         lookup: publicOnlyLookup as never,
         timeout: timeoutMs,
-        headers: { 'User-Agent': 'StudyMe-ImageFetch/1.0', Accept: 'image/png,image/jpeg,image/webp,image/*;q=0.5' },
+        headers: { 'User-Agent': 'StudyMeAI-ImageFetch/1.0', Accept: 'image/png,image/jpeg,image/webp,image/*;q=0.5' },
       },
       resolve,
     );

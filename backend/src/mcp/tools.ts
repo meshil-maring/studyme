@@ -236,15 +236,15 @@ function decodeBase64(value: string): { bytes: Uint8Array; type: string | null }
   return { bytes: new Uint8Array(Buffer.from(body, 'base64')), type: dataUrl?.[1] ?? null };
 }
 
-/** The StudyMe MCP server for one request from one user. */
+/** The StudyMeAI MCP server for one request from one user. */
 export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptions): McpServer {
   const { userId } = caller;
   const fetchImage = images.fetchImage ?? defaultFetchImage;
   const server = new McpServer(
-    { name: 'studyme', title: 'StudyMe', version: '1.0.0' },
+    { name: 'studyme', title: 'StudyMeAI', version: '1.0.0' },
     {
       instructions:
-        "StudyMe is the user's study app: flashcard decks and notes in folders. Use these tools to read what the user " +
+        "StudyMeAI is the user's study app: flashcard decks and notes in folders. Use these tools to read what the user " +
         'already has and to add new decks, cards and notes for them. Look before you add: check list_decks before ' +
         'making a deck, and list_folders before choosing where a note goes, so you reuse what exists. Keep cards short ' +
         'and focused on one fact each. To put a picture in a note, upload it with upload_image, then attach it with ' +
@@ -510,7 +510,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     {
       title: 'Upload an image',
       description:
-        `Saves a PNG, JPEG or WebP image (up to ${mb(images.config.maxImageBytes)}) to the user's StudyMe account ` +
+        `Saves a PNG, JPEG or WebP image (up to ${mb(images.config.maxImageBytes)}) to the user's StudyMeAI account ` +
         'and returns its attachment_id. Give the image in ONE of these ways: `image` (ChatGPT fills this in with a ' +
         'file the user attached), `image_url` (a public https link to the image), or `image_base64` (the file\'s ' +
         "bytes, only if you really have them; never make them up). If you can't give the image any of these ways " +

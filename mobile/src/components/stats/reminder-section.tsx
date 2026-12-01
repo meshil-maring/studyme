@@ -29,7 +29,7 @@ export function ReminderSection({ db }: { db: SQLiteDatabase }) {
       if ((await applyReminder(next)) === 'denied') {
         setValue({ ...next, enabled: false });
         await setReminder(db, { ...next, enabled: false });
-        setProblem("Notifications are off for StudyMe. Allow them in your phone's settings, then try again.");
+        setProblem("Notifications are off for StudyMeAI. Allow them in your phone's settings, then try again.");
         return;
       }
       await setReminder(db, next);

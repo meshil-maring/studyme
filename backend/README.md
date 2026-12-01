@@ -1,6 +1,6 @@
-# StudyMe server
+# StudyMeAI server
 
-Sign-in (email + password, Google, Microsoft, Facebook), backup/sync for the StudyMe app, and the MCP server that
+Sign-in (email + password, Google, Microsoft, Facebook), backup/sync for the StudyMeAI app, and the MCP server that
 lets AI apps (ChatGPT, Claude) read and add decks, cards and notes in a user's account.
 
 Stack: Node 22 + TypeScript (run with tsx), Hono, Better Auth (+ its OAuth provider / MCP plugins), Drizzle,
@@ -130,7 +130,7 @@ cloudflared tunnel --url http://localhost:4000    # or: ngrok http 4000
 2. **ChatGPT** (a paid plan): Settings → Apps & Connectors → Advanced settings → turn on Developer mode, then
    Create. Server URL `https://quiet-river-1234.trycloudflare.com/mcp`, authentication OAuth.
    **Claude**: Settings → Connectors → Add custom connector, same URL.
-3. Sign in on the page that opens and tap **Allow**. In a chat, turn on StudyMe and ask for a deck or a note.
+3. Sign in on the page that opens and tap **Allow**. In a chat, turn on StudyMeAI and ask for a deck or a note.
 4. Open the app signed in to the same account; the new items arrive on the next sync (or tap Sync now).
 
 The quick tunnel's address changes each time it starts; then update `BETTER_AUTH_URL` and the connector.
@@ -183,7 +183,7 @@ images). The app downloads the file on its next sync and shows it under the note
 with zoom. One upload can be attached to several notes; its file is removed only when none use it.
 
 **Example (ChatGPT).** Attach a photo of a diagram and write: *"Upload this traffic engineering diagram to
-StudyMe, explain its parts, and add it to my Traffic Engineering > Intersections note."* ChatGPT calls
+StudyMeAI, explain its parts, and add it to my Traffic Engineering > Intersections note."* ChatGPT calls
 `list_notes` to find the note, `upload_image` with the photo, then `attach_image_to_note` with a caption and alt
 text, and replies with what it saved. In Claude, the same request makes Claude show the upload link first.
 
