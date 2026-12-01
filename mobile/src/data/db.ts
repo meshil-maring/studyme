@@ -312,6 +312,13 @@ const MIGRATIONS: string[] = [
   -- Read the account again from the start: an older version of the app skipped tabs an AI app added.
   UPDATE sync_state SET value = '0' WHERE key = 'cursor';
   `,
+  // v20: the note a card was made from (Make flashcards on a note), so the card can open its note
+  // and the note can list its cards. No foreign key: a sync can bring a card before its note, and a
+  // deleted note just reads as no note.
+  `
+  ALTER TABLE cards ADD COLUMN note_id TEXT;
+  CREATE INDEX IF NOT EXISTS idx_cards_note_id ON cards(note_id);
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

@@ -73,6 +73,8 @@ export default function CardEditorScreen() {
   const [deckName, setDeckName] = useState('');
   const [groups, setGroups] = useState<CardGroup[]>([]);
   const [groupId, setGroupId] = useState<string | null>(startGroupId ?? null);
+  // The note the card was made from, if any (Make flashcards on a note).
+  const [fromNote, setFromNote] = useState<{ id: string; title: string } | null>(null);
 
   useEffect(() => {
     if (!deckId) return;
@@ -96,6 +98,7 @@ export default function CardEditorScreen() {
         setFront(card.front);
         setBack(card.back);
         setGroupId(card.groupId);
+        setFromNote(card.noteId && card.noteTitle ? { id: card.noteId, title: card.noteTitle } : null);
       }
       setDrafts(
         (byCard.get(cardId) ?? []).map((a) => ({
@@ -200,6 +203,21 @@ export default function CardEditorScreen() {
                   <Text className="font-semibold text-ink">{deckName}</Text>
                 </Text>
               </View>
+            ) : null}
+
+            {fromNote ? (
+              <Pressable
+                onPress={() => router.push({ pathname: '/note/[id]', params: { id: fromNote.id } })}
+                accessibilityRole="button"
+                accessibilityLabel={`Open the note ${fromNote.title}`}
+                className="flex-row items-center gap-1.5 rounded-xl bg-primary-soft px-3 py-2 active:opacity-80"
+              >
+                <Icon name="document-text-outline" size={18} color={colors.primary} />
+                <Text className="flex-1 text-sm text-muted" numberOfLines={1}>
+                  From note <Text className="font-semibold text-primary">{fromNote.title}</Text>
+                </Text>
+                <Icon name="chevron-forward" size={16} color={colors.primary} />
+              </Pressable>
             ) : null}
 
             <ScreenTip id="cardEditor" />

@@ -2,10 +2,13 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { createGroup } from '@/data/card-groups';
 import {
+  countCardsFromNote,
   createCard,
   deleteCard,
   deleteCards,
+  getCard,
   listCards,
+  listCardsFromNote,
   listCardsForDecks,
   moveCardsToDeck,
   searchCards,
@@ -15,6 +18,7 @@ import {
   updateCard,
 } from '@/data/cards';
 import { createDeck } from '@/data/decks';
+import { createNote, deleteNote } from '@/data/notes';
 import { createTestDb } from '@/test-utils/test-db';
 
 let db: SQLiteDatabase;
@@ -160,5 +164,35 @@ describe('searchCards', () => {
     expect(await searchCards(db, '**')).toEqual([]);
     expect((await searchCards(db, '%')).map((c) => c.front)).toEqual(['50% off']);
     expect(await searchCards(db, '  ')).toEqual([]);
+  });
+});
+
+describe('cards made from a note', () => {
+  it('remembers the note, lists its cards by deck and counts them', async () => {
+    const noteId = await createNote(db, null, { title: 'Cells', style: 'plain', body: '' });
+    const other = await createDeck(db, { name: 'Another deck' });
+    await createCard(db, deckId, { front: 'Q1', back: 'A1', noteId });
+    await createCard(db, other, { front: 'Q2', back: 'A2', noteId });
+    await createCard(db, deckId, { front: 'Not from the note', back: 'A' });
+
+    const [card] = await listCards(db, deckId);
+    expect(card).toMatchObject({ noteId, noteTitle: 'Cells' });
+
+    const fromNote = await listCardsFromNote(db, noteId);
+    expect(fromNote.map((c) => [c.deckName, c.front])).toEqual([
+      ['Another deck', 'Q2'],
+      ['Deck', 'Q1'],
+    ]);
+    expect(await countCardsFromNote(db, noteId)).toBe(2);
+    expect((await getCard(db, fromNote[0].id))?.noteTitle).toBe('Cells');
+  });
+
+  it('forgets the note once it is deleted', async () => {
+    const noteId = await createNote(db, null, { title: 'Cells', style: 'plain', body: '' });
+    await createCard(db, deckId, { front: 'Q', back: 'A', noteId });
+    await deleteNote(db, noteId);
+
+    const [card] = await listCards(db, deckId);
+    expect(card).toMatchObject({ noteId: null, noteTitle: null });
   });
 });

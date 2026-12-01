@@ -1048,7 +1048,7 @@ describe('Make flashcards', () => {
     await waitFor(() => expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/deck/[id]', params: { id: 'd-new' } }));
     expect(decks.createDeck).toHaveBeenCalledWith(expect.anything(), { name: 'Motion' });
     expect(cards.createCard).toHaveBeenCalledTimes(1);
-    expect(cards.createCard).toHaveBeenCalledWith(expect.anything(), 'd-new', { front: 'Speed?', back: 'distance ÷ time' });
+    expect(cards.createCard).toHaveBeenCalledWith(expect.anything(), 'd-new', { front: 'Speed?', back: 'distance ÷ time', noteId: 'n-1' });
   });
 });
 

@@ -107,7 +107,7 @@ export default function NoteCardsScreen() {
     setSaving(true);
     try {
       const target = deckId === NEW_DECK ? await createDeck(db, { name: deckName }) : deckId;
-      for (const card of ready) await createCard(db, target, { front: card.front, back: card.back });
+      for (const card of ready) await createCard(db, target, { front: card.front, back: card.back, noteId });
       if (fromSelection) {
         // Back to reading where the text was picked.
         const name = deckId === NEW_DECK ? deckName.trim() : decks.find((d) => d.id === deckId)?.name;

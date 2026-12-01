@@ -42,6 +42,9 @@ describe('study activity', () => {
       CREATE TABLE study_log (day TEXT PRIMARY KEY NOT NULL, cards INTEGER NOT NULL DEFAULT 0, seconds INTEGER NOT NULL DEFAULT 0);
       INSERT INTO study_log VALUES ('2026-11-24', 3, 120);
       INSERT INTO sync_state VALUES ('user_id', 'user-1'), ('cursor', '42');
+      -- Columns later versions add, which version 16 didn't have yet.
+      DROP INDEX idx_cards_note_id;
+      ALTER TABLE cards DROP COLUMN note_id;
       PRAGMA user_version = 16;
     `);
 

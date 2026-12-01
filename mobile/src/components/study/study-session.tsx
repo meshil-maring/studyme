@@ -323,6 +323,23 @@ export function StudySession({
           onEdit={() => editCard(card)}
         />
 
+        {/* Made from a note: open it to read around the answer. */}
+        {card.noteId ? (
+          <Pressable
+            onPress={() => router.push({ pathname: '/note/[id]', params: { id: card.noteId! } })}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`Open the note ${card.noteTitle ?? ''}`}
+            className="mt-3 max-w-full flex-row items-center gap-1.5 self-center rounded-full border border-line bg-card px-3 py-1.5 active:bg-surface"
+          >
+            <Icon name="document-text-outline" size={16} color={colors.primary} />
+            <Text className="shrink text-sm font-semibold text-primary" numberOfLines={1}>
+              {card.noteTitle ?? 'Open note'}
+            </Text>
+            <Icon name="chevron-forward" size={14} color={colors.primary} />
+          </Pressable>
+        ) : null}
+
         {/* Rate how it went. Locked until the answer is showing: think first, then rate. */}
         <View className="mt-5 flex-row gap-2.5">
           {RATINGS.map((rating) => {
