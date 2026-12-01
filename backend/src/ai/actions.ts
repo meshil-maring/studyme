@@ -88,7 +88,9 @@ const noteSection = (title: string, body: string) => `Note title: ${title || '(u
 // --- Make a note --------------------------------------------------------------------------------
 
 const LENGTHS = { short: 'short: one screen, only the essentials', medium: 'medium: a full page', detailed: 'detailed: thorough, like a textbook section' } as const;
-const LENGTH_TOKENS = { short: 3000, medium: 8000, detailed: 16000 } as const;
+// Caps, not targets: only the tokens used are paid for. Generous, because thinking models spend
+// part of them reasoning before they write (a cut-off answer is an error, see model.ts).
+const LENGTH_TOKENS = { short: 8000, medium: 14000, detailed: 24000 } as const;
 
 const makeNote: Action<{
   topic: string;
@@ -175,7 +177,7 @@ const enhanceNote: Action<{ title: string; body: string; mode: keyof typeof ENHA
     })
     .refine((v) => v.mode !== 'custom' || v.instructions, { message: 'Say how the note should change.' }),
   // Room to grow the note: roughly its length in tokens, twice over, within bounds.
-  maxTokens: (i) => Math.min(32000, Math.max(4000, Math.ceil(i.body.length / 2))),
+  maxTokens: (i) => Math.min(32000, Math.max(8000, 4000 + Math.ceil(i.body.length / 2))),
   messages: (i) => [
     {
       role: 'system',
@@ -198,7 +200,7 @@ const flashcards: Action<{ title: string; body: string; count: number; instructi
   tier: 'fast',
   json: true,
   input: z.object({ title: noteTitle, body: noteBody, count: z.number().int().min(1).max(50).default(15), instructions: extra }),
-  maxTokens: (i) => 600 + i.count * 250,
+  maxTokens: (i) => 3000 + i.count * 300,
   messages: (i) => [
     {
       role: 'system',
@@ -226,7 +228,7 @@ const flashcards: Action<{ title: string; body: string; count: number; instructi
 const keyPoints: Action<{ title: string; body: string; instructions?: string }> = {
   tier: 'fast',
   input: z.object({ title: noteTitle, body: noteBody, instructions: extra }),
-  maxTokens: () => 2500,
+  maxTokens: () => 5000,
   messages: (i) => [
     {
       role: 'system',
@@ -248,7 +250,7 @@ const questions: Action<{ title: string; body: string; count: number; instructio
   tier: 'fast',
   json: true,
   input: z.object({ title: noteTitle, body: noteBody, count: z.number().int().min(3).max(30).default(10), instructions: extra }),
-  maxTokens: (i) => 600 + i.count * 300,
+  maxTokens: (i) => 3000 + i.count * 350,
   messages: (i) => [
     {
       role: 'system',

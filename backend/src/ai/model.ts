@@ -70,7 +70,13 @@ export function openRouterModel(config: AiConfig, appURL: string): AiModel {
       if (res.status === 402) throw new AiError('The AI assistant is not available right now. Please try again later.', 503);
       throw new AiError('The AI service had a problem. Try again in a moment.');
     }
-    const text = body.choices?.[0]?.message?.content?.trim();
+    const choice = body.choices?.[0];
+    // Hit max_tokens (thinking models spend some on reasoning first): the answer stops mid-way,
+    // so it must not be shown as if it were whole.
+    if (choice?.finish_reason === 'length') {
+      throw new AiError("The AI's answer was cut off before the end. Try again, or ask for something shorter.");
+    }
+    const text = choice?.message?.content?.trim();
     if (!text) throw new AiError('The AI gave an empty answer. Try again.');
     return text;
   };

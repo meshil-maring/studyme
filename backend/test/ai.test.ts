@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { tidyDiagrams } from '../src/ai/actions.ts';
-import { AiError, type ModelRequest } from '../src/ai/model.ts';
+import { AiError, openRouterModel, type ModelRequest } from '../src/ai/model.ts';
 import { createTestServer } from './helpers.ts';
 
 /** What the fake model answers next, and what it was asked. */
@@ -58,7 +58,7 @@ describe('AI assistant', () => {
     expect(body.usage.used).toBe(1);
     const request = asked.at(-1)!;
     expect(request.model).toBe('smart-model');
-    expect(request.maxTokens).toBe(3000);
+    expect(request.maxTokens).toBe(8000);
     expect(request.messages[1].content).toContain('Level: Class 7');
   });
 
@@ -155,5 +155,29 @@ describe('tidyDiagrams', () => {
   it('leaves out a diagram that has no whole SVG, keeping the rest', () => {
     const text = 'Intro\n\n:::diagram Broken\n<svg viewBox="0 0 1 1"><circle/>\n:::\n\nAfter';
     expect(tidyDiagrams(text)).toBe('Intro\n\nAfter');
+  });
+});
+
+describe('openRouterModel', () => {
+  const config = { apiKey: 'k', baseURL: 'https://or.test/api/v1', model: 'm', fastModel: 'f', dailyLimit: 1 };
+  const reply = (body: unknown, status = 200) =>
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('returns the answer text', async () => {
+    reply({ choices: [{ message: { content: ' Hello ' }, finish_reason: 'stop' }] });
+    expect(await openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).toBe('Hello');
+  });
+
+  it('refuses an answer cut off at the token limit', async () => {
+    reply({ choices: [{ message: { content: '## Key terms\n- **Force' }, finish_reason: 'length' }] });
+    await expect(openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).rejects.toThrow(/cut off/);
+  });
+
+  it('says the AI is busy when OpenRouter rate-limits', async () => {
+    reply({ error: { message: 'Provider returned error' } }, 429);
+    await expect(openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).rejects.toMatchObject({
+      status: 429,
+    });
   });
 });
