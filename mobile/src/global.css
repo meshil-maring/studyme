@@ -65,28 +65,29 @@
 
 /*
  * App size. Everything is drawn smaller than Tailwind's defaults to keep the
- * screens compact (about 90% of default for text). To make the whole app bigger
- * or smaller, change these values and BASE_SCALE in src/lib/device-scale.ts (icons)
- * together. Tablets (iPad, Android tablets) get a further boost at startup
+ * screens compact. Text follows the common mobile type scale (Material 3 / iOS):
+ * body 12px, labels 9-10px, titles 14-18px, headlines 22-26px. To make the whole
+ * app bigger or smaller, change these values and BASE_SCALE in src/lib/device-scale.ts
+ * (icons) together. Tablets (iPad, Android tablets) get a further boost at startup
  * (TABLET_BOOST in src/lib/device-scale.ts), which multiplies these variables.
  */
 @theme {
-  /* Spacing: padding, margins, gaps, widths/heights like w-12. Default 0.25rem (72% of it). */
-  --spacing: 0.18rem;
+  /* Spacing: padding, margins, gaps, widths/heights like w-12. Default 0.25rem (68% of it). */
+  --spacing: 0.17rem;
 
-  /* Text: close to the iOS/Android standard sizes on phones (body 16px), never below 12px. */
-  --text-xs: 0.75rem; /* 12px (default 12) */
-  --text-sm: 0.8125rem; /* 13px (default 14) */
-  --text-base: 1rem; /* 16px (default 16) */
-  --text-lg: 1.0625rem; /* 17px (default 18) */
-  --text-xl: 1.1875rem; /* 19px (default 20) */
-  --text-2xl: 1.4375rem; /* 23px (default 24) */
-  --text-3xl: 1.75rem; /* 28px (default 30) */
-  --text-4xl: 2rem; /* 32px (default 36) */
+  /* Text: 2px below the Material 3 phone scale (body 12px), never below 9px. */
+  --text-xs: 0.5625rem; /* 9px - captions, badges (default 12) */
+  --text-sm: 0.625rem; /* 10px - secondary text (default 14) */
+  --text-base: 0.75rem; /* 12px - body text (default 16) */
+  --text-lg: 0.875rem; /* 14px - card titles (default 18) */
+  --text-xl: 1rem; /* 16px - section titles (default 20) */
+  --text-2xl: 1.125rem; /* 18px - screen titles (default 24) */
+  --text-3xl: 1.375rem; /* 22px - headlines (default 30) */
+  --text-4xl: 1.625rem; /* 26px - big numbers (default 36) */
 
   /* Rounded corners, scaled with spacing. */
-  --radius-lg: 0.36rem;
-  --radius-xl: 0.54rem;
-  --radius-2xl: 0.72rem;
-  --radius-3xl: 1.08rem;
+  --radius-lg: 0.34rem;
+  --radius-xl: 0.51rem;
+  --radius-2xl: 0.68rem;
+  --radius-3xl: 1.02rem;
 }

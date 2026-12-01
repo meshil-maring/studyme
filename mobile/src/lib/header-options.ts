@@ -7,6 +7,6 @@ export function headerOptions(colors: Colors) {
     headerStyle: { backgroundColor: colors.page },
     headerShadowVisible: false,
     headerTintColor: colors.ink,
-    headerTitleStyle: { fontWeight: '700' as const, fontSize: Math.round(18 * DEVICE_SCALE) },
+    headerTitleStyle: { fontWeight: '700' as const, fontSize: Math.round(15 * DEVICE_SCALE) },
   };
 }

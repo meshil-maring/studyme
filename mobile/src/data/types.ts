@@ -48,6 +48,10 @@ export type Card = {
   ratedAt: string | null;
   /** The AI app that made it, e.g. 'Claude'; empty when not recorded. */
   createdBy?: string | null;
+  /** The note it was made from; null when it wasn't, or that note was deleted. */
+  noteId?: string | null;
+  /** That note's title. */
+  noteTitle?: string | null;
 };
 
 /** A favourite card, with the deck it belongs to. */

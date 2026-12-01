@@ -88,6 +88,7 @@ export default function RootLayout() {
                 <Stack.Screen name="tag/[id]" options={{ title: '' }} />
                 <Stack.Screen name="note-editor" options={{ title: '', presentation: 'modal' }} />
                 <Stack.Screen name="note-cards" options={{ title: 'Make flashcards', presentation: 'modal' }} />
+                <Stack.Screen name="note-flashcards" options={{ title: 'Flashcards from note' }} />
               </Stack>
               </PomodoroProvider>
               </FocusSoundProvider>

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 import { StudySession } from '@/components/study/study-session';
 import { loadStudyData } from '@/data/analytics';
-import { listCardsForDecks, listFavoriteCards } from '@/data/cards';
+import { listCardsForDecks, listCardsFromNote, listFavoriteCards } from '@/data/cards';
 import { listDecks } from '@/data/decks';
 import type { Card } from '@/data/types';
 import { dueCardIds } from '@/lib/card-stats';
@@ -17,6 +17,7 @@ type Loaded = { deckNames: Map<string, string>; cards: Card[] };
  * URL: /revise?decks=id1,id2[&ratings=hard,new][&favorites=1]
  * With favorites=1 and no decks, revises every favourite card.
  * With due=1, revises the cards spaced repetition says are due (lib/srs.ts).
+ * With note=<id>, revises the cards made from that note.
  */
 export default function ReviseScreen() {
   const {
@@ -24,7 +25,8 @@ export default function ReviseScreen() {
     ratings: ratingParam,
     favorites: favoritesParam,
     due: dueParam,
-  } = useLocalSearchParams<{ decks?: string; ratings?: string; favorites?: string; due?: string }>();
+    note: noteParam,
+  } = useLocalSearchParams<{ decks?: string; ratings?: string; favorites?: string; due?: string; note?: string }>();
   const db = useSQLiteContext();
   const [loaded, setLoaded] = useState<Loaded | null>(null); // null = loading
   const favoritesOnly = favoritesParam === '1';
@@ -40,6 +42,8 @@ export default function ReviseScreen() {
         const ids = dueCardIds(await loadStudyData(db), new Date());
         const wanted = new Set(ids);
         cards = (await listCardsForDecks(db, allDecks.map((d) => d.id))).filter((c) => wanted.has(c.id));
+      } else if (noteParam) {
+        cards = await listCardsFromNote(db, noteParam);
       } else if (requested.length === 0 && favoritesOnly) {
         cards = await listFavoriteCards(db);
       } else {
@@ -54,7 +58,7 @@ export default function ReviseScreen() {
     return () => {
       cancelled = true;
     };
-  }, [db, deckParam, ratingParam, favoritesOnly, dueOnly]);
+  }, [db, deckParam, ratingParam, favoritesOnly, dueOnly, noteParam]);
 
   if (loaded === null) {
     return <Stack.Screen options={{ title: 'Revision' }} />;
@@ -63,6 +67,8 @@ export default function ReviseScreen() {
   const deckCount = new Set(loaded.cards.map((c) => c.deckId)).size;
   const title = dueOnly
     ? 'Due cards'
+    : noteParam
+      ? 'Cards from note'
     : favoritesOnly && deckParam === ''
       ? 'Favourites'
       : `Revision · ${deckCount} ${deckCount === 1 ? 'deck' : 'decks'}`;
@@ -72,7 +78,7 @@ export default function ReviseScreen() {
       title={title}
       cards={loaded.cards}
       emptyText={dueOnly ? 'No cards are due. Come back tomorrow.' : 'No cards match what you picked.'}
-      backLabel={dueOnly ? 'Back' : favoritesOnly && deckParam === '' ? 'Back to favourites' : 'Back to deck selection'}
+      backLabel={dueOnly || noteParam ? 'Back' : favoritesOnly && deckParam === '' ? 'Back to favourites' : 'Back to deck selection'}
       initialShuffle
       cardLabel={(card) => loaded.deckNames.get(card.deckId)}
     />

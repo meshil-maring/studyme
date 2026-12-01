@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/rich-text';
 import { TagChip } from '@/components/tags/tag-chip';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
+import { countCardsFromNote } from '@/data/cards';
 import { getFolderPath } from '@/data/folders';
 import { deleteNote, getNote, listNoteAttachments, listNotes, markNoteRead, setNoteFavorite, updateNote } from '@/data/notes';
 import {
@@ -78,6 +79,8 @@ export default function NoteScreen() {
   // The note's tabs (Key points, Questions & answers…), and the one shown; null = the note itself.
   const [tabs, setTabs] = useState<NoteTab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
+  // How many flashcards were made from this note (Make flashcards); they open from the header.
+  const [cardCount, setCardCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   // The page scrolls to a section when one is picked from a plain note's contents.
@@ -105,7 +108,7 @@ export default function NoteScreen() {
     const n = await getNote(db, id);
     // Shown under "Continue Studying" on Home.
     if (n) void markNoteRead(db, n.id);
-    const [p, a, t, s, h, v, d, w, shown, sort, tb] = await Promise.all([
+    const [p, a, t, s, h, v, d, w, shown, sort, tb, cc] = await Promise.all([
       getFolderPath(db, n?.folderId ?? null),
       listNoteAttachments(db, id),
       listTagsForNotes(db, [id]),
@@ -118,8 +121,10 @@ export default function NoteScreen() {
       // Previous and Next follow the order the folder's list is in.
       getSortOrder(db, 'notes').catch(() => 'default' as const),
       listNoteTabs(db, id),
+      countCardsFromNote(db, id),
     ]);
     setTabs(tb);
+    setCardCount(cc);
     setPageWriting(w.map((x) => ({ page: x.page, title: x.title, sheets: inkPreviews(x.sheets) })));
     setShowPages(shown);
     setHandwriting(h);
@@ -244,6 +249,7 @@ export default function NoteScreen() {
     router.back();
   }
 
+  const openCards = () => router.push({ pathname: '/note-flashcards', params: { noteId: current.id } });
   const addTab = () => router.push({ pathname: '/note-tab', params: { noteId: current.id } });
   // A tab that was deleted (here or on another device) leaves the note showing.
   const shownTab = focus ? null : (tabs.find((t) => t.id === activeTab) ?? null);
@@ -272,6 +278,9 @@ export default function NoteScreen() {
                 onPress: () => router.push({ pathname: '/note-cards', params: { noteId: current.id } }),
               },
             ]),
+        ...(cardCount > 0
+          ? [{ icon: 'albums-outline' as const, label: `See flashcards (${cardCount})`, onPress: openCards }]
+          : []),
         current.favoritedAt
           ? { icon: 'star', label: 'Remove from favourites', onPress: toggleFavorite }
           : { icon: 'star-outline', label: 'Add to favourites', onPress: toggleFavorite },
@@ -328,6 +337,7 @@ export default function NoteScreen() {
               <TextbookSwitch on={view === 'textbook'} onPress={() => void chooseView(view === 'textbook' ? 'standard' : 'textbook')} />
             )}
             {isEmpty || handwritten ? null : <ReadAloudButton speaking={readAloud.open} onPress={readAloud.toggle} />}
+            {cardCount > 0 ? <NoteCardsButton count={cardCount} onPress={openCards} /> : null}
             <FocusSoundButton />
             <IconButton icon="ellipsis-vertical" label="More options" onPress={() => setMenuOpen(true)} />
           </View>
@@ -630,5 +640,24 @@ function NoteTitle({ title }: { title: string }) {
         {title}
       </Text>
     </View>
+  );
+}
+
+/** The header button to the flashcards made from this note, with how many there are. */
+function NoteCardsButton({ count, onPress }: { count: number; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={`See the ${count === 1 ? 'flashcard' : `${count} flashcards`} made from this note`}
+      className="h-10 w-10 items-center justify-center rounded-full active:bg-surface"
+    >
+      <Icon name="albums-outline" size={24} color={colors.ink} />
+      <View className="absolute right-0.5 top-0.5 min-w-4 items-center rounded-full bg-primary px-1">
+        <Text className="text-xs font-bold text-white">{count > 99 ? '99+' : count}</Text>
+      </View>
+    </Pressable>
   );
 }

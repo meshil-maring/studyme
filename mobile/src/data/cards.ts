@@ -18,7 +18,16 @@ type CardRow = {
   rating: string | null;
   rated_at: string | null;
   created_by?: string | null;
+  note_id?: string | null;
+  note_title?: string | null;
 };
+
+/**
+ * A card's columns for `FROM cards c`, with the title of the note it was made from (null when it
+ * wasn't, or that note was deleted).
+ */
+const CARD_COLUMNS =
+  'c.*, (SELECT n.title FROM notes n WHERE n.id = c.note_id AND n.deleted_at IS NULL) AS note_title';
 
 const RATINGS: Rating[] = ['hard', 'ok', 'easy'];
 
@@ -36,19 +45,25 @@ function toCard(row: CardRow): Card {
     rating: RATINGS.includes(row.rating as Rating) ? (row.rating as Rating) : null,
     ratedAt: row.rated_at,
     createdBy: row.created_by ?? null,
+    // A deleted note has no title here, so the card no longer points at it.
+    noteId: row.note_title != null ? (row.note_id ?? null) : null,
+    noteTitle: row.note_title ?? null,
   };
 }
 
 export async function listCards(db: SQLiteDatabase, deckId: string): Promise<Card[]> {
   const rows = await db.getAllAsync<CardRow>(
-    'SELECT * FROM cards WHERE deck_id = ? AND deleted_at IS NULL ORDER BY created_at ASC',
+    `SELECT ${CARD_COLUMNS} FROM cards c WHERE c.deck_id = ? AND c.deleted_at IS NULL ORDER BY c.created_at ASC`,
     deckId,
   );
   return rows.map(toCard);
 }
 
 export async function getCard(db: SQLiteDatabase, id: string): Promise<Card | null> {
-  const row = await db.getFirstAsync<CardRow>('SELECT * FROM cards WHERE id = ? AND deleted_at IS NULL', id);
+  const row = await db.getFirstAsync<CardRow>(
+    `SELECT ${CARD_COLUMNS} FROM cards c WHERE c.id = ? AND c.deleted_at IS NULL`,
+    id,
+  );
   return row ? toCard(row) : null;
 }
 
@@ -57,7 +72,7 @@ export async function listCardsForDecks(db: SQLiteDatabase, deckIds: string[]): 
   if (deckIds.length === 0) return [];
   const placeholders = deckIds.map(() => '?').join(', ');
   const rows = await db.getAllAsync<CardRow>(
-    `SELECT * FROM cards WHERE deck_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY created_at ASC`,
+    `SELECT ${CARD_COLUMNS} FROM cards c WHERE c.deck_id IN (${placeholders}) AND c.deleted_at IS NULL ORDER BY c.created_at ASC`,
     ...deckIds,
   );
   const deckOrder = new Map(deckIds.map((id, i) => [id, i]));
@@ -66,17 +81,21 @@ export async function listCardsForDecks(db: SQLiteDatabase, deckIds: string[]): 
     .sort((a, b) => (deckOrder.get(a.deckId) ?? 0) - (deckOrder.get(b.deckId) ?? 0));
 }
 
-/** A card's text, and optionally its group (null = not in a group). */
-export type CardInput = { front: string; back: string; groupId?: string | null };
+/**
+ * A card's text, and optionally its group (null = not in a group). `noteId` is the note a new card
+ * is made from; it is only set when the card is created.
+ */
+export type CardInput = { front: string; back: string; groupId?: string | null; noteId?: string | null };
 
 export async function createCard(db: SQLiteDatabase, deckId: string, input: CardInput): Promise<string> {
   const id = randomUUID();
   const now = new Date().toISOString();
   await db.runAsync(
-    'INSERT INTO cards (id, deck_id, group_id, front, back, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO cards (id, deck_id, group_id, note_id, front, back, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     deckId,
     input.groupId ?? null,
+    input.noteId ?? null,
     input.front.trim(),
     input.back.trim(),
     now,
@@ -137,13 +156,38 @@ export async function rateCard(db: SQLiteDatabase, id: string, rating: Rating): 
 /** Favourite cards from every deck, with their deck's name, newest favourite first. */
 export async function listFavoriteCards(db: SQLiteDatabase): Promise<FavoriteCard[]> {
   const rows = await db.getAllAsync<CardRow & { deck_name: string }>(
-    `SELECT c.*, d.name AS deck_name
+    `SELECT ${CARD_COLUMNS}, d.name AS deck_name
        FROM cards c
        JOIN decks d ON d.id = c.deck_id
       WHERE c.favorited_at IS NOT NULL AND c.deleted_at IS NULL AND d.deleted_at IS NULL
       ORDER BY c.favorited_at DESC`,
   );
   return rows.map((row) => ({ ...toCard(row), deckName: row.deck_name }));
+}
+
+/** The cards made from a note, with their deck's name, grouped by deck (decks A–Z). */
+export async function listCardsFromNote(db: SQLiteDatabase, noteId: string): Promise<FavoriteCard[]> {
+  const rows = await db.getAllAsync<CardRow & { deck_name: string }>(
+    `SELECT ${CARD_COLUMNS}, d.name AS deck_name
+       FROM cards c
+       JOIN decks d ON d.id = c.deck_id
+      WHERE c.note_id = ? AND c.deleted_at IS NULL AND d.deleted_at IS NULL
+      ORDER BY d.name COLLATE NOCASE ASC, d.id, c.created_at ASC`,
+    noteId,
+  );
+  return rows.map((row) => ({ ...toCard(row), deckName: row.deck_name }));
+}
+
+/** How many cards were made from a note (in decks that still exist). */
+export async function countCardsFromNote(db: SQLiteDatabase, noteId: string): Promise<number> {
+  const row = await db.getFirstAsync<{ n: number }>(
+    `SELECT COUNT(*) AS n
+       FROM cards c
+       JOIN decks d ON d.id = c.deck_id
+      WHERE c.note_id = ? AND c.deleted_at IS NULL AND d.deleted_at IS NULL`,
+    noteId,
+  );
+  return row?.n ?? 0;
 }
 
 /** Escapes % and _ so they are matched as themselves in a LIKE pattern. */
@@ -157,7 +201,7 @@ export async function searchCards(db: SQLiteDatabase, query: string, limit = 50)
   if (!q) return [];
   const pattern = likePattern(q);
   const rows = await db.getAllAsync<CardRow & { deck_name: string }>(
-    `SELECT c.*, d.name AS deck_name
+    `SELECT ${CARD_COLUMNS}, d.name AS deck_name
        FROM cards c
        JOIN decks d ON d.id = c.deck_id
       WHERE c.deleted_at IS NULL AND d.deleted_at IS NULL

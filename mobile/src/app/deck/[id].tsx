@@ -699,6 +699,13 @@ export default function DeckScreen() {
               </View>
               {selecting ? null : (
                 <View className="flex-row justify-end border-t border-line px-2 py-1">
+                  {card.noteId ? (
+                    <IconButton
+                      icon="document-text-outline"
+                      label={`Open the note ${card.noteTitle ?? ''}`}
+                      onPress={() => router.push({ pathname: '/note/[id]', params: { id: card.noteId! } })}
+                    />
+                  ) : null}
                   <IconButton icon="information-circle-outline" label="Card details" onPress={() => setDetailsFor(card)} />
                   <IconButton
                     icon={favorite ? 'star' : 'star-outline'}
