@@ -39,7 +39,7 @@ describe('AI assistant', () => {
     const res = await server.request('/api/ai', { headers: { Cookie: cookie } });
     expect(await res.json()).toEqual({
       enabled: true,
-      actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'summarize', 'quiz', 'flashcards', 'explain_card', 'related_cards', 'topic_cards', 'key_points', 'questions'],
+      actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'summarize', 'quiz', 'learning_insights', 'flashcards', 'explain_card', 'related_cards', 'topic_cards', 'key_points', 'questions'],
       usage: { used: 0, limit: 3, left: 3 },
     });
   });

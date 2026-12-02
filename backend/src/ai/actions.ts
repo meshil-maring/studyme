@@ -743,6 +743,92 @@ const quiz: Action<QuizInput> = {
   },
 };
 
+// --- Learning insights --------------------------------------------------------------------------
+
+/** Every number in the measured statistics, as text ("75", "3.5"). */
+function numbersIn(value: unknown): Set<string> {
+  const found = new Set<string>();
+  for (const m of JSON.stringify(value).matchAll(/-?\d+(?:\.\d+)?/g)) {
+    const n = Number(m[0]);
+    found.add(String(n));
+    found.add(String(Math.abs(n)));
+  }
+  return found;
+}
+
+/** Talk of exam results to come: marks, grades, passing or failing. */
+const PREDICTS_RESULTS = /\b(will|would|going to|likely to|expect(?:ed)? to|on track to)\b[^.]*\b(pass|fail|grade|marks?|score|result)/i;
+
+/**
+ * Keeps only what the statistics back up: a sentence is dropped if it uses a percentage that isn't
+ * in them, a number over 10 that isn't in them, or predicts exam results. Small counts ("3 cards a
+ * day") are allowed as advice.
+ */
+export function onlyMeasured(text: string, allowed: Set<string>): string {
+  const sentences = text.match(/[^.!?\n]+[.!?]*\s*|\n+/g) ?? [];
+  return sentences
+    .filter((sentence) => {
+      if (PREDICTS_RESULTS.test(sentence)) return false;
+      for (const m of sentence.matchAll(/(\d+(?:\.\d+)?)\s*(%)?/g)) {
+        const n = String(Number(m[1]));
+        if (allowed.has(n)) continue;
+        if (m[2] || Number(m[1]) > 10) return false;
+      }
+      return true;
+    })
+    .join('')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+const insightsAnswer = z.object({ summary: z.string(), suggestions: z.array(z.string()).default([]) });
+
+/**
+ * Plain-words explanations of the student's measured learning statistics (worked out on their
+ * device, mobile/src/lib/learning.ts) and suggestions that follow from them. The model may only
+ * use those numbers; anything it adds that they don't back up is removed (onlyMeasured).
+ */
+const learningInsights: Action<{ stats: Record<string, unknown> }> = {
+  tier: 'fast',
+  json: true,
+  input: z.object({
+    stats: z
+      .record(z.string(), z.unknown())
+      .refine((value) => JSON.stringify(value).length <= 20_000, { message: 'Too many statistics to explain at once.' }),
+  }),
+  maxTokens: () => 4000,
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nYou explain a student's learning statistics to them, kindly and plainly, and suggest what to do ` +
+        'next. The statistics were measured from their own reviews, study time and quiz attempts:\n' +
+        '- Use only these numbers. Never invent, estimate or round a number into a new one.\n' +
+        '- Never predict exam results, marks or grades.\n' +
+        '- If there is too little data to say something, say so instead of guessing.\n' +
+        '- "weak" and "strong" topics follow fixed rules: at least 10 answers; 80%+ strong, under 60% needs work. ' +
+        '"cardAccuracy" is the share of card reviews remembered (OK or Easy).\n' +
+        '- Suggestions must follow from the numbers: which subject or quiz to revise, how to build consistency.\n\n' +
+        'Answer with JSON only: {"summary": "<2-4 short sentences on how they are doing>", "suggestions": ' +
+        '["<a short, specific next step>", … up to 4]}. Plain text, no markdown.',
+    },
+    { role: 'user', content: `My statistics:\n${JSON.stringify(i.stats, null, 1)}` },
+  ],
+  parse: (answer, input) => {
+    const result = readJson(answer, insightsAnswer);
+    const allowed = numbersIn(input.stats);
+    const summary = onlyMeasured(result.summary, allowed);
+    const suggestions = result.suggestions
+      .map((s) => onlyMeasured(s, allowed))
+      .filter(Boolean)
+      .slice(0, 4);
+    if (!summary && suggestions.length === 0) {
+      throw new AiError("The AI's explanation didn't match your statistics. Please try again.");
+    }
+    return { summary, suggestions };
+  },
+};
+
 // --- Key points and Q&A tabs --------------------------------------------------------------------
 
 const keyPoints: Action<{ title: string; body: string; instructions?: string }> = {
@@ -912,6 +998,7 @@ export const ACTIONS = {
   chat,
   summarize,
   quiz,
+  learning_insights: learningInsights,
   flashcards,
   explain_card: explainCard,
   related_cards: relatedCards,

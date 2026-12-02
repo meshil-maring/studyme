@@ -19,7 +19,6 @@ import { Button, EmptyState, scaled } from '@/components/ui';
 import type { StudyData } from '@/data/analytics';
 import { useStudyData } from '@/hooks/use-study-data';
 import { accuracy, deckStats } from '@/lib/card-stats';
-import { comingSoonHref } from '@/lib/coming-soon';
 import { dailyProgress } from '@/lib/goals';
 import { todayPlan } from '@/lib/insights';
 import { streaks } from '@/lib/streaks';
@@ -41,11 +40,11 @@ const SECTIONS: { icon: DashboardIcon; title: string; detail: string; href: Href
   { icon: 'calendar-month-outline', title: 'Consistency', detail: 'Streaks, goals and study calendar', href: '/consistency' },
   { icon: 'chart-bar', title: 'Study Statistics', detail: 'Study time, sessions and activity', href: '/progress/study' },
   { icon: 'layers-outline', title: 'Flashcard Statistics', detail: 'Reviews, retention and mastery', href: '/progress/flashcards' },
-  { icon: 'clipboard-text-outline', title: 'Quiz Statistics', detail: 'Scores, accuracy and improvement', href: comingSoonHref('quiz'), badge: 'Soon' },
+  { icon: 'clipboard-text-outline', title: 'Quiz Statistics', detail: 'Scores, accuracy and improvement', href: '/progress/quizzes' },
   { icon: 'book-open-outline', title: 'Subject Performance', detail: 'Progress across your subjects', href: '/progress/subjects' },
   { icon: 'trophy-outline', title: 'Achievements', detail: 'Badges, points and challenges', href: '/progress/achievements' },
   { icon: 'file-chart-outline', title: 'Reports', detail: 'Weekly and monthly study summaries', href: '/progress/reports' },
-  { icon: 'creation', title: 'AI Study Insights', detail: 'Personalized recommendations', href: '/progress/insights', badge: 'AI' },
+  { icon: 'creation', title: 'Learning Insights', detail: 'Strong and weak topics, what to revise next', href: '/progress/insights', badge: 'AI' },
 ];
 
 /** The Stats screen, opened from Home: the overview of every statistic, with links to each in full. */

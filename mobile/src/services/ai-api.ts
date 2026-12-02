@@ -67,6 +67,10 @@ type Actions = {
     };
     output: { questions: QuizQuestion[]; dropped: number };
   };
+  learning_insights: {
+    input: { stats: Record<string, unknown> };
+    output: { summary: string; suggestions: string[] };
+  };
   chat: {
     input: {
       messages: { role: 'user' | 'assistant'; content: string }[];
