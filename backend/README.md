@@ -29,6 +29,8 @@ src/
   app.ts          the Hono app: CORS, health, mounts the routes below
   env.ts          settings from environment variables
   auth/           Better Auth setup, requireSession middleware
+  ai/             the in-app AI assistant: /api/ai routes (routes.ts), what it can do (actions.ts),
+                  OpenRouter (model.ts), the daily limit (usage.ts)
   sync/           POST /api/sync: request checks (routes.ts) and the sync itself (sync.ts)
   files/          attachment files: R2 and dev-folder storage (storage.ts), upload/download links (routes.ts),
                   images from AI apps: checks (images.ts), safe link downloads (fetch-image.ts), storing,
@@ -86,6 +88,8 @@ Until your own domain is verified in Resend, `onboarding@resend.dev` can only se
 | `POST /api/files/uploads` | Signed-in only. `{ id, size, mimeType }` → `{ key, url }`: PUT the file to `url` |
 | `POST /api/files/uploads/complete` | Signed-in only. `{ id }` → `{ key }`, once the server has checked the uploaded file |
 | `POST /api/files/download-urls` | Signed-in only. `{ keys[] }` → `{ urls: { key: url } }`, for the user's own files |
+| `GET /api/ai` | Signed-in only. `{ enabled, actions[], usage: { used, limit, left } }` (see "AI assistant") |
+| `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage`, or `{ error }` to show the student |
 | `POST /mcp` | MCP (Streamable HTTP, stateless). Needs an OAuth access token from the flow below |
 | `GET /.well-known/oauth-protected-resource/mcp` | Where AI apps find the authorization server (RFC 9728) |
 | `GET /.well-known/oauth-authorization-server/api/auth` | Authorization server metadata (RFC 8414) |
@@ -93,6 +97,36 @@ Until your own domain is verified in Resend, `onboarding@resend.dev` can only se
 | `GET /oauth/sign-in`, `/oauth/consent` | The pages a user sees while connecting an AI app |
 | `GET /account/reset-password` | Choose a new password (from a forgot-password email) |
 | `GET`, `POST /upload/<token>` | One-time page to upload an image an AI app asked for (see "Images in notes") |
+
+## AI assistant
+
+The app's own AI assistant (separate from connecting ChatGPT or Claude below) writes notes, improves
+them, and makes flashcards, key points and practice questions. It goes through
+[OpenRouter](https://openrouter.ai), so the model can be changed without touching code:
+
+```
+OPENROUTER_API_KEY=sk-or-…                     # https://openrouter.ai/keys; without it the app says "coming soon"
+AI_MODEL=anthropic/claude-sonnet-5.5           # writes and improves notes
+AI_FAST_MODEL=anthropic/claude-haiku-5.5       # flashcards, key points, questions
+AI_DAILY_LIMIT=30                              # requests per signed-in user per day (UTC)
+```
+
+Only signed-in users can use it (guests are asked to sign in), and each request counts towards the
+daily limit (table `ai_usage`); a request that fails is given back. The server only returns text: the
+app shows it to the student to check, then saves it on the device and syncs it like anything else,
+with "StudyMeAI AI" as its author.
+
+| Action | Body | Answer |
+| --- | --- | --- |
+| `make_note` | `{ topic, source?, level?, length: short\|medium\|detailed, instructions? }` | `{ title, body }` |
+| `enhance_note` | `{ title, body, mode: improve\|simplify\|expand\|shorten\|fix\|examples\|custom, instructions? }` | `{ body }` |
+| `ask_selection` | `{ title, body?, passage, request }` (`passage` = selected text, `body` = context, `request` = what the student typed) | `{ kind: 'rewrite', text }`, `{ kind: 'answer', text }` or `{ kind: 'flashcards', cards }` |
+| `flashcards` | `{ title, body, count (1–50), instructions? }` | `{ cards: [{ front, back }] }` |
+| `key_points` | `{ title, body, instructions? }` | `{ body }` ("- " bullets) |
+| `questions` | `{ title, body, count (3–30), instructions? }` | `{ body, count }` ("Q: …/A: …", as Q&A tabs store it) |
+
+To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (input schema, prompt, how to read the
+answer, `fast` or `smart` model), then call it from the app with `runAi` (mobile/src/services/ai-api.ts).
 
 ## Connect an AI app (MCP)
 

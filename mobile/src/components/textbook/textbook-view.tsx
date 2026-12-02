@@ -79,6 +79,29 @@ const SELBAR: Record<SelectionAction, { short: string; name: string; icon: React
       </>,
     ),
   },
+  edit: {
+    short: 'Edit',
+    name: 'Edit text',
+    icon: icon(
+      <>
+        <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+        <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z" />
+      </>,
+    ),
+  },
+  ai: {
+    short: 'AI',
+    name: 'Ask AI',
+    icon: icon(
+      <>
+        <path d="M9.94 14.06 8.5 19l-1.44-4.94L2 12.5l5.06-1.44L8.5 6l1.44 5.06L15 12.5Z" />
+        <path d="M18 3v4" />
+        <path d="M20 5h-4" />
+        <path d="M19 15v4" />
+        <path d="M21 17h-4" />
+      </>,
+    ),
+  },
   copy: {
     short: 'Copy',
     name: 'Copy',

@@ -276,7 +276,14 @@ export default function NoteScreen() {
             : [
                 ...(isEmpty
                   ? []
-                  : [{ icon: 'color-wand-outline' as const, label: 'Highlight words', tint: 'warning' as const, onPress: highlight }]),
+                  : [
+                      {
+                        icon: 'sparkles-outline' as const,
+                        label: 'AI assistant',
+                        tint: 'primary' as const,
+                        onPress: () => router.push({ pathname: '/note-ai', params: { noteId: current.id } }),
+                      },
+                    ]),
                 {
                   icon: 'copy-outline' as const,
                   label: 'Make flashcards',

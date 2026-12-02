@@ -91,8 +91,14 @@ function CreateMenu({ visible, onClose }: { visible: boolean; onClose: () => voi
     },
     {
       icon: 'sparkles-outline',
-      title: 'Ask AI',
-      subtitle: 'Make notes or flashcards with AI',
+      title: 'Make a note with AI',
+      subtitle: 'On any topic, or from text you paste',
+      onPress: () => router.push('/ai-note'),
+    },
+    {
+      icon: 'link-outline',
+      title: 'Connect ChatGPT or Claude',
+      subtitle: 'Let your AI app make notes and flashcards',
       onPress: () => router.push('/connect-ai'),
     },
   ];

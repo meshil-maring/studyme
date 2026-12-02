@@ -3,6 +3,8 @@ import {
   cardFromSelection,
   formatPickedText,
   locateSelection,
+  replaceSelection,
+  selectionSource,
   toggleSelectionHighlight,
   type ReaderSelection,
 } from '@/lib/selection';
@@ -27,6 +29,65 @@ const pick = (text: string, position: number | null = null, section: string | nu
   text,
   position,
   section,
+});
+
+describe('replaceSelection', () => {
+  it('swaps the picked paragraph for new text, keeping the rest', () => {
+    const n = note('## What is it\nParallel computing means **using two** cores.\n\nNext part.');
+    expect(replaceSelection(n, pick('Parallel computing means using two cores.'), 'It means many cores.\n')?.body).toBe(
+      '## What is it\nIt means many cores.\n\nNext part.',
+    );
+  });
+
+  it('takes formatting marks around the selection with it', () => {
+    const n = note('Before. **Bold words** and ==marked== after.');
+    expect(replaceSelection(n, pick('Bold words and marked'), 'New')?.body).toBe('Before. New after.');
+  });
+
+  it('leaves a mark that is closed outside the selection', () => {
+    const n = note('**One two three** four.');
+    expect(replaceSelection(n, pick('One two'), 'Uno')?.body).toBe('**Uno three** four.');
+  });
+
+  it('keeps punctuation that was not selected', () => {
+    const n = note('Plants make glucose (using light).');
+    expect(replaceSelection(n, pick('using light'), 'with sunlight')?.body).toBe('Plants make glucose (with sunlight).');
+  });
+
+  it('works in a Cornell row', () => {
+    const n = note('', { style: 'cornell', rows: [{ cue: 'Cue', notes: 'Old text here.' }] });
+    expect(replaceSelection(n, pick('Old text'), 'New text')?.rows[0].notes).toBe('New text here.');
+  });
+
+  it("is null when the words aren't in the note", () => {
+    expect(replaceSelection(note('Something else.'), pick('Not there'), 'x')).toBeNull();
+  });
+});
+
+describe('selectionSource', () => {
+  it('gives the picked words as written, with their formatting marks', () => {
+    const n = note('Before. **Bold words** and ==marked== after.');
+    expect(selectionSource(n, pick('Bold words and marked'))).toBe('**Bold words** and ==marked==');
+  });
+
+  it('leaves out a mark that is closed outside the selection', () => {
+    expect(selectionSource(note('**One two three** four.'), pick('One two'))).toBe('One two');
+  });
+
+  it("is null when the words aren't in the note", () => {
+    expect(selectionSource(note('Something else.'), pick('Not there'))).toBeNull();
+  });
+
+  it('finds a Cornell cue, which the reader shows as a numbered heading', () => {
+    const n = note('', { style: 'cornell', rows: [{ cue: 'Meaning ## a Sequential Program', notes: 'It runs in order.' }] });
+    const picked = pick('1 Meaning ## a Sequential Program', 0);
+    expect(selectionSource(n, picked)).toBe('Meaning ## a Sequential Program');
+    // A cue is one line.
+    expect(replaceSelection(n, picked, 'Meaning of a\nSequential Program')?.rows[0]).toEqual({
+      cue: 'Meaning of a Sequential Program',
+      notes: 'It runs in order.',
+    });
+  });
 });
 
 describe('toggleSelectionHighlight', () => {

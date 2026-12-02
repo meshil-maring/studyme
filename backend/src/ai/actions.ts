@@ -1,0 +1,359 @@
+import { z } from 'zod';
+
+import { cleanDiagrams } from '../mcp/diagrams.ts';
+import { formatQuestions } from '../mcp/tabs.ts';
+import { FORMATTING, NOTE_EXTRAS } from '../mcp/tools.ts';
+import { AiError, type ChatMessage } from './model.ts';
+
+// What the in-app AI assistant can do. Each action checks its input, writes the prompt, and turns
+// the model's answer into something the app can show and save. The app saves the result itself
+// (to the device, then sync), so nothing here touches the user's data.
+//
+// To add an action: add it to ACTIONS below; the app calls POST /api/ai/<name>.
+
+/** Which model an action uses: `smart` writes and rewrites notes, `fast` does the quick jobs. */
+export type Tier = 'smart' | 'fast';
+
+export type Action<I> = {
+  tier: Tier;
+  input: z.ZodType<I>;
+  /** Most tokens the answer may use, so cost stays bounded. */
+  maxTokens: (input: I) => number;
+  json?: boolean;
+  messages: (input: I) => ChatMessage[];
+  parse: (answer: string, input: I) => unknown;
+};
+
+/** Longest note text the assistant reads (about 20,000 words, plenty for one note with diagrams). */
+export const MAX_NOTE_CHARS = 100_000;
+
+const words = (max: number) => z.string().trim().min(1).max(max);
+const noteTitle = z.string().trim().max(200).default('');
+const noteBody = words(MAX_NOTE_CHARS);
+const extra = z.string().trim().max(1000).optional();
+
+const ROLE =
+  'You are the study assistant inside StudyMeAI, an app where students keep study notes and revise with ' +
+  'flashcards. Be accurate: never invent facts, figures, dates or quotes; if unsure, leave it out. Write in ' +
+  "the same language as the student's note or topic. Write for a student revising for exams: clear, " +
+  'well organised, with key terms in **bold**.';
+
+const NOTE_FORMAT = `${FORMATTING} ${NOTE_EXTRAS}`;
+
+/** Keeps the student's own pieces of a note when it is rewritten. */
+const KEEP_PARTS =
+  'Keep every ":::image <id>" line exactly as it is (it shows one of the student\'s pictures), near the text it ' +
+  'belongs to. Keep existing diagrams unless asked to change them.';
+
+/** Extra wishes the student typed, if any. */
+const wishes = (text: string | undefined) => (text ? `\n\nThe student also asked: ${text}` : '');
+
+/** Drops a ``` fence the model sometimes wraps its whole answer in. */
+function unfence(text: string): string {
+  const m = /^```[a-z]*\s*\n([\s\S]*?)\n```\s*$/i.exec(text.trim());
+  return (m ? m[1] : text).trim();
+}
+
+/** Cleans diagrams the model drew; a broken or oversized one is left out rather than failing the request. */
+export function tidyDiagrams(text: string): string {
+  try {
+    return cleanDiagrams(text, 'the note') ?? '';
+  } catch {
+    const without = text
+      .replace(/^[ \t]*:::[ \t]*diagram\b[^\n]*\n[\s\S]*?^[ \t]*:::[ \t]*$/gim, '')
+      .replace(/<svg[\s>][\s\S]*?<\/svg>/gi, '')
+      .replace(/\n{3,}/g, '\n\n');
+    return cleanDiagrams(without, 'the note') ?? '';
+  }
+}
+
+/** The JSON object in the model's answer (it may add a fence or a sentence around it). */
+function readJson<T>(answer: string, schema: z.ZodType<T>): T {
+  const text = unfence(answer);
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  let value: unknown = null;
+  try {
+    value = start >= 0 && end > start ? JSON.parse(text.slice(start, end + 1)) : null;
+  } catch {
+    value = null;
+  }
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new AiError("The AI's answer came out garbled. Please try again.");
+  return parsed.data;
+}
+
+const noteSection = (title: string, body: string) => `Note title: ${title || '(untitled)'}\n\nNote:\n"""\n${body}\n"""`;
+
+// --- Make a note --------------------------------------------------------------------------------
+
+const LENGTHS = { short: 'short: one screen, only the essentials', medium: 'medium: a full page', detailed: 'detailed: thorough, like a textbook section' } as const;
+// Caps, not targets: only the tokens used are paid for. Generous, because thinking models spend
+// part of them reasoning before they write (a cut-off answer is an error, see model.ts).
+const LENGTH_TOKENS = { short: 8000, medium: 14000, detailed: 24000 } as const;
+
+const makeNote: Action<{
+  topic: string;
+  source?: string;
+  level?: string;
+  length: keyof typeof LENGTHS;
+  instructions?: string;
+}> = {
+  tier: 'smart',
+  input: z
+    .object({
+      topic: z.string().trim().max(300).default(''),
+      /** Text to make the note from, e.g. pasted from a textbook or the student's rough notes. */
+      source: z.string().trim().max(MAX_NOTE_CHARS).optional(),
+      /** e.g. "Class 10", "A-level", "university". */
+      level: z.string().trim().max(100).optional(),
+      length: z.enum(['short', 'medium', 'detailed']).default('medium'),
+      instructions: extra,
+    })
+    .refine((v) => v.topic || v.source, { message: 'Give a topic, or some text to make the note from.' }),
+  maxTokens: (i) => LENGTH_TOKENS[i.length],
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nYou write study notes. ${NOTE_FORMAT}\n\nAnswer with the note only, in this shape:\n` +
+        'TITLE: <a short title for the note>\n\n<the note>\n\nDo not repeat the title as a heading at the top. ' +
+        'Use boxes and a diagram only where they genuinely help.',
+    },
+    {
+      role: 'user',
+      content:
+        (i.topic ? `Topic: ${i.topic}\n` : '') +
+        (i.level ? `Level: ${i.level}\n` : '') +
+        `Length: ${LENGTHS[i.length]}\n` +
+        (i.source
+          ? `\nMake the note from this text. Use what it says; organise and explain it, and don't add topics it ` +
+            `doesn't cover:\n"""\n${i.source}\n"""`
+          : '') +
+        wishes(i.instructions),
+    },
+  ],
+  parse: (answer, i) => {
+    const text = unfence(answer);
+    const m = /^[ \t]*\**TITLE:?\**[ \t]*(.+)$/im.exec(text);
+    const title = (m?.[1] ?? i.topic ?? '').replace(/[*#]/g, '').trim().slice(0, 200) || 'New note';
+    const body = m ? text.slice((m.index ?? 0) + m[0].length) : text;
+    return { title, body: tidyDiagrams(body.trim()) };
+  },
+};
+
+// --- Enhance a note -----------------------------------------------------------------------------
+
+const ENHANCE = {
+  improve:
+    'Rewrite the note so it is clearer and better organised for revision: sensible headings, short paragraphs, ' +
+    'bullet points, key terms in bold, boxes where they help. Keep every fact and idea; do not add new topics.',
+  simplify:
+    'Rewrite the note in simpler words for a student who finds it hard: short sentences, everyday words, every ' +
+    'technical term explained the first time. Keep all the key facts.',
+  expand:
+    'Make the note fuller: explain the points it only mentions, add missing steps and important details a student ' +
+    'would be expected to know. Keep everything already there.',
+  shorten:
+    'Make the note shorter and easier to revise: keep only what matters for an exam, as tight bullet points under ' +
+    'headings. Do not lose any key fact.',
+  fix:
+    'Correct factual mistakes, spelling, grammar and formatting. Change as little as possible otherwise: keep the ' +
+    "student's wording and structure.",
+  examples:
+    'Add clear examples where they help understanding: real-life examples, and worked examples for anything with ' +
+    'steps or calculations. Put each next to the idea it illustrates. Keep everything already there.',
+  custom: 'Change the note as the student asks below.',
+} as const;
+
+const enhanceNote: Action<{ title: string; body: string; mode: keyof typeof ENHANCE; instructions?: string }> = {
+  tier: 'smart',
+  input: z
+    .object({
+      title: noteTitle,
+      body: noteBody,
+      mode: z.enum(Object.keys(ENHANCE) as [keyof typeof ENHANCE, ...(keyof typeof ENHANCE)[]]),
+      instructions: extra,
+    })
+    .refine((v) => v.mode !== 'custom' || v.instructions, { message: 'Say how the note should change.' }),
+  // Room to grow the note: roughly its length in tokens, twice over, within bounds.
+  maxTokens: (i) => Math.min(32000, Math.max(8000, 4000 + Math.ceil(i.body.length / 2))),
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nYou improve a student's study note. ${NOTE_FORMAT}\n\n${KEEP_PARTS}\n\n` +
+        'Answer with the whole new note only: no title line, no comments about what you changed.',
+    },
+    { role: 'user', content: `${ENHANCE[i.mode]}${wishes(i.instructions)}\n\n${noteSection(i.title, i.body)}` },
+  ],
+  parse: (answer) => ({ body: tidyDiagrams(unfence(answer)) }),
+};
+
+// --- Ask about selected text --------------------------------------------------------------------
+
+/** Longest selected text the assistant works on (a few pages). */
+export const MAX_PASSAGE_CHARS = 20_000;
+/** How much of the rest of the note is sent along, so the text is handled in context. */
+const CONTEXT_CHARS = 12_000;
+const context = (body: string) => (body.length > CONTEXT_CHARS ? `${body.slice(0, CONTEXT_CHARS)}\n…` : body);
+
+const selectionAnswer = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('rewrite'), text: z.string() }),
+  z.object({ kind: z.literal('answer'), text: z.string() }),
+  z.object({ kind: z.literal('flashcards'), cards: z.array(z.object({ front: z.string(), back: z.string() })) }),
+]);
+
+/**
+ * The student selected text in a note and typed what they want ("make it short", "make a
+ * flashcard", "explain this"). The model works out which of three things they mean: change the
+ * text (the app can put the new version in its place), make flashcards from it, or answer.
+ */
+const askSelection: Action<{ title: string; body?: string; passage: string; request: string }> = {
+  tier: 'smart',
+  json: true,
+  input: z.object({
+    title: noteTitle,
+    /** The whole note, for context only (cut down if long). */
+    body: z.string().trim().max(MAX_NOTE_CHARS).optional(),
+    /** The text the student selected. */
+    passage: words(MAX_PASSAGE_CHARS),
+    /** What they asked for, in their own words. */
+    request: words(1000),
+  }),
+  maxTokens: (i) => Math.min(24000, Math.max(8000, 4000 + Math.ceil(i.passage.length / 2))),
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nThe student selected some text in their study note and asked you to do something with it. ` +
+        'Work out what they want, and answer with JSON only, in one of these three shapes:\n\n' +
+        '1. They want the selected text changed (e.g. simplify, shorten, expand, rephrase, fix mistakes, add ' +
+        'examples, translate, turn into a list or table): {"kind": "rewrite", "text": "<the new version of the ' +
+        'selected text only, ready to put in its place>"}. Change it only as asked; match the style of the rest ' +
+        `of the note; no comments about what you changed. ${KEEP_PARTS}\n\n` +
+        '2. They want flashcards from it: {"kind": "flashcards", "cards": [{"front": "...", "back": "..."}]}. ' +
+        'Make as many as they ask for; if they don\'t say, one card per key idea in the text (usually 1 to 5). ' +
+        'Each card tests one idea: a clear question on the front (plain text), a short, complete answer on the back. ' +
+        'Only use what the text says.\n\n' +
+        '3. Anything else (explain it, answer a question about it, give a mnemonic, check their understanding): ' +
+        '{"kind": "answer", "text": "<your answer>"}. Keep it focused and short enough to read on a phone.\n\n' +
+        `"text" and the card backs may use formatting: ${NOTE_FORMAT}`,
+    },
+    {
+      role: 'user',
+      content:
+        (i.body
+          ? `The whole note, for context:\n${noteSection(i.title, context(i.body))}\n\n`
+          : `Note title: ${i.title || '(untitled)'}\n\n`) +
+        `The selected text:\n"""\n${i.passage}\n"""\n\nThe student asks: ${i.request}`,
+    },
+  ],
+  parse: (answer) => {
+    const result = readJson(answer, selectionAnswer);
+    if (result.kind === 'flashcards') {
+      const cards = result.cards
+        .map((c) => ({ front: c.front.trim().slice(0, 5000), back: c.back.trim().slice(0, 10000) }))
+        .filter((c) => c.front && c.back)
+        .slice(0, 50);
+      if (cards.length === 0) throw new AiError('The AI could not find anything to make cards from in this text.');
+      return { kind: 'flashcards', cards };
+    }
+    const text = result.kind === 'rewrite' ? tidyDiagrams(unfence(result.text)) : unfence(result.text);
+    if (!text) throw new AiError('The AI gave an empty answer. Please try again.');
+    return { kind: result.kind, text };
+  },
+};
+
+// --- Flashcards from a note ---------------------------------------------------------------------
+
+const cardsAnswer = z.object({
+  cards: z.array(z.object({ front: z.string(), back: z.string() })).min(1),
+});
+
+const flashcards: Action<{ title: string; body: string; count: number; instructions?: string }> = {
+  tier: 'fast',
+  json: true,
+  input: z.object({ title: noteTitle, body: noteBody, count: z.number().int().min(1).max(50).default(15), instructions: extra }),
+  maxTokens: (i) => 3000 + i.count * 300,
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nYou make flashcards from a student's note. Each card tests one idea: a clear question or prompt ` +
+        "on the front, a short, complete answer on the back. Cover the note's most important points, in the " +
+        'order the note teaches them, with no two cards asking the same thing. Only use what the note says. ' +
+        `The back may use light formatting: ${FORMATTING} The front is plain text.\n\n` +
+        'Answer with JSON only: {"cards": [{"front": "...", "back": "..."}]}',
+    },
+    { role: 'user', content: `Make ${i.count} flashcards.${wishes(i.instructions)}\n\n${noteSection(i.title, i.body)}` },
+  ],
+  parse: (answer, i) => {
+    const cards = readJson(answer, cardsAnswer)
+      .cards.map((c) => ({ front: c.front.trim().slice(0, 5000), back: c.back.trim().slice(0, 10000) }))
+      .filter((c) => c.front && c.back)
+      .slice(0, i.count);
+    if (cards.length === 0) throw new AiError('The AI could not find anything to make cards from in this note.');
+    return { cards };
+  },
+};
+
+// --- Key points and Q&A tabs --------------------------------------------------------------------
+
+const keyPoints: Action<{ title: string; body: string; instructions?: string }> = {
+  tier: 'fast',
+  input: z.object({ title: noteTitle, body: noteBody, instructions: extra }),
+  maxTokens: () => 5000,
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nYou pick out the most important points of a student's note, for quick revision: short "- " ` +
+        'bullets, one idea each, key terms in **bold**, usually 5 to 12 of them. Only use what the note says. ' +
+        `${FORMATTING}\n\nAnswer with the bullets only.`,
+    },
+    { role: 'user', content: `List the key points.${wishes(i.instructions)}\n\n${noteSection(i.title, i.body)}` },
+  ],
+  parse: (answer) => ({ body: unfence(answer) }),
+};
+
+const qaAnswer = z.object({
+  questions: z.array(z.object({ question: z.string(), answer: z.string() })).min(1),
+});
+
+const questions: Action<{ title: string; body: string; count: number; instructions?: string }> = {
+  tier: 'fast',
+  json: true,
+  input: z.object({ title: noteTitle, body: noteBody, count: z.number().int().min(3).max(30).default(10), instructions: extra }),
+  maxTokens: (i) => 3000 + i.count * 350,
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nYou write practice questions on a student's note, with their answers, like exam questions: ` +
+        'a mix of recall ("What is…?") and understanding ("Why…?", "Explain…"). Answers are complete but short. ' +
+        `Only use what the note says. Answers may use light formatting: ${FORMATTING}\n\n` +
+        'Answer with JSON only: {"questions": [{"question": "...", "answer": "..."}]}',
+    },
+    { role: 'user', content: `Write ${i.count} questions.${wishes(i.instructions)}\n\n${noteSection(i.title, i.body)}` },
+  ],
+  parse: (answer, i) => {
+    const items = readJson(answer, qaAnswer)
+      .questions.map((q) => ({ question: q.question.trim(), answer: q.answer.trim() }))
+      .filter((q) => q.question && q.answer)
+      .slice(0, i.count);
+    if (items.length === 0) throw new AiError('The AI could not write questions on this note.');
+    return { body: formatQuestions(items), count: items.length };
+  },
+};
+
+export const ACTIONS = {
+  make_note: makeNote,
+  enhance_note: enhanceNote,
+  ask_selection: askSelection,
+  flashcards,
+  key_points: keyPoints,
+  questions,
+} as Record<string, Action<unknown>>;
+
+export const ACTION_NAMES = Object.keys(ACTIONS);
