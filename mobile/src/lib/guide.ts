@@ -459,6 +459,28 @@ Open **More → Account** and sign in. Everything you made as a guest moves into
 - Pictures and recordings stay on the device for now.`,
   },
   {
+    id: 'ai-tools',
+    section: 'Good to know',
+    icon: 'sparkles-outline',
+    title: 'AI tools in the app',
+    summary: 'Ask about your notes, summarize, make quizzes, and get help with hard cards.',
+    body: `Tap the **Ask AI** bar on Home (or **More → AI Tools**) to see them all. They need a free account, and each use counts towards a daily limit shown on the screen.
+
+## The tools
+- **Study assistant**: ask about a note, a folder or all your notes. Each answer says which notes it used, or that the answer **isn't in your notes**. Save any answer as a note.
+- **Summarize**: a quick or detailed summary, exam notes with model answers, key points, definitions, or last-minute revision. Save it as a note or a tab.
+- **Quizzes**: multiple choice, true or false, fill in the blanks and written answers. Retry the ones you missed until you get them right.
+- **Flashcard coach** (on each deck): the cards you keep rating Hard, explained another way, plus new related cards.
+- **Learning insights**: your strong and weak topics and what to revise next. **Explain with AI** puts your numbers into words without making up new ones.
+
+On a note, they are under **⋮ → AI tools**. Select a note or folder in Notes and tap **More** for them too.
+
+## You stay in control
+Everything the AI makes is shown to you first. You can change it, remove parts, or not save it. It never changes your cards' progress.
+
+==Tip:== AI can make mistakes. Check answers against your notes.`,
+  },
+  {
     id: 'ai-apps',
     section: 'Good to know',
     icon: 'sparkles-outline',

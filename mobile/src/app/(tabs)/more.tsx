@@ -9,11 +9,11 @@ import { comingSoonHref } from '@/lib/coming-soon';
 // The More tab. New study tools go under Actions, or in more-tools.tsx (the "More" tile).
 const ACTIONS: ActionTile[] = [
   {
-    icon: 'chat-question-outline',
+    icon: 'creation',
     tint: '#4f46e5',
-    title: 'Study Assistant',
-    subtitle: 'Ask AI about your notes',
-    href: '/assistant',
+    title: 'AI Tools',
+    subtitle: 'Assistant, summaries, quizzes',
+    href: '/ai',
   },
   {
     icon: 'cards-outline',

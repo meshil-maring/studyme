@@ -138,14 +138,14 @@ describe('Home screen', () => {
     });
   });
 
-  it('opens Connect AI from the Ask AI bar', async () => {
+  it('opens the AI tools from the Ask AI bar', async () => {
     mockedDecks.listDecks.mockResolvedValue([]);
 
     await render(<HomeScreen />);
     await screen.findByText('Nothing to study yet');
 
     await fireEvent.press(screen.getByText('Ask AI to make notes or flashcards...'));
-    expect(mockRouter.router.push).toHaveBeenCalledWith('/connect-ai');
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/ai');
   });
 
   it('shows the day streak and best streak', async () => {

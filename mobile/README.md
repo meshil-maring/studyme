@@ -187,3 +187,11 @@ When releasing, deploy the server before the app: an older server rejects a sync
   again.
 - **Never touched:** a card's reviews and schedule. Adding an explanation only changes its back; reviews are
   stored separately (`study_events`) and spaced repetition replays them, so nothing is reset.
+
+## AI tools hub
+
+`app/ai.tsx` lists every in-app AI tool by what it helps with (understand, test yourself, flashcards, write and
+plan), with the requests left today and the latest chats. It opens from Home's "Ask AI" bar and More → AI Tools.
+Each tool also has its shortcut where it's used: a note's ⋮ → AI tools (one sheet: ask, summarize, quiz,
+improve), Notes → select → More, a deck's Flashcard coach, and Stats → Learning Insights. Help → "AI tools in
+the app" explains them (`lib/guide.ts`).
