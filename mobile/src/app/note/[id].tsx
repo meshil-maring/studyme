@@ -290,6 +290,12 @@ export default function NoteScreen() {
                         onPress: () => router.push({ pathname: '/summarize', params: { noteId: current.id } }),
                       },
                       {
+                        icon: 'help-circle-outline' as const,
+                        label: 'Make a quiz',
+                        tint: 'warning' as const,
+                        onPress: () => router.push({ pathname: '/quiz-new', params: { noteId: current.id } }),
+                      },
+                      {
                         icon: 'chatbubbles-outline' as const,
                         label: 'Ask about this note',
                         tint: 'calm' as const,

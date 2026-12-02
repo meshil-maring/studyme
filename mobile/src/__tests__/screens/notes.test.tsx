@@ -385,6 +385,11 @@ describe('Notes tab', () => {
     await fireEvent.press(screen.getByText('More'));
     await fireEvent.press(screen.getByText('Ask the study assistant'));
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/assistant/[id]', params: { id: 'new', noteId: 'n-1' } });
+
+    await fireEvent(await screen.findByText('Speed'), 'longPress');
+    await fireEvent.press(screen.getByText('More'));
+    await fireEvent.press(screen.getByText('Make a quiz'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/quiz-new', params: { noteId: 'n-1' } });
   });
 
   it('copies a selected note, and pastes it into the folder being shown', async () => {

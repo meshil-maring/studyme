@@ -334,6 +334,44 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_ai_chats_updated_at ON ai_chats(updated_at);
   ${syncTriggers('ai_chats', 'NEW.id')}
   `,
+  // v22: quizzes (data/quizzes.ts, lib/quiz.ts) and the student's attempts at them. A quiz's
+  // questions and an attempt's answers are JSON lists, so each syncs as one row. No foreign key from
+  // attempts to quizzes: a sync can bring an attempt before its quiz.
+  `
+  CREATE TABLE IF NOT EXISTS quizzes (
+    id          TEXT PRIMARY KEY NOT NULL,
+    title       TEXT NOT NULL DEFAULT '',
+    source      TEXT NOT NULL DEFAULT '{}', -- JSON: the note, folder or notes it was made from
+    difficulty  TEXT NOT NULL DEFAULT 'medium',
+    questions   TEXT NOT NULL DEFAULT '[]',
+    created_by  TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    deleted_at  TEXT
+  );
+  ${syncTriggers('quizzes', 'NEW.id')}
+  CREATE TABLE IF NOT EXISTS quiz_attempts (
+    id           TEXT PRIMARY KEY NOT NULL,
+    quiz_id      TEXT NOT NULL,
+    mode         TEXT NOT NULL DEFAULT 'all', -- 'all' | 'wrong' (only questions answered wrong before)
+    responses    TEXT NOT NULL DEFAULT '[]',
+    score        REAL NOT NULL DEFAULT 0,      -- right answers, a partly right one counting half
+    total        INTEGER NOT NULL DEFAULT 0,
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    deleted_at   TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_quiz_attempts_quiz_id ON quiz_attempts(quiz_id);
+  ${syncTriggers('quiz_attempts', 'NEW.id')}
+  CREATE TRIGGER IF NOT EXISTS quizzes_delete_attempts AFTER UPDATE OF deleted_at ON quizzes
+  WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
+  BEGIN
+    UPDATE quiz_attempts SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at
+     WHERE quiz_id = NEW.id AND deleted_at IS NULL;
+  END;
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

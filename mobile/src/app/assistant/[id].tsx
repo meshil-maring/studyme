@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -19,10 +18,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiGate, AiUsageLine, useUpdateAiUsage } from '@/components/ai/ai-parts';
 import { FolderPicker } from '@/components/notes/folder-picker';
-import { Icon, IconButton, type IconName, useColors } from '@/components/ui';
+import { NotePicker } from '@/components/notes/note-picker';
+import { Icon, type IconName, useColors } from '@/components/ui';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { RichText } from '@/components/ui/rich-text';
-import { SearchBox } from '@/components/ui/search-box';
 import {
   createChat,
   getChat,
@@ -376,6 +375,7 @@ function ChatView() {
       <NotePicker
         visible={choosing === 'note'}
         onClose={() => setChoosing(null)}
+        title="Ask about one note"
         onPick={(note) => void changeScope({ kind: 'note', id: note.id, title: note.title || 'Untitled' })}
       />
     </KeyboardAvoidingView>
@@ -423,67 +423,5 @@ function SmallAction({ icon, label, onPress }: { icon: IconName; label: string; 
       <Icon name={icon} size={16} color={colors.muted} />
       <Text className="text-sm font-semibold text-muted">{label}</Text>
     </Pressable>
-  );
-}
-
-/** Pick one note: the most recent first, or search by title. */
-function NotePicker({
-  visible,
-  onClose: close,
-  onPick,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  onPick: (note: Note) => void;
-}) {
-  const db = useSQLiteContext();
-  const insets = useSafeAreaInsets();
-  const colors = useColors();
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    if (visible) void listNotesInside(db, null).then(setNotes);
-  }, [db, visible]);
-
-  // Each time it opens, the search starts empty.
-  const onClose = () => {
-    setQuery('');
-    close();
-  };
-
-  const q = query.trim().toLowerCase();
-  const shown = (q ? notes.filter((n) => n.title.toLowerCase().includes(q)) : notes).slice(0, 50);
-
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable className="flex-1 bg-black/40" onPress={onClose} accessibilityLabel="Close" />
-      <View className="max-h-[75%] gap-3 rounded-t-3xl bg-card p-4" style={{ paddingBottom: insets.bottom + 16 }}>
-        <View className="flex-row items-center">
-          <Text className="flex-1 text-lg font-extrabold text-ink">Ask about one note</Text>
-          <IconButton icon="close" label="Close" onPress={onClose} />
-        </View>
-        <SearchBox value={query} onChangeText={setQuery} placeholder="Search note titles" compact />
-        <ScrollView keyboardShouldPersistTaps="handled">
-          {shown.length === 0 ? <Text className="py-6 text-center text-sm text-muted">No notes found.</Text> : null}
-          {shown.map((note) => (
-            <Pressable
-              key={note.id}
-              onPress={() => {
-                setQuery('');
-                onPick(note);
-              }}
-              accessibilityRole="button"
-              className="flex-row items-center gap-3 rounded-xl px-2 py-3 active:bg-surface"
-            >
-              <Icon name="document-text-outline" size={20} color={colors.primary} />
-              <Text className="flex-1 text-base text-ink" numberOfLines={1}>
-                {note.title || 'Untitled'}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-    </Modal>
   );
 }
