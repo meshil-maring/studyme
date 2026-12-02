@@ -20,6 +20,12 @@ export type Action<I> = {
   /** Most tokens the answer may use, so cost stays bounded. */
   maxTokens: (input: I) => number;
   json?: boolean;
+  /**
+   * The same request from the same user may be answered with the answer kept from last time
+   * (for AI_CACHE_HOURS) instead of asking the AI again; the app adds ?fresh=1 for a new one.
+   * For jobs whose answer depends only on the input, like summaries.
+   */
+  cache?: boolean;
   messages: (input: I) => ChatMessage[];
   parse: (answer: string, input: I) => unknown;
 };

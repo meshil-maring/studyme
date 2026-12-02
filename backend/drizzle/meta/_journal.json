@@ -43,6 +43,13 @@
       "when": 1796145692704,
       "tag": "0005_ai_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796220493306,
+      "tag": "0006_ai_requests_and_cache",
+      "breakpoints": true
     }
   ]
 }

@@ -82,8 +82,16 @@ export function fetchAiStatus(): Promise<AiStatus> {
   return call<AiStatus>('');
 }
 
-export function runAi<A extends AiAction>(action: A, input: Actions[A]['input']): Promise<Actions[A]['output'] & { usage: AiUsage }> {
-  return call(`/${action}`, { method: 'POST', body: JSON.stringify(input) });
+/**
+ * Runs an AI action. Actions the server keeps answers for may answer the same request from that
+ * (`cached: true`, no daily request used); `fresh` asks the AI for a new answer instead.
+ */
+export function runAi<A extends AiAction>(
+  action: A,
+  input: Actions[A]['input'],
+  { fresh = false }: { fresh?: boolean } = {},
+): Promise<Actions[A]['output'] & { usage: AiUsage; cached?: boolean }> {
+  return call(`/${action}${fresh ? '?fresh=1' : ''}`, { method: 'POST', body: JSON.stringify(input) });
 }
 
 /** The query key for fetchAiStatus, per signed-in user. */
