@@ -30,7 +30,8 @@ src/
   env.ts          settings from environment variables
   auth/           Better Auth setup, requireSession middleware
   ai/             the in-app AI assistant: /api/ai routes (routes.ts), what it can do (actions.ts),
-                  OpenRouter (model.ts), the daily limit (usage.ts)
+                  the provider + retries (model.ts), the daily limit (usage.ts), the per-minute
+                  throttle (throttle.ts), the request log, answer cache and spend report (log.ts)
   sync/           POST /api/sync: request checks (routes.ts) and the sync itself (sync.ts)
   files/          attachment files: R2 and dev-folder storage (storage.ts), upload/download links (routes.ts),
                   images from AI apps: checks (images.ts), safe link downloads (fetch-image.ts), storing,
@@ -89,7 +90,7 @@ Until your own domain is verified in Resend, `onboarding@resend.dev` can only se
 | `POST /api/files/uploads/complete` | Signed-in only. `{ id }` → `{ key }`, once the server has checked the uploaded file |
 | `POST /api/files/download-urls` | Signed-in only. `{ keys[] }` → `{ urls: { key: url } }`, for the user's own files |
 | `GET /api/ai` | Signed-in only. `{ enabled, actions[], usage: { used, limit, left } }` (see "AI assistant") |
-| `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage`, or `{ error }` to show the student |
+| `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage` (and `cached: true` for a kept answer), or `{ error }` to show the student. `?fresh=1` skips kept answers |
 | `POST /mcp` | MCP (Streamable HTTP, stateless). Needs an OAuth access token from the flow below |
 | `GET /.well-known/oauth-protected-resource/mcp` | Where AI apps find the authorization server (RFC 9728) |
 | `GET /.well-known/oauth-authorization-server/api/auth` | Authorization server metadata (RFC 8414) |
@@ -109,10 +110,34 @@ OPENROUTER_API_KEY=sk-or-…                     # https://openrouter.ai/keys; w
 AI_MODEL=anthropic/claude-sonnet-5.5           # writes and improves notes
 AI_FAST_MODEL=anthropic/claude-haiku-5.5       # flashcards, key points, questions
 AI_DAILY_LIMIT=30                              # requests per signed-in user per day (UTC)
+AI_PER_MINUTE=10                               # requests per user per minute (0 = no cap)
+AI_CACHE_HOURS=24                              # how long kept answers are reused (0 = never)
 ```
 
+**Another provider.** `AI_PROVIDER=openai` with `AI_API_KEY` and `AI_BASE_URL` uses any
+OpenAI-compatible API instead (OpenAI, Groq, Together, a local Ollama at `http://localhost:11434/v1`, …);
+`AI_MODEL` / `AI_FAST_MODEL` are then that provider's model names. (`AI_API_KEY` / `AI_BASE_URL` also
+work for OpenRouter, in place of the `OPENROUTER_` names.) Only OpenRouter reports cost; with another
+provider, tokens are logged and cost is left empty. The provider is behind one function type
+(`AiModel` in `src/ai/model.ts`), so adding one that isn't OpenAI-compatible is one function there.
+
 Only signed-in users can use it (guests are asked to sign in), and each request counts towards the
-daily limit (table `ai_usage`); a request that fails is given back. The server only returns text: the
+daily limit (table `ai_usage`); a request that fails is given back. On the way, each request:
+
+1. is checked against the action's input schema (400 with a message if not);
+2. counts towards a per-minute cap kept in the server's memory (429 with `Retry-After` when over);
+3. for actions marked `cache`, is answered from `ai_cache` if the same user made the same request
+   within `AI_CACHE_HOURS` (no daily request used, `cached: true`; the app sends `?fresh=1` for a new
+   one). Kept answers are per user, and removed hourly once older than that;
+4. counts towards the daily limit, then goes to the provider. A busy provider (429), a network
+   failure, a 5xx or an empty answer is retried once after a short wait; a timeout or a cut-off
+   answer is not;
+5. is written to `ai_requests`: action, model, outcome (`ok`, `cached` or `error` with the message
+   shown), tokens, cost in dollars as the provider reported it, and time taken. The student's text is
+   not stored.
+
+**What it costs.** `npm run ai:costs` (or `npm run ai:costs -- 7` for the last 7 days) prints each
+user's requests, tokens and cost from `ai_requests`, most expensive first, and the total. The server only returns text: the
 app shows it to the student to check, then saves it on the device and syncs it like anything else,
 with "StudyMeAI AI" as its author.
 

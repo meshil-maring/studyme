@@ -31,9 +31,13 @@ export type FilesConfig = {
 };
 
 /** The in-app AI assistant (see src/ai/), through OpenRouter. Off without an API key. */
+export type AiProvider = 'openrouter' | 'openai';
+
 export type AiConfig = {
+  /** openrouter (default), or openai: any OpenAI-compatible API at AI_BASE_URL (see ai/model.ts). */
+  provider: AiProvider;
   apiKey?: string;
-  /** OpenRouter's API, e.g. https://openrouter.ai/api/v1 */
+  /** The provider's API, e.g. https://openrouter.ai/api/v1 */
   baseURL: string;
   /** For writing and improving notes. */
   model: string;
@@ -41,6 +45,10 @@ export type AiConfig = {
   fastModel: string;
   /** Most AI requests one user may make in a day (UTC). */
   dailyLimit: number;
+  /** Most AI requests one user may make in a minute, so a stuck button or script can't burn the day's limit. */
+  perMinute: number;
+  /** How long answers of actions that allow it are kept for the same request (0 = no cache). */
+  cacheHours: number;
 };
 
 export type Env = {
@@ -66,6 +74,32 @@ export type Env = {
 };
 
 const MB = 1024 * 1024;
+
+/**
+ * The AI provider. OPENROUTER_API_KEY / OPENROUTER_BASE_URL still work; AI_API_KEY / AI_BASE_URL
+ * are the same for any provider.
+ */
+function readAi(source: NodeJS.ProcessEnv): AiConfig {
+  const provider: AiProvider = source.AI_PROVIDER === 'openai' ? 'openai' : 'openrouter';
+  if (source.AI_PROVIDER && source.AI_PROVIDER !== provider) {
+    throw new Error(`AI_PROVIDER must be "openrouter" or "openai", not "${source.AI_PROVIDER}".`);
+  }
+  const defaultURL = provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1';
+  const number = (value: string | undefined, fallback: number) => {
+    const n = Number(value || fallback);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+  return {
+    provider,
+    apiKey: source.AI_API_KEY || source.OPENROUTER_API_KEY || undefined,
+    baseURL: (source.AI_BASE_URL || source.OPENROUTER_BASE_URL || defaultURL).replace(/\/+$/, ''),
+    model: source.AI_MODEL || 'anthropic/claude-sonnet-5.5',
+    fastModel: source.AI_FAST_MODEL || 'anthropic/claude-haiku-5.5',
+    dailyLimit: number(source.AI_DAILY_LIMIT, 30),
+    perMinute: number(source.AI_PER_MINUTE, 10),
+    cacheHours: number(source.AI_CACHE_HOURS, 24),
+  };
+}
 
 function readFiles(source: NodeJS.ProcessEnv, isDev: boolean): FilesConfig {
   const r2Values = {
@@ -122,13 +156,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
       resendApiKey: source.RESEND_API_KEY || undefined,
       from: source.EMAIL_FROM || 'StudyMeAI <onboarding@resend.dev>',
     },
-    ai: {
-      apiKey: source.OPENROUTER_API_KEY || undefined,
-      baseURL: (source.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
-      model: source.AI_MODEL || 'anthropic/claude-sonnet-5.5',
-      fastModel: source.AI_FAST_MODEL || 'anthropic/claude-haiku-5.5',
-      dailyLimit: Number(source.AI_DAILY_LIMIT || 30),
-    },
+    ai: readAi(source),
     isDev,
   };
 }

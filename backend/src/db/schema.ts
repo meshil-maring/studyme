@@ -1,4 +1,4 @@
-import { bigint, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, bigserial, doublePrecision, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
 import { user } from './auth-schema.ts';
 
@@ -65,4 +65,51 @@ export const aiUsage = pgTable(
     count: integer('count').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
+
+/**
+ * One row per in-app AI request (src/ai/log.ts): which action and model, the tokens and cost the
+ * provider reported, how long it took and how it ended. For watching spend per user
+ * (npm run ai:costs); the student's text is not kept here.
+ */
+export const aiRequests = pgTable(
+  'ai_requests',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    action: text('action').notNull(),
+    model: text('model').notNull(),
+    /** ok | cached | error */
+    status: text('status').notNull(),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    /** US dollars, as the provider reported it; null when it doesn't say. */
+    cost: doublePrecision('cost'),
+    durationMs: integer('duration_ms').notNull().default(0),
+    /** For errors: the message the student was shown. */
+    error: text('error'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [index('ai_requests_user_created_idx').on(t.userId, t.createdAt), index('ai_requests_created_idx').on(t.createdAt)],
+);
+
+/**
+ * Answers kept for actions that allow it (src/ai/log.ts), so the same request from the same user
+ * within AI_CACHE_HOURS is answered without asking the AI again. Keyed by user, so no one is ever
+ * given an answer made from someone else's notes.
+ */
+export const aiCache = pgTable(
+  'ai_cache',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** sha256 of the model, settings and messages. */
+    key: text('key').notNull(),
+    answer: text('answer').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] }), index('ai_cache_created_idx').on(t.createdAt)],
 );

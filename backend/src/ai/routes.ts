@@ -6,17 +6,24 @@ import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import type { Db } from '../db/client.ts';
 import type { AiConfig } from '../env.ts';
 import { ACTION_NAMES, ACTIONS } from './actions.ts';
-import { AiError, type AiModel } from './model.ts';
+import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
+import { AiError, answerOf, type AiModel, type ModelAnswer, type ModelRequest } from './model.ts';
+import { createThrottle } from './throttle.ts';
 import { giveBack, takeOne, usedToday } from './usage.ts';
 
 /**
  * The in-app AI assistant, for signed-in users (see backend/README.md, "AI assistant"):
  * - GET  /       → whether it is set up, and how many requests are left today
  * - POST /:action → runs one action from actions.ts on the JSON body, and answers with its result
- *   (plus `usage`). Errors are { error } with a message to show the student.
+ *   (plus `usage`, and `cached: true` when it was a kept answer). `?fresh=1` skips kept answers.
+ *   Errors are { error } with a message to show the student.
+ *
+ * Each request: checked → per-minute throttle → kept answer (actions with `cache`, no daily
+ * request used) → daily limit → the AI → logged in ai_requests (tokens, cost, outcome).
  */
 export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
   const enabled = Boolean(config.apiKey);
+  const throttle = createThrottle(config.perMinute);
   const usage = (used: number) => ({ used, limit: config.dailyLimit, left: Math.max(0, config.dailyLimit - used) });
 
   return new Hono<SessionVars>()
@@ -26,7 +33,8 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
       return c.json({ enabled, actions: ACTION_NAMES, usage: usage(used) });
     })
     .post('/:action', bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
-      const action = Object.hasOwn(ACTIONS, c.req.param('action')) ? ACTIONS[c.req.param('action')] : undefined;
+      const name = c.req.param('action');
+      const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
       if (!action) return c.json({ error: 'Unknown AI action.' }, 404);
       if (!enabled) return c.json({ error: 'The AI assistant is not set up on this server yet.' }, 503);
 
@@ -37,6 +45,36 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
       }
 
       const userId = c.get('session').user.id;
+      if (!throttle.take(userId)) {
+        const wait = throttle.waitSeconds(userId);
+        c.header('Retry-After', String(wait));
+        return c.json({ error: `That's a lot of AI requests at once. Try again in ${wait} seconds.` }, 429);
+      }
+
+      const input = parsed.data;
+      const request: ModelRequest = {
+        model: action.tier === 'smart' ? config.model : config.fastModel,
+        messages: action.messages(input),
+        maxTokens: action.maxTokens(input),
+        json: action.json,
+      };
+      const caching = Boolean(action.cache) && config.cacheHours > 0;
+      const key = caching ? cacheKey(request) : '';
+
+      // A kept answer to the same request: no AI call, no daily request used.
+      if (caching && c.req.query('fresh') !== '1') {
+        const kept = await cachedAnswer(db, userId, key, config.cacheHours);
+        if (kept !== null) {
+          try {
+            const result = action.parse(kept, input) as Record<string, unknown>;
+            await logRequest(db, { userId, action: name, model: request.model, status: 'cached', durationMs: 0 });
+            return c.json({ ...result, cached: true, usage: usage(await usedToday(db, userId)) });
+          } catch {
+            // Kept under older rules that no longer read it: ask the AI again.
+          }
+        }
+      }
+
       if (!(await takeOne(db, userId, config.dailyLimit))) {
         return c.json(
           { error: `You've used all ${config.dailyLimit} AI requests for today. They reset at midnight (UTC).`, usage: usage(config.dailyLimit) },
@@ -44,21 +82,37 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
         );
       }
 
+      const started = performance.now();
+      let answer: ModelAnswer | null = null;
       try {
-        const input = parsed.data;
-        const answer = await model({
-          model: action.tier === 'smart' ? config.model : config.fastModel,
-          messages: action.messages(input),
-          maxTokens: action.maxTokens(input),
-          json: action.json,
+        answer = answerOf(await model(request));
+        const result = action.parse(answer.text, input) as Record<string, unknown>;
+        await logRequest(db, {
+          userId,
+          action: name,
+          model: answer.model ?? request.model,
+          status: 'ok',
+          usage: answer.usage,
+          durationMs: performance.now() - started,
         });
-        const result = action.parse(answer, input) as Record<string, unknown>;
+        if (caching) await keepAnswer(db, userId, key, answer.text);
         return c.json({ ...result, usage: usage(await usedToday(db, userId)) });
       } catch (error) {
         await giveBack(db, userId).catch(() => undefined);
-        if (error instanceof AiError) return c.json({ error: error.message }, error.status);
+        const message = error instanceof AiError ? error.message : 'Something went wrong. Please try again.';
+        // An answer that couldn't be used was still paid for: its tokens are logged.
+        await logRequest(db, {
+          userId,
+          action: name,
+          model: answer?.model ?? request.model,
+          status: 'error',
+          usage: answer?.usage,
+          durationMs: performance.now() - started,
+          error: message,
+        });
+        if (error instanceof AiError) return c.json({ error: message }, error.status);
         console.error('AI action failed:', error);
-        return c.json({ error: 'Something went wrong. Please try again.' }, 500);
+        return c.json({ error: message }, 500);
       }
     });
 }

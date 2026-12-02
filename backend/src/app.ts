@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import { cors } from 'hono/cors';
 
-import { openRouterModel, type AiModel } from './ai/model.ts';
+import { createModel, type AiModel } from './ai/model.ts';
 import { aiRoutes } from './ai/routes.ts';
 import type { Auth } from './auth/auth.ts';
 import { accountPages } from './auth/pages.ts';
@@ -51,7 +51,7 @@ export function createApp({
   env,
   files = createStorage(env),
   fetchImage,
-  aiModel = openRouterModel(env.ai, env.baseURL),
+  aiModel = createModel(env.ai, env.baseURL),
 }: {
   db: Db;
   auth: Auth;

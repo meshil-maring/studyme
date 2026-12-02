@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { tidyDiagrams } from '../src/ai/actions.ts';
-import { AiError, openRouterModel, type ModelRequest } from '../src/ai/model.ts';
+import { AiError, chatCompletionsModel, type ModelRequest } from '../src/ai/model.ts';
 import { createTestServer } from './helpers.ts';
 
 /** What the fake model answers next, and what it was asked. */
@@ -184,15 +184,49 @@ describe('tidyDiagrams', () => {
   });
 });
 
-describe('openRouterModel', () => {
-  const config = { apiKey: 'k', baseURL: 'https://or.test/api/v1', model: 'm', fastModel: 'f', dailyLimit: 1 };
+describe('chatCompletionsModel', () => {
+  const config = {
+    provider: 'openrouter' as const,
+    apiKey: 'k',
+    baseURL: 'https://or.test/api/v1',
+    model: 'm',
+    fastModel: 'f',
+    dailyLimit: 1,
+    perMinute: 10,
+    cacheHours: 24,
+  };
+  const openRouterModel = chatCompletionsModel;
   const reply = (body: unknown, status = 200) =>
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
   afterEach(() => vi.restoreAllMocks());
 
-  it('returns the answer text', async () => {
-    reply({ choices: [{ message: { content: ' Hello ' }, finish_reason: 'stop' }] });
-    expect(await openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).toBe('Hello');
+  it('returns the answer text, with the tokens and cost OpenRouter reports', async () => {
+    const spy = reply({
+      model: 'anthropic/claude-haiku-5.5',
+      choices: [{ message: { content: ' Hello ' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 12, completion_tokens: 3, cost: 0.00042 },
+    });
+    expect(await openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).toEqual({
+      text: 'Hello',
+      model: 'anthropic/claude-haiku-5.5',
+      usage: { inputTokens: 12, outputTokens: 3, cost: 0.00042 },
+    });
+    const sent = JSON.parse(String(spy.mock.calls[0][1]?.body));
+    expect(sent.usage).toEqual({ include: true });
+  });
+
+  it('talks to another OpenAI-compatible provider without OpenRouter extras', async () => {
+    const spy = reply({ choices: [{ message: { content: 'Hi' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 1 } });
+    const other = chatCompletionsModel({ ...config, provider: 'openai', baseURL: 'https://api.openai.test/v1' }, 'http://app');
+    expect(await other({ model: 'gpt-x', messages: [], maxTokens: 10 })).toEqual({
+      text: 'Hi',
+      model: undefined,
+      usage: { inputTokens: 5, outputTokens: 1, cost: null },
+    });
+    const [url, init] = spy.mock.calls[0];
+    expect(url).toBe('https://api.openai.test/v1/chat/completions');
+    expect(JSON.parse(String(init?.body)).usage).toBeUndefined();
+    expect((init?.headers as Record<string, string>)['X-Title']).toBeUndefined();
   });
 
   it('refuses an answer cut off at the token limit', async () => {
