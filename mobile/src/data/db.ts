@@ -372,6 +372,163 @@ const MIGRATIONS: string[] = [
      WHERE quiz_id = NEW.id AND deleted_at IS NULL;
   END;
   `,
+  // v23: learning paths (data/paths.ts, lib/paths.ts). A path's roadmap is one row per stage, module,
+  // topic, project or milestone in path_nodes (parent_id makes the tree), so editing one topic never
+  // clashes with another in a sync. Sessions are the study calendar: a missed one is kept as 'missed'
+  // and a new row takes its place, so history is never rewritten. Exercise attempts are only ever
+  // added. Lessons are notes, topic quizzes are quizzes and a path's cards are a deck, so they live
+  // in the existing tables. Mastery and recommendations are worked out from attempts, not stored;
+  // only the student's answer to a recommendation is (path_decisions).
+  // No foreign keys between these tables: a sync can bring a child before its parent. No CHECKs
+  // either: a value from a newer app must not stop an older one from syncing; readers tidy instead.
+  `
+  CREATE TABLE IF NOT EXISTS learning_paths (
+    id            TEXT PRIMARY KEY NOT NULL,
+    title         TEXT NOT NULL DEFAULT '',
+    goal          TEXT NOT NULL DEFAULT '',          -- the goal as the student wrote it
+    subject       TEXT NOT NULL DEFAULT '',
+    level         TEXT NOT NULL DEFAULT 'beginner',  -- where the student starts: 'beginner' | 'intermediate' | 'advanced'
+    target        TEXT NOT NULL DEFAULT 'intermediate', -- where they want to get: same values, or 'expert'
+    availability  TEXT NOT NULL DEFAULT '{}',        -- JSON: days, time window, minutes a day, break, dates
+    preferences   TEXT NOT NULL DEFAULT '{}',        -- JSON: learning style, practice weight, source notes
+    status        TEXT NOT NULL DEFAULT 'draft',     -- 'draft' | 'active' | 'paused' | 'completed' | 'archived'
+    folder_id     TEXT,                              -- where its lessons are saved as notes
+    deck_id       TEXT,                              -- its flashcards
+    start_date    TEXT,                              -- YYYY-MM-DD
+    end_date      TEXT,                              -- target finish, YYYY-MM-DD; null = no deadline
+    paused_at     TEXT,
+    created_by    TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    deleted_at    TEXT
+  );
+  ${syncTriggers('learning_paths', 'NEW.id')}
+
+  CREATE TABLE IF NOT EXISTS path_nodes (
+    id            TEXT PRIMARY KEY NOT NULL,
+    path_id       TEXT NOT NULL,
+    parent_id     TEXT,                              -- null = a stage (top level)
+    kind          TEXT NOT NULL DEFAULT 'topic',     -- 'stage' | 'module' | 'topic' | 'project' | 'milestone'
+    position      INTEGER NOT NULL DEFAULT 0,        -- order under its parent, smallest first
+    title         TEXT NOT NULL DEFAULT '',
+    description   TEXT NOT NULL DEFAULT '',
+    objectives    TEXT NOT NULL DEFAULT '[]',        -- JSON list of what the student will be able to do
+    prereq_ids    TEXT NOT NULL DEFAULT '[]',        -- JSON list of node ids that must come first
+    details       TEXT NOT NULL DEFAULT '{}',        -- JSON: study material, practice activities
+    criteria      TEXT NOT NULL DEFAULT '{}',        -- JSON: what counts as mastered (lib/paths.ts)
+    est_minutes   INTEGER NOT NULL DEFAULT 0,
+    difficulty    TEXT NOT NULL DEFAULT 'medium',    -- 'easy' | 'medium' | 'hard'
+    state         TEXT NOT NULL DEFAULT 'not_started', -- 'not_started' | 'in_progress' | 'completed' | 'skipped'
+    note_id       TEXT,                              -- the lesson, once made
+    origin        TEXT NOT NULL DEFAULT 'ai',        -- 'ai' | 'student' | 'adapted' (added because of results)
+    started_at    TEXT,
+    completed_at  TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    deleted_at    TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_path_nodes_path_id ON path_nodes(path_id);
+  CREATE INDEX IF NOT EXISTS idx_path_nodes_parent_id ON path_nodes(parent_id);
+  ${syncTriggers('path_nodes', 'NEW.id')}
+
+  CREATE TABLE IF NOT EXISTS path_sessions (
+    id            TEXT PRIMARY KEY NOT NULL,
+    path_id       TEXT NOT NULL,
+    node_id       TEXT,                              -- null for a session not about one topic
+    kind          TEXT NOT NULL DEFAULT 'learn',     -- 'learn' | 'practice' | 'quiz' | 'revision' | 'project'
+    day           TEXT NOT NULL,                     -- local date, YYYY-MM-DD
+    start_minute  INTEGER NOT NULL DEFAULT 0,        -- local time, minutes after midnight
+    minutes       INTEGER NOT NULL DEFAULT 0,        -- planned length
+    status        TEXT NOT NULL DEFAULT 'planned',   -- 'planned' | 'done' | 'missed' | 'skipped'
+    replaces_id   TEXT,                              -- the missed session this one makes up for
+    edited        INTEGER NOT NULL DEFAULT 0,        -- 1 = the student moved it; rescheduling leaves it be
+    seconds       INTEGER NOT NULL DEFAULT 0,        -- time actually studied
+    done_at       TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    deleted_at    TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_path_sessions_path_day ON path_sessions(path_id, day);
+  CREATE INDEX IF NOT EXISTS idx_path_sessions_day ON path_sessions(day);
+  CREATE INDEX IF NOT EXISTS idx_path_sessions_node_id ON path_sessions(node_id);
+  ${syncTriggers('path_sessions', 'NEW.id')}
+
+  CREATE TABLE IF NOT EXISTS path_exercises (
+    id            TEXT PRIMARY KEY NOT NULL,
+    path_id       TEXT NOT NULL,
+    node_id       TEXT NOT NULL,
+    kind          TEXT NOT NULL DEFAULT 'problem',   -- 'mcq' | 'coding' | 'problem' | 'assignment' | 'mini_project' | 'project'
+    title         TEXT NOT NULL DEFAULT '',
+    prompt        TEXT NOT NULL DEFAULT '',
+    language      TEXT,                              -- coding: 'javascript' | 'python' | other
+    spec          TEXT NOT NULL DEFAULT '{}',        -- JSON: starter code, tests, hints, solution, rubric
+    difficulty    TEXT NOT NULL DEFAULT 'medium',
+    position      INTEGER NOT NULL DEFAULT 0,
+    origin        TEXT NOT NULL DEFAULT 'ai',
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    deleted_at    TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_path_exercises_node_id ON path_exercises(node_id);
+  CREATE INDEX IF NOT EXISTS idx_path_exercises_path_id ON path_exercises(path_id);
+  ${syncTriggers('path_exercises', 'NEW.id')}
+
+  CREATE TABLE IF NOT EXISTS exercise_attempts (
+    id            TEXT PRIMARY KEY NOT NULL,
+    exercise_id   TEXT NOT NULL,
+    path_id       TEXT NOT NULL,
+    node_id       TEXT NOT NULL,
+    submission    TEXT NOT NULL DEFAULT '',
+    result        TEXT NOT NULL DEFAULT '{}',        -- JSON: tests run and passed, feedback
+    score         REAL NOT NULL DEFAULT 0,           -- 0 to 1
+    passed        INTEGER NOT NULL DEFAULT 0,
+    hints_used    INTEGER NOT NULL DEFAULT 0,
+    solution_seen INTEGER NOT NULL DEFAULT 0,        -- 1 = the solution was shown before this attempt
+    seconds       INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    deleted_at    TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_exercise_attempts_exercise_id ON exercise_attempts(exercise_id);
+  CREATE INDEX IF NOT EXISTS idx_exercise_attempts_node_id ON exercise_attempts(node_id);
+  CREATE INDEX IF NOT EXISTS idx_exercise_attempts_path_id ON exercise_attempts(path_id);
+  ${syncTriggers('exercise_attempts', 'NEW.id')}
+
+  -- The student's answer to a recommendation; id "<path_id>:<recommendation key>", so two devices
+  -- answering the same one write the same row.
+  CREATE TABLE IF NOT EXISTS path_decisions (
+    id            TEXT PRIMARY KEY NOT NULL,
+    path_id       TEXT NOT NULL,
+    rec_key       TEXT NOT NULL,
+    decision      TEXT NOT NULL,                     -- 'accepted' | 'dismissed'
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    deleted_at    TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_path_decisions_path_id ON path_decisions(path_id);
+  ${syncTriggers('path_decisions', 'NEW.id')}
+
+  -- Deleting a path deletes its roadmap, calendar, exercises and attempts. Its lesson notes and
+  -- deck stay: they are the student's notes and cards now.
+  CREATE TRIGGER IF NOT EXISTS learning_paths_delete_children AFTER UPDATE OF deleted_at ON learning_paths
+  WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
+  BEGIN
+    UPDATE path_nodes SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at WHERE path_id = NEW.id AND deleted_at IS NULL;
+    UPDATE path_sessions SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at WHERE path_id = NEW.id AND deleted_at IS NULL;
+    UPDATE path_exercises SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at WHERE path_id = NEW.id AND deleted_at IS NULL;
+    UPDATE exercise_attempts SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at WHERE path_id = NEW.id AND deleted_at IS NULL;
+    UPDATE path_decisions SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at WHERE path_id = NEW.id AND deleted_at IS NULL;
+  END;
+  -- Removing a topic removes its exercises and the sessions still to come; sessions already
+  -- studied or missed, and attempts, stay as history.
+  CREATE TRIGGER IF NOT EXISTS path_nodes_delete_children AFTER UPDATE OF deleted_at ON path_nodes
+  WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
+  BEGIN
+    UPDATE path_exercises SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at WHERE node_id = NEW.id AND deleted_at IS NULL;
+    UPDATE path_sessions SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at
+     WHERE node_id = NEW.id AND deleted_at IS NULL AND status = 'planned';
+  END;
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

@@ -96,6 +96,30 @@ describe('sync', () => {
     expect((await sync(b.cookie, 0)).changes.map((c) => c.data.name)).toEqual(['B deck']);
   });
 
+  it("syncs learning paths and keeps each student's path, progress and attempts private", async () => {
+    const a = await server.signUp('path-a@example.com');
+    const b = await server.signUp('path-b@example.com');
+    const at = '2026-12-03T10:00:00.000Z';
+    const rows: Change[] = [
+      { table: 'learning_paths', id: 'path-1', data: { id: 'path-1', title: 'Python', goal: 'Learn Python', status: 'active' }, modifiedAt: at },
+      { table: 'path_nodes', id: 'n1', data: { id: 'n1', path_id: 'path-1', kind: 'topic', title: 'Loops', state: 'completed' }, modifiedAt: at },
+      { table: 'path_sessions', id: 's1', data: { id: 's1', path_id: 'path-1', kind: 'learn', day: '2026-12-03', status: 'done' }, modifiedAt: at },
+      { table: 'path_exercises', id: 'e1', data: { id: 'e1', path_id: 'path-1', node_id: 'n1', kind: 'coding' }, modifiedAt: at },
+      { table: 'exercise_attempts', id: 'x1', data: { id: 'x1', exercise_id: 'e1', path_id: 'path-1', node_id: 'n1', passed: 1 }, modifiedAt: at },
+      { table: 'path_decisions', id: 'path-1:k', data: { id: 'path-1:k', path_id: 'path-1', rec_key: 'k', decision: 'accepted' }, modifiedAt: at },
+    ];
+    await sync(a.cookie, 0, rows);
+
+    expect((await sync(a.cookie, 0)).changes.map((c) => c.table).sort()).toEqual(
+      ['exercise_attempts', 'learning_paths', 'path_decisions', 'path_exercises', 'path_nodes', 'path_sessions'],
+    );
+    // Another student never sees them, even when they use the same ids.
+    expect((await sync(b.cookie, 0)).changes).toEqual([]);
+    await sync(b.cookie, 0, [{ ...rows[1], data: { ...rows[1].data, state: 'not_started' }, modifiedAt: '2026-12-04T00:00:00.000Z' }]);
+    const aNodes = (await sync(a.cookie, 0)).changes.filter((c) => c.table === 'path_nodes');
+    expect(aNodes.map((c) => c.data.state)).toEqual(['completed']);
+  });
+
   it('pages large downloads', async () => {
     const { cookie } = await server.signUp('lots@example.com');
     const changes = Array.from({ length: 1000 }, (_, i) => deck(`d${i}`, `Deck ${i}`, '2026-11-25T10:00:00.000Z'));

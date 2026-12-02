@@ -27,6 +27,14 @@ export const SYNCED_TABLES = [
   // Quizzes and the student's attempts at them (AI apps don't use them).
   'quizzes',
   'quiz_attempts',
+  // Learning paths: the path, its roadmap, study calendar, exercises, attempts and the student's
+  // answers to recommendations (AI apps don't use them yet).
+  'learning_paths',
+  'path_nodes',
+  'path_sessions',
+  'path_exercises',
+  'exercise_attempts',
+  'path_decisions',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 

@@ -9,6 +9,9 @@ import { createFolder } from '@/data/folders';
 import { getNotePage, listNotePages, saveNotePage } from '@/data/note-pages';
 import { createNoteTab, listNoteTabs } from '@/data/note-tabs';
 import { addNoteAttachment, createNote, deleteNote, getNote, listNoteAttachments, updateNote } from '@/data/notes';
+import { addExercises, addNodes, addSessions, createPath, deletePath, finishSession, getPath, listExerciseAttempts, listNodes, listPaths, listSessions, saveExerciseAttempt, setNodeState } from '@/data/paths';
+import { createQuiz, listQuizzes } from '@/data/quizzes';
+import { createChat, listChats } from '@/data/assistant';
 import { emptyInk } from '@/lib/ink';
 import {
   clearAccountData,
@@ -247,6 +250,49 @@ describe('sync', () => {
     expect(await getNote(phone, noteId)).toBeNull();
     expect(await listNoteTabs(phone, noteId)).toEqual([]);
     expect(await listNotePages(phone, noteId)).toEqual([]);
+  });
+
+  it('brings a learning path with its roadmap, calendar and attempts to another device, and its delete', async () => {
+    const pathId = await createPath(phone, { title: 'JavaScript', goal: 'Web development' });
+    // A topic synced before its module still lands; the tree is rebuilt when both are there.
+    await addNodes(phone, pathId, [{ id: 'm', kind: 'module', title: 'Basics' }, { id: 't', parentId: 'm', kind: 'topic', title: 'Variables' }]);
+    const [s] = await addSessions(phone, pathId, [{ nodeId: 't', kind: 'learn', day: '2026-12-04', startMinute: 1080, minutes: 30 }]);
+    const [ex] = await addExercises(phone, pathId, 't', [{ kind: 'coding', title: 'Add', prompt: 'add(a, b)', language: 'javascript' }]);
+    await saveExerciseAttempt(phone, { exerciseId: ex, submission: 'const add = (a, b) => a + b', result: { ran: true, testsRun: 2, testsPassed: 2 }, score: 1, passed: true });
+    await runSync(phone, 'user-1', server.sync);
+    await runSync(tablet, 'user-1', server.sync);
+
+    expect(await getPath(tablet, pathId)).toMatchObject({ title: 'JavaScript', goal: 'Web development' });
+    expect((await listNodes(tablet, pathId)).map((n) => n.id)).toEqual(['m', 't']);
+    expect((await listExerciseAttempts(tablet, { pathId }))[0]).toMatchObject({ passed: true, result: { testsPassed: 2 } });
+
+    // Progress on the tablet comes back to the phone.
+    await setNodeState(tablet, 't', 'completed');
+    await finishSession(tablet, s, 1200);
+    await runSync(tablet, 'user-1', server.sync);
+    await runSync(phone, 'user-1', server.sync);
+    expect((await listNodes(phone, pathId)).find((n) => n.id === 't')).toMatchObject({ state: 'completed' });
+    expect((await listSessions(phone, pathId))[0]).toMatchObject({ status: 'done', seconds: 1200 });
+
+    await deletePath(phone, pathId);
+    await runSync(phone, 'user-1', server.sync);
+    await runSync(tablet, 'user-1', server.sync);
+    expect(await listPaths(tablet)).toEqual([]);
+    expect(await listNodes(tablet, pathId)).toEqual([]);
+    expect(await listExerciseAttempts(tablet, { pathId })).toEqual([]);
+  });
+
+  it("clears learning paths, quizzes and assistant chats on sign-out, so the next account doesn't get them", async () => {
+    const pathId = await createPath(phone, { title: 'Python', goal: 'Learn Python' });
+    await addNodes(phone, pathId, [{ kind: 'topic', title: 'Variables' }]);
+    await createQuiz(phone, { title: 'Quiz', source: { kind: 'note', id: 'n', title: 'N' }, difficulty: 'easy', questions: [] });
+    await createChat(phone, { kind: 'all' });
+    await runSync(phone, 'user-1', server.sync);
+    await clearAccountData(phone);
+    expect(await listPaths(phone)).toEqual([]);
+    expect(await listNodes(phone, pathId)).toEqual([]);
+    expect(await listQuizzes(phone)).toEqual([]);
+    expect(await listChats(phone)).toEqual([]);
   });
 
   it('clears account data on sign-out', async () => {

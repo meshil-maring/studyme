@@ -24,6 +24,12 @@ export const SYNCED_TABLES = [
   'ai_chats',
   'quizzes',
   'quiz_attempts',
+  'learning_paths',
+  'path_nodes',
+  'path_sessions',
+  'path_exercises',
+  'exercise_attempts',
+  'path_decisions',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 
@@ -407,6 +413,15 @@ export async function clearAccountData(db: SQLiteDatabase): Promise<string[]> {
       DELETE FROM decks;
       DELETE FROM study_days;
       DELETE FROM study_events;
+      DELETE FROM ai_chats;
+      DELETE FROM quiz_attempts;
+      DELETE FROM quizzes;
+      DELETE FROM path_decisions;
+      DELETE FROM exercise_attempts;
+      DELETE FROM path_exercises;
+      DELETE FROM path_sessions;
+      DELETE FROM path_nodes;
+      DELETE FROM learning_paths;
       DELETE FROM sync_outbox;
       DELETE FROM sync_state;
     `);
