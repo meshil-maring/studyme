@@ -61,6 +61,9 @@ function Insights({ data }: { data: StudyData }) {
         {difficult.map((c) => (
           <Row key={c.id} label={c.front} detail={`Card in ${c.deckName}`} value={`Hard ×${c.hard}`} />
         ))}
+        {difficult.length > 0 ? (
+          <Button label="Get help with hard cards" icon="sparkles-outline" variant="secondary" onPress={() => router.push('/card-coach')} />
+        ) : null}
       </Section>
 
       {found.length > 0 ? (

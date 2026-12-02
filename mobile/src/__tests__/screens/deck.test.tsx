@@ -112,6 +112,12 @@ describe('Deck screen', () => {
     expect(screen.getByText('Time per card')).toBeOnTheScreen();
   });
 
+  it('opens the flashcard coach for the deck', async () => {
+    await render(<DeckScreen />);
+    await fireEvent.press(await screen.findByLabelText('Flashcard coach: hard cards and AI help'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/card-coach', params: { deckId: 'deck-1' } });
+  });
+
   it('shows cards under their groups, folds a group, and studies one group', async () => {
     const group = (id: string, name: string, position: number) => ({
       id,
