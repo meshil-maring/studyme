@@ -19,11 +19,6 @@ export const COMING_SOON = {
     icon: 'calendar-outline',
     text: 'Soon you can plan revision days and get reminded on them.',
   },
-  quiz: {
-    title: 'Quiz',
-    icon: 'help-circle-outline',
-    text: 'Soon you can test yourself with a quiz made from your cards.',
-  },
   memories: {
     title: 'Memories',
     icon: 'repeat-outline',

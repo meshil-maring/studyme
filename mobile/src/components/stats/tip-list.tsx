@@ -5,6 +5,10 @@ import type { Tip } from '@/lib/insights';
 
 function open(action: NonNullable<Tip['action']>) {
   if (action.to === 'deck') router.push({ pathname: '/deck/[id]', params: { id: action.deckId } });
+  else if (action.to === 'quiz') {
+    if (action.retry) router.push({ pathname: '/quiz-play', params: { quizId: action.quizId, mode: 'wrong' } });
+    else router.push({ pathname: '/quiz/[id]', params: { id: action.quizId } });
+  }
   else if (action.to === 'due') router.push({ pathname: '/revise', params: { due: '1' } });
   else router.navigate('/flashcards');
 }

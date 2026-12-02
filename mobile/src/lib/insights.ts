@@ -13,7 +13,10 @@ export type Tip = {
   id: string;
   title: string;
   detail: string;
-  action?: { label: string; to: 'due' | 'flashcards' } | { label: string; to: 'deck'; deckId: string };
+  action?:
+    | { label: string; to: 'due' | 'flashcards' }
+    | { label: string; to: 'deck'; deckId: string }
+    | { label: string; to: 'quiz'; quizId: string; retry?: boolean };
 };
 
 const minutes = (seconds: number) => Math.max(1, Math.ceil(seconds / 60));

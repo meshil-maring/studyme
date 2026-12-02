@@ -119,7 +119,12 @@ Everything is worked out on the device, so it works for guests and offline.
   spaced-repetition rules (`backend/src/mcp/stats.ts`), so change both together.
 - **Reminders** are local notifications (`expo-notifications`, a native module): they need a new build, and older
   builds show a message instead. Not available on the web.
-- **Not built yet:** quiz statistics in these screens (quiz scores are on each quiz's own screen).
+- **Quizzes:** `app/progress/quizzes.tsx` (`lib/quiz-stats.ts`) shows scores by topic (what a quiz was made from),
+  improvement and attempts by week. Only full attempts count; retries of missed questions don't.
+- **Learning insights** (`app/progress/insights.tsx`, `lib/learning.ts`): overview, strong and weak topics (subjects
+  and quiz topics, the same thresholds: 10+ answers, 80%+ strong, under 60% needs work), revision recommendations,
+  consistency, the last 7 days against the 7 before, and next actions. "Explain with AI" sends only that snapshot
+  to the server's `learning_insights`, which strips anything the numbers don't back up.
 
 When releasing, deploy the server before the app: an older server rejects a sync that contains `study_events`.
 

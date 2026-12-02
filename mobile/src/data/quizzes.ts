@@ -181,3 +181,12 @@ export async function listAllAttempts(db: SQLiteDatabase): Promise<QuizAttempt[]
   );
   return rows.map(toAttempt);
 }
+
+/** Every quiz and attempt, for the statistics (lib/quiz-stats.ts). */
+export async function loadQuizData(db: SQLiteDatabase): Promise<{ quizzes: Quiz[]; attempts: QuizAttempt[] }> {
+  const [rows, attempts] = await Promise.all([
+    db.getAllAsync<QuizRow>('SELECT * FROM quizzes WHERE deleted_at IS NULL ORDER BY created_at'),
+    listAllAttempts(db),
+  ]);
+  return { quizzes: rows.map(toQuiz), attempts };
+}
