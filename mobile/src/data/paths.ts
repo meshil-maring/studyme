@@ -44,6 +44,7 @@ import {
   type TopicDetails,
 } from '@/lib/paths';
 import { dayKey } from '@/lib/dates';
+import { planToNodes, type PathPlan } from '@/lib/path-plan';
 import type { Difficulty } from '@/lib/quiz';
 
 // Learning paths on the device (db.ts v23), synced like everything else. Rules about what a path
@@ -524,6 +525,24 @@ export async function deleteNode(db: SQLiteDatabase, id: string): Promise<void> 
       );
     }
   });
+}
+
+/**
+ * Saves the roadmap the student accepted for a new path. A path that already has a roadmap is
+ * refused: replacing one must keep the progress in it, which is a separate, careful step.
+ * Takes the plan's name when the path has none yet, and remembers the programming language.
+ */
+export async function savePlan(db: SQLiteDatabase, pathId: string, plan: PathPlan): Promise<string[]> {
+  const path = await getPath(db, pathId);
+  if (!path) throw new Error('That learning path no longer exists.');
+  const existing = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM path_nodes WHERE path_id = ? AND deleted_at IS NULL', pathId);
+  if ((existing?.n ?? 0) > 0) throw new Error('This path already has a roadmap.');
+  const ids = await addNodes(db, pathId, planToNodes(plan));
+  await updatePath(db, pathId, {
+    title: path.title === 'Learning path' && plan.title ? plan.title : undefined,
+    preferences: { codeLanguage: plan.language },
+  });
+  return ids;
 }
 
 // --- calendar sessions ------------------------------------------------------------------------

@@ -5,7 +5,7 @@ import type { Auth } from '../auth/auth.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import type { Db } from '../db/client.ts';
 import type { AiConfig } from '../env.ts';
-import { ACTION_NAMES, ACTIONS } from './actions.ts';
+import { ACTION_NAMES, ACTIONS } from './registry.ts';
 import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
 import { AiError, answerOf, type AiModel, type ModelAnswer, type ModelRequest } from './model.ts';
 import { createThrottle } from './throttle.ts';

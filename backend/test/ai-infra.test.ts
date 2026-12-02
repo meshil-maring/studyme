@@ -2,7 +2,8 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { ACTIONS, type Action } from '../src/ai/actions.ts';
+import type { Action } from '../src/ai/actions.ts';
+import { ACTIONS } from '../src/ai/registry.ts';
 import { cachedAnswer, keepAnswer, removeOldAnswers, spendByUser } from '../src/ai/log.ts';
 import { AiError, withRetry, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
 import { createThrottle } from '../src/ai/throttle.ts';

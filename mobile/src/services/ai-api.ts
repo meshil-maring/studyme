@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
+import type { PathPlan, PlanRequest } from '@/lib/path-plan';
 import type { Difficulty, QuestionType, QuizQuestion } from '@/lib/quiz';
 import { API_URL } from '@/services/api';
 
@@ -99,6 +100,10 @@ type Actions = {
   questions: {
     input: { title: string; body: string; count: number; instructions?: string };
     output: { body: string; count: number };
+  };
+  path_plan: {
+    input: PlanRequest;
+    output: { plan: PathPlan; totals: { topics: number; minutes: number } };
   };
 };
 export type AiAction = keyof Actions;

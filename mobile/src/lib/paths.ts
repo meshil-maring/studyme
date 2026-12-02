@@ -50,6 +50,8 @@ export type Preferences = {
   sourceNoteIds: string[];
   /** Send a notification before each session. */
   notify: boolean;
+  /** The programming language the path is about (lower case), for code exercises; null if none. */
+  codeLanguage: string | null;
 };
 
 /** What a topic needs for "mastered" (lib/path-mastery.ts). Opening a lesson never counts. */
@@ -216,7 +218,7 @@ export const DEFAULT_AVAILABILITY: Availability = {
   maxSessionMinutes: 45,
 };
 
-export const DEFAULT_PREFERENCES: Preferences = { style: '', practiceShare: 0.5, sourceNoteIds: [], notify: true };
+export const DEFAULT_PREFERENCES: Preferences = { style: '', practiceShare: 0.5, sourceNoteIds: [], notify: true, codeLanguage: null };
 
 export const DEFAULT_CRITERIA: MasteryCriteria = { quizPercent: 80, exercisesPassed: true, revisionAfterDays: 3, revisionPercent: 70 };
 
@@ -278,6 +280,7 @@ export function tidyPreferences(value: unknown): Preferences {
     practiceShare: Math.min(0.8, Math.max(0.2, share)),
     sourceNoteIds: stringList(v.sourceNoteIds, 20),
     notify: v.notify !== false,
+    codeLanguage: typeof v.codeLanguage === 'string' && v.codeLanguage.trim() ? v.codeLanguage.trim().toLowerCase().slice(0, 40) : null,
   };
 }
 

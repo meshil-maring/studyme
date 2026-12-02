@@ -34,12 +34,12 @@ export type Action<I> = {
 /** Longest note text the assistant reads (about 20,000 words, plenty for one note with diagrams). */
 export const MAX_NOTE_CHARS = 100_000;
 
-const words = (max: number) => z.string().trim().min(1).max(max);
+export const words = (max: number) => z.string().trim().min(1).max(max);
 const noteTitle = z.string().trim().max(200).default('');
 const noteBody = words(MAX_NOTE_CHARS);
-const extra = z.string().trim().max(1000).optional();
+export const extra = z.string().trim().max(1000).optional();
 
-const ROLE =
+export const ROLE =
   'You are the study assistant inside StudyMeAI, an app where students keep study notes and revise with ' +
   'flashcards. Be accurate: never invent facts, figures, dates or quotes; if unsure, leave it out. Write in ' +
   "the same language as the student's note or topic. Write for a student revising for exams: clear, " +
@@ -53,10 +53,10 @@ const KEEP_PARTS =
   'belongs to. Keep existing diagrams unless asked to change them.';
 
 /** Extra wishes the student typed, if any. */
-const wishes = (text: string | undefined) => (text ? `\n\nThe student also asked: ${text}` : '');
+export const wishes = (text: string | undefined) => (text ? `\n\nThe student also asked: ${text}` : '');
 
 /** Drops a ``` fence the model sometimes wraps its whole answer in. */
-function unfence(text: string): string {
+export function unfence(text: string): string {
   const m = /^```[a-z]*\s*\n([\s\S]*?)\n```\s*$/i.exec(text.trim());
   return (m ? m[1] : text).trim();
 }
@@ -75,7 +75,7 @@ export function tidyDiagrams(text: string): string {
 }
 
 /** The JSON object in the model's answer (it may add a fence or a sentence around it). */
-function readJson<T>(answer: string, schema: z.ZodType<T>): T {
+export function readJson<T>(answer: string, schema: z.ZodType<T>): T {
   const text = unfence(answer);
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
@@ -991,6 +991,7 @@ const chat: Action<ChatInput> = {
   },
 };
 
+/** The actions in this file; every action the app can call is in registry.ts. */
 export const ACTIONS = {
   make_note: makeNote,
   enhance_note: enhanceNote,
@@ -1007,4 +1008,3 @@ export const ACTIONS = {
   questions,
 } as Record<string, Action<unknown>>;
 
-export const ACTION_NAMES = Object.keys(ACTIONS);
