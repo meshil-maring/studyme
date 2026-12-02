@@ -9,6 +9,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ToastAndroid, View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
+import { SelectionAiSheet } from '@/components/ai/selection-ai';
+import { SelectionEditSheet } from '@/components/notes/selection-edit';
 import TextbookReader from '@/components/textbook/textbook-reader';
 import { COLUMN_WIDTHS, TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/textbook/textbook-theme';
 import {
@@ -204,6 +206,10 @@ export function TextbookNote({
   // where it was on the page comes from the last report (when it is about the same text).
   const selection = useRef<ReaderSelectionInfo | null>(null);
   const [clearSelection, setClearSelection] = useState(0);
+  // Selected text the AI pop-up is open for.
+  const [asking, setAsking] = useState<ReaderSelectionInfo | null>(null);
+  // Selected text the edit pop-up is open for.
+  const [editing, setEditing] = useState<ReaderSelectionInfo | null>(null);
   const onSelectionChange = useCallback((info: ReaderSelectionInfo | null) => {
     selection.current = info;
   }, []);
@@ -221,6 +227,10 @@ export function TextbookNote({
       } else if (action === 'write') {
         if (picked.page) onOpenPage(picked.page.key, picked.page.title);
         else notify('Pick text under a heading or question to write about it by hand');
+      } else if (action === 'ai') {
+        setAsking(picked);
+      } else if (action === 'edit') {
+        setEditing(picked);
       } else {
         const card = cardFromSelection(picked, note);
         router.push({ pathname: '/note-cards', params: { noteId: note.id, front: card.front, back: card.back } });
@@ -315,6 +325,8 @@ export function TextbookNote({
           containerStyle: { flex: 1 },
         }}
       />
+      <SelectionAiSheet note={note} selection={asking} onClose={() => setAsking(null)} onChange={onHighlight} />
+      <SelectionEditSheet note={note} selection={editing} onClose={() => setEditing(null)} onChange={onHighlight} />
       <ImageViewer
         images={viewable.map((v) => ({ key: v.id, uri: v.uri, name: v.name, caption: v.caption, altText: v.altText }))}
         index={viewing}

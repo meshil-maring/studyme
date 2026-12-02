@@ -190,6 +190,81 @@ const enhanceNote: Action<{ title: string; body: string; mode: keyof typeof ENHA
   parse: (answer) => ({ body: tidyDiagrams(unfence(answer)) }),
 };
 
+// --- Ask about selected text --------------------------------------------------------------------
+
+/** Longest selected text the assistant works on (a few pages). */
+export const MAX_PASSAGE_CHARS = 20_000;
+/** How much of the rest of the note is sent along, so the text is handled in context. */
+const CONTEXT_CHARS = 12_000;
+const context = (body: string) => (body.length > CONTEXT_CHARS ? `${body.slice(0, CONTEXT_CHARS)}\n…` : body);
+
+const selectionAnswer = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('rewrite'), text: z.string() }),
+  z.object({ kind: z.literal('answer'), text: z.string() }),
+  z.object({ kind: z.literal('flashcards'), cards: z.array(z.object({ front: z.string(), back: z.string() })) }),
+]);
+
+/**
+ * The student selected text in a note and typed what they want ("make it short", "make a
+ * flashcard", "explain this"). The model works out which of three things they mean: change the
+ * text (the app can put the new version in its place), make flashcards from it, or answer.
+ */
+const askSelection: Action<{ title: string; body?: string; passage: string; request: string }> = {
+  tier: 'smart',
+  json: true,
+  input: z.object({
+    title: noteTitle,
+    /** The whole note, for context only (cut down if long). */
+    body: z.string().trim().max(MAX_NOTE_CHARS).optional(),
+    /** The text the student selected. */
+    passage: words(MAX_PASSAGE_CHARS),
+    /** What they asked for, in their own words. */
+    request: words(1000),
+  }),
+  maxTokens: (i) => Math.min(24000, Math.max(8000, 4000 + Math.ceil(i.passage.length / 2))),
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nThe student selected some text in their study note and asked you to do something with it. ` +
+        'Work out what they want, and answer with JSON only, in one of these three shapes:\n\n' +
+        '1. They want the selected text changed (e.g. simplify, shorten, expand, rephrase, fix mistakes, add ' +
+        'examples, translate, turn into a list or table): {"kind": "rewrite", "text": "<the new version of the ' +
+        'selected text only, ready to put in its place>"}. Change it only as asked; match the style of the rest ' +
+        `of the note; no comments about what you changed. ${KEEP_PARTS}\n\n` +
+        '2. They want flashcards from it: {"kind": "flashcards", "cards": [{"front": "...", "back": "..."}]}. ' +
+        'Make as many as they ask for; if they don\'t say, one card per key idea in the text (usually 1 to 5). ' +
+        'Each card tests one idea: a clear question on the front (plain text), a short, complete answer on the back. ' +
+        'Only use what the text says.\n\n' +
+        '3. Anything else (explain it, answer a question about it, give a mnemonic, check their understanding): ' +
+        '{"kind": "answer", "text": "<your answer>"}. Keep it focused and short enough to read on a phone.\n\n' +
+        `"text" and the card backs may use formatting: ${NOTE_FORMAT}`,
+    },
+    {
+      role: 'user',
+      content:
+        (i.body
+          ? `The whole note, for context:\n${noteSection(i.title, context(i.body))}\n\n`
+          : `Note title: ${i.title || '(untitled)'}\n\n`) +
+        `The selected text:\n"""\n${i.passage}\n"""\n\nThe student asks: ${i.request}`,
+    },
+  ],
+  parse: (answer) => {
+    const result = readJson(answer, selectionAnswer);
+    if (result.kind === 'flashcards') {
+      const cards = result.cards
+        .map((c) => ({ front: c.front.trim().slice(0, 5000), back: c.back.trim().slice(0, 10000) }))
+        .filter((c) => c.front && c.back)
+        .slice(0, 50);
+      if (cards.length === 0) throw new AiError('The AI could not find anything to make cards from in this text.');
+      return { kind: 'flashcards', cards };
+    }
+    const text = result.kind === 'rewrite' ? tidyDiagrams(unfence(result.text)) : unfence(result.text);
+    if (!text) throw new AiError('The AI gave an empty answer. Please try again.');
+    return { kind: result.kind, text };
+  },
+};
+
 // --- Flashcards from a note ---------------------------------------------------------------------
 
 const cardsAnswer = z.object({
@@ -275,6 +350,7 @@ const questions: Action<{ title: string; body: string; count: number; instructio
 export const ACTIONS = {
   make_note: makeNote,
   enhance_note: enhanceNote,
+  ask_selection: askSelection,
   flashcards,
   key_points: keyPoints,
   questions,

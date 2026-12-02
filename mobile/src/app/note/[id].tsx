@@ -283,7 +283,6 @@ export default function NoteScreen() {
                         tint: 'primary' as const,
                         onPress: () => router.push({ pathname: '/note-ai', params: { noteId: current.id } }),
                       },
-                      { icon: 'color-wand-outline' as const, label: 'Highlight words', tint: 'warning' as const, onPress: highlight },
                     ]),
                 {
                   icon: 'copy-outline' as const,

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import AiNoteScreen from '@/app/ai-note';
 import NoteAiScreen from '@/app/note-ai';
 import NoteCardsScreen from '@/app/note-cards';
+import { SelectionAiSheet } from '@/components/ai/selection-ai';
 import * as cards from '@/data/cards';
 import * as decks from '@/data/decks';
 import * as noteTabs from '@/data/note-tabs';
@@ -15,6 +16,7 @@ import { AiRequestError, fetchAiStatus, runAi } from '@/services/ai-api';
 import { mockRouter } from '@/test-utils/mock-router';
 import { createTestQueryClient, TestQueryProvider } from '@/test-utils/query';
 
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('expo-router', () => jest.requireActual('@/test-utils/mock-router').mockRouter);
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -232,6 +234,114 @@ describe('Flashcards with AI', () => {
       noteId: 'n1',
       createdBy: AI_AUTHOR,
     });
+  });
+
+  it('checks cards the AI made from selected text, then goes back to the note', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({
+      noteId: 'n1',
+      cards: JSON.stringify([{ front: 'What do plants use?', back: 'Light' }]),
+    });
+    await render(wrap(<NoteCardsScreen />));
+    expect(await screen.findByDisplayValue('What do plants use?')).toBeTruthy();
+    expect(runAi).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Add 1 card'));
+    await waitFor(() =>
+      expect(cards.createCard).toHaveBeenCalledWith(expect.anything(), 'deck-1', {
+        front: 'What do plants use?',
+        back: 'Light',
+        noteId: 'n1',
+        createdBy: AI_AUTHOR,
+      }),
+    );
+    expect(mockRouter.router.back).toHaveBeenCalled();
+  });
+});
+
+describe('Ask AI about selected text', () => {
+  const selection = { text: 'glucose using light', position: 0.5, section: null };
+  const open = (onChange = jest.fn(), onClose = jest.fn()) =>
+    render(wrap(<SelectionAiSheet note={NOTE} selection={selection} onChange={onChange} onClose={onClose} />));
+
+  it('does what the student types, and puts a new version in place of the selection', async () => {
+    jest.mocked(runAi).mockResolvedValue({ kind: 'rewrite', text: 'sugar from sunlight', usage } as never);
+    const onChange = jest.fn();
+    const onClose = jest.fn();
+    await open(onChange, onClose);
+    await fireEvent.changeText(await screen.findByLabelText('What should AI do?'), 'make it simpler');
+    await fireEvent.press(screen.getByLabelText('Send'));
+    expect(runAi).toHaveBeenCalledWith('ask_selection', {
+      title: 'Photosynthesis',
+      body: NOTE.body,
+      passage: 'glucose using light',
+      request: 'make it simpler',
+    });
+    expect(await screen.findByText('sugar from sunlight')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Replace selected text'));
+    expect(onChange).toHaveBeenCalledWith({ ...NOTE, body: 'Plants make sugar from sunlight.' });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('lets the student edit the new version before putting it in', async () => {
+    jest.mocked(runAi).mockResolvedValue({ kind: 'rewrite', text: 'sugar from sunlight', usage } as never);
+    const onChange = jest.fn();
+    await open(onChange);
+    await fireEvent.press(await screen.findByText('Simplify it'));
+    await fireEvent.press(await screen.findByText('Edit'));
+    await fireEvent.changeText(screen.getByLabelText("Edit the AI's text"), 'sugar from light');
+    await fireEvent.press(screen.getByText('Done'));
+    expect(screen.getByText('sugar from light')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Replace selected text'));
+    expect(onChange).toHaveBeenCalledWith({ ...NOTE, body: 'Plants make sugar from light.' });
+  });
+
+  it('makes flashcards from a suggestion and sends them to be checked', async () => {
+    const made = [{ front: 'What do plants use?', back: 'Light' }];
+    jest.mocked(runAi).mockResolvedValue({ kind: 'flashcards', cards: made, usage } as never);
+    const onClose = jest.fn();
+    await open(jest.fn(), onClose);
+    await fireEvent.press(await screen.findByText('Make flashcards'));
+    expect(runAi).toHaveBeenCalledWith('ask_selection', expect.objectContaining({ request: 'Make flashcards' }));
+    expect(await screen.findByText('What do plants use?')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Check and add to a deck'));
+    expect(onClose).toHaveBeenCalled();
+    expect(mockRouter.router.push).toHaveBeenCalledWith({
+      pathname: '/note-cards',
+      params: { noteId: 'n1', cards: JSON.stringify(made) },
+    });
+  });
+
+  it('lets the student edit the flashcards before checking them', async () => {
+    jest.mocked(runAi).mockResolvedValue({
+      kind: 'flashcards',
+      cards: [{ front: 'What do plants use?', back: 'Light' }],
+      usage,
+    } as never);
+    await open();
+    await fireEvent.press(await screen.findByText('Make flashcards'));
+    await fireEvent.press(await screen.findByText('Edit'));
+    await fireEvent.changeText(screen.getByLabelText('Card 1 answer'), 'Sunlight');
+    await fireEvent.press(screen.getByText('Done'));
+    expect(screen.getByText('Sunlight')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Check and add to a deck'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({
+      pathname: '/note-cards',
+      params: { noteId: 'n1', cards: JSON.stringify([{ front: 'What do plants use?', back: 'Sunlight' }]) },
+    });
+  });
+
+  it('shows an answer without changing the note', async () => {
+    jest.mocked(runAi).mockResolvedValue({ kind: 'answer', text: 'Plants turn light into food.', usage } as never);
+    await open();
+    await fireEvent.press(await screen.findByText('Explain it'));
+    expect(await screen.findByText('Plants turn light into food.')).toBeTruthy();
+    expect(screen.queryByText('Replace selected text')).toBeNull();
+    expect(screen.getByText('Copy')).toBeTruthy();
+  });
+
+  it('asks a guest to sign in', async () => {
+    jest.mocked(useAccount).mockReturnValue({ user: null, isPending: false } as never);
+    await open();
+    expect(screen.getByText(/Sign in to use the AI assistant/)).toBeTruthy();
   });
 });
 

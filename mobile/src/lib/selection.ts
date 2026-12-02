@@ -5,7 +5,8 @@ import type { Note } from '@/data/types';
 import { highlightLines, highlightRange, removeHighlight, type HighlightWord } from '@/lib/highlight';
 import { bodyWithoutTitle } from '@/lib/notes';
 
-export type PartKey = 'body' | 'summary' | number;
+/** The body, the summary, a Cornell row's notes (its index), or a Cornell row's cue. */
+export type PartKey = 'body' | 'summary' | number | { cue: number };
 /** A part of the note that can be highlighted: the text, a Cornell row's notes, or the summary. */
 export type Part = { key: PartKey; label?: string; text: string; from: number };
 
@@ -21,9 +22,28 @@ export function noteParts(note: Note): Part[] {
   ];
 }
 
+/**
+ * Where picked text can be: the note's parts, and a Cornell note's cues (shown as its headings),
+ * in reading order.
+ */
+function searchedParts(note: Note): Part[] {
+  const parts = noteParts(note);
+  if (note.style !== 'cornell') return parts;
+  return parts.flatMap((part) =>
+    typeof part.key === 'number' && note.rows[part.key].cue.trim()
+      ? [{ key: { cue: part.key }, text: note.rows[part.key].cue, from: 0 }, part]
+      : [part],
+  );
+}
+
 export function withPart(note: Note, key: PartKey, text: string): Note {
   if (key === 'body') return { ...note, body: text };
   if (key === 'summary') return { ...note, summary: text };
+  if (typeof key === 'object') {
+    // A cue is a heading: one line.
+    const cue = text.replace(/\s*\n\s*/g, ' ');
+    return { ...note, rows: note.rows.map((row, i) => (i === key.cue ? { ...row, cue } : row)) };
+  }
   return { ...note, rows: note.rows.map((row, i) => (i === key ? { ...row, notes: text } : row)) };
 }
 
@@ -55,7 +75,8 @@ export function locateSelection(note: Note, selection: ReaderSelection): Located
     .map(normalizeWord)
     .filter(Boolean);
 
-  const parts = noteParts(note).map((part) => {
+  const searched = searchedParts(note);
+  const parts = searched.map((part) => {
     const shown = part.text.slice(part.from);
     return highlightLines(shown)
       .flatMap((line) => line.words)
@@ -64,7 +85,7 @@ export function locateSelection(note: Note, selection: ReaderSelection): Located
   });
   const all: Indexed[][] = [];
   let index = 0;
-  noteParts(note).forEach((part, i) => {
+  searched.forEach((part, i) => {
     all.push(parts[i].map(({ word, norm }) => ({ part, word, norm, index: index++ })));
   });
   const total = Math.max(1, index);
@@ -128,6 +149,66 @@ export function toggleSelectionHighlight(note: Note, selection: ReaderSelection)
     shown = highlightRange(shown, words[0].start, words[words.length - 1].start);
   }
   const text = part.text.slice(0, part.from) + shown;
+  return text === part.text ? null : withPart(note, part.key, text);
+}
+
+/** Marks that wrap formatted words: bold or italic, highlight, strike-through. */
+const WRAP_MARK = /[*_=~]/;
+const PAIRED_MARKS = ['**', '==', '~~'];
+
+/**
+ * Where the selected words are in the note's text: the part they are in, and their start and end
+ * in it (after `part.from`). Formatting marks right around the selection ("**", "==") are
+ * included, unless that would leave one of a pair behind.
+ */
+function selectionSpan(note: Note, selection: ReaderSelection) {
+  const located = locateSelection(note, selection);
+  if (!located) return null;
+  const { part, words } = located;
+  const shown = part.text.slice(part.from);
+  const first = words[0];
+  const last = words[words.length - 1];
+  let start = first.start;
+  let end = last.end;
+  // Punctuation just outside the selection ("light" of "light.", "(" before a word) stays.
+  const picked = selection.text.trim().split(/\s+/);
+  const firstPicked = picked[0];
+  const lastPicked = picked[picked.length - 1];
+  const notWord = (text: string) => !/[\p{L}\p{N}]/u.test(text);
+  if (last.text.length === last.end - last.start && last.text.startsWith(lastPicked) && notWord(last.text.slice(lastPicked.length))) {
+    end = last.start + lastPicked.length;
+  }
+  if (first.text.length === first.end - first.start && first.text.endsWith(firstPicked) && notWord(first.text.slice(0, -firstPicked.length))) {
+    start = first.end - firstPicked.length;
+  }
+  let wideStart = start;
+  let wideEnd = end;
+  while (wideStart > 0 && WRAP_MARK.test(shown[wideStart - 1])) wideStart--;
+  while (wideEnd < shown.length && WRAP_MARK.test(shown[wideEnd])) wideEnd++;
+  const removed = shown.slice(wideStart, wideEnd);
+  if (PAIRED_MARKS.every((mark) => removed.split(mark).length % 2 === 1)) {
+    start = wideStart;
+    end = wideEnd;
+  }
+  return { part, shown, start, end };
+}
+
+/** The selected words as they are written in the note (with their formatting marks), or null. */
+export function selectionSource(note: Note, selection: ReaderSelection): string | null {
+  const span = selectionSpan(note, selection);
+  return span ? span.shown.slice(span.start, span.end) : null;
+}
+
+/**
+ * The note with the selected words swapped for `replacement` (e.g. the AI's rewrite of them, or
+ * the student's own edit), or null if the words can't be found in the note any more (or nothing
+ * changed). Formatting marks right around the selection go with it (see selectionSpan).
+ */
+export function replaceSelection(note: Note, selection: ReaderSelection, replacement: string): Note | null {
+  const span = selectionSpan(note, selection);
+  if (!span) return null;
+  const { part, shown, start, end } = span;
+  const text = part.text.slice(0, part.from) + shown.slice(0, start) + replacement.trim() + shown.slice(end);
   return text === part.text ? null : withPart(note, part.key, text);
 }
 

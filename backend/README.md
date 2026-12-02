@@ -120,6 +120,7 @@ with "StudyMeAI AI" as its author.
 | --- | --- | --- |
 | `make_note` | `{ topic, source?, level?, length: short\|medium\|detailed, instructions? }` | `{ title, body }` |
 | `enhance_note` | `{ title, body, mode: improve\|simplify\|expand\|shorten\|fix\|examples\|custom, instructions? }` | `{ body }` |
+| `ask_selection` | `{ title, body?, passage, request }` (`passage` = selected text, `body` = context, `request` = what the student typed) | `{ kind: 'rewrite', text }`, `{ kind: 'answer', text }` or `{ kind: 'flashcards', cards }` |
 | `flashcards` | `{ title, body, count (1–50), instructions? }` | `{ cards: [{ front, back }] }` |
 | `key_points` | `{ title, body, instructions? }` | `{ body }` ("- " bullets) |
 | `questions` | `{ title, body, count (3–30), instructions? }` | `{ body, count }` ("Q: …/A: …", as Q&A tabs store it) |

@@ -39,7 +39,7 @@ describe('AI assistant', () => {
     const res = await server.request('/api/ai', { headers: { Cookie: cookie } });
     expect(await res.json()).toEqual({
       enabled: true,
-      actions: ['make_note', 'enhance_note', 'flashcards', 'key_points', 'questions'],
+      actions: ['make_note', 'enhance_note', 'ask_selection', 'flashcards', 'key_points', 'questions'],
       usage: { used: 0, limit: 3, left: 3 },
     });
   });
@@ -79,6 +79,32 @@ describe('AI assistant', () => {
 
     expect((await post(cookie, 'enhance_note', { ...NOTE, mode: 'custom' })).status).toBe(400);
     expect((await post(cookie, 'enhance_note', { ...NOTE, mode: 'nonsense' })).status).toBe(400);
+  });
+
+  it('does what the student asks with selected text: rewrite, flashcards or an answer', async () => {
+    const { cookie } = await server.signUp('ai-passage@example.com');
+    const passage = 'Plants make food with light energy.';
+    const ask = (request: string) => post(cookie, 'ask_selection', { ...NOTE, passage, request });
+
+    answer = '{"kind": "rewrite", "text": "Plants use **light** to make food."}';
+    const rewrite = await ask('make it simpler');
+    expect(rewrite.status).toBe(200);
+    expect(await rewrite.json()).toMatchObject({ kind: 'rewrite', text: 'Plants use **light** to make food.' });
+    expect(asked.at(-1)!.json).toBe(true);
+    const content = asked.at(-1)!.messages[1].content;
+    expect(content).toContain(`The selected text:\n"""\n${passage}\n"""\n\nThe student asks: make it simpler`);
+    expect(content).toContain(NOTE.body);
+
+    answer = 'Sure!\n{"kind": "flashcards", "cards": [{"front": "What do plants use to make food?", "back": "Light"}, {"front": "", "back": "x"}]}';
+    expect(await (await ask('make a flashcard')).json()).toMatchObject({
+      kind: 'flashcards',
+      cards: [{ front: 'What do plants use to make food?', back: 'Light' }],
+    });
+
+    answer = '{"kind": "answer", "text": "It means plants turn light into chemical energy."}';
+    expect(await (await ask('explain this')).json()).toMatchObject({ kind: 'answer', text: 'It means plants turn light into chemical energy.' });
+
+    expect((await post(cookie, 'ask_selection', { ...NOTE, passage, request: '' })).status).toBe(400);
   });
 
   it('makes flashcards with the fast model, from JSON wrapped in words', async () => {

@@ -32,6 +32,21 @@ const NEW_DECK = 'new';
 
 type CardDraft = { key: string; front: string; back: string; include: boolean };
 
+/** The cards passed in the `cards` parameter, or null if none (or unreadable). */
+function readCards(json: string | undefined): { front: string; back: string }[] | null {
+  if (!json) return null;
+  try {
+    const value: unknown = JSON.parse(json);
+    if (!Array.isArray(value)) return null;
+    const cards = value
+      .filter((c): c is { front: string; back: string } => typeof c?.front === 'string' && typeof c?.back === 'string')
+      .map((c) => ({ front: c.front, back: c.back }));
+    return cards.length > 0 ? cards : null;
+  } catch {
+    return null;
+  }
+}
+
 let counter = 0;
 const newKey = () => `card-${(counter += 1)}`;
 
@@ -46,6 +61,9 @@ const newKey = () => `card-${(counter += 1)}`;
  *
  * With `ai=1`, the AI assistant writes `count` cards from the note (with the student's `wish`, if
  * any): /note-cards?noteId=…&ai=1&count=15[&wish=…]
+ *
+ * With `cards` (JSON: [{ front, back }]), the cards the AI made from selected text (see
+ * components/ai/selection-ai.tsx), to check; it goes back to the note once they are added.
  */
 export default function NoteCardsScreen() {
   const colors = useColors();
@@ -57,6 +75,7 @@ export default function NoteCardsScreen() {
     ai,
     count: aiCount,
     wish,
+    cards: aiCards,
   } = useLocalSearchParams<{
     noteId: string;
     front?: string;
@@ -65,13 +84,15 @@ export default function NoteCardsScreen() {
     ai?: string;
     count?: string;
     wish?: string;
+    cards?: string;
   }>();
-  const fromAi = ai === '1';
-  const [aiState, setAiState] = useState<'idle' | 'working' | 'error'>(fromAi ? 'working' : 'idle');
+  const [givenCards] = useState(() => readCards(aiCards));
+  const fromAi = ai === '1' || givenCards !== null;
+  const [aiState, setAiState] = useState<'idle' | 'working' | 'error'>(ai === '1' ? 'working' : 'idle');
   const [aiError, setAiError] = useState('');
   const updateUsage = useUpdateAiUsage();
   const [fromTab, setFromTab] = useState<string | null>(null);
-  const fromSelection = typeof pickedBack === 'string' && pickedBack.length > 0;
+  const fromSelection = (typeof pickedBack === 'string' && pickedBack.length > 0) || givenCards !== null;
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
 
@@ -112,10 +133,12 @@ export default function NoteCardsScreen() {
         setFromTab(tab.title);
         const qa = parseQuestions(tab.body).map((q) => ({ front: q.question, back: q.answer, key: newKey(), include: true }));
         setCards(qa.length > 0 ? qa : [{ key: newKey(), front: '', back: '', include: true }]);
+      } else if (givenCards) {
+        setCards(givenCards.map((c) => ({ ...c, key: newKey(), include: true })));
       } else if (fromAi) {
         void askAi(n);
       } else if (fromSelection) {
-        setCards([{ key: newKey(), front: pickedFront ?? '', back: pickedBack, include: true }]);
+        setCards([{ key: newKey(), front: pickedFront ?? '', back: pickedBack ?? '', include: true }]);
       } else {
         const found = suggestCards(n).map((c) => ({ ...c, key: newKey(), include: true }));
         setCards(found.length > 0 ? found : [{ key: newKey(), front: '', back: '', include: true }]);
@@ -162,7 +185,7 @@ export default function NoteCardsScreen() {
     }
   }
 
-  const title = fromSelection ? 'Make flashcard' : fromAi ? 'Flashcards with AI' : 'Make flashcards';
+  const title = fromAi ? 'Flashcards with AI' : fromSelection ? 'Make flashcard' : 'Make flashcards';
   if (!note) return <Stack.Screen options={{ title }} />;
 
   const foundAny = suggestCards(note).length > 0;
@@ -181,7 +204,7 @@ export default function NoteCardsScreen() {
             {fromAi
               ? aiState === 'working'
                 ? `The AI is writing flashcards from "${note.title}".`
-                : `The AI made ${plural(cards.length, 'card')} from "${note.title}". Check them (AI can make mistakes), change any you like, and untick the ones you don't want.`
+                : `The AI made ${plural(cards.length, 'card')} from ${givenCards ? 'the text you selected' : `"${note.title}"`}. Check them (AI can make mistakes), change any you like, and untick the ones you don't want.`
               : fromTab
               ? `Each question in "${fromTab}" is a card, with its answer on the back. Check them, change any you like, and untick the ones you don't want.`
               : fromSelection

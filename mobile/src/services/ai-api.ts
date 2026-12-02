@@ -11,6 +11,12 @@ export type AiStatus = { enabled: boolean; actions: string[]; usage: AiUsage };
 export type EnhanceMode = 'improve' | 'simplify' | 'expand' | 'shorten' | 'fix' | 'examples' | 'custom';
 export type NoteLength = 'short' | 'medium' | 'detailed';
 
+/** What the AI did with selected text: a new version of it, flashcards, or an answer to read. */
+export type SelectionAnswer =
+  | { kind: 'rewrite'; text: string }
+  | { kind: 'answer'; text: string }
+  | { kind: 'flashcards'; cards: { front: string; back: string }[] };
+
 /** What each action is given, and what it answers (besides `usage`). */
 type Actions = {
   make_note: {
@@ -20,6 +26,10 @@ type Actions = {
   enhance_note: {
     input: { title: string; body: string; mode: EnhanceMode; instructions?: string };
     output: { body: string };
+  };
+  ask_selection: {
+    input: { title: string; body?: string; passage: string; request: string };
+    output: SelectionAnswer;
   };
   flashcards: {
     input: { title: string; body: string; count: number; instructions?: string };

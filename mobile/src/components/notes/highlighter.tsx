@@ -89,7 +89,7 @@ export function NoteHighlighter({
 
       <ScrollView contentContainerClassName="w-full max-w-3xl self-center gap-5 px-5 py-4">
         {noteParts(note).map((part) => (
-          <View key={part.key} className="gap-1.5">
+          <View key={String(part.key)} className="gap-1.5">
             {part.label ? <Text className="text-sm font-bold text-primary">{part.label}</Text> : null}
             <PartWords
               text={part.text.slice(part.from)}
