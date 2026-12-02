@@ -25,6 +25,9 @@ export type SelectionAnswer =
  */
 export type ChatBasis = 'notes' | 'mixed' | 'general' | 'not_found';
 
+/** Ways to explain a flashcard again (explain_card). */
+export type ExplainStyle = 'simpler' | 'example' | 'analogy' | 'mnemonic' | 'why';
+
 export type SummaryFormat = 'quick' | 'detailed' | 'exam' | 'key_points' | 'definitions' | 'last_minute';
 export type SummaryLength = 'short' | 'medium' | 'long';
 
@@ -74,6 +77,18 @@ type Actions = {
   };
   flashcards: {
     input: { title: string; body: string; count: number; instructions?: string };
+    output: { cards: { front: string; back: string }[] };
+  };
+  explain_card: {
+    input: { front: string; back: string; deck?: string; style: ExplainStyle };
+    output: { text: string };
+  };
+  related_cards: {
+    input: { deck: string; weak: { front: string; back: string }[]; existing: string[]; count: number };
+    output: { cards: { front: string; back: string }[] };
+  };
+  topic_cards: {
+    input: { topic: string; level?: string; count: number; existing: string[]; instructions?: string };
     output: { cards: { front: string; back: string }[] };
   };
   key_points: { input: { title: string; body: string; instructions?: string }; output: { body: string } };

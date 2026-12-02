@@ -150,6 +150,9 @@ with "StudyMeAI AI" as its author.
 | `quiz` | `{ title, body, source: note\|folder\|notes, types: [mcq\|true_false\|fill_blank\|short_answer\|long_answer\|conceptual], count (3–30), difficulty: easy\|medium\|hard, instructions? }` | `{ questions, dropped }`. Every question is checked first (`checkQuestions`): right shape for its kind, one clear answer (4 different options; a single blank whose answer isn't in the sentence), no repeats; multiple-choice options are shuffled. `dropped` counts the rest |
 | `chat` | `{ messages: [{ role: user\|assistant, content }] (last = the question, up to 60), sources?: [{ ref: "N1", title, body }] (up to 40, 160,000 characters in all), scope? }` | `{ answer, sources: ["N1", …], basis: notes\|mixed\|general\|not_found }` (only refs that were sent; `general` when none is cited) |
 | `flashcards` | `{ title, body, count (1–50), instructions? }` | `{ cards: [{ front, back }] }` |
+| `explain_card` | `{ front, back, deck?, style: simpler\|example\|analogy\|mnemonic\|why }` | `{ text }`: another way to understand a card; it must agree with the card's answer |
+| `related_cards` | `{ deck, weak: [{ front, back }] (1–20), existing: [fronts], count (1–20) }` | `{ cards }`: new cards on the ideas the student keeps missing; repeats of `existing` or `weak` are dropped (`cleanCards`) |
+| `topic_cards` | `{ topic, level?, count (1–30), existing: [fronts], instructions? }` | `{ cards }`: cards on a topic from the model's knowledge, without repeats |
 | `key_points` | `{ title, body, instructions? }` | `{ body }` ("- " bullets) |
 | `questions` | `{ title, body, count (3–30), instructions? }` | `{ body, count }` ("Q: …/A: …", as Q&A tabs store it) |
 

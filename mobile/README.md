@@ -168,3 +168,17 @@ from More → Quiz, a note's menu → Make a quiz, or Notes → select → More 
 - **Saved** in `quizzes` and `quiz_attempts` (schema v22), synced; deleting a quiz deletes its attempts.
 
 When releasing, deploy the server before the app: an older server rejects a sync that contains quizzes.
+
+## Flashcard coach
+
+`app/card-coach.tsx[?deckId=…]`, from a deck's **Flashcard coach** button or Insights → Get help with hard cards.
+
+- **Facts by fixed rules, not AI** (`lib/card-coach.ts`): the hard cards are `difficultCards` from the review
+  history (Hard last time, or Hard twice or more, and not mastered since), each with "Hard N of M reviews";
+  "due today" comes from the spaced-repetition schedule (`lib/srs.ts`).
+- **AI help:** Explain differently (simpler, example, analogy, why it's true, memory aid), which can be added
+  under the card's answer; Make related cards for the hard ones; Make cards on a topic (`app/ai-cards.tsx`).
+  New cards are checked, edited or unticked before they are added, and cards the deck already has aren't made
+  again.
+- **Never touched:** a card's reviews and schedule. Adding an explanation only changes its back; reviews are
+  stored separately (`study_events`) and spaced repetition replays them, so nothing is reset.

@@ -487,6 +487,16 @@ export default function DeckScreen() {
                     </Pressable>
                   </View>
                 ) : null}
+
+                <Pressable
+                  onPress={() => router.push({ pathname: '/card-coach', params: { deckId: id } })}
+                  accessibilityRole="button"
+                  accessibilityLabel="Flashcard coach: hard cards and AI help"
+                  className="flex-row items-center justify-center gap-1.5 rounded-2xl border border-white/30 bg-white/15 py-2.5 active:bg-white/25"
+                >
+                  <Icon name="sparkles-outline" size={18} color={colors.white} />
+                  <Text className="text-sm font-bold text-white">Flashcard coach</Text>
+                </Pressable>
               </View>
             </View>
 

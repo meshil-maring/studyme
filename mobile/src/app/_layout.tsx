@@ -85,6 +85,8 @@ export default function RootLayout() {
                 <Stack.Screen name="ai-note" options={{ title: 'Make a note with AI', presentation: 'modal' }} />
                 <Stack.Screen name="note-ai" options={{ title: 'AI assistant', presentation: 'modal' }} />
                 <Stack.Screen name="summarize" options={{ title: 'Summarize', presentation: 'modal' }} />
+                <Stack.Screen name="card-coach" options={{ title: 'Flashcard coach' }} />
+                <Stack.Screen name="ai-cards" options={{ title: 'Cards with AI', presentation: 'modal' }} />
                 <Stack.Screen name="quizzes" options={{ title: 'Quizzes' }} />
                 <Stack.Screen name="quiz-new" options={{ title: 'New quiz', presentation: 'modal' }} />
                 <Stack.Screen name="quiz/[id]" options={{ title: '' }} />

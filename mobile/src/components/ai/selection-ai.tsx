@@ -14,14 +14,13 @@ import {
   type TextStyle,
 } from 'react-native';
 
-import { AiErrorBox, AiUsageLine, useUpdateAiUsage } from '@/components/ai/ai-parts';
+import { AiErrorBox, AiInlineGate, AiUsageLine, useUpdateAiUsage } from '@/components/ai/ai-parts';
 import { Button, Icon, IconButton, plural, useColors } from '@/components/ui';
 import { RichText } from '@/components/ui/rich-text';
 import type { Note } from '@/data/types';
 import { noteForAi } from '@/lib/ai';
 import { replaceSelection, type ReaderSelection } from '@/lib/selection';
-import { useAccount } from '@/providers/account-context';
-import { AiRequestError, runAi, useAiStatus, type SelectionAnswer } from '@/services/ai-api';
+import { AiRequestError, runAi, type SelectionAnswer } from '@/services/ai-api';
 
 // The pop-up that opens from "AI" on the reader's selection bar: the student types what they want
 // done with the selected text ("make it short", "make a flashcard", "explain it"), and the AI
@@ -94,50 +93,11 @@ function SelectionAi({
           {selection.text}
         </Text>
       </View>
-      <Ready onClose={onClose}>
+      <AiInlineGate onLeave={onClose}>
         <Ask note={note} selection={selection} onClose={onClose} onChange={onChange} />
-      </Ready>
+      </AiInlineGate>
     </View>
   );
-}
-
-/** The pop-up's form, once the assistant can be used; otherwise why not (sign in, offline, off). */
-function Ready({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  const colors = useColors();
-  const { user, isPending } = useAccount();
-  const status = useAiStatus(user?.id ?? null);
-  if (isPending || (user && status.isPending)) {
-    return <ActivityIndicator className="py-6" color={colors.primary} />;
-  }
-  let message: string | null = null;
-  let action: React.ReactNode = null;
-  if (!user) {
-    message = 'Sign in to use the AI assistant. It needs a free StudyMeAI account.';
-    action = (
-      <Button
-        label="Sign in"
-        icon="person-circle-outline"
-        onPress={() => {
-          onClose();
-          router.push('/account');
-        }}
-      />
-    );
-  } else if (status.isError || !status.data) {
-    message = "Can't reach StudyMeAI. The AI assistant needs an internet connection.";
-    action = <Button label="Try again" icon="refresh" variant="secondary" onPress={() => void status.refetch()} />;
-  } else if (!status.data.enabled) {
-    message = "The AI assistant isn't switched on yet.";
-  }
-  if (message) {
-    return (
-      <View className="gap-3">
-        <Text className="text-sm leading-5 text-ink">{message}</Text>
-        {action}
-      </View>
-    );
-  }
-  return <>{children}</>;
 }
 
 function Ask({

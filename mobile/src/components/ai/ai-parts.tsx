@@ -53,6 +53,48 @@ export function AiGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * `children` once the assistant can be used; otherwise, in a small space (a pop-up), why not: sign
+ * in, offline, or not switched on. `onLeave` closes the pop-up before going to sign in.
+ */
+export function AiInlineGate({ children, onLeave }: { children: ReactNode; onLeave?: () => void }) {
+  const colors = useColors();
+  const { user, isPending } = useAccount();
+  const status = useAiStatus(user?.id ?? null);
+  if (isPending || (user && status.isPending)) {
+    return <ActivityIndicator className="py-6" color={colors.primary} />;
+  }
+  let message: string | null = null;
+  let action: React.ReactNode = null;
+  if (!user) {
+    message = 'Sign in to use the AI assistant. It needs a free StudyMeAI account.';
+    action = (
+      <Button
+        label="Sign in"
+        icon="person-circle-outline"
+        onPress={() => {
+          onLeave?.();
+          router.push('/account');
+        }}
+      />
+    );
+  } else if (status.isError || !status.data) {
+    message = "Can't reach StudyMeAI. The AI assistant needs an internet connection.";
+    action = <Button label="Try again" icon="refresh" variant="secondary" onPress={() => void status.refetch()} />;
+  } else if (!status.data.enabled) {
+    message = "The AI assistant isn't switched on yet.";
+  }
+  if (message) {
+    return (
+      <View className="gap-3">
+        <Text className="text-sm leading-5 text-ink">{message}</Text>
+        {action}
+      </View>
+    );
+  }
+  return <>{children}</>;
+}
+
 /** Keeps the "requests left today" count up to date after a request answers. */
 export function useUpdateAiUsage() {
   // Read without useQueryClient, which throws where there is no query cache (some tests).
