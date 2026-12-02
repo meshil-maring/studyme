@@ -18,7 +18,7 @@ describe('More', () => {
     ['Help', '/help-menu'],
     ['Settings', '/settings'],
     ['Test your knowledge', '/quizzes'],
-    ['Ask AI about your notes', '/assistant'],
+    ['Assistant, summaries, quizzes', '/ai'],
   ])('opens %s', async (title, href) => {
     await render(<MoreScreen />);
     await fireEvent.press(screen.getByText(title));

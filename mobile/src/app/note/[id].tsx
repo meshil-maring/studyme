@@ -2,7 +2,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AttachmentList } from '@/components/cards/attachments';
@@ -82,6 +82,7 @@ export default function NoteScreen() {
   // How many flashcards were made from this note (Make flashcards); they open from the header.
   const [cardCount, setCardCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   // The page scrolls to a section when one is picked from a plain note's contents.
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -264,6 +265,28 @@ export default function NoteScreen() {
   const menu = (
     <>
     <ActionSheet
+      visible={aiMenuOpen}
+      title="AI tools"
+      subtitle={current.title}
+      onClose={() => setAiMenuOpen(false)}
+      actions={[
+        {
+          icon: 'chatbubbles-outline',
+          label: 'Ask about this note',
+          tint: 'calm',
+          onPress: () => router.push({ pathname: '/assistant/[id]', params: { id: 'new', noteId: current.id } }),
+        },
+        { icon: 'reader-outline', label: 'Summarize', tint: 'primary', onPress: () => router.push({ pathname: '/summarize', params: { noteId: current.id } }) },
+        { icon: 'help-circle-outline', label: 'Make a quiz', tint: 'warning', onPress: () => router.push({ pathname: '/quiz-new', params: { noteId: current.id } }) },
+        {
+          icon: 'color-wand-outline',
+          label: 'Improve, or add key points and Q&A',
+          tint: 'cta',
+          onPress: () => router.push({ pathname: '/note-ai', params: { noteId: current.id } }),
+        },
+      ]}
+    />
+    <ActionSheet
       visible={menuOpen}
       title={current.title}
       subtitle={handwritten ? 'Handwritten note' : cornell ? 'Cornell note' : 'Note'}
@@ -279,27 +302,10 @@ export default function NoteScreen() {
                   : [
                       {
                         icon: 'sparkles-outline' as const,
-                        label: 'AI assistant',
+                        label: 'AI tools',
                         tint: 'primary' as const,
-                        onPress: () => router.push({ pathname: '/note-ai', params: { noteId: current.id } }),
-                      },
-                      {
-                        icon: 'reader-outline' as const,
-                        label: 'Summarize',
-                        tint: 'primary' as const,
-                        onPress: () => router.push({ pathname: '/summarize', params: { noteId: current.id } }),
-                      },
-                      {
-                        icon: 'help-circle-outline' as const,
-                        label: 'Make a quiz',
-                        tint: 'warning' as const,
-                        onPress: () => router.push({ pathname: '/quiz-new', params: { noteId: current.id } }),
-                      },
-                      {
-                        icon: 'chatbubbles-outline' as const,
-                        label: 'Ask about this note',
-                        tint: 'calm' as const,
-                        onPress: () => router.push({ pathname: '/assistant/[id]', params: { id: 'new', noteId: current.id } }),
+                        // After this sheet has closed: two sheets opening at once can fail on iOS.
+                        onPress: () => setTimeout(() => setAiMenuOpen(true), Platform.OS === 'ios' ? 350 : 0),
                       },
                     ]),
                 {

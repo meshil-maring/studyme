@@ -1215,6 +1215,22 @@ describe('Note header: read aloud and the ⋮ menu', () => {
     expect(screen.queryByText('Use normal font')).toBeNull();
   });
 
+  it('gathers the AI tools for the note under one menu item', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Speed: distance ÷ time' }));
+
+    await render(<NoteScreen />);
+    await fireEvent.press(await screen.findByLabelText('More options'));
+    expect(screen.queryByText('Summarize')).toBeNull();
+    await fireEvent.press(screen.getByText('AI tools'));
+
+    expect(await screen.findByText('Ask about this note')).toBeOnTheScreen();
+    expect(screen.getByText('Make a quiz')).toBeOnTheScreen();
+    expect(screen.getByText('Improve, or add key points and Q&A')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Summarize'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/summarize', params: { noteId: 'n-1' } });
+  });
+
   it('switches the handwritten font of Cornell notes off from the ⋮ menu', async () => {
     mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
     jest.mocked(notes.getNote).mockResolvedValue(note({ style: 'cornell', rows: [{ cue: 'Speed?', notes: 'Fast' }] }));
