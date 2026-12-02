@@ -45,7 +45,7 @@ export const ROLE =
   "the same language as the student's note or topic. Write for a student revising for exams: clear, " +
   'well organised, with key terms in **bold**.';
 
-const NOTE_FORMAT = `${FORMATTING} ${NOTE_EXTRAS}`;
+export const NOTE_FORMAT = `${FORMATTING} ${NOTE_EXTRAS}`;
 
 /** Keeps the student's own pieces of a note when it is rewritten. */
 const KEEP_PARTS =

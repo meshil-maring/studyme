@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import type { PathPlan, PlanRequest } from '@/lib/path-plan';
+import type { AnswerReview, CodeReview, CodeReviewRequest, ExercisesRequest, GeneratedExercise, LessonRequest } from '@/lib/path-practice';
 import type { Difficulty, QuestionType, QuizQuestion } from '@/lib/quiz';
 import { API_URL } from '@/services/api';
 
@@ -104,6 +105,13 @@ type Actions = {
   path_plan: {
     input: PlanRequest;
     output: { plan: PathPlan; totals: { topics: number; minutes: number } };
+  };
+  path_lesson: { input: LessonRequest; output: { body: string; keyPoints: string[] } };
+  path_exercises: { input: ExercisesRequest; output: { exercises: GeneratedExercise[]; dropped: number } };
+  path_code_review: { input: CodeReviewRequest; output: CodeReview };
+  path_review_answer: {
+    input: { exercise: { kind: string; title: string; prompt: string; rubric: string[] }; answer: string };
+    output: AnswerReview;
   };
 };
 export type AiAction = keyof Actions;

@@ -161,6 +161,9 @@ export type ExerciseSpec = {
   /** problem / assignment / projects: what a good answer covers. */
   rubric?: string[];
   explanation?: string;
+  /** Coding: the solution was run against the tests in the app and passed them all. False = the
+   * language can't be run here, so the exercise is marked by AI review only. */
+  verified?: boolean;
 };
 
 export type PathExercise = {
@@ -318,6 +321,7 @@ export function tidySpec(value: unknown): ExerciseSpec {
   if (typeof v.solution === 'string') spec.solution = v.solution;
   if (Array.isArray(v.rubric)) spec.rubric = stringList(v.rubric, 20);
   if (typeof v.explanation === 'string') spec.explanation = v.explanation;
+  if (typeof v.verified === 'boolean') spec.verified = v.verified;
   return spec;
 }
 

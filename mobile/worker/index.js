@@ -9,9 +9,9 @@ const DEFAULT_CODE = '24480';
 const COOKIE = 'studyme_access';
 const ONE_YEAR = 60 * 60 * 24 * 365;
 
-// Open without the code: the phone app streams study sounds from here, and browsers fetch the
-// manifest and icons without cookies.
-const OPEN_PATHS = ['/sounds/', '/icons/', '/manifest.webmanifest', '/favicon.ico'];
+// Open without the code: the phone app streams study sounds and loads Python for its code sandbox
+// from here, and browsers fetch the manifest and icons without cookies.
+const OPEN_PATHS = ['/sounds/', '/pyodide/', '/icons/', '/manifest.webmanifest', '/favicon.ico'];
 
 export default {
   async fetch(request, env) {
