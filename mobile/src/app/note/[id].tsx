@@ -284,6 +284,12 @@ export default function NoteScreen() {
                         onPress: () => router.push({ pathname: '/note-ai', params: { noteId: current.id } }),
                       },
                       {
+                        icon: 'reader-outline' as const,
+                        label: 'Summarize',
+                        tint: 'primary' as const,
+                        onPress: () => router.push({ pathname: '/summarize', params: { noteId: current.id } }),
+                      },
+                      {
                         icon: 'chatbubbles-outline' as const,
                         label: 'Ask about this note',
                         tint: 'calm' as const,

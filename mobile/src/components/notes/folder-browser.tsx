@@ -267,6 +267,18 @@ export function FolderBrowser({
     else if (note) setDetailsFor({ note });
   }
 
+  /** Opens an AI screen about the one picked folder or note: the summarizer or the study assistant. */
+  function aiOnPicked(screen: 'summarize' | 'assistant') {
+    const folder = (folders ?? []).find((f) => pickedFolders.has(f.id));
+    const note = notes.find((n) => pickedNotes.has(n.id));
+    const about = folder ? { folderId: folder.id } : note ? { noteId: note.id } : null;
+    if (!about) return;
+    setMoreOpen(false);
+    stopSelecting();
+    if (screen === 'summarize') router.push({ pathname: '/summarize', params: about });
+    else router.push({ pathname: '/assistant/[id]', params: { id: 'new', ...about } });
+  }
+
   function renamePicked() {
     const folder = (folders ?? []).find((f) => pickedFolders.has(f.id));
     const note = notes.find((n) => pickedNotes.has(n.id));
@@ -652,6 +664,14 @@ export function FolderBrowser({
             ? [
                 { icon: 'pencil-outline' as const, label: 'Rename', divider: true, onPress: renamePicked },
                 { icon: 'information-circle-outline' as const, label: 'Details', onPress: detailsOfPicked },
+                {
+                  icon: 'reader-outline' as const,
+                  label: 'Summarize with AI',
+                  tint: 'primary' as const,
+                  divider: true,
+                  onPress: () => aiOnPicked('summarize'),
+                },
+                { icon: 'chatbubbles-outline' as const, label: 'Ask the study assistant', tint: 'calm' as const, onPress: () => aiOnPicked('assistant') },
               ]
             : []),
         ]}

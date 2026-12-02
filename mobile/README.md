@@ -140,3 +140,12 @@ A chat with the AI about the student's notes (signed-in only, like the rest of t
   else. Any answer can be saved as a note (author "StudyMeAI AI").
 
 When releasing, deploy the server before the app: an older server rejects a sync that contains `ai_chats`.
+
+## Smart summarizer
+
+`app/summarize.tsx?noteId=…` or `?folderId=…`, from a note's menu → Summarize, or Notes → select one note or
+folder → More → Summarize with AI. Six formats (quick, detailed, exam preparation, key points, definitions,
+last-minute revision) in three lengths. A folder's notes are put together oldest first, each under its title,
+up to 90,000 characters (`lib/summaries.ts`); the screen says when only the first notes fit. The result is
+checked, then saved as a new note in the same folder, or as a tab on the note. The server keeps summaries, so
+asking again gives the same one without using a daily request; Regenerate asks for a new one.

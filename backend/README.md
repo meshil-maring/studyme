@@ -146,13 +146,15 @@ with "StudyMeAI AI" as its author.
 | `make_note` | `{ topic, source?, level?, length: short\|medium\|detailed, instructions? }` | `{ title, body }` |
 | `enhance_note` | `{ title, body, mode: improve\|simplify\|expand\|shorten\|fix\|examples\|custom, instructions? }` | `{ body }` |
 | `ask_selection` | `{ title, body?, passage, request }` (`passage` = selected text, `body` = context, `request` = what the student typed) | `{ kind: 'rewrite', text }`, `{ kind: 'answer', text }` or `{ kind: 'flashcards', cards }` |
+| `summarize` | `{ title, body, format: quick\|detailed\|exam\|key_points\|definitions\|last_minute, length: short\|medium\|long, source: note\|folder, instructions? }` | `{ body }`. Kept in the cache, so the same request gives the same summary without using a daily request (`cached: true`); `?fresh=1` for a new one. Quick, detailed and exam use `AI_MODEL`, the rest `AI_FAST_MODEL` |
 | `chat` | `{ messages: [{ role: user\|assistant, content }] (last = the question, up to 60), sources?: [{ ref: "N1", title, body }] (up to 40, 160,000 characters in all), scope? }` | `{ answer, sources: ["N1", …], basis: notes\|mixed\|general\|not_found }` (only refs that were sent; `general` when none is cited) |
 | `flashcards` | `{ title, body, count (1–50), instructions? }` | `{ cards: [{ front, back }] }` |
 | `key_points` | `{ title, body, instructions? }` | `{ body }` ("- " bullets) |
 | `questions` | `{ title, body, count (3–30), instructions? }` | `{ body, count }` ("Q: …/A: …", as Q&A tabs store it) |
 
 To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (input schema, prompt, how to read the
-answer, `fast` or `smart` model), then call it from the app with `runAi` (mobile/src/services/ai-api.ts).
+answer, `fast` or `smart` model), then call it from the app with `runAi` (mobile/src/services/ai-api.ts). `tier` may be a function of the input,
+and `cache: true` lets the same request be answered from the cache.
 
 ## Connect an AI app (MCP)
 

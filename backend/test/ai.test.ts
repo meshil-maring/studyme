@@ -39,7 +39,7 @@ describe('AI assistant', () => {
     const res = await server.request('/api/ai', { headers: { Cookie: cookie } });
     expect(await res.json()).toEqual({
       enabled: true,
-      actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'flashcards', 'key_points', 'questions'],
+      actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'summarize', 'flashcards', 'key_points', 'questions'],
       usage: { used: 0, limit: 3, left: 3 },
     });
   });
@@ -215,6 +215,50 @@ ${NOTE.body}
     });
     expect(tooMuch.status).toBe(400);
     expect(((await tooMuch.json()) as { error: string }).error).toMatch(/Too much study material/);
+  });
+
+  it('summarizes in the asked format, with the model that suits it', async () => {
+    const { cookie } = await server.signUp('ai-summary@example.com');
+    answer = '```markdown\n## Key concepts\n- **Photosynthesis** makes glucose.\n```';
+    const exam = await post(cookie, 'summarize', { ...NOTE, format: 'exam', length: 'short' });
+    expect(exam.status).toBe(200);
+    expect(await exam.json()).toMatchObject({ body: '## Key concepts\n- **Photosynthesis** makes glucose.' });
+    let request = asked.at(-1)!;
+    expect(request.model).toBe('smart-model');
+    expect(request.maxTokens).toBe(6000);
+    expect(request.messages[0].content).toContain('Likely exam questions');
+    expect(request.messages[0].content).toContain('Keep the technical terms');
+    expect(request.messages[1].content).toContain('Summarise this note.');
+
+    answer = '- **Glucose**: a sugar';
+    await post(cookie, 'summarize', { ...NOTE, format: 'definitions', source: 'folder', instructions: 'Only biology terms' });
+    request = asked.at(-1)!;
+    expect(request.model).toBe('fast-model');
+    expect(request.maxTokens).toBe(10000);
+    expect(request.messages[1].content).toContain('one chapter or topic');
+    expect(request.messages[1].content).toContain('Only biology terms');
+  });
+
+  it('gives the same summary again from the cache, and a new one with ?fresh=1', async () => {
+    const { cookie } = await server.signUp('ai-summary-cache@example.com');
+    answer = '- first';
+    await post(cookie, 'summarize', { ...NOTE, format: 'key_points' });
+    const count = asked.length;
+    answer = '- second';
+    const again = await post(cookie, 'summarize', { ...NOTE, format: 'key_points' });
+    expect(await again.json()).toMatchObject({ body: '- first', cached: true, usage: { used: 1 } });
+    expect(asked.length).toBe(count);
+    const fresh = await server.request('/api/ai/summarize?fresh=1', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: JSON.stringify({ ...NOTE, format: 'key_points' }),
+    });
+    expect(await fresh.json()).toMatchObject({ body: '- second', usage: { used: 2 } });
+  });
+
+  it('refuses an unknown summary format', async () => {
+    const { cookie } = await server.signUp('ai-summary-bad@example.com');
+    expect((await post(cookie, 'summarize', { ...NOTE, format: 'poem' })).status).toBe(400);
   });
 
   it('answers unknown actions with 404', async () => {

@@ -24,6 +24,9 @@ export type SelectionAnswer =
  */
 export type ChatBasis = 'notes' | 'mixed' | 'general' | 'not_found';
 
+export type SummaryFormat = 'quick' | 'detailed' | 'exam' | 'key_points' | 'definitions' | 'last_minute';
+export type SummaryLength = 'short' | 'medium' | 'long';
+
 type Actions = {
   make_note: {
     input: { topic: string; source?: string; level?: string; length: NoteLength; instructions?: string };
@@ -36,6 +39,17 @@ type Actions = {
   ask_selection: {
     input: { title: string; body?: string; passage: string; request: string };
     output: SelectionAnswer;
+  };
+  summarize: {
+    input: {
+      title: string;
+      body: string;
+      format: SummaryFormat;
+      length: SummaryLength;
+      source: 'note' | 'folder';
+      instructions?: string;
+    };
+    output: { body: string };
   };
   chat: {
     input: {

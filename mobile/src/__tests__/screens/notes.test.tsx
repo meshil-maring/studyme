@@ -373,6 +373,20 @@ describe('Notes tab', () => {
     await waitFor(() => expect(notes.renameNote).toHaveBeenCalledWith(expect.anything(), 'n-1', 'Velocity'));
   });
 
+  it('opens the summarizer or the study assistant for one selected note', async () => {
+    jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
+    await render(<NotesScreen />);
+    await fireEvent(await screen.findByText('Speed'), 'longPress');
+    await fireEvent.press(screen.getByText('More'));
+    await fireEvent.press(screen.getByText('Summarize with AI'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/summarize', params: { noteId: 'n-1' } });
+
+    await fireEvent(await screen.findByText('Speed'), 'longPress');
+    await fireEvent.press(screen.getByText('More'));
+    await fireEvent.press(screen.getByText('Ask the study assistant'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/assistant/[id]', params: { id: 'new', noteId: 'n-1' } });
+  });
+
   it('copies a selected note, and pastes it into the folder being shown', async () => {
     jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
     await render(<NotesScreen />);
