@@ -257,6 +257,19 @@ const IN_FOLDER = `(WITH RECURSIVE inside(id) AS (
 ) SELECT id FROM inside)`;
 
 /**
+ * Every note inside a folder, at any depth, or every note when `folderId` is null; most recently
+ * changed first. For the study assistant, which picks the ones that match a question.
+ */
+export async function listNotesInside(db: SQLiteDatabase, folderId: string | null): Promise<Note[]> {
+  const rows = await db.getAllAsync<NoteRow>(
+    `SELECT * FROM notes WHERE deleted_at IS NULL ${folderId ? `AND folder_id IN ${IN_FOLDER}` : ''}
+      ORDER BY updated_at DESC`,
+    ...(folderId ? [folderId] : []),
+  );
+  return rows.map(toNote);
+}
+
+/**
  * Notes and folders whose text contains the query (any case), with the folders they are in.
  * With `folderId`, only what's inside that folder, at any depth.
  */

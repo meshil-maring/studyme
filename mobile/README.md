@@ -122,3 +122,21 @@ Everything is worked out on the device, so it works for guests and offline.
 - **Not built:** quiz statistics (there is no quiz feature yet).
 
 When releasing, deploy the server before the app: an older server rejects a sync that contains `study_events`.
+
+## Study assistant
+
+A chat with the AI about the student's notes (signed-in only, like the rest of the in-app AI).
+
+- **Screens:** `app/assistant.tsx` (the chats) and `app/assistant/[id].tsx` (one chat; `new?noteId=…` or
+  `new?folderId=…` starts one about a note or folder). Opened from More → Study Assistant and a note's menu
+  → Ask about this note.
+- **What the AI reads** is picked on the device (`lib/assistant.ts`): all of one note, or, for a folder or all
+  notes, the notes sharing the most words with the question and the one before it (titles count most), within a
+  size budget. Each goes as a short ref (`N1`) that the answer cites; the app turns refs back into note links.
+- **Answers say where they came from** (`basis`): from your notes, notes plus general knowledge, general
+  knowledge, or not found in your notes. The server's `chat` action asks for this and won't let an answer
+  claim to be from notes it doesn't cite.
+- **Saved** in `ai_chats` (schema v21), one row per chat with its messages as JSON, synced like everything
+  else. Any answer can be saved as a note (author "StudyMeAI AI").
+
+When releasing, deploy the server before the app: an older server rejects a sync that contains `ai_chats`.

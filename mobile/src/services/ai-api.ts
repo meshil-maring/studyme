@@ -18,6 +18,12 @@ export type SelectionAnswer =
   | { kind: 'flashcards'; cards: { front: string; back: string }[] };
 
 /** What each action is given, and what it answers (besides `usage`). */
+/**
+ * Where a study assistant answer came from: all from the student's notes, their notes plus general
+ * knowledge, general knowledge only, or not in the notes they asked about.
+ */
+export type ChatBasis = 'notes' | 'mixed' | 'general' | 'not_found';
+
 type Actions = {
   make_note: {
     input: { topic: string; source?: string; level?: string; length: NoteLength; instructions?: string };
@@ -30,6 +36,14 @@ type Actions = {
   ask_selection: {
     input: { title: string; body?: string; passage: string; request: string };
     output: SelectionAnswer;
+  };
+  chat: {
+    input: {
+      messages: { role: 'user' | 'assistant'; content: string }[];
+      sources: { ref: string; title: string; body: string }[];
+      scope?: string;
+    };
+    output: { answer: string; sources: string[]; basis: ChatBasis };
   };
   flashcards: {
     input: { title: string; body: string; count: number; instructions?: string };

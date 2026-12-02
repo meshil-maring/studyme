@@ -22,6 +22,8 @@ export const SYNCED_TABLES = [
   'study_days',
   // Reviews, study sessions and goals, for the statistics (get_study_stats reads them).
   'study_events',
+  // Conversations with the in-app study assistant (AI apps don't use them).
+  'ai_chats',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 
