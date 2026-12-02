@@ -39,7 +39,7 @@ describe('AI assistant', () => {
     const res = await server.request('/api/ai', { headers: { Cookie: cookie } });
     expect(await res.json()).toEqual({
       enabled: true,
-      actions: ['make_note', 'enhance_note', 'ask_selection', 'flashcards', 'key_points', 'questions'],
+      actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'flashcards', 'key_points', 'questions'],
       usage: { used: 0, limit: 3, left: 3 },
     });
   });
@@ -153,6 +153,68 @@ describe('AI assistant', () => {
     // Another user still has theirs.
     const other = await server.signUp('ai-limit-2@example.com');
     expect((await post(other.cookie, 'key_points', NOTE)).status).toBe(200);
+  });
+
+  it('chats about the notes sent, citing only refs it was given', async () => {
+    const { cookie } = await server.signUp('ai-chat@example.com');
+    answer = JSON.stringify({ answer: 'Plants use **light**.', sources: ['N1', 'N7', 'N1'], basis: 'notes' });
+    const res = await post(cookie, 'chat', {
+      messages: [
+        { role: 'user', content: 'What is photosynthesis?' },
+        { role: 'assistant', content: 'It is how plants make food.' },
+        { role: 'user', content: 'What do they need?' },
+      ],
+      sources: [{ ref: 'N1', title: 'Photosynthesis', body: NOTE.body }],
+      scope: 'the folder "Biology"',
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ answer: 'Plants use **light**.', sources: ['N1'], basis: 'notes' });
+    const request = asked.at(-1)!;
+    expect(request.model).toBe('smart-model');
+    expect(request.messages[0].content).toMatch(/isn't in your/);
+    expect(request.messages[0].content).toContain('the folder "Biology"');
+    expect(request.messages[1].content).toContain(`<note ref="N1" title="Photosynthesis">
+${NOTE.body}
+</note>`);
+    expect(request.messages.slice(-3).map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(request.messages.at(-1)!.content).toBe('What do they need?');
+  });
+
+  it("says an answer is general knowledge when no notes were sent or none is cited", async () => {
+    const { cookie } = await server.signUp('ai-chat-general@example.com');
+    answer = JSON.stringify({ answer: 'Gravity pulls things down.', sources: [], basis: 'notes' });
+    const general = await post(cookie, 'chat', { messages: [{ role: 'user', content: 'What is gravity?' }] });
+    expect(await general.json()).toMatchObject({ basis: 'general', sources: [] });
+    expect(asked.at(-1)!.messages[0].content).toMatch(/did not pick any notes/);
+
+    const uncited = await post(cookie, 'chat', {
+      messages: [{ role: 'user', content: 'What is gravity?' }],
+      sources: [{ ref: 'N1', title: 'Cells', body: 'Cells have a nucleus.' }],
+    });
+    expect(await uncited.json()).toMatchObject({ basis: 'general', sources: [] });
+
+    answer = JSON.stringify({ answer: "This isn't in your notes.", sources: [], basis: 'not_found' });
+    const missing = await post(cookie, 'chat', {
+      messages: [{ role: 'user', content: 'What is gravity?' }],
+      sources: [{ ref: 'N1', title: 'Cells', body: 'Cells have a nucleus.' }],
+    });
+    expect(await missing.json()).toMatchObject({ basis: 'not_found' });
+  });
+
+  it('refuses a chat that does not end with a question, or with too much material', async () => {
+    const { cookie } = await server.signUp('ai-chat-bad@example.com');
+    const noQuestion = await post(cookie, 'chat', { messages: [{ role: 'assistant', content: 'Hi' }] });
+    expect(noQuestion.status).toBe(400);
+    const huge = 'x'.repeat(90_000);
+    const tooMuch = await post(cookie, 'chat', {
+      messages: [{ role: 'user', content: 'Q' }],
+      sources: [
+        { ref: 'N1', title: 'A', body: huge },
+        { ref: 'N2', title: 'B', body: huge },
+      ],
+    });
+    expect(tooMuch.status).toBe(400);
+    expect(((await tooMuch.json()) as { error: string }).error).toMatch(/Too much study material/);
   });
 
   it('answers unknown actions with 404', async () => {

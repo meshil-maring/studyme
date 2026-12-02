@@ -283,6 +283,12 @@ export default function NoteScreen() {
                         tint: 'primary' as const,
                         onPress: () => router.push({ pathname: '/note-ai', params: { noteId: current.id } }),
                       },
+                      {
+                        icon: 'chatbubbles-outline' as const,
+                        label: 'Ask about this note',
+                        tint: 'calm' as const,
+                        onPress: () => router.push({ pathname: '/assistant/[id]', params: { id: 'new', noteId: current.id } }),
+                      },
                     ]),
                 {
                   icon: 'copy-outline' as const,

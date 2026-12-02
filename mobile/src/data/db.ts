@@ -319,6 +319,21 @@ const MIGRATIONS: string[] = [
   ALTER TABLE cards ADD COLUMN note_id TEXT;
   CREATE INDEX IF NOT EXISTS idx_cards_note_id ON cards(note_id);
   `,
+  // v21: conversations with the study assistant (data/assistant.ts). The messages are one JSON
+  // list, so a chat syncs as one row; `scope` is what it is about (JSON: all notes, a folder, a note).
+  `
+  CREATE TABLE IF NOT EXISTS ai_chats (
+    id          TEXT PRIMARY KEY NOT NULL,
+    title       TEXT NOT NULL DEFAULT '',
+    scope       TEXT NOT NULL DEFAULT '{"kind":"all"}',
+    messages    TEXT NOT NULL DEFAULT '[]',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    deleted_at  TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_ai_chats_updated_at ON ai_chats(updated_at);
+  ${syncTriggers('ai_chats', 'NEW.id')}
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the
