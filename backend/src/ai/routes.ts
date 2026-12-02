@@ -53,7 +53,7 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
 
       const input = parsed.data;
       const request: ModelRequest = {
-        model: action.tier === 'smart' ? config.model : config.fastModel,
+        model: (typeof action.tier === 'function' ? action.tier(input) : action.tier) === 'smart' ? config.model : config.fastModel,
         messages: action.messages(input),
         maxTokens: action.maxTokens(input),
         json: action.json,
