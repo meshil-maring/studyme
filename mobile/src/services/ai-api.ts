@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
+import type { Difficulty, QuestionType, QuizQuestion } from '@/lib/quiz';
 import { API_URL } from '@/services/api';
 
 // The AI assistant inside the app (backend/src/ai/). It only writes text: the screens show it
@@ -50,6 +51,18 @@ type Actions = {
       instructions?: string;
     };
     output: { body: string };
+  };
+  quiz: {
+    input: {
+      title: string;
+      body: string;
+      source: 'note' | 'folder' | 'notes';
+      types: QuestionType[];
+      count: number;
+      difficulty: Difficulty;
+      instructions?: string;
+    };
+    output: { questions: QuizQuestion[]; dropped: number };
   };
   chat: {
     input: {

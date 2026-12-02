@@ -268,7 +268,7 @@ export function FolderBrowser({
   }
 
   /** Opens an AI screen about the one picked folder or note: the summarizer or the study assistant. */
-  function aiOnPicked(screen: 'summarize' | 'assistant') {
+  function aiOnPicked(screen: 'summarize' | 'assistant' | 'quiz') {
     const folder = (folders ?? []).find((f) => pickedFolders.has(f.id));
     const note = notes.find((n) => pickedNotes.has(n.id));
     const about = folder ? { folderId: folder.id } : note ? { noteId: note.id } : null;
@@ -276,7 +276,15 @@ export function FolderBrowser({
     setMoreOpen(false);
     stopSelecting();
     if (screen === 'summarize') router.push({ pathname: '/summarize', params: about });
+    else if (screen === 'quiz') router.push({ pathname: '/quiz-new', params: about });
     else router.push({ pathname: '/assistant/[id]', params: { id: 'new', ...about } });
+  }
+
+  function quizOnPicked() {
+    const noteIds = [...pickedNotes];
+    setMoreOpen(false);
+    stopSelecting();
+    router.push({ pathname: '/quiz-new', params: { noteIds: noteIds.join(',') } });
   }
 
   function renamePicked() {
@@ -671,8 +679,13 @@ export function FolderBrowser({
                   divider: true,
                   onPress: () => aiOnPicked('summarize'),
                 },
+                { icon: 'help-circle-outline' as const, label: 'Make a quiz', tint: 'warning' as const, onPress: () => aiOnPicked('quiz') },
                 { icon: 'chatbubbles-outline' as const, label: 'Ask the study assistant', tint: 'calm' as const, onPress: () => aiOnPicked('assistant') },
               ]
+            : []),
+          // Several notes (and no folders): one quiz on all of them.
+          ...(pickedCount > 1 && pickedFolders.size === 0
+            ? [{ icon: 'help-circle-outline' as const, label: 'Make a quiz from these', tint: 'warning' as const, divider: true, onPress: quizOnPicked }]
             : []),
         ]}
       />

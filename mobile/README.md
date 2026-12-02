@@ -119,7 +119,7 @@ Everything is worked out on the device, so it works for guests and offline.
   spaced-repetition rules (`backend/src/mcp/stats.ts`), so change both together.
 - **Reminders** are local notifications (`expo-notifications`, a native module): they need a new build, and older
   builds show a message instead. Not available on the web.
-- **Not built:** quiz statistics (there is no quiz feature yet).
+- **Not built yet:** quiz statistics in these screens (quiz scores are on each quiz's own screen).
 
 When releasing, deploy the server before the app: an older server rejects a sync that contains `study_events`.
 
@@ -149,3 +149,22 @@ last-minute revision) in three lengths. A folder's notes are put together oldest
 up to 90,000 characters (`lib/summaries.ts`); the screen says when only the first notes fit. The result is
 checked, then saved as a new note in the same folder, or as a tab on the note. The server keeps summaries, so
 asking again gives the same one without using a daily request; Regenerate asks for a new one.
+
+## Quizzes
+
+AI quizzes from a note, a folder, or several selected notes (`app/quiz-new.tsx?noteId=…|folderId=…|noteIds=a,b`),
+from More → Quiz, a note's menu → Make a quiz, or Notes → select → More → Make a quiz (from these).
+
+- **Making:** pick the kinds of question (multiple choice, true/false, fill in the blank, short answer, long
+  answer, conceptual), how many and how hard. The server checks every question (see `quiz` in
+  backend/README.md); the student then sees each one with its answer, removes any they don't want, and saves.
+- **Taking** (`app/quiz-play.tsx`): one question at a time, with the explanation after checking. Multiple
+  choice, true/false and fill in the blank are marked on the device (`lib/quiz.ts`; a filled-in word matches
+  in any case or punctuation, or one of the accepted answers). Written answers show the model answer and its
+  key points, and the student marks themselves: got it (1), partly (½) or missed it (0). No AI is used to mark.
+- **Afterwards:** the score and the questions to go over; "Retry" asks only the questions whose latest
+  answer wasn't right. Each quiz's screen (`app/quiz/[id].tsx`) shows past scores and the questions most
+  often missed.
+- **Saved** in `quizzes` and `quiz_attempts` (schema v22), synced; deleting a quiz deletes its attempts.
+
+When releasing, deploy the server before the app: an older server rejects a sync that contains quizzes.

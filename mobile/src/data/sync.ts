@@ -22,6 +22,8 @@ export const SYNCED_TABLES = [
   'study_days',
   'study_events',
   'ai_chats',
+  'quizzes',
+  'quiz_attempts',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 

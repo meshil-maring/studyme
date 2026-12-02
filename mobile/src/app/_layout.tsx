@@ -85,6 +85,10 @@ export default function RootLayout() {
                 <Stack.Screen name="ai-note" options={{ title: 'Make a note with AI', presentation: 'modal' }} />
                 <Stack.Screen name="note-ai" options={{ title: 'AI assistant', presentation: 'modal' }} />
                 <Stack.Screen name="summarize" options={{ title: 'Summarize', presentation: 'modal' }} />
+                <Stack.Screen name="quizzes" options={{ title: 'Quizzes' }} />
+                <Stack.Screen name="quiz-new" options={{ title: 'New quiz', presentation: 'modal' }} />
+                <Stack.Screen name="quiz/[id]" options={{ title: '' }} />
+                <Stack.Screen name="quiz-play" options={{ title: 'Quiz' }} />
                 <Stack.Screen name="assistant" options={{ title: 'Study assistant' }} />
                 <Stack.Screen name="assistant/[id]" options={{ title: 'Study assistant' }} />
                 {/* One screen per folder, so the path at the top can jump back to it. */}

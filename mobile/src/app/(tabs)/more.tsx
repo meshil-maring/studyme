@@ -27,7 +27,7 @@ const ACTIONS: ActionTile[] = [
     tint: '#7c3aed',
     title: 'Quiz',
     subtitle: 'Test your knowledge',
-    href: comingSoonHref('quiz'),
+    href: '/quizzes',
   },
   {
     icon: 'brain',

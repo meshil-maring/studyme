@@ -17,6 +17,8 @@ describe('More', () => {
     ['Account', '/account'],
     ['Help', '/help-menu'],
     ['Settings', '/settings'],
+    ['Test your knowledge', '/quizzes'],
+    ['Ask AI about your notes', '/assistant'],
   ])('opens %s', async (title, href) => {
     await render(<MoreScreen />);
     await fireEvent.press(screen.getByText(title));
@@ -35,7 +37,6 @@ describe('More', () => {
 
   it.each([
     ['Create cards quickly', 'quick-flashcards'],
-    ['Test your knowledge', 'quiz'],
     ['Spaced repetition', 'memories'],
     ['Connect and share', 'social-link'],
     ['Turn text into study notes', 'ai-note-maker'],
