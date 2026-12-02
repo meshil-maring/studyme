@@ -669,6 +669,22 @@ export async function clearPlannedSessions(db: SQLiteDatabase, pathId: string, f
   return result.changes;
 }
 
+/** Removes planned sessions by id (e.g. ones made obsolete by a new schedule). Others are history and stay. */
+export async function removePlannedSessions(db: SQLiteDatabase, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const at = now();
+  await db.withTransactionAsync(async () => {
+    for (const id of ids) {
+      await db.runAsync(
+        "UPDATE path_sessions SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND status = 'planned'",
+        at,
+        at,
+        id,
+      );
+    }
+  });
+}
+
 // --- exercises and attempts -------------------------------------------------------------------
 
 export type NewExercise = {

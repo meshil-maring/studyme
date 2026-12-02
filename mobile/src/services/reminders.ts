@@ -3,6 +3,9 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
 import type { Reminder } from '@/data/reminders';
+import { ALERT_PREFIX } from '@/lib/path-alerts';
+
+import { loadNotifications } from './notifications-module';
 
 const CHANNEL = 'study-reminders';
 
@@ -17,9 +20,13 @@ export function remindersSupported(): boolean {
 /** Schedules the reminder (or cancels it when off). 'denied' = the phone doesn't allow notifications. */
 export async function applyReminder(reminder: Reminder): Promise<'ok' | 'denied' | 'unsupported'> {
   if (!remindersSupported()) return 'unsupported';
-  const Notifications = await import('expo-notifications');
-  // The app schedules no other notifications.
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  const Notifications = await loadNotifications();
+  // Replace the reminder's own notifications only: learning-path sessions have theirs
+  // (services/path-alerts.ts). Reminders from older versions had no id of ours, so anything that
+  // isn't a session alert is the reminder's.
+  for (const n of await Notifications.getAllScheduledNotificationsAsync()) {
+    if (!n.identifier.startsWith(ALERT_PREFIX)) await Notifications.cancelScheduledNotificationAsync(n.identifier);
+  }
   if (!reminder.enabled || reminder.days.length === 0) return 'ok';
 
   if (Platform.OS === 'android') {
@@ -35,6 +42,7 @@ export async function applyReminder(reminder: Reminder): Promise<'ok' | 'denied'
 
   for (const day of reminder.days) {
     await Notifications.scheduleNotificationAsync({
+      identifier: `study-reminder-${day}`,
       content: { title: 'Time to study', body: 'A few cards now keeps your streak going.' },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
