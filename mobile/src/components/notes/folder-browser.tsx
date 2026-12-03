@@ -1,15 +1,12 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Alert, BackHandler, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, BackHandler, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 
 import { FolderPicker } from '@/components/notes/folder-picker';
 import { ActionSheet } from '@/components/ui/action-sheet';
-import { NavCreateButton, NavItem } from '@/components/ui/nav';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
-import { SortButton } from '@/components/ui/sort-button';
-import { ViewSwitch } from '@/components/ui/view-switch';
 import { DetailsSheet, historyDetails } from '@/components/ui/details-sheet';
 import { FileIcon } from '@/components/ui/file-icon';
 import { PasteBar } from '@/components/ui/paste-bar';
@@ -28,7 +25,7 @@ import {
 } from '@/data/folders';
 import { createNote, deleteNote, listFavorites, listNotes, moveNotes, renameNote, setNoteFavorite } from '@/data/notes';
 import { copyItems } from '@/data/copy';
-import type { ViewLayout } from '@/data/settings';
+import { VIEW_LAYOUTS, type ViewLayout } from '@/data/settings';
 import type { FolderWithCounts, Note } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { useGrid } from '@/hooks/use-grid';
@@ -38,7 +35,7 @@ import { useViewLayout } from '@/hooks/use-view-layout';
 import { confirm } from '@/lib/confirm';
 import { setClip, useClip, type ClipMode } from '@/lib/clipboard';
 import { GOOD_TO_KNOW_TITLE, isGoodToKnow, notePreview } from '@/lib/notes';
-import { sortFolders, sortNotes } from '@/lib/sort';
+import { SORT_OPTIONS, sortFolders, sortLabel, sortNotes, type SortOrder } from '@/lib/sort';
 
 /** A tile fills its cell, so the tiles in a row are the same height. */
 const GRID_TILE = { flexGrow: 1 } as const;
@@ -103,25 +100,37 @@ export function FolderBadge({ name, size = 48 }: { name: string; size?: number }
   );
 }
 
-/** What the bottom bar narrows the page to; null = everything. */
+/** In the Options sheet: an icon for each order and layout. */
+const SORT_ICONS: Record<SortOrder<'notes'>, IconName> = {
+  default: 'swap-vertical',
+  name: 'text-outline',
+  'name-desc': 'text-outline',
+  newest: 'time-outline',
+  oldest: 'time-outline',
+  edited: 'create-outline',
+};
+const VIEW_ICONS: Record<ViewLayout, IconName> = { list: 'list', grid: 'grid-outline', compact: 'reorder-four-outline' };
+
+/** What the chips at the top narrow the page to; null = everything. */
 type Shown = 'folders' | 'files' | 'favorites' | null;
 
 const EMPTY: Record<Exclude<Shown, null>, { icon: IconName; title: string; text: string }> = {
-  folders: { icon: 'folder-open-outline', title: 'No folders here', text: 'Tap + at the bottom to make one.' },
-  files: { icon: 'document-text-outline', title: 'No files here', text: 'Tap + at the bottom to write one.' },
+  folders: { icon: 'folder-open-outline', title: 'No folders here', text: 'Tap New at the top to make one.' },
+  files: { icon: 'document-text-outline', title: 'No files here', text: 'Tap New at the top to write one.' },
   favorites: { icon: 'star-outline', title: 'No favourites yet', text: 'Tap the star on a folder or note to keep it here.' },
 };
 
-const BAR_TABS: { tab: Shown; icon: IconName; label: string }[] = [
-  { tab: null, icon: 'apps', label: 'All' },
-  { tab: 'folders', icon: 'folder', label: 'Folder' },
-  { tab: 'files', icon: 'document-text', label: 'Files' },
-  { tab: 'favorites', icon: 'star', label: 'Favourite' },
+// The chips at the top that narrow the page: outlined until chosen, then filled.
+const SHOW_CHIPS: { tab: Shown; icon: IconName; activeIcon: IconName; label: string }[] = [
+  { tab: null, icon: 'apps-outline', activeIcon: 'apps', label: 'All' },
+  { tab: 'folders', icon: 'folder-outline', activeIcon: 'folder', label: 'Folder' },
+  { tab: 'files', icon: 'document-text-outline', activeIcon: 'document-text', label: 'Files' },
+  { tab: 'favorites', icon: 'star-outline', activeIcon: 'star', label: 'Favourite' },
 ];
 
 /**
  * What's inside one folder (or the top level, when folderId is null): its folders,
- * then its notes, over a bar to show one kind. Used by the Notes tab and the folder screen.
+ * then its notes, under chips to show one kind. Used by the Notes tab and the folder screen.
  */
 export function FolderBrowser({
   folderId,
@@ -134,10 +143,13 @@ export function FolderBrowser({
 }) {
   const colors = useColors();
   const db = useSQLiteContext();
-  const [folders, setFolders] = useState<FolderWithCounts[] | null>(null); // null = loading
-  const [notes, setNotes] = useState<Note[]>([]);
+  const [hereFolders, setHereFolders] = useState<FolderWithCounts[] | null>(null); // null = loading
+  const [hereNotes, setHereNotes] = useState<Note[]>([]);
+  // At the top level, the starred folders and notes from every folder (null inside a folder).
+  const [allFavorites, setAllFavorites] = useState<{ folders: FolderWithCounts[]; notes: Note[] } | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [form, setForm] = useState<FormState>({ mode: 'closed' });
-  // The New folder / New note menu, opened from the + in the bottom bar.
+  // The New folder / New note menu, opened from the New button at the top.
   const [creating, setCreating] = useState(false);
   const [shown, setShown] = useState<Shown>(null);
   // At the top level, favourites come from every folder; inside one, from that folder.
@@ -146,6 +158,10 @@ export function FolderBrowser({
   const clip = useClip();
   // The rest of the select-mode actions, behind "More".
   const [moreOpen, setMoreOpen] = useState(false);
+  // Select, sort and view, behind the Options button.
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  // Whether the top row has room for every chip's name (not on a narrow phone).
+  const [rowWide, setRowWide] = useState(false);
   // Select mode: tick several folders and notes, then move, star or delete them together.
   const [selecting, setSelecting] = useState(false);
   const [pickedFolders, setPickedFolders] = useState<Set<string>>(new Set());
@@ -164,17 +180,28 @@ export function FolderBrowser({
   const listClass = view === 'grid' ? '-m-1.5 flex-row flex-wrap' : view === 'compact' ? 'gap-1.5' : 'gap-2';
   const cell = view === 'grid' ? { width: `${100 / columns}%` as const, padding: 6 } : undefined;
 
+  // Everything every tab needs is loaded together, so switching tabs is instant and each
+  // tab's count is right.
   const refresh = useCallback(async () => {
-    if (everyFavorite) {
-      const favorites = await listFavorites(db);
-      setFolders(favorites.folders);
-      setNotes(favorites.notes);
-      return;
-    }
-    const [f, n] = await Promise.all([listFolders(db, folderId), listNotes(db, folderId)]);
-    setFolders(f);
-    setNotes(n);
-  }, [db, folderId, everyFavorite]);
+    const [f, n, favorites] = await Promise.all([
+      listFolders(db, folderId),
+      listNotes(db, folderId),
+      folderId === null ? listFavorites(db) : Promise.resolve(null),
+    ]);
+    setHereFolders(f);
+    setHereNotes(n);
+    setAllFavorites(favorites);
+  }, [db, folderId]);
+
+  // What the list is drawn from: this folder's contents, or every favourite.
+  const folders = everyFavorite ? (allFavorites?.folders ?? null) : hereFolders;
+  const notes = everyFavorite ? (allFavorites?.notes ?? []) : hereNotes;
+
+  /** Shows one kind on the page, from the top. */
+  function showTab(tab: Shown) {
+    setShown(tab);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }
 
   useFocusEffect(
     useCallback(() => {
@@ -497,7 +524,7 @@ export function FolderBrowser({
 
   return (
     <View className="flex-1">
-      <ScrollView contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-5 pb-10 pt-4`}>
+      <ScrollView ref={scrollRef} contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-5 pb-10 pt-4`}>
         {header}
 
         {selecting ? (
@@ -528,29 +555,63 @@ export function FolderBrowser({
           />
         ) : null}
 
-        {selectable > 0 ? (
-          <View className="flex-row items-center justify-between gap-2">
-            <SortButton
-              area="notes"
-              value={sort}
-              onChange={setSort}
-              option={{ label: 'Separate folders and notes', icon: 'albums-outline', on: sections, onChange: setSections }}
-            />
-            <View className="flex-row items-center gap-2">
-              {selecting ? null : (
-                <Pressable
-                  onPress={() => startSelecting()}
-                  hitSlop={{ top: 6, bottom: 6 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Select"
-                  className="h-9 flex-row items-center gap-1.5 rounded-full bg-surface px-3 active:bg-line"
-                >
-                  <Icon name="checkmark-circle-outline" size={16} color={colors.muted} />
-                  <Text className="text-sm font-semibold text-muted">Select</Text>
-                </Pressable>
-              )}
-              <ViewSwitch value={view} onChange={setView} />
-            </View>
+        {!selecting ? (
+          // One row: what to show (All / Folder / Files / Favourite), then Options and New.
+          <View
+            className="flex-row items-center gap-2"
+            onLayout={(e) => setRowWide(e.nativeEvent.layout.width >= 540)}
+          >
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
+              {/* One joined switch, like a segmented control; the chosen part is filled. */}
+              <View className="flex-row rounded-full bg-surface p-0.5">
+                {SHOW_CHIPS.map(({ tab, icon, activeIcon, label }) => {
+                  const on = shown === tab;
+                  // On a narrow phone only the chosen part shows its name, so the row fits.
+                  const named = on || rowWide;
+                  return (
+                    <Pressable
+                      key={label}
+                      onPress={() => showTab(tab)}
+                      hitSlop={{ top: 6, bottom: 6 }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`Show ${label.toLowerCase()}`}
+                      className={`h-8 flex-row items-center justify-center gap-1.5 rounded-full ${
+                        named ? 'px-3' : 'w-9'
+                      } ${on ? 'bg-primary' : 'active:bg-line'}`}
+                    >
+                      <Icon name={on ? activeIcon : icon} size={16} color={on ? colors.white : colors.muted} />
+                      {named ? (
+                        <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-muted'}`}>{label}</Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+            {selectable > 0 ? (
+              // Select, sort and view, all in one sheet. Its icon is the view in use.
+              <Pressable
+                onPress={() => setOptionsOpen(true)}
+                hitSlop={{ top: 6, bottom: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel="List options"
+                className="h-9 flex-row items-center gap-1 rounded-full bg-surface px-3 active:bg-line"
+              >
+                <Icon name={VIEW_ICONS[view]} size={18} color={colors.muted} />
+                {rowWide ? <Text className="ml-0.5 text-sm font-semibold text-muted">Options</Text> : null}
+                <Icon name="chevron-down" size={14} color={colors.muted} />
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => setCreating(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Create"
+              className="h-9 flex-row items-center gap-1 rounded-full bg-cta pl-2.5 pr-3.5 active:bg-cta-dark"
+            >
+              <Icon name="add" size={20} color={colors.white} />
+              <Text className="text-sm font-bold text-white">New</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -614,29 +675,12 @@ export function FolderBrowser({
           <SelectBarButton icon="trash-outline" label="Delete" danger disabled={pickedCount === 0} onPress={deletePicked} />
           <SelectBarButton icon="ellipsis-horizontal" label="More" disabled={pickedCount === 0} onPress={() => setMoreOpen(true)} />
         </View>
-      ) : (
-        <View className="border-t border-line bg-card">
-          <View className={`w-full ${pageWidth} flex-row items-center self-center px-2 py-1.5`}>
-            {BAR_TABS.map(({ tab, icon, label }, index) => (
-              <Fragment key={label}>
-                {/* Create sits in the middle, between the two halves of the tabs. */}
-                {index === BAR_TABS.length / 2 ? <NavCreateButton onPress={() => setCreating(true)} /> : null}
-                <NavItem
-                  icon={icon}
-                  label={label}
-                  selected={shown === tab}
-                  accessibilityLabel={`Show ${label.toLowerCase()}`}
-                  onPress={() => setShown(tab)}
-                />
-              </Fragment>
-            ))}
-          </View>
-        </View>
-      )}
+      ) : null}
 
       <ActionSheet
         visible={creating}
         title="Create"
+        subtitle={folderId ? 'It goes in this folder' : undefined}
         onClose={() => setCreating(false)}
         actions={[
           {
@@ -646,11 +690,48 @@ export function FolderBrowser({
             onPress: () => {
               // So the new folder can be seen.
               stopSelecting();
-              setShown(null);
+              showTab(null);
               setForm({ mode: 'create' });
             },
           },
           { icon: 'create-outline', label: 'New note', tint: 'cta', onPress: newNote },
+          {
+            icon: 'sparkles-outline',
+            label: 'Make a note with AI',
+            tint: 'primary',
+            divider: true,
+            onPress: () => router.push({ pathname: '/ai-note', params: folderId ? { folderId } : {} }),
+          },
+        ]}
+      />
+
+      <ActionSheet
+        visible={optionsOpen}
+        title="List options"
+        onClose={() => setOptionsOpen(false)}
+        actions={[
+          { icon: 'checkmark-circle-outline', label: 'Select', tint: 'primary', onPress: () => startSelecting() },
+          ...SORT_OPTIONS.notes.map((order, i) => ({
+            icon: SORT_ICONS[order],
+            label: sortLabel('notes', order),
+            heading: i === 0 ? 'Sort by' : undefined,
+            selected: order === sort,
+            onPress: () => setSort(order),
+          })),
+          {
+            icon: 'albums-outline',
+            label: 'Separate folders and notes',
+            checked: sections,
+            divider: true,
+            onPress: () => setSections(!sections),
+          },
+          ...VIEW_LAYOUTS.map((layout, i) => ({
+            icon: VIEW_ICONS[layout],
+            label: `${layout[0].toUpperCase()}${layout.slice(1)} view`,
+            heading: i === 0 ? 'View' : undefined,
+            selected: layout === view,
+            onPress: () => setView(layout),
+          })),
         ]}
       />
 

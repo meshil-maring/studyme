@@ -191,7 +191,7 @@ For school, one way that works well:
 You can use any names and any number of levels, like Semester › Course › Unit.
 
 ## Write a note
-1. Open a folder, tap the **+** button at the bottom and choose **New note**.
+1. Open a folder, tap **New** at the top and choose **New note**.
 2. Give it a title and write. Use the toolbar for headings, **bold**, highlights and lists.
 3. Add pictures, PDFs or a voice note under **Attachments**, then tap **Save**.
 
@@ -213,14 +213,14 @@ Inside a folder or a note, the path at the top shows where you are, like **Notes
 Tap the **Folders** or **Notes** heading to hide what's under it, and tap again to show it.
 
 ## Change the view
-In the Notes tab or a folder, use the three small buttons to see folders and notes as a **List**, **Grid** or **Compact** list. The choice is remembered.
+In the Notes tab or a folder, tap **Options** at the top and pick **List**, **Grid** or **Compact** view. The choice is remembered.
 
-Tap the **sort** button beside them to order folders and notes by name, **Newest**, **Oldest** or **Last edited**. **Default** lists folders A to Z and notes oldest first. **Previous** and **Next** in a note follow the same order.
+Under **Sort by** in the same menu, order folders and notes by name, **Newest**, **Oldest** or **Last edited**. **Default** lists folders A to Z and notes oldest first. **Previous** and **Next** in a note follow the same order.
 
 ## Rename, delete and search
 - Press and hold a folder to **Delete** it, or tap **More** to **Rename** it. ==Deleting a folder also deletes everything in it.==
-- In **Sort by**, turn off **Separate folders and notes** (below the line) to show them in one list without headings.
-- To work on many at once, tap **Select** (or press and hold a note or folder). Tick the ones you want, then **Group** them together in a new folder, **Copy** or **Delete** them, or tap **More** to **Cut**, **Move** or **Favourite** them (with one ticked, also **Rename** it or see its **Details**: dates, tags and size). After Copy or Cut, open a folder and tap **Paste here**.
+- In **Options**, turn off **Separate folders and notes** to show them in one list without headings.
+- To work on many at once, tap **Options** then **Select** (or press and hold a note or folder). Tick the ones you want, then **Group** them together in a new folder, **Copy** or **Delete** them, or tap **More** to **Cut**, **Move** or **Favourite** them (with one ticked, also **Rename** it or see its **Details**: dates, tags and size). After Copy or Cut, open a folder and tap **Paste here**.
 - Tap the **search** button at the top of the Notes tab to find any note, folder or tag. Tap **Cancel** to close the search.
 - Tap the **filter** button next to it to see notes from every folder that are **Favourites**, **Written by AI**, a certain type (**Plain**, **Cornell** or **Handwritten**) or have certain **tags**. In the filter you can also pick **Folders only** or **Notes only** to list every folder or every note. Tap **Clear filters** to see your folders again.`,
   },
@@ -231,7 +231,7 @@ Tap the **sort** button beside them to order folders and notes by name, **Newest
     title: 'Favourites and tags',
     summary: 'Keep important notes close, and group notes from different folders.',
     body: `## Favourites
-Star the notes and folders you use most, like the chapter you are studying this week. Tap **Favourite** in the bar at the bottom of the Notes tab to see them all; tap **All** to go back. **Folder** and **Files** show only folders or only notes the same way.
+Star the notes and folders you use most, like the chapter you are studying this week. Tap **Favourite** in the row at the top of the Notes tab to see them all; tap **All** to go back. **Folder** and **Files** show only folders or only notes the same way.
 - **Note**: open it, tap **⋮** at the top and choose **Add to favourites**.
 - **Folder or note in a list**: tap its **star**.
 

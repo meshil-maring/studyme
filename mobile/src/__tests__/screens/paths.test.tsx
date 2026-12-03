@@ -124,7 +124,11 @@ describe('planning a path', () => {
     jest.mocked(runAi).mockResolvedValue({ plan: PLAN, totals: { topics: 2, minutes: 210 }, usage } as never);
     await render(wrap(<NewPathScreen />));
 
+    // Where they are, and why Next can't be pressed yet.
+    expect(await screen.findByText('Step 1 of 4 · Your goal')).toBeTruthy();
+    expect(screen.getByText('Describe your goal in a few words to continue.')).toBeTruthy();
     await fireEvent.changeText(await screen.findByLabelText('What do you want to learn?'), 'Learn Python for data analysis');
+    expect(screen.queryByText('Describe your goal in a few words to continue.')).toBeNull();
     await fireEvent.press(screen.getByText('Know the basics'));
     await fireEvent.press(screen.getByText('Next'));
     await fireEvent.press(screen.getByLabelText('Sat'));

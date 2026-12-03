@@ -235,3 +235,53 @@ export function StatTile({ value, label }: { value: string; label: string }) {
     </View>
   );
 }
+
+/** "Step 1 of 4 · Your goal", with a bar of one segment per step. */
+export function StepHeader({ steps, current }: { steps: string[]; current: number }) {
+  return (
+    <View className="gap-2" accessible accessibilityLabel={`Step ${current + 1} of ${steps.length}: ${steps[current]}`}>
+      <View className="flex-row gap-1.5">
+        {steps.map((name, i) => (
+          <View key={name} className={`h-1.5 flex-1 rounded-full ${i <= current ? 'bg-primary' : 'bg-surface'}`} />
+        ))}
+      </View>
+      <Text className="text-xs font-semibold uppercase text-muted">
+        Step {current + 1} of {steps.length} · {steps[current]}
+      </Text>
+    </View>
+  );
+}
+
+/** Two to four choices side by side, each with a short line on what it means. */
+export function ChoiceCards<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string; hint: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View className="flex-row gap-2" accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {options.map((option) => {
+        const on = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => onChange(option.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`${option.label}: ${option.hint}`}
+            className={`flex-1 gap-0.5 rounded-2xl border px-3 py-2.5 ${on ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'}`}
+          >
+            <Text className={`text-sm font-bold ${on ? 'text-primary' : 'text-ink'}`}>{option.label}</Text>
+            <Text className="text-xs leading-4 text-muted">{option.hint}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}

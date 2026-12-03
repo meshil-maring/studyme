@@ -271,16 +271,21 @@ describe('Notes tab', () => {
     await render(<NotesScreen />);
     expect(await screen.findByText('Distance over time')).toBeOnTheScreen();
 
+    // The views are in the Options sheet, with sort and select.
+    await fireEvent.press(screen.getByLabelText('List options'));
+    expect(screen.getByLabelText('List view')).toBeSelected();
     await fireEvent.press(screen.getByLabelText('Compact view'));
     expect(screen.queryByText('Distance over time')).toBeNull(); // just the title
     expect(screen.getByText('Speed')).toBeOnTheScreen();
     expect(settings.setViewLayout).toHaveBeenLastCalledWith(expect.anything(), 'notes', 'compact');
 
+    await fireEvent.press(screen.getByLabelText('List options'));
     await fireEvent.press(screen.getByLabelText('Grid view'));
     // A grid tile has only the picture and the title.
     expect(screen.getByText('Speed')).toBeOnTheScreen();
     expect(screen.queryByText(/^AI ·/)).toBeNull();
     expect(screen.queryByText('Distance over time')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('List options'));
     expect(screen.getByLabelText('Grid view')).toBeSelected();
   });
 
@@ -294,7 +299,7 @@ describe('Notes tab', () => {
     expect(folders.createFolder).toHaveBeenCalledWith(expect.anything(), { parentId: null, name: 'Class 10' });
   });
 
-  it('shows favourites from every folder from the bottom bar, until All', async () => {
+  it('shows favourites from every folder from the chips at the top, until All', async () => {
     jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
     jest.mocked(notes.listFavorites).mockResolvedValue({
       folders: [],
@@ -312,7 +317,7 @@ describe('Notes tab', () => {
     expect(await screen.findByText('Speed')).toBeOnTheScreen();
   });
 
-  it('shows only folders or only files from the bottom bar', async () => {
+  it('shows only folders or only files from the chips at the top', async () => {
     jest.mocked(folders.listFolders).mockResolvedValue([folder({})]);
     jest.mocked(notes.listNotes).mockResolvedValue([note({})]);
     await render(<NotesScreen />);
@@ -350,7 +355,7 @@ describe('Notes tab', () => {
     await render(<NotesScreen />);
     expect(await screen.findByLabelText('Folders section, 1')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByLabelText(/^Sort by:/));
+    await fireEvent.press(screen.getByLabelText('List options'));
     await fireEvent.press(screen.getByRole('switch', { name: /Separate folders and notes/ }));
 
     expect(screen.queryByLabelText('Folders section, 1')).toBeNull();
@@ -458,7 +463,8 @@ describe('Notes tab', () => {
       const { confirm } = jest.requireMock('@/lib/confirm');
 
       await render(<NotesScreen />);
-      await fireEvent.press(await screen.findByLabelText('Select'));
+      await fireEvent.press(await screen.findByLabelText('List options'));
+      await fireEvent.press(screen.getByLabelText('Select'));
       expect(screen.getByText('Tap to select')).toBeOnTheScreen();
 
       await fireEvent.press(screen.getByLabelText('Class 10, Empty'));
@@ -500,7 +506,8 @@ describe('Notes tab', () => {
       ]);
 
       await render(<NotesScreen />);
-      await fireEvent.press(await screen.findByLabelText('Select'));
+      await fireEvent.press(await screen.findByLabelText('List options'));
+      await fireEvent.press(screen.getByLabelText('Select'));
       await fireEvent.press(screen.getByLabelText('Class 9, Empty'));
       await fireEvent.press(screen.getByText('Speed'));
       await fireEvent.press(screen.getByText('More'));
@@ -519,7 +526,8 @@ describe('Notes tab', () => {
       jest.mocked(folders.createFolder).mockResolvedValue('f-new');
 
       await render(<NotesScreen />);
-      await fireEvent.press(await screen.findByLabelText('Select'));
+      await fireEvent.press(await screen.findByLabelText('List options'));
+      await fireEvent.press(screen.getByLabelText('Select'));
       await fireEvent.press(screen.getByLabelText('Class 10, Empty'));
       await fireEvent.press(screen.getByText('Speed'));
       await fireEvent.press(screen.getByLabelText('Put selected items in a new folder'));
@@ -541,7 +549,8 @@ describe('Notes tab', () => {
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
       await render(<NotesScreen />);
-      await fireEvent.press(await screen.findByLabelText('Select'));
+      await fireEvent.press(await screen.findByLabelText('List options'));
+      await fireEvent.press(screen.getByLabelText('Select'));
       await fireEvent.press(screen.getByLabelText('Class 9, Empty'));
       await fireEvent.press(screen.getByText('More'));
       await fireEvent.press(screen.getByText('Move'));
@@ -635,6 +644,7 @@ describe('Notes tab', () => {
     expect(screen.queryByText('Speed')).toBeNull();
 
     // Select mode shows everything, so nothing hidden gets ticked.
+    await fireEvent.press(screen.getByLabelText('List options'));
     await fireEvent.press(screen.getByLabelText('Select'));
     expect(screen.getByText('Class 10')).toBeOnTheScreen();
     expect(screen.getByText('Speed')).toBeOnTheScreen();

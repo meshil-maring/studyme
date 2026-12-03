@@ -16,6 +16,10 @@ export type SheetAction = {
   checked?: boolean;
   /** Starts a new group (its own card), to set it apart from the actions before it. */
   divider?: boolean;
+  /** A small title over the group this action starts, e.g. "Sort by". Starts a new group. */
+  heading?: string;
+  /** Shows it as the chosen one of a group (a tick at the end). */
+  selected?: boolean;
 };
 
 /** A short list of actions that slides up from the bottom, e.g. Rename / Delete for a folder. */
@@ -40,7 +44,7 @@ export function ActionSheet({
   actions.forEach((action, i) => {
     const previous = actions[i - 1];
     const startsGroup =
-      i === 0 || action.divider || (action.tone === 'danger' && previous?.tone !== 'danger');
+      i === 0 || action.divider || action.heading !== undefined || (action.tone === 'danger' && previous?.tone !== 'danger');
     if (startsGroup) groups.push([action]);
     else groups[groups.length - 1].push(action);
   });
@@ -65,7 +69,11 @@ export function ActionSheet({
         </View>
         <View className="gap-3">
           {groups.map((group, g) => (
-            <View key={g} className="overflow-hidden rounded-2xl bg-surface">
+            <View key={g} className="gap-1.5">
+            {group[0].heading ? (
+              <Text className="px-1 text-xs font-bold uppercase tracking-wide text-muted">{group[0].heading}</Text>
+            ) : null}
+            <View className="overflow-hidden rounded-2xl bg-surface">
               {group.map((action, i) => {
                 const danger = action.tone === 'danger';
                 const isSwitch = action.checked !== undefined;
@@ -79,7 +87,10 @@ export function ActionSheet({
                         action.onPress();
                       }}
                       accessibilityRole={isSwitch ? 'switch' : 'button'}
-                      accessibilityState={isSwitch ? { checked: action.checked } : undefined}
+                      accessibilityLabel={action.label}
+                      accessibilityState={
+                        isSwitch ? { checked: action.checked } : action.selected !== undefined ? { selected: action.selected } : undefined
+                      }
                       className="flex-row items-center gap-3 px-3 py-2.5 active:bg-line"
                     >
                       <View
@@ -101,10 +112,12 @@ export function ActionSheet({
                           <View className={`h-5 w-5 rounded-full bg-white ${action.checked ? 'self-end' : 'self-start'}`} />
                         </View>
                       ) : null}
+                      {action.selected ? <Icon name="checkmark" size={20} color={colors.primary} /> : null}
                     </Pressable>
                   </View>
                 );
               })}
+            </View>
             </View>
           ))}
         </View>

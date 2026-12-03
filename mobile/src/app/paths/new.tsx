@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips } from '@/components/ai/ai-parts';
 import { NotePicker } from '@/components/notes/note-picker';
-import { Card, CardTitle, WeekdayPicker } from '@/components/paths/parts';
+import { Card, CardTitle, ChoiceCards, StepHeader, WeekdayPicker } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
 import { Button, Icon, IconButton, Pill, useColors } from '@/components/ui';
 import { startPath } from '@/data/path-calendar';
@@ -20,16 +20,18 @@ import { clock, duration } from '@/lib/path-view';
 import { DEFAULT_AVAILABILITY, type Availability, type Level, type TargetLevel } from '@/lib/paths';
 import { runAi } from '@/services/ai-api';
 
-const LEVELS: { value: Level; label: string }[] = [
-  { value: 'beginner', label: 'New to it' },
-  { value: 'intermediate', label: 'Know the basics' },
-  { value: 'advanced', label: 'Quite experienced' },
+const LEVELS: { value: Level; label: string; hint: string }[] = [
+  { value: 'beginner', label: 'New to it', hint: 'Starting from zero' },
+  { value: 'intermediate', label: 'Know the basics', hint: 'Tried it a little' },
+  { value: 'advanced', label: 'Experienced', hint: 'Use it already' },
 ];
-const TARGETS: { value: TargetLevel; label: string }[] = [
-  { value: 'intermediate', label: 'Solid basics' },
-  { value: 'advanced', label: 'Confident' },
-  { value: 'expert', label: 'Expert' },
+const TARGETS: { value: TargetLevel; label: string; hint: string }[] = [
+  { value: 'intermediate', label: 'Solid basics', hint: 'Understand the core' },
+  { value: 'advanced', label: 'Confident', hint: 'Build things alone' },
+  { value: 'expert', label: 'Expert', hint: 'Advanced, in depth' },
 ];
+const STEPS: Step[] = ['goal', 'time', 'more', 'preview'];
+const STEP_NAMES = ['Your goal', 'Your time', 'How you learn', 'Your roadmap'];
 const DURATIONS = [
   { value: 0, label: 'AI suggests' },
   { value: 4, label: '1 month' },
@@ -133,34 +135,46 @@ function NewPath() {
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
       <ScrollView className="flex-1" contentContainerClassName="w-full max-w-2xl self-center gap-4 px-4 pb-8 pt-3" keyboardShouldPersistTaps="handled">
+        {!working ? <StepHeader steps={STEP_NAMES} current={STEPS.indexOf(step)} /> : null}
         {working ? (
           <AiWorking label={working} />
         ) : step === 'goal' ? (
           <>
             <AiField
               label="What do you want to learn?"
-              hint="Say it in your own words: the goal, and why if it helps."
+              hint="Say it in your own words: the goal, and why if it helps. AI turns it into a roadmap you can check before anything is saved."
               value={goal}
               onChange={setGoal}
               placeholder="e.g. Learn Python so I can analyse data for my research"
               multiline
               maxLength={2000}
             />
-            <View className="flex-row flex-wrap gap-2">
-              {EXAMPLES.map((example) => (
-                <Pressable key={example} onPress={() => setGoal(example)} accessibilityRole="button" className="rounded-full bg-surface px-3 py-1.5 active:bg-line">
-                  <Text className="text-sm text-ink">{example}</Text>
-                </Pressable>
-              ))}
+            <View className="gap-2">
+              <Text className="px-1 text-xs font-semibold uppercase text-muted">Or start from an example</Text>
+              <View className="flex-row flex-wrap gap-2">
+                {EXAMPLES.map((example) => {
+                  const on = goal === example;
+                  return (
+                    <Pressable
+                      key={example}
+                      onPress={() => setGoal(example)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Example: ${example}`}
+                      className={`rounded-full px-3 py-1.5 ${on ? 'bg-primary-soft' : 'bg-surface active:bg-line'}`}
+                    >
+                      <Text className={`text-sm ${on ? 'font-semibold text-primary' : 'text-ink'}`}>{example}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
-            <AiField label="Subject (optional)" value={subject} onChange={setSubject} placeholder="e.g. Python" maxLength={200} />
-            <View className="gap-1.5">
-              <Text className="px-1 text-sm font-bold text-ink">Where are you now?</Text>
-              <Chips label="Current level" options={LEVELS} value={level} onChange={setLevel} />
+            <View className="gap-2">
+              <Text className="px-1 text-sm font-bold text-ink">Where are you starting?</Text>
+              <ChoiceCards label="Where you are starting" options={LEVELS} value={level} onChange={setLevel} />
             </View>
-            <View className="gap-1.5">
+            <View className="gap-2">
               <Text className="px-1 text-sm font-bold text-ink">Where do you want to get?</Text>
-              <Chips label="Target level" options={TARGETS} value={target} onChange={setTarget} />
+              <ChoiceCards label="Where you want to get" options={TARGETS} value={target} onChange={setTarget} />
             </View>
           </>
         ) : step === 'time' ? (
@@ -194,6 +208,14 @@ function NewPath() {
         ) : step === 'more' ? (
           <>
             <AiField label="How do you like to learn? (optional)" value={style} onChange={setStyle} placeholder="e.g. Examples first, short explanations" maxLength={500} />
+            <AiField
+              label="Subject (optional)"
+              hint="AI works it out from your goal if you leave it empty."
+              value={subject}
+              onChange={setSubject}
+              placeholder="e.g. Python"
+              maxLength={200}
+            />
             <View className="gap-1.5">
               <Text className="px-1 text-sm font-bold text-ink">How much practice?</Text>
               <Chips label="Practice share" options={PRACTICE} value={practiceShare} onChange={setPracticeShare} />
@@ -279,6 +301,11 @@ function NewPath() {
             ) : (
               <Button label="Next" icon="arrow-forward" disabled={!canNext} onPress={() => setStep(step === 'goal' ? 'time' : 'more')} />
             )}
+            {!canNext ? (
+              <Text className="text-center text-xs text-muted">
+                {step === 'goal' ? 'Describe your goal in a few words to continue.' : 'Pick at least one study day to continue.'}
+              </Text>
+            ) : null}
             {step !== 'goal' ? (
               <Pressable onPress={() => setStep(step === 'preview' ? 'more' : step === 'more' ? 'time' : 'goal')} accessibilityRole="button" className="items-center py-1">
                 <Text className="text-sm font-semibold text-primary">Back</Text>
