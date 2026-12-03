@@ -1,13 +1,12 @@
 // Small pieces shared by the learning-path screens (app/paths). Plain and quiet: one accent
 // colour per meaning (primary = progress, calm = mastered, alert = needs work), no animation.
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { ActivityIndicator, Platform, Pressable, Text, TextInput, View } from 'react-native';
 
 import { Icon, useColors, type IconName } from '@/components/ui';
 import type { Recommendation } from '@/lib/path-adapt';
 import type { MasteryLevel } from '@/lib/path-mastery';
-import { Stepper } from '@/components/stats/parts';
-import { clock, dayLabel, duration, MASTERY_LEVELS, NODE_STATES, SESSION_KINDS, timeRange, WEEKDAY_OPTIONS } from '@/lib/path-view';
+import { clock, dayLabel, duration, MASTERY_LEVELS, NODE_STATES, parseClock, SESSION_KINDS, timeRange, WEEKDAY_OPTIONS } from '@/lib/path-view';
 import { MAX_WINDOWS, MIN_WINDOW, type NodeState, type PathSession, type TimeWindow } from '@/lib/paths';
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -324,7 +323,7 @@ export function TimeWindowsEditor({ windows, onChange }: { windows: TimeWindow[]
         const prevEnd = i > 0 ? sorted[i - 1].to : 0;
         const nextStart = i < sorted.length - 1 ? sorted[i + 1].from : 24 * 60;
         return (
-          <View key={`${i}-${w.from}`} className="gap-2 rounded-xl bg-surface p-3">
+          <View key={i} className="gap-2 rounded-xl bg-surface p-3">
             <View className="flex-row items-center justify-between">
               <Text className="text-sm font-bold text-ink">
                 {clock(w.from)} – {clock(w.to)} <Text className="font-normal text-muted">· {duration(w.to - w.from)}</Text>
@@ -340,8 +339,8 @@ export function TimeWindowsEditor({ windows, onChange }: { windows: TimeWindow[]
                 </Pressable>
               ) : null}
             </View>
-            <Stepper label="Starts" value={w.from} text={clock(w.from)} step={15} min={prevEnd} max={w.to - MIN_WINDOW} onChange={(from) => set(i, { from })} />
-            <Stepper label="Ends" value={w.to} text={clock(w.to)} step={15} min={w.from + MIN_WINDOW} max={nextStart} onChange={(to) => set(i, { to })} />
+            <TimeField label="Starts" value={w.from} min={prevEnd} max={w.to - MIN_WINDOW} onChange={(from) => set(i, { from })} />
+            <TimeField label="Ends" value={w.to} min={w.from + MIN_WINDOW} max={nextStart} onChange={(to) => set(i, { to })} />
           </View>
         );
       })}
@@ -375,5 +374,82 @@ export function TimeWindowsEditor({ windows, onChange }: { windows: TimeWindow[]
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** Steps of − and + on a time, in minutes. */
+const TIME_STEP = 15;
+
+/**
+ * A time of day to set with − and + (15-minute steps), or by typing it ("17:30", "5:30 pm", "1730").
+ * A typed time outside min–max is refused with a short note, and the last good time comes back.
+ */
+export function TimeField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+  const colors = useColors();
+  const [draft, setDraft] = useState<string | null>(null); // null = not being typed in
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const commit = () => {
+    if (draft === null) return;
+    const typed = parseClock(draft);
+    setDraft(null);
+    if (typed === null) {
+      setProblem('Type a time like 17:30 or 5:30 pm.');
+    } else if (typed < min || typed > max) {
+      setProblem(`Between ${clock(min)} and ${clock(max)}.`);
+    } else {
+      setProblem(null);
+      if (typed !== value) onChange(typed);
+    }
+  };
+  const step = (by: number) => {
+    setProblem(null);
+    // From a time off the grid (typed), − and + go to the next 15 minutes first.
+    const next = by > 0 ? Math.floor(value / TIME_STEP) * TIME_STEP + TIME_STEP : Math.ceil(value / TIME_STEP) * TIME_STEP - TIME_STEP;
+    onChange(Math.min(max, Math.max(min, next)));
+  };
+
+  return (
+    <View className="gap-1">
+      <View className="flex-row items-center justify-between gap-3">
+        <Text className="flex-1 text-sm font-semibold text-ink">{label}</Text>
+        <StepButton sign="−" label={`Earlier: ${label}`} disabled={value <= min} onPress={() => step(-1)} />
+        <TextInput
+          value={draft ?? clock(value)}
+          onChangeText={setDraft}
+          onFocus={() => setDraft(clock(value))}
+          onBlur={commit}
+          onSubmitEditing={commit}
+          selectTextOnFocus
+          returnKeyType="done"
+          keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+          autoCorrect={false}
+          autoCapitalize="none"
+          maxLength={8}
+          accessibilityLabel={`${label} time`}
+          accessibilityHint="Type a time like 17:30"
+          className={`w-20 rounded-xl border px-1 py-2 text-center text-sm text-ink ${problem ? 'border-alert' : draft !== null ? 'border-primary' : 'border-line'} bg-card`}
+          placeholderTextColor={colors.faint}
+        />
+        <StepButton sign="+" label={`Later: ${label}`} disabled={value >= max} onPress={() => step(1)} />
+      </View>
+      {problem ? <Text className="text-right text-xs text-alert">{problem}</Text> : null}
+    </View>
+  );
+}
+
+function StepButton({ sign, label, disabled, onPress }: { sign: string; label: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      hitSlop={10}
+      className="h-10 w-10 items-center justify-center rounded-xl border border-line bg-card active:bg-surface"
+    >
+      <Text className={`text-lg font-bold ${disabled ? 'text-muted' : 'text-ink'}`}>{sign}</Text>
+    </Pressable>
   );
 }

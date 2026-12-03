@@ -8,8 +8,27 @@ import { buildTree, completion, studyItems, type ExerciseAttempt, type ExerciseK
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** "18:30" for 1110 minutes after midnight. */
-export const clock = (minute: number) => `${two(Math.floor(minute / 60) % 24)}:${two(minute % 60)}`;
+/** "18:30" for 1110 minutes after midnight; the end of the day (1440) is "24:00". */
+export const clock = (minute: number) => (minute === 24 * 60 ? '24:00' : `${two(Math.floor(minute / 60) % 24)}:${two(minute % 60)}`);
+
+/**
+ * A time the student typed, as minutes after midnight; null if it isn't one. Takes "17:30", "1730",
+ * "17.30", "17", "5:30 pm", "5pm", "7 am" and "24:00" (the end of the day).
+ */
+export function parseClock(text: string): number | null {
+  const m = /^\s*(\d{1,2})(?:[:.\s]?(\d{2}))?\s*([ap])?\.?\s*m?\.?\s*$/i.exec(text);
+  if (!m) return null;
+  let hour = Number(m[1]);
+  const minute = m[2] === undefined ? 0 : Number(m[2]);
+  const half = m[3]?.toLowerCase();
+  if (minute > 59) return null;
+  if (half) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (half === 'p' ? 12 : 0);
+  }
+  const total = hour * 60 + minute;
+  return total <= 24 * 60 ? total : null;
+}
 
 /** "18:30–19:10". */
 export const timeRange = (s: Pick<PathSession, 'startMinute' | 'minutes'>) => `${clock(s.startMinute)}–${clock(s.startMinute + s.minutes)}`;

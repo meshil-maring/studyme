@@ -2,9 +2,38 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addExercises, addNodes, createPath, getExercise, listExerciseAttempts, recordReveal, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
 import { pathMastery } from '@/lib/path-mastery';
-import { clock, dayLabel, dayOptions, duration, nextItem, pathStats, timeRange } from '@/lib/path-view';
+import { clock, dayLabel, dayOptions, duration, nextItem, parseClock, pathStats, timeRange } from '@/lib/path-view';
 import { tidyCriteria, type ExerciseAttempt, type PathNode, type PathSession } from '@/lib/paths';
 import { createTestDb } from '@/test-utils/test-db';
+
+describe('typed times', () => {
+  it('reads the ways people write a time', () => {
+    const cases: [string, number][] = [
+      ['17:30', 17 * 60 + 30],
+      ['1730', 17 * 60 + 30],
+      ['17.30', 17 * 60 + 30],
+      ['17', 17 * 60],
+      ['9:05', 9 * 60 + 5],
+      ['930', 9 * 60 + 30],
+      ['5:30 pm', 17 * 60 + 30],
+      ['5pm', 17 * 60],
+      ['7 am', 7 * 60],
+      ['7AM', 7 * 60],
+      ['12am', 0],
+      ['12 pm', 12 * 60],
+      ['11:00 a.m.', 11 * 60],
+      ['24:00', 24 * 60],
+      ['  08:15  ', 8 * 60 + 15],
+    ];
+    for (const [text, minutes] of cases) expect([text, parseClock(text)]).toEqual([text, minutes]);
+  });
+
+  it('refuses what is not a time', () => {
+    for (const text of ['', 'abc', '25:00', '24:30', '17:60', '13pm', '0am', '17:5', '1:2:3', '-1']) {
+      expect([text, parseClock(text)]).toEqual([text, null]);
+    }
+  });
+});
 
 describe('labels', () => {
   it('writes times, days and durations', () => {

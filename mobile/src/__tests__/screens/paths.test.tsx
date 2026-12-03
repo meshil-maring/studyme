@@ -119,6 +119,38 @@ describe('learning paths list', () => {
   });
 });
 
+describe('typing study times', () => {
+  it('takes a typed time, refuses one that does not fit, and keeps the last good one', async () => {
+    await render(wrap(<NewPathScreen />));
+    await fireEvent.changeText(await screen.findByLabelText('What do you want to learn?'), 'Learn Python');
+    await fireEvent.press(screen.getByText('Next'));
+
+    const starts = screen.getByLabelText('Starts time');
+    await fireEvent(starts, 'focus');
+    await fireEvent.changeText(starts, '5:30 pm');
+    await fireEvent(starts, 'blur');
+    expect(await screen.findByText(/^17:30 – 19:00/)).toBeTruthy();
+
+    // Ending before it starts doesn't fit.
+    const ends = screen.getByLabelText('Ends time');
+    await fireEvent(ends, 'focus');
+    await fireEvent.changeText(ends, '17:00');
+    await fireEvent(ends, 'blur');
+    expect(await screen.findByText('Between 17:45 and 24:00.')).toBeTruthy();
+    expect(screen.getByText(/^17:30 – 19:00/)).toBeTruthy();
+
+    await fireEvent(ends, 'focus');
+    await fireEvent.changeText(ends, 'soon');
+    await fireEvent(ends, 'blur');
+    expect(await screen.findByText('Type a time like 17:30 or 5:30 pm.')).toBeTruthy();
+
+    // And the buttons still step by 15 minutes.
+    await fireEvent.press(screen.getByLabelText('Later: Ends'));
+    expect(await screen.findByText(/^17:30 – 19:15/)).toBeTruthy();
+    expect(screen.queryByText('Type a time like 17:30 or 5:30 pm.')).toBeNull();
+  });
+});
+
 describe('planning a path', () => {
   it('asks for the goal and time, previews the roadmap, lets topics go, and starts the path on the calendar', async () => {
     jest.mocked(runAi).mockResolvedValue({ plan: PLAN, totals: { topics: 2, minutes: 210 }, usage } as never);
