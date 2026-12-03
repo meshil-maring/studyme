@@ -1,0 +1,302 @@
+import { router, Stack } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips } from '@/components/ai/ai-parts';
+import { NotePicker } from '@/components/notes/note-picker';
+import { Card, CardTitle, WeekdayPicker } from '@/components/paths/parts';
+import { Stepper } from '@/components/stats/parts';
+import { Button, Icon, IconButton, Pill, useColors } from '@/components/ui';
+import { startPath } from '@/data/path-calendar';
+import { createPath, savePlan } from '@/data/paths';
+import type { Note } from '@/data/types';
+import { useAiTask } from '@/hooks/use-path';
+import { noteForAi } from '@/lib/ai';
+import { addDays, dayKey } from '@/lib/dates';
+import { minutesPerWeek, planRequest, planTotals, removeTopic, type PathPlan } from '@/lib/path-plan';
+import { clock, duration } from '@/lib/path-view';
+import { DEFAULT_AVAILABILITY, type Availability, type Level, type TargetLevel } from '@/lib/paths';
+import { runAi } from '@/services/ai-api';
+
+const LEVELS: { value: Level; label: string }[] = [
+  { value: 'beginner', label: 'New to it' },
+  { value: 'intermediate', label: 'Know the basics' },
+  { value: 'advanced', label: 'Quite experienced' },
+];
+const TARGETS: { value: TargetLevel; label: string }[] = [
+  { value: 'intermediate', label: 'Solid basics' },
+  { value: 'advanced', label: 'Confident' },
+  { value: 'expert', label: 'Expert' },
+];
+const DURATIONS = [
+  { value: 0, label: 'AI suggests' },
+  { value: 4, label: '1 month' },
+  { value: 8, label: '2 months' },
+  { value: 13, label: '3 months' },
+  { value: 26, label: '6 months' },
+];
+const PRACTICE = [
+  { value: 0.4, label: 'Some' },
+  { value: 0.5, label: 'Half' },
+  { value: 0.65, label: 'Mostly practice' },
+];
+const EXAMPLES = ['Learn Python from beginner to advanced', 'JavaScript for web development', 'Data structures and algorithms', 'Prepare for my university chemistry exam'];
+
+type Step = 'goal' | 'time' | 'more' | 'preview';
+
+/**
+ * Plans a new learning path: the goal in the student's own words, where they start, their time,
+ * then a roadmap from the AI to look through (and trim) before it goes on the calendar.
+ * URL: /paths/new
+ */
+export default function NewPathScreen() {
+  return (
+    <View className="flex-1 bg-page">
+      <Stack.Screen options={{ title: 'New learning path' }} />
+      <AiGate>
+        <NewPath />
+      </AiGate>
+    </View>
+  );
+}
+
+function NewPath() {
+  const colors = useColors();
+  const db = useSQLiteContext();
+  const insets = useSafeAreaInsets();
+  const { run, working, error, setError } = useAiTask();
+
+  const [step, setStep] = useState<Step>('goal');
+  const [goal, setGoal] = useState('');
+  const [subject, setSubject] = useState('');
+  const [level, setLevel] = useState<Level>('beginner');
+  const [target, setTarget] = useState<TargetLevel>('intermediate');
+  const [availability, setAvailability] = useState<Availability>(DEFAULT_AVAILABILITY);
+  const [weeks, setWeeks] = useState(0);
+  const [style, setStyle] = useState('');
+  const [practiceShare, setPracticeShare] = useState(0.5);
+  const [notify, setNotify] = useState(true);
+  const [sources, setSources] = useState<Note[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [plan, setPlan] = useState<PathPlan | null>(null);
+  const [changes, setChanges] = useState('');
+  const [starting, setStarting] = useState(false);
+
+  const today = dayKey(new Date());
+  const endDate = weeks > 0 ? dayKey(addDays(new Date(), weeks * 7 - 1)) : null;
+  const change = (patch: Partial<Availability>) => setAvailability((a) => ({ ...a, ...patch }));
+  const windowMinutes = availability.to - availability.from;
+
+  async function makePlan(instructions?: string) {
+    const syllabus = sources
+      .map((n) => `# ${n.title}\n${noteForAi(n)}`)
+      .join('\n\n')
+      .trim();
+    const request = planRequest({ goal, subject, level, target, availability, startDate: today, endDate, style, syllabus, instructions });
+    const result = await run('Planning your roadmap…', () => runAi('path_plan', request, { fresh: Boolean(instructions) }));
+    if (result) {
+      setPlan(result.plan);
+      setStep('preview');
+    }
+  }
+
+  async function start() {
+    if (!plan || starting) return;
+    setStarting(true);
+    try {
+      const pathId = await createPath(db, {
+        title: plan.title || goal.slice(0, 80),
+        goal,
+        subject,
+        level,
+        target,
+        availability,
+        preferences: { style, practiceShare, notify, sourceNoteIds: sources.map((n) => n.id) },
+        startDate: today,
+        endDate,
+      });
+      await savePlan(db, pathId, plan);
+      await startPath(db, pathId);
+      router.replace({ pathname: '/paths/[id]', params: { id: pathId } });
+    } catch {
+      setStarting(false);
+      setError('Could not save the path. Please try again.');
+    }
+  }
+
+  const totals = plan ? planTotals(plan) : null;
+  const weekly = minutesPerWeek(availability);
+  const canNext = step === 'goal' ? goal.trim().length >= 5 : step === 'time' ? availability.days.length > 0 : true;
+
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
+      <ScrollView className="flex-1" contentContainerClassName="w-full max-w-2xl self-center gap-4 px-4 pb-8 pt-3" keyboardShouldPersistTaps="handled">
+        {working ? (
+          <AiWorking label={working} />
+        ) : step === 'goal' ? (
+          <>
+            <AiField
+              label="What do you want to learn?"
+              hint="Say it in your own words: the goal, and why if it helps."
+              value={goal}
+              onChange={setGoal}
+              placeholder="e.g. Learn Python so I can analyse data for my research"
+              multiline
+              maxLength={2000}
+            />
+            <View className="flex-row flex-wrap gap-2">
+              {EXAMPLES.map((example) => (
+                <Pressable key={example} onPress={() => setGoal(example)} accessibilityRole="button" className="rounded-full bg-surface px-3 py-1.5 active:bg-line">
+                  <Text className="text-sm text-ink">{example}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <AiField label="Subject (optional)" value={subject} onChange={setSubject} placeholder="e.g. Python" maxLength={200} />
+            <View className="gap-1.5">
+              <Text className="px-1 text-sm font-bold text-ink">Where are you now?</Text>
+              <Chips label="Current level" options={LEVELS} value={level} onChange={setLevel} />
+            </View>
+            <View className="gap-1.5">
+              <Text className="px-1 text-sm font-bold text-ink">Where do you want to get?</Text>
+              <Chips label="Target level" options={TARGETS} value={target} onChange={setTarget} />
+            </View>
+          </>
+        ) : step === 'time' ? (
+          <>
+            <Card>
+              <CardTitle>Study days</CardTitle>
+              <WeekdayPicker days={availability.days} onChange={(days) => change({ days })} />
+            </Card>
+            <Card>
+              <CardTitle>Study time</CardTitle>
+              <Stepper label="From" value={availability.from} text={clock(availability.from)} step={30} min={0} max={availability.to - 30} onChange={(from) => change({ from })} />
+              <Stepper label="Until" value={availability.to} text={clock(availability.to)} step={30} min={availability.from + 30} max={24 * 60} onChange={(to) => change({ to })} />
+              <Stepper
+                label="Time a day"
+                value={availability.minutesPerDay}
+                text={duration(Math.min(availability.minutesPerDay, windowMinutes))}
+                step={15}
+                min={15}
+                max={windowMinutes}
+                onChange={(minutesPerDay) => change({ minutesPerDay })}
+              />
+              <Stepper label="Longest session" value={availability.maxSessionMinutes} text={`${availability.maxSessionMinutes} min`} step={5} min={15} max={120} onChange={(maxSessionMinutes) => change({ maxSessionMinutes })} />
+              <Stepper label="Break between" value={availability.breakMinutes} text={`${availability.breakMinutes} min`} step={5} min={0} max={30} onChange={(breakMinutes) => change({ breakMinutes })} />
+              <Text className="text-sm text-muted">About {duration(weekly)} a week.</Text>
+            </Card>
+            <View className="gap-1.5">
+              <Text className="px-1 text-sm font-bold text-ink">How long should it take?</Text>
+              <Chips label="Duration" options={DURATIONS} value={weeks} onChange={setWeeks} />
+            </View>
+          </>
+        ) : step === 'more' ? (
+          <>
+            <AiField label="How do you like to learn? (optional)" value={style} onChange={setStyle} placeholder="e.g. Examples first, short explanations" maxLength={500} />
+            <View className="gap-1.5">
+              <Text className="px-1 text-sm font-bold text-ink">How much practice?</Text>
+              <Chips label="Practice share" options={PRACTICE} value={practiceShare} onChange={setPracticeShare} />
+            </View>
+            <Card>
+              <CardTitle right={<Button label="Add" icon="add" variant="secondary" onPress={() => setPicking(true)} className="px-3 py-2" />}>Syllabus or notes (optional)</CardTitle>
+              <Text className="text-sm text-muted">The roadmap follows them where they fit, e.g. your course outline.</Text>
+              {sources.map((note) => (
+                <View key={note.id} className="flex-row items-center gap-2">
+                  <Icon name="document-text-outline" size={18} color={colors.primary} />
+                  <Text className="flex-1 text-sm text-ink" numberOfLines={1}>
+                    {note.title || 'Untitled'}
+                  </Text>
+                  <IconButton icon="close" label={`Remove ${note.title}`} onPress={() => setSources(sources.filter((n) => n.id !== note.id))} />
+                </View>
+              ))}
+            </Card>
+            <View className="flex-row items-center justify-between rounded-2xl border border-line bg-card px-4 py-3">
+              <Text className="flex-1 text-sm font-semibold text-ink">Remind me before each session</Text>
+              <Switch value={notify} onValueChange={setNotify} accessibilityLabel="Remind me before each session" />
+            </View>
+          </>
+        ) : plan && totals ? (
+          <>
+            <Card>
+              <Text className="text-xl font-extrabold text-ink">{plan.title || goal}</Text>
+              {plan.summary ? <Text className="text-sm leading-5 text-ink">{plan.summary}</Text> : null}
+              <View className="flex-row flex-wrap gap-1.5">
+                <Pill icon="layers-outline" label={`${totals.topics} topics`} />
+                <Pill icon="construct-outline" label={`${totals.projects} projects`} />
+                <Pill icon="time-outline" label={duration(totals.minutes)} />
+                <Pill icon="calendar-outline" label={`about ${Math.max(1, Math.ceil(totals.minutes / Math.max(30, weekly)))} weeks`} />
+              </View>
+              {weeks > 0 && totals.minutes > weeks * weekly ? (
+                <Text className="text-sm text-alert">
+                  That’s more than the {duration(weeks * weekly)} you have in {weeks} weeks. Remove topics, add study time, or allow longer.
+                </Text>
+              ) : null}
+              {plan.fixes.droppedPrereqs + plan.fixes.reordered > 0 ? (
+                <Text className="text-xs text-muted">Some topics were put in a better order so each comes after what it needs.</Text>
+              ) : null}
+            </Card>
+            {plan.stages.map((stage, s) => (
+              <Card key={`${s}-${stage.title}`}>
+                <CardTitle>
+                  Stage {s + 1}: {stage.title}
+                </CardTitle>
+                {stage.modules.map((module, m) => (
+                  <View key={`${m}-${module.title}`} className="gap-1">
+                    <Text className="text-sm font-bold text-muted">{module.title}</Text>
+                    {module.topics.map((topic) => (
+                      <View key={topic.key} className="flex-row items-center gap-2">
+                        <Icon name={topic.kind === 'project' ? 'construct-outline' : 'ellipse-outline'} size={14} color={colors.primary} />
+                        <Text className="flex-1 text-sm text-ink">{topic.title}</Text>
+                        <Text className="text-xs text-muted">{duration(topic.minutes)}</Text>
+                        <IconButton icon="close" label={`Remove ${topic.title}`} onPress={() => setPlan(removeTopic(plan, topic.key))} />
+                      </View>
+                    ))}
+                  </View>
+                ))}
+                {stage.milestone ? (
+                  <View className="flex-row items-start gap-2 rounded-xl bg-calm-soft p-2.5">
+                    <Icon name="flag-outline" size={16} color={colors.calm} />
+                    <Text className="flex-1 text-sm text-ink">{stage.milestone}</Text>
+                  </View>
+                ) : null}
+              </Card>
+            ))}
+            <AiField label="Want something different?" value={changes} onChange={setChanges} placeholder="e.g. More on web scraping, skip the history" multiline maxLength={1000} />
+            <Button label="Plan it again" icon="refresh" variant="secondary" disabled={!changes.trim()} onPress={() => void makePlan(changes.trim())} />
+          </>
+        ) : null}
+        {error ? <AiErrorBox message={error} onRetry={() => void makePlan()} /> : null}
+      </ScrollView>
+
+      {!working ? (
+        <View className="border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
+          <View className="w-full max-w-2xl gap-2 self-center">
+            {step === 'preview' ? (
+              <Button label={starting ? 'Starting…' : 'Start this path'} icon="play" variant="cta" disabled={starting || !plan?.stages.length} onPress={() => void start()} />
+            ) : step === 'more' ? (
+              <Button label="Plan my roadmap" icon="sparkles" variant="cta" onPress={() => void makePlan()} />
+            ) : (
+              <Button label="Next" icon="arrow-forward" disabled={!canNext} onPress={() => setStep(step === 'goal' ? 'time' : 'more')} />
+            )}
+            {step !== 'goal' ? (
+              <Pressable onPress={() => setStep(step === 'preview' ? 'more' : step === 'more' ? 'time' : 'goal')} accessibilityRole="button" className="items-center py-1">
+                <Text className="text-sm font-semibold text-primary">Back</Text>
+              </Pressable>
+            ) : null}
+            <AiUsageLine />
+          </View>
+        </View>
+      ) : null}
+      <NotePicker
+        visible={picking}
+        title="Use a note as the syllabus"
+        onClose={() => setPicking(false)}
+        onPick={(note) => {
+          setPicking(false);
+          if (!sources.some((n) => n.id === note.id)) setSources([...sources, note]);
+        }}
+      />
+    </KeyboardAvoidingView>
+  );
+}

@@ -41,6 +41,7 @@ const GROUPS: { title: string; tools: Tool[] }[] = [
   {
     title: 'Write and plan',
     tools: [
+      { icon: 'map-outline', title: 'Learning paths', detail: 'A roadmap, schedule and practice for any goal', open: '/paths' },
       { icon: 'create-outline', title: 'Make a note with AI', detail: 'From a topic or text you paste', open: '/ai-note' },
       { icon: 'analytics-outline', title: 'Learning insights', detail: 'Strong and weak topics, what to revise next', open: '/progress/insights' },
     ],

@@ -1,0 +1,237 @@
+// Small pieces shared by the learning-path screens (app/paths). Plain and quiet: one accent
+// colour per meaning (primary = progress, calm = mastered, alert = needs work), no animation.
+import type { ReactNode } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+
+import { Icon, useColors, type IconName } from '@/components/ui';
+import type { Recommendation } from '@/lib/path-adapt';
+import type { MasteryLevel } from '@/lib/path-mastery';
+import { dayLabel, MASTERY_LEVELS, NODE_STATES, SESSION_KINDS, timeRange, WEEKDAY_OPTIONS } from '@/lib/path-view';
+import type { NodeState, PathSession } from '@/lib/paths';
+
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <View className={`gap-3 rounded-2xl border border-line bg-card p-4 ${className}`}>{children}</View>;
+}
+
+export function CardTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  return (
+    <View className="flex-row items-center justify-between gap-2">
+      <Text className="flex-1 text-base font-bold text-ink">{children}</Text>
+      {right}
+    </View>
+  );
+}
+
+/** A thin bar from 0 to 100, with its label and number above it. */
+export function ProgressBar({ label, percent, detail, tone = 'primary' }: { label: string; percent: number; detail?: string; tone?: 'primary' | 'calm' }) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  return (
+    <View className="gap-1.5" accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: clamped }}>
+      <View className="flex-row items-baseline justify-between">
+        <Text className="text-sm font-semibold text-ink">{label}</Text>
+        <Text className="text-sm text-muted">{detail ?? `${clamped}%`}</Text>
+      </View>
+      <View className="h-2 overflow-hidden rounded-full bg-surface">
+        <View className={`h-2 rounded-full ${tone === 'calm' ? 'bg-calm' : 'bg-primary'}`} style={{ width: `${clamped}%` }} />
+      </View>
+    </View>
+  );
+}
+
+/** Completion and mastery, always side by side and labelled, so they are never confused. */
+export function CompletionAndMastery({ completion, mastery }: { completion: { done: number; total: number; percent: number }; mastery: { mastered: number; percent: number } }) {
+  return (
+    <View className="gap-3">
+      <ProgressBar label="Completed" percent={completion.percent} detail={`${completion.done} of ${completion.total} · ${completion.percent}%`} />
+      <ProgressBar label="Mastered" percent={mastery.percent} detail={`${mastery.mastered} · ${mastery.percent}%`} tone="calm" />
+    </View>
+  );
+}
+
+export function MasteryBadge({ level }: { level: MasteryLevel }) {
+  const { label, tone } = MASTERY_LEVELS[level];
+  const style = {
+    muted: { bg: 'bg-surface', text: 'text-muted' },
+    primary: { bg: 'bg-primary-soft', text: 'text-primary' },
+    alert: { bg: 'bg-alert/10', text: 'text-alert' },
+    warning: { bg: 'bg-warning/15', text: 'text-ink' },
+    calm: { bg: 'bg-calm-soft', text: 'text-calm' },
+  }[tone];
+  return (
+    <View className={`rounded-full px-2 py-0.5 ${style.bg}`}>
+      <Text className={`text-xs font-semibold ${style.text}`}>{label}</Text>
+    </View>
+  );
+}
+
+export function StateIcon({ state, size = 20 }: { state: NodeState; size?: number }) {
+  const colors = useColors();
+  const color = state === 'completed' ? colors.calm : state === 'in_progress' ? colors.primary : colors.faint;
+  return <Icon name={NODE_STATES[state].icon} size={size} color={color} />;
+}
+
+/** One calendar session: when, what, and its status. */
+export function SessionRow({
+  session,
+  topic,
+  today,
+  showDay,
+  onPress,
+  first,
+}: {
+  session: PathSession;
+  topic: string | null;
+  today: string;
+  showDay?: boolean;
+  onPress?: () => void;
+  first?: boolean;
+}) {
+  const colors = useColors();
+  const kind = SESSION_KINDS[session.kind];
+  const status =
+    session.status === 'done' ? 'Done' : session.status === 'missed' ? 'Missed' : session.status === 'skipped' ? 'Skipped' : session.edited ? 'Moved' : null;
+  const faded = session.status === 'missed' || session.status === 'skipped';
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`${showDay ? `${dayLabel(session.day, today)}, ` : ''}${timeRange(session)}: ${kind.label}${topic ? `, ${topic}` : ''}${status ? `, ${status}` : ''}`}
+      className={`flex-row items-center gap-3 px-4 py-3 active:bg-surface ${first ? '' : 'border-t border-line'}`}
+    >
+      <View className={`h-9 w-9 items-center justify-center rounded-xl ${faded ? 'bg-surface' : 'bg-primary-soft'}`}>
+        <Icon name={session.status === 'done' ? 'checkmark' : kind.icon} size={18} color={faded ? colors.faint : session.status === 'done' ? colors.calm : colors.primary} />
+      </View>
+      <View className="flex-1">
+        <Text className={`text-sm font-semibold ${faded ? 'text-muted' : 'text-ink'}`} numberOfLines={1}>
+          {kind.label}
+          {topic ? `: ${topic}` : ''}
+        </Text>
+        <Text className="text-xs text-muted">
+          {showDay ? `${dayLabel(session.day, today)} · ` : ''}
+          {timeRange(session)} · {session.minutes} min{status ? ` · ${status}` : ''}
+        </Text>
+      </View>
+      {onPress ? <Icon name="chevron-forward" size={16} color={colors.muted} /> : null}
+    </Pressable>
+  );
+}
+
+const REC_ICONS: Record<Recommendation['type'], IconName> = {
+  explain_simpler: 'bulb-outline',
+  extra_practice: 'barbell-outline',
+  schedule_revision: 'repeat-outline',
+  reassess: 'help-circle-outline',
+  ease_next: 'git-merge-outline',
+  skip_ahead: 'play-forward-outline',
+  go_deeper: 'trending-up-outline',
+  trim_revision: 'remove-circle-outline',
+  take_quiz: 'help-circle-outline',
+  try_exercises: 'barbell-outline',
+  catch_up: 'calendar-outline',
+};
+
+/** A recommendation, the numbers behind it, and Yes / No thanks. */
+export function RecommendationCard({ rec, busy, onAccept, onDismiss }: { rec: Recommendation; busy: boolean; onAccept: () => void; onDismiss: () => void }) {
+  const colors = useColors();
+  return (
+    <View className="gap-2 rounded-2xl border border-line bg-card p-3">
+      <View className="flex-row items-start gap-3">
+        <Icon name={REC_ICONS[rec.type]} size={20} color={colors.primary} />
+        <View className="flex-1 gap-0.5">
+          <Text className="text-sm font-semibold text-ink">{rec.title}</Text>
+          <Text className="text-xs leading-4 text-muted">{rec.reason}</Text>
+        </View>
+      </View>
+      <View className="flex-row justify-end gap-2">
+        {busy ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : (
+          <>
+            <Pressable onPress={onDismiss} accessibilityRole="button" accessibilityLabel={`No thanks: ${rec.title}`} className="rounded-full px-3 py-1.5 active:bg-surface">
+              <Text className="text-sm font-semibold text-muted">No thanks</Text>
+            </Pressable>
+            <Pressable onPress={onAccept} accessibilityRole="button" accessibilityLabel={`Yes: ${rec.title}`} className="rounded-full bg-primary px-4 py-1.5 active:bg-primary-dark">
+              <Text className="text-sm font-semibold text-white">Yes</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** Mon–Sun toggles. */
+export function WeekdayPicker({ days, onChange }: { days: number[]; onChange: (days: number[]) => void }) {
+  return (
+    <View className="flex-row flex-wrap gap-2" accessibilityLabel="Study days">
+      {WEEKDAY_OPTIONS.map(({ day, label }) => {
+        const on = days.includes(day);
+        return (
+          <Pressable
+            key={day}
+            onPress={() => onChange(on ? days.filter((d) => d !== day) : [...days, day].sort())}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={label}
+            className={`h-10 min-w-12 items-center justify-center rounded-full px-3 ${on ? 'bg-primary' : 'bg-surface active:bg-line'}`}
+          >
+            <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-ink'}`}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A row in a list card: icon, title, detail, and something on the right. */
+export function ListRow({
+  icon,
+  iconColor,
+  title,
+  detail,
+  right,
+  onPress,
+  first,
+  label,
+}: {
+  icon?: ReactNode;
+  iconColor?: string;
+  title: string;
+  detail?: string;
+  right?: ReactNode;
+  onPress?: () => void;
+  first?: boolean;
+  label?: string;
+}) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={label}
+      className={`flex-row items-center gap-3 px-4 py-3 active:bg-surface ${first ? '' : 'border-t border-line'}`}
+    >
+      {icon}
+      <View className="flex-1">
+        <Text className="text-sm font-semibold text-ink" numberOfLines={2}>
+          {title}
+        </Text>
+        {detail ? <Text className="text-xs text-muted">{detail}</Text> : null}
+      </View>
+      {right}
+      {onPress ? <Icon name="chevron-forward" size={16} color={iconColor ?? colors.muted} /> : null}
+    </Pressable>
+  );
+}
+
+/** A number with what it counts, e.g. "3/5 · study days kept". */
+export function StatTile({ value, label }: { value: string; label: string }) {
+  return (
+    <View className="min-w-28 flex-1 gap-0.5 rounded-xl bg-surface p-3" accessible accessibilityLabel={`${value} ${label}`}>
+      <Text className="text-lg font-extrabold text-ink">{value}</Text>
+      <Text className="text-xs text-muted">{label}</Text>
+    </View>
+  );
+}

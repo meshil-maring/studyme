@@ -11,6 +11,8 @@ import { QuestionWithAnswer } from '@/components/quiz/question-card';
 import { Button, Icon, useColors } from '@/components/ui';
 import { getFolder } from '@/data/folders';
 import { getNote, listNotesInside } from '@/data/notes';
+import { completeRecommendation } from '@/data/path-adapt';
+import { getNode } from '@/data/paths';
 import { createQuiz } from '@/data/quizzes';
 import type { Note } from '@/data/types';
 import { AI_AUTHOR, noteForAi } from '@/lib/ai';
@@ -30,7 +32,22 @@ import { AiRequestError, runAi } from '@/services/ai-api';
 /** The material a quiz is made from, as text for the AI. */
 type Material = { source: QuizSource; text: string; detail: string };
 
-async function materialFor(db: Parameters<typeof getNote>[0], about: { noteId?: string; folderId?: string; noteIds?: string }): Promise<Material | null> {
+async function materialFor(
+  db: Parameters<typeof getNote>[0],
+  about: { noteId?: string; folderId?: string; noteIds?: string; pathNodeId?: string },
+): Promise<Material | null> {
+  // A learning-path topic: its lesson, and the quiz counts towards the topic's mastery.
+  if (about.pathNodeId) {
+    const node = await getNode(db, about.pathNodeId);
+    if (!node) return null;
+    const lesson = node.noteId ? await getNote(db, node.noteId) : null;
+    const text = lesson ? noteForAi(lesson) : '';
+    return {
+      source: { kind: 'path_topic', pathId: node.pathId, nodeId: node.id, noteId: lesson?.id ?? null, title: node.title },
+      text,
+      detail: lesson ? 'Learning path topic · its lesson' : 'Learning path topic · make its lesson first',
+    };
+  }
   if (about.noteId) {
     const note = await getNote(db, about.noteId);
     if (!note) return null;
@@ -61,7 +78,7 @@ async function materialFor(db: Parameters<typeof getNote>[0], about: { noteId?: 
 /**
  * Makes a quiz with AI from a note, a folder, or several notes, then shows every question (with its
  * answer) to keep or remove before the quiz is saved.
- * URL: /quiz-new[?noteId=…|folderId=…|noteIds=a,b,c]
+ * URL: /quiz-new[?noteId=…|folderId=…|noteIds=a,b,c|pathNodeId=…[&rec=<recommendation key>]]
  */
 export default function NewQuizScreen() {
   return (
@@ -79,7 +96,7 @@ function NewQuiz() {
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const updateUsage = useUpdateAiUsage();
-  const params = useLocalSearchParams<{ noteId?: string; folderId?: string; noteIds?: string }>();
+  const params = useLocalSearchParams<{ noteId?: string; folderId?: string; noteIds?: string; pathNodeId?: string; rec?: string }>();
 
   const [about, setAbout] = useState(params);
   const [material, setMaterial] = useState<Material | null | undefined>(undefined); // undefined = loading
@@ -138,6 +155,8 @@ function NewQuiz() {
       // Numbered again, in case some were removed.
       const questions = draft.questions.map((q, i) => ({ ...q, id: `q${i + 1}` }));
       const id = await createQuiz(db, { title: quizTitle(material.source.title), source: material.source, difficulty, questions, createdBy: AI_AUTHOR });
+      // Made because a learning path suggested it: that suggestion is done.
+      if (params.rec && material.source.kind === 'path_topic') await completeRecommendation(db, material.source.pathId, params.rec);
       if (start) router.replace({ pathname: '/quiz-play', params: { quizId: id } });
       else router.replace({ pathname: '/quiz/[id]', params: { id } });
     } catch {

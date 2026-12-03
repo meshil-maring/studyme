@@ -164,6 +164,9 @@ export type ExerciseSpec = {
   /** Coding: the solution was run against the tests in the app and passed them all. False = the
    * language can't be run here, so the exercise is marked by AI review only. */
   verified?: boolean;
+  /** What the student has been shown so far: hints (one at a time) and whether the solution. Kept
+   * so an attempt after seeing the solution never counts as solved on their own. */
+  revealed?: { hints: number; solution: boolean };
 };
 
 export type PathExercise = {
@@ -322,6 +325,10 @@ export function tidySpec(value: unknown): ExerciseSpec {
   if (Array.isArray(v.rubric)) spec.rubric = stringList(v.rubric, 20);
   if (typeof v.explanation === 'string') spec.explanation = v.explanation;
   if (typeof v.verified === 'boolean') spec.verified = v.verified;
+  if (isObject(v.revealed)) {
+    const r = v.revealed;
+    spec.revealed = { hints: typeof r.hints === 'number' && r.hints > 0 ? Math.floor(r.hints) : 0, solution: r.solution === true };
+  }
   return spec;
 }
 

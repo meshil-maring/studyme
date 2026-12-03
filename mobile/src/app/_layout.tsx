@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useUniwind } from 'uniwind';
 
 import { DatabaseGate } from '@/components/database-gate';
+import { PathCalendarKeeper } from '@/components/paths/calendar-keeper';
 import { HeaderHomeButton } from '@/components/ui/header-home-button';
 import { useColors } from '@/components/ui';
 import { FocusSoundProvider } from '@/providers/focus-sound';
@@ -47,6 +48,8 @@ export default function RootLayout() {
               {/* Pomodoro timer; keeps counting across screens (providers/pomodoro.tsx). */}
               <PomodoroProvider>
               <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+              {/* Learning-path calendars: missed sessions and reminders, on open (components/paths/calendar-keeper.tsx). */}
+              <PathCalendarKeeper />
               <Stack
                 screenOptions={{
                   ...headerOptions(colors),
@@ -93,6 +96,15 @@ export default function RootLayout() {
                 <Stack.Screen name="quiz-new" options={{ title: 'New quiz', presentation: 'modal' }} />
                 <Stack.Screen name="quiz/[id]" options={{ title: '' }} />
                 <Stack.Screen name="quiz-play" options={{ title: 'Quiz' }} />
+                <Stack.Screen name="paths" options={{ title: 'Learning paths' }} />
+                <Stack.Screen name="paths/new" options={{ title: 'New learning path', presentation: 'modal' }} />
+                <Stack.Screen name="paths/[id]" options={{ title: '' }} />
+                <Stack.Screen name="paths/[id]/schedule" options={{ title: 'Schedule' }} />
+                <Stack.Screen name="paths/[id]/progress" options={{ title: 'Progress' }} />
+                <Stack.Screen name="paths/[id]/settings" options={{ title: 'Path settings' }} />
+                <Stack.Screen name="paths/[id]/topic/[nodeId]" options={{ title: '' }} />
+                <Stack.Screen name="paths/[id]/practice/[nodeId]" options={{ title: 'Practice' }} />
+                <Stack.Screen name="paths/[id]/exercise/[exerciseId]" options={{ title: '' }} />
                 <Stack.Screen name="assistant" options={{ title: 'Study assistant' }} />
                 <Stack.Screen name="assistant/[id]" options={{ title: 'Study assistant' }} />
                 {/* One screen per folder, so the path at the top can jump back to it. */}

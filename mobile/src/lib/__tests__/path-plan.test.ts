@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { createPath, getPath, listNodes, savePlan, setNodeState } from '@/data/paths';
-import { blockedBy, checkOrder, minutesPerWeek, planRequest, planToNodes, planTotals, weeksBetween, type PathPlan, type PlanTopic } from '@/lib/path-plan';
+import { blockedBy, checkOrder, minutesPerWeek, planRequest, planToNodes, planTotals, removeTopic, weeksBetween, type PathPlan, type PlanTopic } from '@/lib/path-plan';
 import { buildTree, DEFAULT_AVAILABILITY, inOrder, studyItems, tidyCriteria, type PathNode } from '@/lib/paths';
 import { createTestDb } from '@/test-utils/test-db';
 
@@ -74,6 +74,17 @@ describe('a plan as roadmap rows', () => {
     expect(byTitle.get('Word counter')!.prereqIds).toEqual([byTitle.get('Variables')!.id, byTitle.get('Loops')!.id]);
     expect(byTitle.get('DataFrames')!.prereqIds).toEqual([byTitle.get('Loops')!.id]);
     expect(byTitle.get('Variables')).toMatchObject({ estMinutes: 60, difficulty: 'easy', details: { material: ['Docs'], activities: ['Exercises'] } });
+  });
+
+  it('removes a topic from the preview, and with it what only it filled', () => {
+    const without = removeTopic(PLAN, 't2');
+    const topics = without.stages.flatMap((s) => s.modules.flatMap((m) => m.topics));
+    expect(topics.map((t) => [t.key, t.prerequisites])).toEqual([
+      ['t1', []],
+      ['t3', ['t1']],
+      ['t4', []],
+    ]);
+    expect(removeTopic(PLAN, 't4').stages.map((s) => s.title)).toEqual(['Basics']);
   });
 
   it('counts topics, projects and minutes', () => {

@@ -1,0 +1,119 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Card, CardTitle, CompletionAndMastery, ListRow, MasteryBadge, ProgressBar, SessionRow, StatTile } from '@/components/paths/parts';
+import { EmptyState, Icon, useColors } from '@/components/ui';
+import { usePath } from '@/hooks/use-path';
+import { dayKey } from '@/lib/dates';
+import { duration, pathStats } from '@/lib/path-view';
+import { studyItems } from '@/lib/paths';
+
+/** A learning path's numbers, all measured; completion and mastery kept apart. URL: /paths/[id]/progress */
+export default function PathProgressScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { data } = usePath(id);
+
+  if (data === undefined) return <View className="flex-1 bg-page" />;
+  if (data === null) return <EmptyState icon="stats-chart-outline" title="This path isn't here" text="It may have been deleted." />;
+
+  const { path, nodes, sessions, attempts, progress } = data;
+  const today = dayKey(new Date());
+  const stats = pathStats({ nodes, sessions, mastery: progress.mastery, attempts, today });
+  const title = (nodeId: string | null) => nodes.find((n) => n.id === nodeId)?.title ?? null;
+  const items = studyItems(nodes).filter((n) => n.state !== 'skipped');
+
+  return (
+    <View className="flex-1 bg-page">
+      <Stack.Screen options={{ title: 'Progress' }} />
+      <ScrollView contentContainerClassName="w-full max-w-3xl gap-4 self-center p-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+        <Card>
+          <CardTitle>{path.title}</CardTitle>
+          <CompletionAndMastery completion={{ ...stats.completion, total: stats.completion.total - stats.completion.skipped }} mastery={stats.mastery} />
+          <Text className="text-xs text-muted">
+            Completed counts the work you did. Mastered counts topics where your quiz, exercises and a later revision check all show you know it.
+          </Text>
+          <View className="flex-row flex-wrap gap-2">
+            <StatTile value={String(stats.mastery.mastered)} label="mastered" />
+            <StatTile value={String(stats.mastery.passed)} label="passed, revision to come" />
+            <StatTile value={String(stats.mastery.struggling)} label="need more work" />
+          </View>
+          {stats.currentStage ? <Text className="text-sm text-ink">Now in: {stats.currentStage}</Text> : null}
+          {stats.modules.total > 0 ? <ProgressBar label="Modules finished" percent={(stats.modules.done / stats.modules.total) * 100} detail={`${stats.modules.done} of ${stats.modules.total}`} /> : null}
+        </Card>
+
+        <Card>
+          <CardTitle>Today and this week</CardTitle>
+          <ProgressBar
+            label="Today"
+            percent={stats.today.minutesPlanned ? (stats.today.minutesStudied / stats.today.minutesPlanned) * 100 : 0}
+            detail={`${duration(stats.today.minutesStudied)} of ${duration(stats.today.minutesPlanned)} planned`}
+          />
+          <View className="flex-row flex-wrap gap-2">
+            <StatTile value={`${stats.week.daysStudied}/${stats.week.daysPlanned}`} label="study days kept (7 days)" />
+            <StatTile value={duration(stats.week.minutes)} label="studied (7 days)" />
+            <StatTile value={String(stats.week.missed)} label="sessions missed (7 days)" />
+          </View>
+        </Card>
+
+        <Card>
+          <CardTitle>Practice and quizzes</CardTitle>
+          <View className="flex-row flex-wrap gap-2">
+            <StatTile value={`${stats.exercises.solved}/${stats.exercises.attempted}`} label="exercises solved on your own / tried" />
+            <StatTile value={stats.exercises.passRate === null ? '–' : `${stats.exercises.passRate}%`} label={`of ${stats.exercises.attempts} attempts passed`} />
+            <StatTile value={stats.quizzes.averageBest === null ? '–' : `${stats.quizzes.averageBest}%`} label={`average best quiz (${stats.quizzes.topics} topics)`} />
+          </View>
+        </Card>
+
+        <Card className="p-0 py-1">
+          <View className="px-4 pt-3">
+            <CardTitle>Topics</CardTitle>
+          </View>
+          {items.map((n, i) => {
+            const m = progress.mastery.topics.get(n.id);
+            const detail = m
+              ? [m.quiz.best !== null ? `best quiz ${m.quiz.best}%` : null, m.exercises.required ? `${m.exercises.solved}/${m.exercises.required} exercises` : null, m.minutes ? `${m.minutes} min` : null]
+                  .filter(Boolean)
+                  .join(' · ')
+              : '';
+            return (
+              <ListRow
+                key={n.id}
+                first={i === 0}
+                title={n.title}
+                detail={detail || undefined}
+                right={m ? <MasteryBadge level={m.level} /> : null}
+                onPress={() => router.push({ pathname: '/paths/[id]/topic/[nodeId]', params: { id: path.id, nodeId: n.id } })}
+              />
+            );
+          })}
+        </Card>
+
+        {stats.upcoming.length > 0 ? (
+          <Card className="p-0 py-3">
+            <View className="px-4">
+              <CardTitle>Coming up</CardTitle>
+            </View>
+            {stats.upcoming.map((s, i) => (
+              <SessionRow key={s.id} session={s} topic={title(s.nodeId)} today={today} showDay first={i === 0} />
+            ))}
+          </Card>
+        ) : null}
+
+        {stats.milestones.length > 0 ? (
+          <Card>
+            <CardTitle>Next milestones</CardTitle>
+            {stats.milestones.map((m) => (
+              <View key={m.id} className="flex-row items-start gap-2">
+                <Icon name="flag-outline" size={16} color={colors.calm} />
+                <Text className="flex-1 text-sm text-ink">{m.title}</Text>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+      </ScrollView>
+    </View>
+  );
+}

@@ -1,0 +1,145 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import { addExercises, addNodes, createPath, getExercise, listExerciseAttempts, recordReveal, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
+import { pathMastery } from '@/lib/path-mastery';
+import { clock, dayLabel, dayOptions, duration, nextItem, pathStats, timeRange } from '@/lib/path-view';
+import { tidyCriteria, type ExerciseAttempt, type PathNode, type PathSession } from '@/lib/paths';
+import { createTestDb } from '@/test-utils/test-db';
+
+describe('labels', () => {
+  it('writes times, days and durations', () => {
+    expect(clock(18 * 60 + 5)).toBe('18:05');
+    expect(timeRange({ startMinute: 1080, minutes: 45 })).toBe('18:00–18:45');
+    expect(dayLabel('2026-12-07', '2026-12-07')).toBe('Today');
+    expect(dayLabel('2026-12-08', '2026-12-07')).toBe('Tomorrow');
+    expect(dayLabel('2026-12-06', '2026-12-07')).toBe('Yesterday');
+    expect(dayLabel('2026-12-10', '2026-12-07')).toBe('Thu Dec 10');
+    expect([duration(45), duration(60), duration(80)]).toEqual(['45 min', '1 h', '1 h 20 min']);
+    expect(dayOptions('2026-12-07', 3).map((d) => d.label)).toEqual(['Today', 'Tomorrow', 'Wed Dec 9']);
+  });
+});
+
+const node = (id: string, extra: Partial<PathNode> = {}): PathNode => ({
+  id,
+  pathId: 'p',
+  parentId: null,
+  kind: 'topic',
+  position: 0,
+  title: id,
+  description: '',
+  objectives: [],
+  prereqIds: [],
+  details: { material: [], activities: [] },
+  criteria: tidyCriteria({}),
+  estMinutes: 60,
+  difficulty: 'medium',
+  state: 'not_started',
+  noteId: null,
+  origin: 'ai',
+  startedAt: null,
+  completedAt: null,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  ...extra,
+});
+
+let n = 0;
+const session = (day: string, status: PathSession['status'], extra: Partial<PathSession> = {}): PathSession => ({
+  id: `s${++n}`,
+  pathId: 'p',
+  nodeId: 'a',
+  kind: 'learn',
+  day,
+  startMinute: 1080,
+  minutes: 30,
+  status,
+  replacesId: null,
+  edited: false,
+  seconds: status === 'done' ? 1500 : 0,
+  doneAt: null,
+  createdAt: '',
+  updatedAt: '',
+  ...extra,
+});
+
+describe('path statistics', () => {
+  const nodes = [
+    node('s1', { kind: 'stage', position: 0 }),
+    node('m1', { kind: 'module', parentId: 's1' }),
+    node('a', { parentId: 'm1', state: 'completed', position: 0 }),
+    node('b', { parentId: 'm1', state: 'skipped', position: 1 }),
+    node('ms', { kind: 'milestone', parentId: 's1', position: 1 }),
+    node('s2', { kind: 'stage', position: 1, title: 'Stage two' }),
+    node('m2', { kind: 'module', parentId: 's2' }),
+    node('c', { parentId: 'm2', position: 0 }),
+    node('ms2', { kind: 'milestone', parentId: 's2', title: 'Build a scraper', position: 1 }),
+  ];
+  const attempt = (exerciseId: string, passed: boolean, solutionSeen = false) => ({ exerciseId, passed, solutionSeen }) as ExerciseAttempt;
+
+  it('keeps completion apart from mastery, and counts the week honestly', () => {
+    const sessions = [
+      session('2026-12-01', 'done'),
+      session('2026-12-02', 'missed'),
+      session('2026-12-03', 'done'),
+      session('2026-12-07', 'done', { seconds: 600 }),
+      session('2026-12-07', 'planned', { startMinute: 1140 }),
+      session('2026-12-08', 'planned'),
+    ];
+    const stats = pathStats({
+      nodes,
+      sessions,
+      mastery: pathMastery([], new Date('2026-12-07')),
+      attempts: [attempt('e1', false), attempt('e1', true), attempt('e2', true, true)],
+      today: '2026-12-07',
+    });
+    // a done, b skipped (left out of the total), c open.
+    expect(stats.completion).toMatchObject({ done: 1, skipped: 1, total: 3, percent: 50 });
+    expect(stats.mastery).toMatchObject({ mastered: 0, percent: 0 });
+    expect(stats.currentStage).toBe('Stage two');
+    expect(stats.modules).toEqual({ done: 1, total: 2 });
+    expect(stats.today).toEqual({ minutesStudied: 10, minutesPlanned: 60, sessionsDone: 1, sessionsPlanned: 2 });
+    expect(stats.week).toEqual({ daysPlanned: 4, daysStudied: 3, minutes: 60, missed: 1 });
+    // Solved after seeing the solution doesn't count as solved.
+    expect(stats.exercises).toEqual({ attempted: 2, solved: 1, attempts: 3, passRate: 67 });
+    expect(stats.upcoming.map((s) => s.day)).toEqual(['2026-12-07', '2026-12-08']);
+    expect(stats.milestones.map((m) => m.title)).toEqual(['Build a scraper']);
+    expect(nextItem(nodes)?.id).toBe('c');
+  });
+});
+
+describe('hints, solutions and feedback', () => {
+  let db: SQLiteDatabase;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  async function exercise() {
+    const pathId = await createPath(db, { title: 'P', goal: 'G' });
+    await addNodes(db, pathId, [{ id: 'a', kind: 'topic', title: 'A' }]);
+    const [id] = await addExercises(db, pathId, 'a', [{ kind: 'problem', title: 'E', prompt: 'P', spec: { hints: ['h1', 'h2'], solution: 'S', rubric: ['x', 'y'] } }]);
+    return id;
+  }
+
+  it('remembers hints and the solution being shown, and attempts after that never count as solved alone', async () => {
+    const id = await exercise();
+    await recordReveal(db, id, { hint: true });
+    await saveExerciseAttempt(db, { exerciseId: id, submission: '1', result: {}, score: 0, passed: false });
+    await recordReveal(db, id, { hint: true });
+    await recordReveal(db, id, { hint: true }); // only two hints exist
+    await recordReveal(db, id, { solution: true });
+    await saveExerciseAttempt(db, { exerciseId: id, submission: '2', result: {}, score: 1, passed: true });
+    expect((await getExercise(db, id))!.spec.revealed).toEqual({ hints: 2, solution: true });
+    const [after, before] = await listExerciseAttempts(db, { exerciseId: id });
+    expect([before.hintsUsed, before.solutionSeen]).toEqual([1, false]);
+    expect([after.hintsUsed, after.solutionSeen]).toEqual([2, true]);
+  });
+
+  it('adds feedback to an attempt without changing its score', async () => {
+    const id = await exercise();
+    const attemptId = await saveExerciseAttempt(db, { exerciseId: id, submission: 's', result: { testsRun: 3, testsPassed: 1 }, score: 1 / 3, passed: false });
+    await setAttemptFeedback(db, attemptId, 'Check the empty list.');
+    const [a] = await listExerciseAttempts(db, { exerciseId: id });
+    expect(a).toMatchObject({ passed: false, result: { testsRun: 3, testsPassed: 1, feedback: 'Check the empty list.' } });
+    expect(a.score).toBeCloseTo(1 / 3);
+  });
+});

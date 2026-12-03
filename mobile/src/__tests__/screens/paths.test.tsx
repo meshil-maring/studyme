@@ -1,0 +1,294 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import type { SQLiteDatabase } from 'expo-sqlite';
+import type { ReactNode } from 'react';
+
+import ExerciseScreen from '@/app/paths/[id]/exercise/[exerciseId]';
+import PathScreen from '@/app/paths/[id]';
+import PathProgressScreen from '@/app/paths/[id]/progress';
+import ScheduleScreen from '@/app/paths/[id]/schedule';
+import PathSettingsScreen from '@/app/paths/[id]/settings';
+import TopicScreen from '@/app/paths/[id]/topic/[nodeId]';
+import PathsScreen from '@/app/paths';
+import NewPathScreen from '@/app/paths/new';
+import { getNote } from '@/data/notes';
+import { startPath } from '@/data/path-calendar';
+import { addExercises, addNodes, createPath, getNode, getPath, listExerciseAttempts, listNodes, listPaths, listSessions, setNodeState } from '@/data/paths';
+import type { PathPlan } from '@/lib/path-plan';
+import { useAccount, useOptionalAccount } from '@/providers/account-context';
+import { fetchAiStatus, runAi } from '@/services/ai-api';
+import { mockRouter } from '@/test-utils/mock-router';
+import { createTestQueryClient, TestQueryProvider } from '@/test-utils/query';
+import { createTestDb } from '@/test-utils/test-db';
+
+let mockDb: SQLiteDatabase;
+
+jest.mock('expo-router', () => jest.requireActual('@/test-utils/mock-router').mockRouter);
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('expo-sqlite', () => ({ useSQLiteContext: () => mockDb }));
+jest.mock('@/providers/account-context', () => ({ useAccount: jest.fn(), useOptionalAccount: jest.fn() }));
+jest.mock('@/services/auth-client', () => ({ authFetchOptions: jest.fn() }));
+jest.mock('@/services/path-alerts', () => ({ refreshSessionAlerts: jest.fn(() => Promise.resolve('ok')) }));
+jest.mock('@/lib/confirm', () => ({ confirm: jest.fn(() => Promise.resolve(true)) }));
+// The code sandbox, run in-process (real JavaScript, no web view).
+jest.mock('@/components/paths/code-sandbox', () => {
+  const runner = jest.requireActual('@/test-utils/js-runner').inProcessRunner();
+  return { CodeSandboxProvider: ({ children }: { children: ReactNode }) => children, useCodeRunner: () => runner };
+});
+jest.mock('@/services/ai-api', () => {
+  const actual = jest.requireActual('@/services/ai-api');
+  const { useQuery } = jest.requireActual('@tanstack/react-query');
+  const fetchAiStatus = jest.fn();
+  return {
+    ...actual,
+    fetchAiStatus,
+    runAi: jest.fn(),
+    useAiStatus: (userId: string | null) => useQuery({ queryKey: actual.aiStatusKey(userId), queryFn: () => fetchAiStatus(), enabled: userId !== null }),
+  };
+});
+
+const usage = { used: 1, limit: 30, left: 29 };
+const signedIn = { user: { id: 'u1', name: 'Asha', email: 'asha@example.com' }, isPending: false };
+const wrap = (children: ReactNode) => <TestQueryProvider client={createTestQueryClient()}>{children}</TestQueryProvider>;
+
+const PLAN: PathPlan = {
+  title: 'Python for data',
+  summary: 'Analyse data with Python.',
+  language: 'python',
+  stages: [
+    {
+      title: 'Basics',
+      description: '',
+      milestone: 'Write a script that counts words',
+      modules: [
+        {
+          title: 'Syntax',
+          description: '',
+          topics: [
+            { key: 't1', kind: 'topic', title: 'Variables', description: '', objectives: ['Store values'], prerequisites: [], minutes: 60, difficulty: 'easy', material: [], activities: [] },
+            { key: 't2', kind: 'topic', title: 'Loops', description: '', objectives: [], prerequisites: ['t1'], minutes: 60, difficulty: 'easy', material: [], activities: [] },
+            { key: 't3', kind: 'project', title: 'Word counter', description: '', objectives: [], prerequisites: ['t1', 't2'], minutes: 90, difficulty: 'medium', material: [], activities: [] },
+          ],
+        },
+      ],
+    },
+  ],
+  fixes: { droppedTopics: 0, droppedPrereqs: 0, reordered: 0 },
+};
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  mockDb = await createTestDb();
+  jest.mocked(useAccount).mockReturnValue(signedIn as never);
+  jest.mocked(useOptionalAccount).mockReturnValue(signedIn as never);
+  jest.mocked(fetchAiStatus).mockResolvedValue({ enabled: true, actions: [], usage: { used: 0, limit: 30, left: 30 } });
+});
+
+/** A started path with two topics and a project. */
+async function startedPath() {
+  const id = await createPath(mockDb, { title: 'Python', goal: 'Learn Python', preferences: { codeLanguage: 'javascript' } });
+  await addNodes(mockDb, id, [
+    { id: 's', kind: 'stage', title: 'Basics' },
+    { id: 'm', parentId: 's', kind: 'module', title: 'Syntax' },
+    { id: 'a', parentId: 'm', kind: 'topic', title: 'Variables', position: 0, estMinutes: 60 },
+    { id: 'b', parentId: 'm', kind: 'topic', title: 'Loops', position: 1, prereqIds: ['a'], estMinutes: 60 },
+    { id: 'ms', parentId: 's', kind: 'milestone', title: 'Write a script', position: 2 },
+  ]);
+  await startPath(mockDb, id);
+  return id;
+}
+
+describe('learning paths list', () => {
+  it('invites the student to plan a first path', async () => {
+    await render(wrap(<PathsScreen />));
+    await fireEvent.press(await screen.findByText('Plan a learning path'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/paths/new');
+  });
+
+  it('shows each path with completion and mastery apart', async () => {
+    await startedPath();
+    await setNodeState(mockDb, 'a', 'completed');
+    await render(wrap(<PathsScreen />));
+    expect(await screen.findByText('Python')).toBeTruthy();
+    expect(screen.getByText('Completed')).toBeTruthy();
+    expect(screen.getByText('Mastered')).toBeTruthy();
+    expect(screen.getByText('1 of 2 · 50%')).toBeTruthy();
+    expect(screen.getByText('Next: Loops')).toBeTruthy();
+  });
+});
+
+describe('planning a path', () => {
+  it('asks for the goal and time, previews the roadmap, lets topics go, and starts the path on the calendar', async () => {
+    jest.mocked(runAi).mockResolvedValue({ plan: PLAN, totals: { topics: 2, minutes: 210 }, usage } as never);
+    await render(wrap(<NewPathScreen />));
+
+    await fireEvent.changeText(await screen.findByLabelText('What do you want to learn?'), 'Learn Python for data analysis');
+    await fireEvent.press(screen.getByText('Know the basics'));
+    await fireEvent.press(screen.getByText('Next'));
+    await fireEvent.press(screen.getByLabelText('Sat'));
+    await fireEvent.press(screen.getByText('2 months'));
+    await fireEvent.press(screen.getByText('Next'));
+    await fireEvent.press(screen.getByText('Plan my roadmap'));
+
+    expect(await screen.findByText('Python for data')).toBeTruthy();
+    const [action, request] = jest.mocked(runAi).mock.calls[0];
+    expect(action).toBe('path_plan');
+    expect(request).toMatchObject({ goal: 'Learn Python for data analysis', level: 'intermediate', weeks: 8, minutesPerWeek: 6 * 60 });
+    expect(screen.getByText('Write a script that counts words')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Remove Loops'));
+    expect(screen.queryByText('Loops')).toBeNull();
+    await fireEvent.press(screen.getByText('Start this path'));
+
+    await waitFor(() => expect(mockRouter.router.replace).toHaveBeenCalled());
+    const [path] = await listPaths(mockDb);
+    expect(path).toMatchObject({ title: 'Python for data', status: 'active', level: 'intermediate', preferences: { codeLanguage: 'python' } });
+    expect((await listNodes(mockDb, path.id)).map((n) => n.title)).not.toContain('Loops');
+    expect((await listSessions(mockDb, path.id)).length).toBeGreaterThan(0);
+    expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/paths/[id]', params: { id: path.id } });
+  });
+});
+
+describe('the roadmap', () => {
+  it('shows stages, topics and the milestone, and turns a suggestion into a step', async () => {
+    const id = await startedPath();
+    await setNodeState(mockDb, 'a', 'completed');
+    mockRouter.useLocalSearchParams.mockReturnValue({ id });
+    await render(wrap(<PathScreen />));
+
+    expect(await screen.findByText('Stage 1: Basics')).toBeTruthy();
+    expect(screen.getByText('Variables')).toBeTruthy();
+    expect(screen.getByText(/Milestone: Write a script/)).toBeTruthy();
+    // Variables is done, but nothing shows it was learned: the app asks for a quiz.
+    await fireEvent.press(await screen.findByLabelText('Yes: Quiz yourself on Variables'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/quiz-new', params: { pathNodeId: 'a', rec: expect.stringContaining('take_quiz:a') } });
+  });
+});
+
+describe('a topic', () => {
+  it('makes the lesson as a note, which starts the topic but never masters it', async () => {
+    const id = await startedPath();
+    mockRouter.useLocalSearchParams.mockReturnValue({ id, nodeId: 'a' });
+    jest.mocked(runAi).mockResolvedValue({ body: '## In simple words\nA variable is a name for a value.', keyPoints: ['Names hold values'], usage } as never);
+    await render(wrap(<TopicScreen />));
+
+    expect(await screen.findByText(/Score 80% or more on the topic quiz/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Make the lesson'));
+    expect(await screen.findByText('Open the lesson')).toBeTruthy();
+    expect(jest.mocked(runAi).mock.calls[0][0]).toBe('path_lesson');
+    const node = await getNode(mockDb, 'a');
+    expect(node!.state).toBe('in_progress');
+    expect((await getNote(mockDb, node!.noteId!))!.body).toContain('A variable is a name');
+    expect(screen.getByText('Learning')).toBeTruthy();
+  });
+});
+
+describe('an exercise', () => {
+  async function coding() {
+    const id = await startedPath();
+    const [exerciseId] = await addExercises(mockDb, id, 'a', [
+      {
+        kind: 'coding',
+        title: 'Double it',
+        prompt: 'Write twice(n) returning n doubled.',
+        language: 'javascript',
+        spec: {
+          entry: 'twice',
+          starterCode: 'function twice(n) {\n}',
+          tests: [
+            { visible: true, input: 'twice(2)', expected: '4' },
+            { visible: true, input: 'twice(0)', expected: '0' },
+            { visible: false, input: 'twice(-3)', expected: '-6', label: 'negatives' },
+          ],
+          solution: 'function twice(n) { return n * 2; }',
+          hints: ['Multiply'],
+          verified: true,
+        },
+      },
+    ]);
+    mockRouter.useLocalSearchParams.mockReturnValue({ id, exerciseId });
+    return exerciseId;
+  }
+
+  it('runs the visible tests without recording, and submits against every test', async () => {
+    const exerciseId = await coding();
+    await render(wrap(<ExerciseScreen />));
+    const editor = await screen.findByLabelText('Your code');
+    await fireEvent.changeText(editor, 'function twice(n) { return Math.abs(n) * 2; }');
+
+    await fireEvent.press(screen.getByText('Run'));
+    expect(await screen.findByText('2 of 2 visible tests passed')).toBeTruthy();
+    expect(await listExerciseAttempts(mockDb, { exerciseId })).toEqual([]);
+
+    await fireEvent.press(screen.getByText('Submit'));
+    expect(await screen.findByText('2 of 3 tests passed')).toBeTruthy();
+    expect(screen.getByText('✗ Hidden test 3 (negatives)')).toBeTruthy();
+    const [attempt] = await listExerciseAttempts(mockDb, { exerciseId });
+    expect(attempt).toMatchObject({ passed: false, result: { testsRun: 3, testsPassed: 2 } });
+  });
+
+  it('gives hints one at a time, and the solution only after asking', async () => {
+    const exerciseId = await coding();
+    await render(wrap(<ExerciseScreen />));
+    expect(screen.queryByText(/return n \* 2/)).toBeNull();
+    await fireEvent.press(await screen.findByText('Show a hint'));
+    expect(await screen.findByText('Hint 1: Multiply')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Show the solution'));
+    expect(await screen.findByText('function twice(n) { return n * 2; }')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('Your code'), 'function twice(n) { return n * 2; }');
+    await fireEvent.press(screen.getByText('Submit'));
+    expect(await screen.findByText('3 of 3 tests passed')).toBeTruthy();
+    const [attempt] = await listExerciseAttempts(mockDb, { exerciseId });
+    expect(attempt).toMatchObject({ passed: true, solutionSeen: true, hintsUsed: 1 });
+  });
+});
+
+describe('progress', () => {
+  it('shows measured numbers, with completion and mastery apart', async () => {
+    const id = await startedPath();
+    await setNodeState(mockDb, 'a', 'completed');
+    mockRouter.useLocalSearchParams.mockReturnValue({ id });
+    await render(wrap(<PathProgressScreen />));
+    expect(await screen.findByText('1 of 2 · 50%')).toBeTruthy();
+    expect(screen.getByLabelText('Mastered')).toBeTruthy();
+    expect(screen.getByText(/Completed counts the work you did/)).toBeTruthy();
+    expect(screen.getByText('Coming up')).toBeTruthy();
+    expect(screen.getByText('Write a script')).toBeTruthy();
+  });
+});
+
+describe('the schedule', () => {
+  it('lists sessions by day and skips one, keeping it in the history', async () => {
+    const id = await startedPath();
+    mockRouter.useLocalSearchParams.mockReturnValue({ id });
+    await render(wrap(<ScheduleScreen />));
+    const [first] = (await listSessions(mockDb, id)).filter((s) => s.status === 'planned');
+    const rows = await screen.findAllByLabelText(/Learn, Variables/);
+    await fireEvent.press(rows[0]);
+    await fireEvent.press(await screen.findByText('Skip this session'));
+    await waitFor(async () => expect((await listSessions(mockDb, id)).find((s) => s.id === first.id)!.status).toBe('skipped'));
+  });
+});
+
+describe('path settings', () => {
+  it('saves new study days and plans the calendar again, keeping what was studied', async () => {
+    const id = await startedPath();
+    mockRouter.useLocalSearchParams.mockReturnValue({ id });
+    await render(wrap(<PathSettingsScreen />));
+    await fireEvent.press(await screen.findByLabelText('Sat'));
+    await fireEvent.press(screen.getByText('Save changes'));
+    expect(await screen.findByText(/planned again from now/)).toBeTruthy();
+    expect((await getPath(mockDb, id))!.availability.days).toContain(6);
+  });
+
+  it('pauses, and deletes after asking', async () => {
+    const id = await startedPath();
+    mockRouter.useLocalSearchParams.mockReturnValue({ id });
+    await render(wrap(<PathSettingsScreen />));
+    await fireEvent.press(await screen.findByText('Pause'));
+    await waitFor(async () => expect((await getPath(mockDb, id))!.status).toBe('paused'));
+    await fireEvent.press(screen.getByText('Delete path'));
+    await waitFor(async () => expect(await getPath(mockDb, id)).toBeNull());
+    expect(mockRouter.router.dismissTo).toHaveBeenCalledWith('/paths');
+  });
+});

@@ -778,8 +778,8 @@ export async function saveExerciseAttempt(db: SQLiteDatabase, input: NewAttempt)
     JSON.stringify(tidyResult(input.result)),
     Math.min(1, Math.max(0, input.score)),
     input.passed ? 1 : 0,
-    Math.max(0, input.hintsUsed ?? 0),
-    input.solutionSeen ? 1 : 0,
+    Math.max(0, input.hintsUsed ?? exercise.spec.revealed?.hints ?? 0),
+    input.solutionSeen || exercise.spec.revealed?.solution ? 1 : 0,
     Math.max(0, Math.round(input.seconds ?? 0)),
     at,
     at,
@@ -799,6 +799,37 @@ export async function listExerciseAttempts(
     value,
   );
   return rows.map(toAttempt);
+}
+
+/**
+ * Records that the student was shown another hint, or the solution. It only ever grows: a hint
+ * seen can't be unseen.
+ */
+export async function recordReveal(db: SQLiteDatabase, exerciseId: string, reveal: { hint?: true; solution?: true }): Promise<void> {
+  const exercise = await getExercise(db, exerciseId);
+  if (!exercise) return;
+  const was = exercise.spec.revealed ?? { hints: 0, solution: false };
+  const revealed = {
+    hints: Math.min(exercise.spec.hints?.length ?? 0, was.hints + (reveal.hint ? 1 : 0)),
+    solution: was.solution || reveal.solution === true,
+  };
+  await db.runAsync(
+    'UPDATE path_exercises SET spec = ?, updated_at = ? WHERE id = ?',
+    JSON.stringify({ ...exercise.spec, revealed }),
+    now(),
+    exerciseId,
+  );
+}
+
+/**
+ * Adds AI feedback to an attempt after it was saved. Only the feedback text changes; the score
+ * and whether it passed never do.
+ */
+export async function setAttemptFeedback(db: SQLiteDatabase, attemptId: string, feedback: string): Promise<void> {
+  const row = await db.getFirstAsync<{ result: string }>('SELECT result FROM exercise_attempts WHERE id = ?', attemptId);
+  if (!row) return;
+  const result = { ...tidyResult(parseJson(row.result, {})), feedback: feedback.slice(0, 6000) };
+  await db.runAsync('UPDATE exercise_attempts SET result = ?, updated_at = ? WHERE id = ?', JSON.stringify(result), now(), attemptId);
 }
 
 // --- answers to recommendations ---------------------------------------------------------------

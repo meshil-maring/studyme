@@ -16,6 +16,13 @@ const ACTIONS: ActionTile[] = [
     href: '/ai',
   },
   {
+    icon: 'map-marker-path',
+    tint: '#23988a',
+    title: 'Learning Paths',
+    subtitle: 'A roadmap and schedule for any goal',
+    href: '/paths',
+  },
+  {
     icon: 'cards-outline',
     tint: '#2f6bd8',
     title: 'Quick Flashcards',

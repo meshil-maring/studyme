@@ -195,3 +195,22 @@ export function blockedBy(node: PathNode, nodes: PathNode[]): PathNode[] {
     return prereq && prereq.state !== 'completed' && prereq.state !== 'skipped' ? [prereq] : [];
   });
 }
+
+/**
+ * The plan without one topic (the student removed it in the preview): no other topic needs it any
+ * more, and a module or stage left empty goes too.
+ */
+export function removeTopic(plan: PathPlan, key: string): PathPlan {
+  const stages = plan.stages
+    .map((stage) => ({
+      ...stage,
+      modules: stage.modules
+        .map((module) => ({
+          ...module,
+          topics: module.topics.filter((t) => t.key !== key).map((t) => ({ ...t, prerequisites: t.prerequisites.filter((p) => p !== key) })),
+        }))
+        .filter((module) => module.topics.length > 0),
+    }))
+    .filter((stage) => stage.modules.length > 0);
+  return { ...plan, stages };
+}
