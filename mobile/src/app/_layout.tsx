@@ -101,6 +101,8 @@ export default function RootLayout() {
                 <Stack.Screen name="paths/[id]" options={{ title: '' }} />
                 <Stack.Screen name="paths/[id]/schedule" options={{ title: 'Schedule' }} />
                 <Stack.Screen name="paths/[id]/progress" options={{ title: 'Progress' }} />
+                <Stack.Screen name="paths/[id]/practice/index" options={{ title: 'Practice' }} />
+                <Stack.Screen name="paths/[id]/projects" options={{ title: 'Projects' }} />
                 <Stack.Screen name="paths/[id]/settings" options={{ title: 'Path settings' }} />
                 <Stack.Screen name="paths/[id]/topic/[nodeId]" options={{ title: '' }} />
                 <Stack.Screen name="paths/[id]/practice/[nodeId]" options={{ title: 'Practice' }} />

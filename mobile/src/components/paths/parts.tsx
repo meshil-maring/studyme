@@ -1,13 +1,14 @@
 // Small pieces shared by the learning-path screens (app/paths). Plain and quiet: one accent
 // colour per meaning (primary = progress, calm = mastered, alert = needs work), no animation.
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { Icon, useColors, type IconName } from '@/components/ui';
 import type { Recommendation } from '@/lib/path-adapt';
 import type { MasteryLevel } from '@/lib/path-mastery';
 import { clock, dayLabel, duration, MASTERY_LEVELS, NODE_STATES, parseClock, SESSION_KINDS, timeRange, WEEKDAY_OPTIONS } from '@/lib/path-view';
-import { MAX_WINDOWS, MIN_WINDOW, type NodeState, type PathSession, type TimeWindow } from '@/lib/paths';
+import { MAX_WINDOWS, MIN_WINDOW, type NodeState, type PathExercise, type PathNode, type PathSession, type TimeWindow } from '@/lib/paths';
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <View className={`gap-3 rounded-2xl border border-line bg-card p-4 ${className}`}>{children}</View>;
@@ -451,5 +452,58 @@ function StepButton({ sign, label, disabled, onPress }: { sign: string; label: s
     >
       <Text className={`text-lg font-bold ${disabled ? 'text-muted' : 'text-ink'}`}>{sign}</Text>
     </Pressable>
+  );
+}
+
+export type PathTab = 'roadmap' | 'schedule' | 'practice' | 'projects' | 'progress';
+
+const PATH_TABS: { key: PathTab; label: string; icon: IconName }[] = [
+  { key: 'roadmap', label: 'Roadmap', icon: 'map-outline' },
+  { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
+  { key: 'practice', label: 'Practice', icon: 'code-slash-outline' },
+  { key: 'projects', label: 'Projects', icon: 'layers-outline' },
+  { key: 'progress', label: 'Progress', icon: 'stats-chart-outline' },
+];
+
+/** Whether a path has anything for its Projects tab: project items, or project-sized exercises. */
+export const hasProjects = (nodes: PathNode[], exercises: PathExercise[]) =>
+  nodes.some((n) => n.kind === 'project') || exercises.some((e) => e.kind === 'project' || e.kind === 'mini_project');
+
+/**
+ * A path's screens as a row of tabs. The roadmap is the path's home: the other tabs open over it,
+ * and switching between them replaces the screen, so Back always returns to the roadmap.
+ * Projects is left out when the path has none.
+ */
+export function PathTabs({ pathId, active, projects }: { pathId: string; active: PathTab; projects: boolean }) {
+  const colors = useColors();
+  const go = (tab: PathTab) => {
+    if (tab === active) return;
+    if (tab === 'roadmap') {
+      if (router.canGoBack()) router.back();
+      else router.replace({ pathname: '/paths/[id]', params: { id: pathId } });
+      return;
+    }
+    const target = { pathname: `/paths/[id]/${tab}` as '/paths/[id]/schedule', params: { id: pathId } };
+    if (active === 'roadmap') router.push(target);
+    else router.replace(target);
+  };
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2" accessibilityRole="tablist">
+      {PATH_TABS.filter((t) => projects || t.key !== 'projects').map((tab) => {
+        const on = tab.key === active;
+        return (
+          <Pressable
+            key={tab.key}
+            onPress={() => go(tab.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            className={`flex-row items-center gap-2 rounded-xl border px-3.5 py-2 ${on ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'}`}
+          >
+            <Icon name={tab.icon} size={16} color={on ? colors.primary : colors.muted} />
+            <Text className={`text-sm font-semibold ${on ? 'text-primary' : 'text-ink'}`}>{tab.label}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }

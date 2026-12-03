@@ -6,6 +6,7 @@ import type { Db } from '../db/client.ts';
 import { oauthClient } from '../db/schema.ts';
 import { SOCIAL_PROVIDERS, type Env } from '../env.ts';
 import { escapeHtml, page, PASSWORD_TOGGLE_SCRIPT, passwordField } from '../html.ts';
+import { PERMISSIONS } from './connections.ts';
 
 // The pages an AI app sends the user to while connecting to StudyMeAI (OAuth):
 //   /oauth/sign-in   sign in (or create an account), then the flow carries on by itself
@@ -116,10 +117,9 @@ for (const button of form.querySelectorAll('[data-provider]')) {
 <div class="card">
   <p>${escapeHtml(appName)} will be able to:</p>
   <ul>
-    <li>see your flashcard decks, notes, folders and tags</li>
-    <li>add new decks, cards and notes for you</li>
+    ${PERMISSIONS.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}
   </ul>
-  <p class="small">It can't change or delete what you already have. You can disconnect it at any time from ${escapeHtml(appName)}'s settings.</p>
+  <p class="small">It saves a learning path only after you approve its preview, and never removes your progress. You can disconnect it at any time in StudyMe (More → Connect AI) or in ${escapeHtml(appName)}'s settings.</p>
   ${session ? `<p class="small">Signed in as <strong>${escapeHtml(session.user.email)}</strong>.</p>` : ''}
   <form id="form" class="row">
     <button type="button" class="secondary" data-accept="false">Deny</button>

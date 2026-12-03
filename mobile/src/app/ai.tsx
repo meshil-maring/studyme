@@ -48,7 +48,7 @@ const GROUPS: { title: string; tools: Tool[] }[] = [
   },
 ];
 
-/** Every AI tool in one place, with the requests left today and recent chats. URL: /ai */
+/** Every AI tool in one place, with the AI tokens left today and recent chats. URL: /ai */
 export default function AiHubScreen() {
   const colors = useColors();
   const db = useSQLiteContext();

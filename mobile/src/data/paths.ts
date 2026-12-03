@@ -805,6 +805,11 @@ export async function listExerciseAttempts(
  * Records that the student was shown another hint, or the solution. It only ever grows: a hint
  * seen can't be unseen.
  */
+/** Replaces an exercise's spec (e.g. once its solution has been checked by running it). */
+export async function setExerciseSpec(db: SQLiteDatabase, id: string, spec: ExerciseSpec): Promise<void> {
+  await db.runAsync('UPDATE path_exercises SET spec = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL', JSON.stringify(tidySpec(spec)), now(), id);
+}
+
 export async function recordReveal(db: SQLiteDatabase, exerciseId: string, reveal: { hint?: true; solution?: true }): Promise<void> {
   const exercise = await getExercise(db, exerciseId);
   if (!exercise) return;

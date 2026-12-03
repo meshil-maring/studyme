@@ -9,22 +9,22 @@ import { ACTION_NAMES, ACTIONS } from './registry.ts';
 import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
 import { AiError, answerOf, type AiModel, type ModelAnswer, type ModelRequest } from './model.ts';
 import { createThrottle } from './throttle.ts';
-import { giveBack, takeOne, usedToday } from './usage.ts';
+import { charge, giveBack, takeOne, tokenCost, usedToday } from './usage.ts';
 
 /**
  * The in-app AI assistant, for signed-in users (see backend/README.md, "AI assistant"):
- * - GET  /       → whether it is set up, and how many requests are left today
+ * - GET  /       → whether it is set up, and how many AI tokens are left today
  * - POST /:action → runs one action from actions.ts on the JSON body, and answers with its result
- *   (plus `usage`, and `cached: true` when it was a kept answer). `?fresh=1` skips kept answers.
+ *   (plus `usage` with this request's `cost` in AI tokens, and `cached: true` when it was a kept answer). `?fresh=1` skips kept answers.
  *   Errors are { error } with a message to show the student.
  *
- * Each request: checked → per-minute throttle → kept answer (actions with `cache`, no daily
- * request used) → daily limit → the AI → logged in ai_requests (tokens, cost, outcome).
+ * Each request: checked → per-minute throttle → kept answer (actions with `cache`, no AI tokens
+ * used) → one AI token held → the AI → the rest of its cost charged → logged in ai_requests.
  */
 export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
   const enabled = Boolean(config.apiKey);
   const throttle = createThrottle(config.perMinute);
-  const usage = (used: number) => ({ used, limit: config.dailyLimit, left: Math.max(0, config.dailyLimit - used) });
+  const usage = (used: number, cost?: number) => ({ used, limit: config.dailyLimit, left: Math.max(0, config.dailyLimit - used), ...(cost !== undefined ? { cost } : {}) });
 
   return new Hono<SessionVars>()
     .use(requireSession(auth))
@@ -52,8 +52,9 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
       }
 
       const input = parsed.data;
+      const smart = (typeof action.tier === 'function' ? action.tier(input) : action.tier) === 'smart';
       const request: ModelRequest = {
-        model: (typeof action.tier === 'function' ? action.tier(input) : action.tier) === 'smart' ? config.model : config.fastModel,
+        model: smart ? config.model : config.fastModel,
         messages: action.messages(input),
         maxTokens: action.maxTokens(input),
         json: action.json,
@@ -61,14 +62,14 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
       const caching = Boolean(action.cache) && config.cacheHours > 0;
       const key = caching ? cacheKey(request) : '';
 
-      // A kept answer to the same request: no AI call, no daily request used.
+      // A kept answer to the same request: no AI call, no AI tokens used.
       if (caching && c.req.query('fresh') !== '1') {
         const kept = await cachedAnswer(db, userId, key, config.cacheHours);
         if (kept !== null) {
           try {
             const result = action.parse(kept, input) as Record<string, unknown>;
             await logRequest(db, { userId, action: name, model: request.model, status: 'cached', durationMs: 0 });
-            return c.json({ ...result, cached: true, usage: usage(await usedToday(db, userId)) });
+            return c.json({ ...result, cached: true, usage: usage(await usedToday(db, userId), 0) });
           } catch {
             // Kept under older rules that no longer read it: ask the AI again.
           }
@@ -77,7 +78,7 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
 
       if (!(await takeOne(db, userId, config.dailyLimit))) {
         return c.json(
-          { error: `You've used all ${config.dailyLimit} AI requests for today. They reset at midnight (UTC).`, usage: usage(config.dailyLimit) },
+          { error: `You've used all ${config.dailyLimit} AI tokens for today. They reset at midnight (UTC).`, usage: usage(config.dailyLimit) },
           429,
         );
       }
@@ -96,7 +97,9 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
           durationMs: performance.now() - started,
         });
         if (caching) await keepAnswer(db, userId, key, answer.text);
-        return c.json({ ...result, usage: usage(await usedToday(db, userId)) });
+        const cost = tokenCost(answer.usage, smart, config);
+        await charge(db, userId, cost - 1, config.dailyLimit);
+        return c.json({ ...result, usage: usage(await usedToday(db, userId), cost) });
       } catch (error) {
         await giveBack(db, userId).catch(() => undefined);
         const message = error instanceof AiError ? error.message : 'Something went wrong. Please try again.';

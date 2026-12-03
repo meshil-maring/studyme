@@ -83,7 +83,7 @@ describe('Summarize', () => {
       .mockResolvedValueOnce({ body: '- new', usage } as never);
     await render(wrap(<SummarizeScreen />));
     await fireEvent.press(await screen.findByText('Summarize'));
-    expect(await screen.findByText(/no AI request used/)).toBeTruthy();
+    expect(await screen.findByText(/no AI tokens used/)).toBeTruthy();
 
     await fireEvent.press(screen.getByText('Regenerate'));
     expect(jest.mocked(runAi).mock.calls[1][2]).toEqual({ fresh: true });

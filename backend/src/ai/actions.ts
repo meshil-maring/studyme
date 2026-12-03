@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { cleanDiagrams } from '../mcp/diagrams.ts';
 import { formatQuestions } from '../mcp/tabs.ts';
-import { FORMATTING, NOTE_EXTRAS } from '../mcp/tools.ts';
+import { FORMATTING, NOTE_EXTRAS } from '../mcp/formatting.ts';
 import { AiError, type ChatMessage } from './model.ts';
 
 // What the in-app AI assistant can do. Each action checks its input, writes the prompt, and turns

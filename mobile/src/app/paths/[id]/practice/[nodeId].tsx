@@ -9,7 +9,7 @@ import { CodeSandboxProvider, useCodeRunner } from '@/components/paths/code-sand
 import { Card, CardTitle, ListRow } from '@/components/paths/parts';
 import { EmptyState, Button, Icon, Pill, useColors } from '@/components/ui';
 import { completeRecommendation } from '@/data/path-adapt';
-import { saveGeneratedExercises } from '@/data/path-lessons';
+import { checkSavedExercises, needsCheck, saveGeneratedExercises } from '@/data/path-lessons';
 import { listExercises } from '@/data/paths';
 import { getNote } from '@/data/notes';
 import { useAiTask, usePath } from '@/hooks/use-path';
@@ -51,8 +51,24 @@ function Practice() {
 
   const node = data?.nodes.find((n) => n.id === params.nodeId);
   useEffect(() => {
-    void listExercises(db, { nodeId: params.nodeId }).then(setExercises);
-  }, [db, params.nodeId, data]);
+    let live = true;
+    void (async () => {
+      const list = await listExercises(db, { nodeId: params.nodeId });
+      const unchecked = list.filter(needsCheck);
+      // Exercises an AI app saved without running them are checked before they are shown.
+      if (live) setExercises(list.filter((x) => !needsCheck(x)));
+      if (unchecked.length === 0) return;
+      const checked = await checkSavedExercises(db, unchecked, runner);
+      if (!live) return;
+      setExercises((await listExercises(db, { nodeId: params.nodeId })).filter((x) => !needsCheck(x)));
+      if (checked.removed > 0) {
+        setNotice(`${checked.removed} exercise${checked.removed > 1 ? 's' : ''} from your AI app didn’t pass the checks (its solution failed its own tests), so ${checked.removed > 1 ? 'they were' : 'it was'} left out.`);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [db, params.nodeId, data, runner]);
 
   async function generate(options: { focus?: string; difficulty?: Difficulty } = {}) {
     if (!data || !node || !exercises) return;

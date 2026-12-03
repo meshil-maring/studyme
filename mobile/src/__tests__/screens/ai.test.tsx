@@ -112,7 +112,7 @@ describe('Make a note with AI', () => {
   it('writes a note, shows it to check, and saves it', async () => {
     jest.mocked(runAi).mockResolvedValue({ title: 'The Water Cycle', body: '## Evaporation\nWater turns to vapour.', usage } as never);
     await render(wrap(<AiNoteScreen />));
-    expect(await screen.findByText('30 of 30 AI requests left today')).toBeTruthy();
+    expect(await screen.findByText('30 of 30 AI tokens left today')).toBeTruthy();
 
     await fireEvent.changeText(screen.getByLabelText('Topic'), 'water cycle');
     await fireEvent.changeText(screen.getByLabelText('Level (optional)'), 'Class 7');
@@ -122,7 +122,7 @@ describe('Make a note with AI', () => {
     expect(runAi).toHaveBeenCalledWith('make_note', { topic: 'water cycle', level: 'Class 7', length: 'short' });
     expect(await screen.findByDisplayValue('The Water Cycle')).toBeTruthy();
     expect(screen.getByText('Water turns to vapour.')).toBeTruthy();
-    expect(screen.getByText('29 of 30 AI requests left today')).toBeTruthy();
+    expect(screen.getByText('29 of 30 AI tokens left today')).toBeTruthy();
 
     await fireEvent.press(screen.getByText('Save note'));
     await waitFor(() =>
@@ -137,12 +137,12 @@ describe('Make a note with AI', () => {
   });
 
   it('shows the server’s message when the AI fails', async () => {
-    jest.mocked(runAi).mockRejectedValue(new AiRequestError("You've used all 30 AI requests for today.", 429, { used: 30, limit: 30, left: 0 }));
+    jest.mocked(runAi).mockRejectedValue(new AiRequestError("You've used all 30 AI tokens for today.", 429, { used: 30, limit: 30, left: 0 }));
     await render(wrap(<AiNoteScreen />));
     await fireEvent.changeText(await screen.findByLabelText('Topic'), 'atoms');
     await fireEvent.press(screen.getByText('Write my note'));
-    expect(await screen.findByText("You've used all 30 AI requests for today.")).toBeTruthy();
-    expect(screen.getByText(/No AI requests left today/)).toBeTruthy();
+    expect(await screen.findByText("You've used all 30 AI tokens for today.")).toBeTruthy();
+    expect(screen.getByText(/No AI tokens left today/)).toBeTruthy();
   });
 });
 

@@ -5,7 +5,7 @@ import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Chips } from '@/components/ai/ai-parts';
-import { Card, SessionRow } from '@/components/paths/parts';
+import { Card, hasProjects, PathTabs, SessionRow } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { Button, EmptyState } from '@/components/ui';
@@ -63,6 +63,7 @@ export default function ScheduleScreen() {
     <View className="flex-1 bg-page">
       <Stack.Screen options={{ title: 'Schedule' }} />
       <ScrollView contentContainerClassName="w-full max-w-3xl gap-4 self-center p-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+        <PathTabs pathId={path.id} active="schedule" projects={hasProjects(data.nodes, data.exercises)} />
         {path.status !== 'active' ? (
           <Card className="bg-surface">
             <Text className="text-sm text-ink">This path is {path.status === 'paused' ? 'paused' : path.status}. Its sessions aren’t on your calendar until it is active.</Text>

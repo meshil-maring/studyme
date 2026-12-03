@@ -43,8 +43,12 @@ export type AiConfig = {
   model: string;
   /** For quick jobs: flashcards, key points, questions. */
   fastModel: string;
-  /** Most AI requests one user may make in a day (UTC). */
+  /** AI tokens one user may spend in a day (UTC). Each request costs what it used (src/ai/usage.ts). */
   dailyLimit: number;
+  /** Model tokens (input + 4 × output, × the model's weight) that make one AI token. */
+  creditTokens: number;
+  /** How much more the smart model's tokens count than the fast model's. */
+  smartWeight: number;
   /** Most AI requests one user may make in a minute, so a stuck button or script can't burn the day's limit. */
   perMinute: number;
   /** How long answers of actions that allow it are kept for the same request (0 = no cache). */
@@ -70,8 +74,37 @@ export type Env = {
   /** Sending emails (password reset). Without a Resend key they are printed while developing. */
   email: { resendApiKey?: string; from: string };
   ai: AiConfig;
+  mcp: McpConfig;
   isDev: boolean;
 };
+
+/** The MCP server's limits and links (src/mcp). */
+export type McpConfig = {
+  /** The StudyMe web app, for "open it in StudyMe" links: APP_URL, else the first CORS origin. */
+  appURL: string;
+  /** Most MCP requests one user may make in a minute (MCP_PER_MINUTE); 0 = no limit. */
+  perMinute: number;
+  /** Most tool calls that change the account one user may make in a minute (MCP_WRITES_PER_MINUTE). */
+  writesPerMinute: number;
+  /** Days the MCP audit log is kept (MCP_AUDIT_DAYS). */
+  auditDays: number;
+  /** Hours an unsaved roadmap draft is kept (MCP_DRAFT_HOURS). */
+  draftHours: number;
+};
+
+function readMcp(source: NodeJS.ProcessEnv, corsOrigins: string[]): McpConfig {
+  const count = (value: string | undefined, fallback: number) => {
+    const n = Number(value || fallback);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+  };
+  return {
+    appURL: (source.APP_URL || corsOrigins[0] || 'http://localhost:8081').replace(/\/+$/, ''),
+    perMinute: count(source.MCP_PER_MINUTE, 120),
+    writesPerMinute: count(source.MCP_WRITES_PER_MINUTE, 30),
+    auditDays: Math.max(1, count(source.MCP_AUDIT_DAYS, 90)),
+    draftHours: Math.max(1, count(source.MCP_DRAFT_HOURS, 72)),
+  };
+}
 
 const MB = 1024 * 1024;
 
@@ -95,7 +128,10 @@ function readAi(source: NodeJS.ProcessEnv): AiConfig {
     baseURL: (source.AI_BASE_URL || source.OPENROUTER_BASE_URL || defaultURL).replace(/\/+$/, ''),
     model: source.AI_MODEL || 'anthropic/claude-sonnet-5.5',
     fastModel: source.AI_FAST_MODEL || 'anthropic/claude-haiku-5.5',
-    dailyLimit: number(source.AI_DAILY_LIMIT, 30),
+    // AI_DAILY_LIMIT is the older name, from when the limit counted requests.
+    dailyLimit: number(source.AI_DAILY_TOKENS || source.AI_DAILY_LIMIT, 60),
+    creditTokens: Math.max(1, number(source.AI_CREDIT_TOKENS, 20000)),
+    smartWeight: number(source.AI_SMART_WEIGHT, 3),
     perMinute: number(source.AI_PER_MINUTE, 10),
     cacheHours: number(source.AI_CACHE_HOURS, 24),
   };
@@ -139,6 +175,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const clientSecret = source[`${prefix}_CLIENT_SECRET`];
     if (clientId && clientSecret) social[provider] = { clientId, clientSecret };
   }
+  const corsOrigins = list(source.CORS_ORIGINS ?? 'http://localhost:8081');
   const baseURL = (source.BETTER_AUTH_URL || `http://localhost:${source.PORT ?? 4000}`).replace(/\/+$/, '');
   return {
     port: Number(source.PORT ?? 4000),
@@ -147,7 +184,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     secret: secret || 'dev-only-secret-change-me-in-production-0123456789',
     databaseUrl: source.DATABASE_URL ?? '',
     databaseCaCert: source.DATABASE_CA_CERT || undefined,
-    corsOrigins: list(source.CORS_ORIGINS ?? 'http://localhost:8081'),
+    corsOrigins,
     appScheme: source.APP_SCHEME ?? 'studyme',
     social,
     microsoftTenantId: source.MICROSOFT_TENANT_ID || 'common',
@@ -157,6 +194,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
       from: source.EMAIL_FROM || 'StudyMeAI <onboarding@resend.dev>',
     },
     ai: readAi(source),
+    mcp: readMcp(source, corsOrigins),
     isDev,
   };
 }

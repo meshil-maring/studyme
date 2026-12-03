@@ -50,6 +50,13 @@
       "when": 1796220493306,
       "tag": "0006_ai_requests_and_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796292715330,
+      "tag": "0007_mcp_learning_paths",
+      "breakpoints": true
     }
   ]
 }

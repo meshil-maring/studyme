@@ -109,7 +109,9 @@ them, and makes flashcards, key points and practice questions. It goes through
 OPENROUTER_API_KEY=sk-or-…                     # https://openrouter.ai/keys; without it the app says "coming soon"
 AI_MODEL=anthropic/claude-sonnet-5.5           # writes and improves notes
 AI_FAST_MODEL=anthropic/claude-haiku-5.5       # flashcards, key points, questions
-AI_DAILY_LIMIT=30                              # requests per signed-in user per day (UTC)
+AI_DAILY_TOKENS=60                             # AI tokens per signed-in user per day (UTC); old name AI_DAILY_LIMIT
+AI_CREDIT_TOKENS=20000                         # weighted model tokens in one AI token
+AI_SMART_WEIGHT=3                              # how much more the smart model's tokens count
 AI_PER_MINUTE=10                               # requests per user per minute (0 = no cap)
 AI_CACHE_HOURS=24                              # how long kept answers are reused (0 = never)
 ```
@@ -121,13 +123,18 @@ work for OpenRouter, in place of the `OPENROUTER_` names.) Only OpenRouter repor
 provider, tokens are logged and cost is left empty. The provider is behind one function type
 (`AiModel` in `src/ai/model.ts`), so adding one that isn't OpenAI-compatible is one function there.
 
-Only signed-in users can use it (guests are asked to sign in), and each request counts towards the
-daily limit (table `ai_usage`); a request that fails is given back. On the way, each request:
+Only signed-in users can use it (guests are asked to sign in), and each request spends AI tokens from
+a daily allowance (table `ai_usage`, column `count`). A request costs what it actually used:
+`(input + 4 × output model tokens) × weight ÷ AI_CREDIT_TOKENS`, at least 1, where the fast model's
+weight is 1 and the smart model's `AI_SMART_WEIGHT` — so flashcards cost about 1, a note about 3 and a
+roadmap about 8. One token is held before the AI is asked (so two requests at once can't both pass the
+limit), the rest is charged when the answer is in (never past the limit), and a request that fails is
+given back. Answers carry `usage: { used, limit, left, cost }`. On the way, each request:
 
 1. is checked against the action's input schema (400 with a message if not);
 2. counts towards a per-minute cap kept in the server's memory (429 with `Retry-After` when over);
 3. for actions marked `cache`, is answered from `ai_cache` if the same user made the same request
-   within `AI_CACHE_HOURS` (no daily request used, `cached: true`; the app sends `?fresh=1` for a new
+   within `AI_CACHE_HOURS` (no AI tokens used, `cached: true`; the app sends `?fresh=1` for a new
    one). Kept answers are per user, and removed hourly once older than that;
 4. counts towards the daily limit, then goes to the provider. A busy provider (429), a network
    failure, a 5xx or an empty answer is retried once after a short wait; a timeout or a cut-off
@@ -176,6 +183,10 @@ function of the input, and `cache: true` lets the same request be answered from 
 ## Connect an AI app (MCP)
 
 The connector URL is `{BETTER_AUTH_URL}/mcp`. The app shows it under **More → Connect AI**.
+
+**Learning paths through ChatGPT** (create, preview, approve, schedule, exercises, progress, updates), the
+security around it (revocation, rate limits, audit log) and ChatGPT plan requirements:
+[docs/chatgpt-learning-paths.md](docs/chatgpt-learning-paths.md).
 
 How connecting works: the AI app calls `/mcp`, gets a 401 pointing to the metadata above, registers itself
 (dynamic client registration), and opens `/oauth/sign-in` in the browser. The user signs in, taps **Allow** on

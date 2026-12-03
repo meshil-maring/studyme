@@ -1,18 +1,19 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Card, CardTitle, CompletionAndMastery, MasteryBadge, RecommendationCard, SessionRow, StateIcon } from '@/components/paths/parts';
-import { Button, EmptyState, Icon, Pill, useColors } from '@/components/ui';
+import { Card, CardTitle, hasProjects, MasteryBadge, PathTabs, RecommendationCard, SessionRow, StateIcon } from '@/components/paths/parts';
+import { Button, EmptyState, Icon, IconButton, Pill, useColors } from '@/components/ui';
 import { applyRecommendation, dismissRecommendation, type PathProgress } from '@/data/path-adapt';
-import { resumePath } from '@/data/path-calendar';
+import { resumePath, startPath } from '@/data/path-calendar';
 import { usePath } from '@/hooks/use-path';
 import { dayKey } from '@/lib/dates';
 import type { Recommendation } from '@/lib/path-adapt';
 import { currentStage, duration, itemsUnder, NODE_STATES, pathStats } from '@/lib/path-view';
-import { buildTree, type NodeTree } from '@/lib/paths';
+import { minutesPerWeek } from '@/lib/path-plan';
+import { buildTree, type NodeTree, type TargetLevel } from '@/lib/paths';
 import { refreshSessionAlerts } from '@/services/path-alerts';
 
 /** A learning path's roadmap: progress, what to change, and every stage, module and topic. URL: /paths/[id] */
@@ -85,14 +86,25 @@ export default function PathScreen() {
 
   return (
     <View className="flex-1 bg-page">
-      <Stack.Screen options={{ title: path.title }} />
+      <Stack.Screen
+        options={{
+          title: path.title,
+          headerRight: () => <IconButton icon="settings-outline" label="Path settings" onPress={() => router.push({ pathname: '/paths/[id]/settings', params: { id: path.id } })} />,
+        }}
+      />
       <ScrollView contentContainerClassName="w-full max-w-3xl gap-4 self-center p-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
-        <Card>
-          <Text className="text-xl font-extrabold text-ink">{path.title}</Text>
+        {/* Header: what this path is, and its plan at a glance. */}
+        <View className="gap-2 px-1">
+          <Text className="text-2xl font-extrabold text-ink">{path.title}</Text>
           {path.goal && path.goal !== path.title ? <Text className="text-sm text-muted">{path.goal}</Text> : null}
-          <CompletionAndMastery completion={{ ...stats.completion, total: stats.completion.total - stats.completion.skipped }} mastery={stats.mastery} />
-          {stage ? <Text className="text-sm text-ink">Now in: {stage.title}</Text> : null}
-        </Card>
+          <View className="flex-row flex-wrap gap-2 pt-1">
+            <Pill icon="calendar-outline" label={`${path.availability.days.length} ${path.availability.days.length === 1 ? 'day' : 'days'} a week`} />
+            <Pill icon="time-outline" label={`${duration(minutesPerWeek(path.availability))} a week`} />
+            <Pill icon="bar-chart-outline" label={`${LEVEL_LABELS[path.level]} → ${LEVEL_LABELS[path.target]}`} />
+          </View>
+        </View>
+
+        <PathTabs pathId={path.id} active="roadmap" projects={hasProjects(nodes, data.exercises)} />
 
         {path.status === 'paused' ? (
           <Card className="bg-surface">
@@ -102,6 +114,23 @@ export default function PathScreen() {
               icon="play"
               onPress={() =>
                 void resumePath(db, path.id).then(async () => {
+                  await reload();
+                  void refreshSessionAlerts(db).catch(() => undefined);
+                })
+              }
+            />
+          </Card>
+        ) : path.status === 'draft' ? (
+          // Saved by an AI app (ChatGPT, Claude) before its calendar was planned.
+          <Card className="bg-surface">
+            <Text className="text-sm text-ink">
+              {path.createdBy ? `${path.createdBy} saved this roadmap for you.` : 'This roadmap is saved.'} Start it to plan your study sessions from today.
+            </Text>
+            <Button
+              label="Start this path"
+              icon="play"
+              onPress={() =>
+                void startPath(db, path.id).then(async () => {
                   await reload();
                   void refreshSessionAlerts(db).catch(() => undefined);
                 })
@@ -133,15 +162,25 @@ export default function PathScreen() {
           </View>
         ) : null}
 
-        <View className="flex-row gap-2">
-          <Button label="Schedule" icon="calendar-outline" variant="secondary" className="flex-1 px-2" onPress={() => router.push({ pathname: '/paths/[id]/schedule', params: { id: path.id } })} />
-          <Button label="Progress" icon="stats-chart-outline" variant="secondary" className="flex-1 px-2" onPress={() => router.push({ pathname: '/paths/[id]/progress', params: { id: path.id } })} />
-          <Button label="Settings" icon="settings-outline" variant="secondary" className="flex-1 px-2" onPress={() => router.push({ pathname: '/paths/[id]/settings', params: { id: path.id } })} />
+        {/* The roadmap: overall progress, then every stage on a timeline. */}
+        <View className="gap-2 px-1 pt-1">
+          <View className="flex-row items-baseline justify-between">
+            <Text className="text-lg font-extrabold text-ink">Learning roadmap</Text>
+            <Text className="text-sm font-bold text-primary">{stats.completion.percent}% complete</Text>
+          </View>
+          <View className="h-2 overflow-hidden rounded-full bg-surface" accessible accessibilityRole="progressbar" accessibilityLabel="Roadmap completed" accessibilityValue={{ min: 0, max: 100, now: stats.completion.percent }}>
+            <View className="h-2 rounded-full bg-primary" style={{ width: `${stats.completion.percent}%` }} />
+          </View>
+          <Text className="text-xs text-muted">
+            {stats.completion.done} of {stats.completion.total - stats.completion.skipped} done · {stats.mastery.mastered} mastered
+          </Text>
         </View>
 
-        {tree.map((node, i) => (
-          <StageCard key={node.id} node={node} index={i} pathId={path.id} mastery={progress.mastery} />
-        ))}
+        <View>
+          {tree.map((node, i) => (
+            <StageCard key={node.id} node={node} index={i} last={i === tree.length - 1} current={stage?.id === node.id} pathId={path.id} mastery={progress.mastery} />
+          ))}
+        </View>
       </ScrollView>
     </View>
   );
@@ -149,27 +188,120 @@ export default function PathScreen() {
 
 type Mastery = PathProgress['mastery'];
 
-function StageCard({ node, index, pathId, mastery }: { node: NodeTree; index: number; pathId: string; mastery: Mastery }) {
+const LEVEL_LABELS: Record<TargetLevel, string> = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', expert: 'Expert' };
+
+/**
+ * One stage on the roadmap timeline: a dot on the line (done, current or its number), and a card
+ * with its title, what it covers and how far along it is. Tap to open its topics; the current
+ * stage starts open.
+ */
+function StageCard({ node, index, last, current, pathId, mastery }: { node: NodeTree; index: number; last: boolean; current: boolean; pathId: string; mastery: Mastery }) {
+  const colors = useColors();
+  const [open, setOpen] = useState(current);
   const items = itemsUnder(node);
   const done = items.filter((n) => n.state === 'completed' || n.state === 'skipped').length;
   const stageDone = items.length > 0 && done === items.length;
+  const percent = items.length ? Math.round((done / items.length) * 100) : 0;
+  const started = !stageDone && (current || done > 0 || items.some((n) => n.state === 'in_progress'));
+
   if (node.kind !== 'stage') {
     return (
-      <Card>
-        <TreeItem item={node} pathId={pathId} mastery={mastery} stageDone={stageDone} />
-      </Card>
+      <Timeline last={last} dot={<Dot tone={stageDone ? 'done' : 'todo'} label={String(index + 1)} />} lineDone={stageDone}>
+        <View className="rounded-2xl border border-line bg-card px-3 py-2">
+          <TreeItem item={node} pathId={pathId} mastery={mastery} stageDone={stageDone} />
+        </View>
+      </Timeline>
     );
   }
+
   return (
-    <Card>
-      <CardTitle right={<Pill label={`${done}/${items.length}`} />}>
-        Stage {index + 1}: {node.title}
-      </CardTitle>
-      {node.description ? <Text className="text-sm text-muted">{node.description}</Text> : null}
-      {node.children.map((c) => (
-        <TreeItem key={c.id} item={c} pathId={pathId} mastery={mastery} stageDone={stageDone} />
-      ))}
-    </Card>
+    <Timeline last={last} dot={<Dot tone={stageDone ? 'done' : current ? 'current' : 'todo'} label={String(index + 1)} />} lineDone={stageDone}>
+      <View className={`overflow-hidden rounded-2xl border ${current ? 'border-primary bg-primary-soft' : 'border-line bg-card'}`}>
+        <Pressable
+          onPress={() => setOpen(!open)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`Stage ${index + 1}: ${node.title}, ${stageDone ? 'completed' : `${percent}% done`}`}
+          className="gap-1.5 p-3 active:opacity-80"
+        >
+          <View className="flex-row items-center justify-between gap-2">
+            <Text className={`text-xs font-semibold ${current ? 'text-primary' : 'text-muted'}`}>Stage {index + 1}</Text>
+            {stageDone ? (
+              <View className="flex-row items-center gap-1">
+                <Icon name="checkmark" size={14} color={colors.calm} />
+                <Text className="text-xs font-semibold text-calm">Completed</Text>
+              </View>
+            ) : started ? (
+              <View className="rounded-full bg-primary px-2 py-0.5">
+                <Text className="text-xs font-semibold text-white">In progress</Text>
+              </View>
+            ) : null}
+          </View>
+          <View className="flex-row items-center gap-2">
+            <Text className="flex-1 text-base font-bold text-ink" numberOfLines={2}>
+              {node.title}
+            </Text>
+            <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
+          </View>
+          {node.description ? (
+            <Text className="text-xs leading-4 text-muted" numberOfLines={open ? undefined : 2}>
+              {node.description}
+            </Text>
+          ) : null}
+          {!stageDone ? (
+            <View className="flex-row items-center gap-2 pt-1">
+              <View className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface">
+                <View className="h-1.5 rounded-full bg-primary" style={{ width: `${percent}%` }} />
+              </View>
+              <Text className="w-16 text-right text-xs font-semibold text-muted">
+                {done}/{items.length} · {percent}%
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+        {open ? (
+          <View className="gap-1 border-t border-line bg-card px-3 py-2">
+            {node.children.map((c) => (
+              <TreeItem key={c.id} item={c} pathId={pathId} mastery={mastery} stageDone={stageDone} />
+            ))}
+          </View>
+        ) : null}
+      </View>
+    </Timeline>
+  );
+}
+
+/** The left rail of the roadmap: a dot, and the line down to the next stage. */
+function Timeline({ dot, last, lineDone, children }: { dot: ReactNode; last: boolean; lineDone: boolean; children: ReactNode }) {
+  return (
+    <View className="flex-row gap-3">
+      <View className="w-8 items-center">
+        {dot}
+        {!last ? <View className={`w-0.5 flex-1 ${lineDone ? 'bg-calm' : 'bg-line'}`} /> : null}
+      </View>
+      <View className={`flex-1 ${last ? '' : 'pb-3'}`}>{children}</View>
+    </View>
+  );
+}
+
+function Dot({ tone, label }: { tone: 'done' | 'current' | 'todo'; label: string }) {
+  const colors = useColors();
+  if (tone === 'done')
+    return (
+      <View className="h-8 w-8 items-center justify-center rounded-full bg-calm">
+        <Icon name="checkmark" size={18} color={colors.white} />
+      </View>
+    );
+  if (tone === 'current')
+    return (
+      <View className="h-8 w-8 items-center justify-center rounded-full bg-primary">
+        <Icon name="play" size={14} color={colors.white} />
+      </View>
+    );
+  return (
+    <View className="h-8 w-8 items-center justify-center rounded-full border border-line bg-card">
+      <Text className="text-xs font-bold text-muted">{label}</Text>
+    </View>
   );
 }
 

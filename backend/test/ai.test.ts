@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { tidyDiagrams } from '../src/ai/actions.ts';
-import { AiError, chatCompletionsModel, type ModelRequest } from '../src/ai/model.ts';
+import { AiError, chatCompletionsModel, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
+import { tokenCost } from '../src/ai/usage.ts';
 import { createTestServer } from './helpers.ts';
 
 /** What the fake model answers next, and what it was asked. */
-let answer: string | Error = '';
+let answer: string | ModelAnswer | Error = '';
 const asked: ModelRequest[] = [];
 
 let server: Awaited<ReturnType<typeof createTestServer>>;
@@ -148,11 +149,26 @@ describe('AI assistant', () => {
     for (let i = 0; i < 3; i++) expect((await post(cookie, 'key_points', NOTE)).status).toBe(200);
     const blocked = await post(cookie, 'key_points', NOTE);
     expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toMatchObject({ error: expect.stringMatching(/all 3 AI requests/), usage: { left: 0 } });
+    expect(await blocked.json()).toMatchObject({ error: expect.stringMatching(/all 3 AI tokens/), usage: { left: 0 } });
 
     // Another user still has theirs.
     const other = await server.signUp('ai-limit-2@example.com');
     expect((await post(other.cookie, 'key_points', NOTE)).status).toBe(200);
+  });
+
+  it('charges what a request used, in AI tokens, never past the daily limit', async () => {
+    const { cookie } = await server.signUp('ai-cost@example.com');
+    // Fast model: 2000 in + 4 × 1000 out = 6000 → 1 token.
+    answer = { text: '- point', usage: { inputTokens: 2000, outputTokens: 1000, cost: null } };
+    const small = await post(cookie, 'key_points', NOTE);
+    expect(await small.json()).toMatchObject({ usage: { used: 1, left: 2, cost: 1 } });
+
+    // Smart model: (2000 + 4 × 4000) × 3 = 54000 → 3 tokens, but only 2 are left.
+    answer = { text: 'TITLE: Big\n\n## Body', usage: { inputTokens: 2000, outputTokens: 4000, cost: null } };
+    const big = await post(cookie, 'make_note', { topic: 'water cycle', level: 'Class 7', length: 'short' });
+    expect(big.status).toBe(200);
+    expect(await big.json()).toMatchObject({ usage: { used: 3, left: 0, cost: 3 } });
+    expect((await post(cookie, 'key_points', NOTE)).status).toBe(429);
   });
 
   it('chats about the notes sent, citing only refs it was given', async () => {
@@ -298,6 +314,8 @@ describe('chatCompletionsModel', () => {
     model: 'm',
     fastModel: 'f',
     dailyLimit: 1,
+    creditTokens: 20000,
+    smartWeight: 3,
     perMinute: 10,
     cacheHours: 24,
   };
@@ -345,5 +363,18 @@ describe('chatCompletionsModel', () => {
     await expect(openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).rejects.toMatchObject({
       status: 429,
     });
+  });
+});
+
+describe('tokenCost', () => {
+  const config = { creditTokens: 20000, smartWeight: 3 };
+  it('is at least 1, and 1 when the provider reports no usage', () => {
+    expect(tokenCost(undefined, true, config)).toBe(1);
+    expect(tokenCost({ inputTokens: 10, outputTokens: 5, cost: null }, false, config)).toBe(1);
+  });
+  it('counts output 4× and the smart model 3×', () => {
+    expect(tokenCost({ inputTokens: 4000, outputTokens: 4000, cost: null }, false, config)).toBe(1); // 20000
+    expect(tokenCost({ inputTokens: 4000, outputTokens: 4001, cost: null }, false, config)).toBe(2);
+    expect(tokenCost({ inputTokens: 3000, outputTokens: 12000, cost: null }, true, config)).toBe(8); // a roadmap
   });
 });

@@ -120,6 +120,14 @@ describe('connecting an AI app', () => {
         'rename_folder',
         'move_folder',
         'delete_folder',
+        'get_user_learning_preferences',
+        'generate_learning_path',
+        'preview_learning_path',
+        'create_learning_path',
+        'create_learning_schedule',
+        'create_learning_exercises',
+        'get_learning_progress',
+        'update_learning_path',
       ].sort(),
     );
 

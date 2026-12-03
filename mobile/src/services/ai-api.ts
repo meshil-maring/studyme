@@ -8,7 +8,8 @@ import { API_URL } from '@/services/api';
 // The AI assistant inside the app (backend/src/ai/). It only writes text: the screens show it
 // for the student to check, then save it on the device like anything they wrote themselves.
 
-export type AiUsage = { used: number; limit: number; left: number };
+/** AI tokens: spent today, the daily allowance, what's left, and what the last request cost. */
+export type AiUsage = { used: number; limit: number; left: number; cost?: number };
 export type AiStatus = { enabled: boolean; actions: string[]; usage: AiUsage };
 
 export type EnhanceMode = 'improve' | 'simplify' | 'expand' | 'shorten' | 'fix' | 'examples' | 'custom';
@@ -119,7 +120,7 @@ type Actions = {
 };
 export type AiAction = keyof Actions;
 
-/** A message to show the student; `status` 429 = out of requests for today (or the AI is busy). */
+/** A message to show the student; `status` 429 = out of AI tokens for today (or the AI is busy). */
 export class AiRequestError extends Error {
   constructor(
     message: string,
@@ -160,7 +161,7 @@ export function fetchAiStatus(): Promise<AiStatus> {
 
 /**
  * Runs an AI action. Actions the server keeps answers for may answer the same request from that
- * (`cached: true`, no daily request used); `fresh` asks the AI for a new answer instead.
+ * (`cached: true`, no AI tokens used); `fresh` asks the AI for a new answer instead.
  */
 export function runAi<A extends AiAction>(
   action: A,
@@ -173,7 +174,7 @@ export function runAi<A extends AiAction>(
 /** The query key for fetchAiStatus, per signed-in user. */
 export const aiStatusKey = (userId: string | null) => ['ai-status', userId] as const;
 
-/** Whether the AI assistant is set up, and the signed-in user's requests left today. Off for guests. */
+/** Whether the AI assistant is set up, and the signed-in user's AI tokens left today. Off for guests. */
 export function useAiStatus(userId: string | null) {
   return useQuery({ queryKey: aiStatusKey(userId), queryFn: fetchAiStatus, enabled: userId !== null, retry: 1 });
 }

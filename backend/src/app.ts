@@ -13,6 +13,7 @@ import type { ImageFetcher } from './files/fetch-image.ts';
 import { diskStorage, LOCAL_FILES_PATH, r2Storage, type FileStorage } from './files/storage.ts';
 import { uploadPageRoutes } from './files/upload-page.ts';
 import { UPLOAD_PAGE_PATH } from './files/uploads.ts';
+import { connectionRoutes } from './mcp/connections.ts';
 import { oauthPages } from './mcp/pages.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 import { MCP_TOOL_NAMES } from './mcp/tools.ts';
@@ -124,7 +125,18 @@ export function createApp({
   app.route('/api/files', fileRoutes(db, auth, files.storage, env.files));
   app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel));
   const imageDeps = { db, storage: files.storage, config: env.files };
-  app.route('/mcp', mcpRoutes(db, auth, env, { ...imageDeps, baseURL: env.baseURL, secret: env.secret, fetchImage }));
+  app.route('/api/connections', connectionRoutes(db, auth));
+  app.route(
+    '/mcp',
+    mcpRoutes(db, auth, env, {
+      ...imageDeps,
+      baseURL: env.baseURL,
+      secret: env.secret,
+      fetchImage,
+      links: { appURL: env.mcp.appURL, appScheme: env.appScheme },
+      draftHours: env.mcp.draftHours,
+    }),
+  );
   app.route(UPLOAD_PAGE_PATH, uploadPageRoutes(imageDeps, env.secret));
   app.route('/oauth', oauthPages(db, auth, env));
   app.route('/account', accountPages());

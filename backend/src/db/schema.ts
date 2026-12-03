@@ -113,3 +113,68 @@ export const aiCache = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.key] }), index('ai_cache_created_idx').on(t.createdAt)],
 );
+
+/**
+ * Roadmaps an AI app (ChatGPT, Claude) made through MCP that the student hasn't approved yet
+ * (src/paths/service.ts). Kept here, not in synced_rows, so nothing reaches the student's account
+ * or devices before they have seen the preview and said yes. `previewedAt` is set by
+ * preview_learning_path and cleared when the draft changes; create_learning_path needs it.
+ * `savedPathId` makes saving idempotent: saving the same draft again returns the same path.
+ */
+export const mcpPathDrafts = pgTable(
+  'mcp_path_drafts',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** The AI app that made it (its OAuth client id). */
+    clientId: text('client_id'),
+    /** The checked roadmap and the student's settings for it. */
+    draft: jsonb('draft').$type<Record<string, unknown>>().notNull(),
+    previewedAt: timestamp('previewed_at', { withTimezone: true, mode: 'string' }),
+    savedPathId: text('saved_path_id'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    /** Unsaved drafts are removed after this. */
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+  },
+  (t) => [index('mcp_path_drafts_user_idx').on(t.userId), index('mcp_path_drafts_expires_idx').on(t.expiresAt)],
+);
+
+/**
+ * What AI apps did in each user's account through MCP (src/mcp/audit.ts): which app, which tool,
+ * whether it worked and what it touched (ids and counts, never the student's text). Shown to the
+ * student in the app's Connect AI screen; kept for MCP_AUDIT_DAYS.
+ */
+export const mcpAuditLog = pgTable(
+  'mcp_audit_log',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    clientId: text('client_id'),
+    tool: text('tool').notNull(),
+    /** ok | error | refused (rate limit) */
+    status: text('status').notNull(),
+    /** Ids and counts the call touched, e.g. {"pathId":"…","sessions":42}. */
+    detail: jsonb('detail').$type<Record<string, unknown>>(),
+    durationMs: integer('duration_ms').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [index('mcp_audit_user_created_idx').on(t.userId, t.createdAt), index('mcp_audit_created_idx').on(t.createdAt)],
+);
+
+/**
+ * What AI apps have learned about the student that the app itself doesn't keep, so the next
+ * conversation needn't ask again: their time zone and the language they like to learn in.
+ */
+export const mcpUserSettings = pgTable('mcp_user_settings', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  timeZone: text('time_zone'),
+  language: text('language'),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+});

@@ -84,6 +84,7 @@ function NewPath() {
   const style = [...styleTags, styleExtra.trim()].filter(Boolean).join('; ');
   const [practiceShare, setPracticeShare] = useState(0.5);
   const [notify, setNotify] = useState(true);
+  const [showMore, setShowMore] = useState(false);
   const [sources, setSources] = useState<Note[]>([]);
   const [picking, setPicking] = useState(false);
   const [plan, setPlan] = useState<PathPlan | null>(null);
@@ -215,33 +216,9 @@ function NewPath() {
           </>
         ) : step === 'more' ? (
           <>
-            {/* What is about to be sent, with a way back to change it. */}
-            <Card className="gap-2 bg-surface">
-              <Text className="text-sm font-semibold text-ink" numberOfLines={2}>
-                {goal.trim()}
-              </Text>
-              <View className="flex-row items-center justify-between gap-2">
-                <Text className="flex-1 text-xs text-muted">
-                  {LEVELS.find((l) => l.value === level)?.label} → {TARGETS.find((t) => t.value === target)?.label}
-                </Text>
-                <Pressable onPress={() => setStep('goal')} accessibilityRole="button" accessibilityLabel="Change the goal or levels" hitSlop={8}>
-                  <Text className="text-xs font-semibold text-primary">Change</Text>
-                </Pressable>
-              </View>
-              <View className="flex-row items-center justify-between gap-2">
-                <Text className="flex-1 text-xs text-muted">
-                  {availability.days.length} {availability.days.length === 1 ? 'day' : 'days'} a week · {duration(weekly)} a week ·{' '}
-                  {weeks > 0 ? `over ${DURATIONS.find((d) => d.value === weeks)?.label}` : 'AI suggests how long'}
-                </Text>
-                <Pressable onPress={() => setStep('time')} accessibilityRole="button" accessibilityLabel="Change the study time" hitSlop={8}>
-                  <Text className="text-xs font-semibold text-primary">Change</Text>
-                </Pressable>
-              </View>
-            </Card>
-
             <View className="gap-2">
               <Text className="px-1 text-sm font-bold text-ink">How do you like to learn?</Text>
-              <Text className="px-1 text-xs text-muted">Pick any that suit you; lessons and exercises follow them.</Text>
+              <Text className="px-1 text-xs text-muted">Pick any that suit you.</Text>
               <View className="flex-row flex-wrap gap-2" accessibilityLabel="How you like to learn">
                 {STYLES.map((tag) => {
                   const on = styleTags.includes(tag);
@@ -259,7 +236,6 @@ function NewPath() {
                   );
                 })}
               </View>
-              <AiField label="Anything else? (optional)" value={styleExtra} onChange={setStyleExtra} placeholder="e.g. I learn best with analogies" maxLength={300} />
             </View>
 
             <View className="gap-2">
@@ -267,8 +243,46 @@ function NewPath() {
               <ChoiceCards label="How much practice" options={PRACTICE} value={practiceShare} onChange={setPracticeShare} />
             </View>
 
+            {/* The whole row toggles; icon, text and border all show the state. */}
+            <Pressable
+              onPress={() => setNotify(!notify)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: notify }}
+              accessibilityLabel="Remind me before each session"
+              className={`flex-row items-center gap-3 rounded-2xl border p-3 ${notify ? 'border-primary bg-primary/10' : 'border-line bg-card active:bg-surface'}`}
+            >
+              <View className={`h-10 w-10 items-center justify-center rounded-full ${notify ? 'bg-primary' : 'bg-surface'}`}>
+                <Icon name={notify ? 'notifications' : 'notifications-off-outline'} size={20} color={notify ? colors.white : colors.muted} />
+              </View>
+              <View className="flex-1">
+                <Text className="text-sm font-semibold text-ink">Session reminders</Text>
+                <Text className="text-xs text-muted">{notify ? 'On · 10 minutes before each session' : 'Off · no reminders'}</Text>
+              </View>
+              <Switch
+                value={notify}
+                onValueChange={setNotify}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+                trackColor={{ false: colors.line, true: colors.primary }}
+                thumbColor={colors.white}
+              />
+            </Pressable>
+
+            {/* Optional extras stay out of the way until asked for. */}
+            <Pressable
+              onPress={() => setShowMore(!showMore)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showMore }}
+              className="flex-row items-center gap-2 self-start px-1 py-1"
+              hitSlop={8}
+            >
+              <Icon name={showMore ? 'chevron-up' : 'chevron-down'} size={16} color={colors.primary} />
+              <Text className="text-sm font-semibold text-primary">{showMore ? 'Hide extra details' : 'Add more details (optional)'}</Text>
+            </Pressable>
+
+            {showMore ? (
             <Card>
-              <CardTitle>Extra details (optional)</CardTitle>
+              <AiField label="Anything else?" value={styleExtra} onChange={setStyleExtra} placeholder="e.g. I learn best with analogies" maxLength={300} />
               <AiField
                 label="Subject"
                 hint="AI works it out from your goal if you leave it empty."
@@ -299,17 +313,7 @@ function NewPath() {
                 </Pressable>
               </View>
             </Card>
-
-            <Card>
-              <View className="flex-row items-center gap-3">
-                <Icon name="notifications-outline" size={20} color={colors.primary} />
-                <View className="flex-1">
-                  <Text className="text-sm font-semibold text-ink">Remind me before each session</Text>
-                  <Text className="text-xs text-muted">A notification 10 minutes before, on this device.</Text>
-                </View>
-                <Switch value={notify} onValueChange={setNotify} accessibilityLabel="Remind me before each session" />
-              </View>
-            </Card>
+            ) : null}
           </>
         ) : plan && totals ? (
           <>

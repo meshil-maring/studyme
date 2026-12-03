@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Card, CardTitle, CompletionAndMastery, ListRow, MasteryBadge, ProgressBar, SessionRow, StatTile } from '@/components/paths/parts';
+import { Card, CardTitle, CompletionAndMastery, hasProjects, ListRow, MasteryBadge, PathTabs, ProgressBar, SessionRow, StatTile } from '@/components/paths/parts';
 import { AiErrorBox, AiInlineGate, AiUsageLine, AiWorking } from '@/components/ai/ai-parts';
 import { Button, EmptyState, Icon, useColors } from '@/components/ui';
 import { useAiTask, usePath } from '@/hooks/use-path';
@@ -35,6 +35,7 @@ export default function PathProgressScreen() {
     <View className="flex-1 bg-page">
       <Stack.Screen options={{ title: 'Progress' }} />
       <ScrollView contentContainerClassName="w-full max-w-3xl gap-4 self-center p-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+        <PathTabs pathId={path.id} active="progress" projects={hasProjects(data.nodes, data.exercises)} />
         <Card>
           <CardTitle>{path.title}</CardTitle>
           <CompletionAndMastery completion={{ ...stats.completion, total: stats.completion.total - stats.completion.skipped }} mastery={stats.mastery} />

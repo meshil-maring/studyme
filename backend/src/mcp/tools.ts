@@ -6,47 +6,26 @@ import type { Db } from '../db/client.ts';
 import { fetchImage as defaultFetchImage, type ImageFetcher } from '../files/fetch-image.ts';
 import { ImageError, mb } from '../files/images.ts';
 import { createUploadLink, storeImage, UNATTACHED_HOURS, UPLOAD_LINK_MINUTES, type ImageDeps } from '../files/uploads.ts';
+import { audit, auditDetail } from './audit.ts';
 import { cleanDiagrams } from './diagrams.ts';
 import * as edits from './edits.ts';
 import * as noteImages from './note-images.ts';
+import { PATH_TOOL_NAMES, registerPathTools, type PathToolOptions } from './path-tools.ts';
 import { studyStats } from './stats.ts';
 import * as store from './store.ts';
 import * as tabs from './tabs.ts';
 
-/** Who is calling: the signed-in user, and the AI app's name (shown on notes it writes). */
-export type McpCaller = { userId: string; appName: string };
+/** Who is calling: the signed-in user, the AI app's OAuth client id, and its name (shown on notes it writes). */
+export type McpCaller = { userId: string; clientId: string | null; appName: string };
 
 /** What the image tools need: file storage and its limits, and where upload links point. */
 export type McpImageOptions = ImageDeps & { baseURL: string; secret: string; fetchImage?: ImageFetcher };
 
-export const FORMATTING =
-  'Text can use light formatting: "# Heading", "## Subheading", "### Heading 3", "#### Heading 4", "- bullet", "1. numbered", tables ("| A | B |" rows, with a "|---|---|" line under the header row), **bold**, *italic*, __underline__, ==highlight==.';
+/** Everything the tools need besides the database and the caller. */
+export type McpOptions = McpImageOptions & PathToolOptions;
 
-/** Boxes and diagrams, for notes only (they'd crowd a flashcard). */
-export const NOTE_EXTRAS =
-  'Notes can also have boxes, each on its own lines and closed by a line with only ":::": ' +
-  '":::good Advantages" (its "- " points show with a green ✓), ":::bad Limitations" (red ✗) and ":::note Title" ' +
-  '(a purple box for other groups of points, e.g. measures or key facts). A :::good box straight after a :::bad ' +
-  "one (or the other way round) sits beside it on wide screens. " +
-  'DIAGRAMS: when the topic has a shape (a layout, structure, parts of something, a process, a cycle, a flow), ' +
-  'add one labelled diagram where it belongs, written as SVG between ":::diagram <caption>" and ":::". ' +
-  'Draw it so it reads well on a phone: viewBox about 400 wide (e.g. "0 0 400 300"), font-family="sans-serif", ' +
-  'font-size 14 to 18, every label spelled out in full, at most about 10 labels, nothing tiny. Style it like ' +
-  'hand-made study notes: dark grey (#374151) outlines 2 to 3 wide, soft fills (green #dcfce7, lavender #ede9fe, ' +
-  'yellow #fef3c7), labels in rounded lavender boxes with a thin line or arrow to what they name, purple ' +
-  '(#7c5cd6) arrows for movement or flow (use <marker> for arrowheads), round corners (rx). Plain SVG only: ' +
-  'shapes, paths, text, markers, gradients. Scripts, event handlers, <foreignObject>, images, links, CSS and ' +
-  'filters are removed or not drawn. Keep each diagram under 60,000 characters. ' +
-  'MATHS AND TEXTBOOK NOTES (maths, physics, chemistry, engineering, computer science): write formulas in LaTeX, ' +
-  'inline as $x^2+y^2=z^2$ and displayed on their own lines as $$…$$ (or \\[ … \\], or \\begin{align}…\\end{align}); ' +
-  'chemistry with \\ce{2H2 + O2 -> 2H2O}; write a dollar sign in text as \\$. Code goes in ``` fences with the language. ' +
-  'The app then shows the note like a textbook chapter: numbered sections (use "## " for sections, "### " for ' +
-  'subsections), numbered equations, and these blocks, each closed by a line with only ":::": ' +
-  '":::definition Name", ":::theorem Name" (also lemma, proposition, corollary, remark), ":::proof", ' +
-  '":::example Title" (a worked example: start paragraphs with "Question:", "Step 1: …", "Step 2: …" and ' +
-  '"Final answer:", each followed by its equations; \\boxed{} the result), ":::exercise [easy|medium|hard] Title" ' +
-  '(numbered questions, with ":::hint" and ":::solution" blocks inside, shown folded), ":::summary" at the end ' +
-  'and ":::references". Put "Chapter N: " in the title to number the chapter.';
+export { FORMATTING, NOTE_EXTRAS } from './formatting.ts';
+import { FORMATTING, NOTE_EXTRAS } from './formatting.ts';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const card = z.object({
@@ -82,7 +61,7 @@ function json(value: unknown): CallToolResult {
 }
 
 /** Runs a tool, turning a ToolError into an error message the AI can read and act on. */
-async function run(work: () => Promise<unknown>): Promise<CallToolResult> {
+export async function run(work: () => Promise<unknown>): Promise<CallToolResult> {
   try {
     return json(await work());
   } catch (error) {
@@ -124,6 +103,7 @@ export const MCP_TOOL_NAMES = [
   'rename_folder',
   'move_folder',
   'delete_folder',
+  ...PATH_TOOL_NAMES,
 ] as const;
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
@@ -237,7 +217,7 @@ function decodeBase64(value: string): { bytes: Uint8Array; type: string | null }
 }
 
 /** The StudyMeAI MCP server for one request from one user. */
-export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptions): McpServer {
+export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): McpServer {
   const { userId } = caller;
   const fetchImage = images.fetchImage ?? defaultFetchImage;
   const server = new McpServer(
@@ -251,9 +231,29 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
         'attach_image_to_note or create_note_with_images. You can also rename, edit, move and delete decks, cards, ' +
         'notes and folders when the user asks: read first (get_deck, get_note, list_folders) so you change the right ' +
         'thing, and only delete what the user asked to delete. Changes appear in the app on its next sync. ' +
-        'For study advice or a study plan, read get_study_stats first.',
+        'For study advice or a study plan, read get_study_stats first. ' +
+        'LEARNING PATHS: when the student wants a learning path or roadmap, call get_user_learning_preferences, ask ' +
+        'for anything missing (level, time a day, days, time zone), write the roadmap yourself and pass it to ' +
+        'generate_learning_path, show the student preview_learning_path, and only after they approve call ' +
+        'create_learning_path and then create_learning_schedule. Say it is saved only when those tools confirm it, ' +
+        'and give the student the link they return.',
     },
   );
+
+  // Every tool call goes in the audit log: which tool, how it ended, the ids and counts it touched.
+  const register = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: unknown, handler: (...args: unknown[]) => Promise<CallToolResult>) =>
+    register(name, config as never, (async (...args: unknown[]) => {
+      const started = Date.now();
+      try {
+        const result = await handler(...args);
+        await audit(db, { userId, clientId: caller.clientId, tool: name, status: result.isError ? 'error' : 'ok', detail: auditDetail(result), durationMs: Date.now() - started });
+        return result;
+      } catch (error) {
+        await audit(db, { userId, clientId: caller.clientId, tool: name, status: 'error', durationMs: Date.now() - started });
+        throw error;
+      }
+    }) as never)) as typeof server.registerTool;
 
   server.registerTool(
     'get_study_stats',
@@ -895,6 +895,8 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpImageOptio
     },
     ({ folder_path }) => run(() => edits.deleteFolder(db, userId, folder_path)),
   );
+
+  registerPathTools(server, db, { userId, clientId: caller.clientId, appName: caller.appName }, images, run);
 
   return server;
 }

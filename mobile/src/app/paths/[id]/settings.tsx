@@ -7,8 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiField, Chips } from '@/components/ai/ai-parts';
 import { Card, CardTitle, TimeWindowsEditor, WeekdayPicker } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
-import { Button, EmptyState } from '@/components/ui';
-import { pausePath, planCalendar, resumePath } from '@/data/path-calendar';
+import { Button, EmptyState, useColors } from '@/components/ui';
+import { pausePath, planCalendar, resumePath, startPath } from '@/data/path-calendar';
 import { deletePath, setPathStatus, updatePath } from '@/data/paths';
 import { usePath, type PathData } from '@/hooks/use-path';
 import { confirm } from '@/lib/confirm';
@@ -70,6 +70,7 @@ type Form = {
 function SettingsForm({ data, reload }: { data: PathData; reload: () => Promise<void> }) {
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
+  const colors = useColors();
   const [form, setForm] = useState<Form>(() => {
     const p = data.path;
     return { title: p.title, goal: p.goal, level: p.level, target: p.target, availability: p.availability, preferences: p.preferences, finishWeeks: null };
@@ -172,6 +173,8 @@ function SettingsForm({ data, reload }: { data: PathData; reload: () => Promise<
               value={form.preferences.notify}
               onValueChange={(notify) => change({ preferences: { ...form.preferences, notify } })}
               accessibilityLabel="Remind me before each session"
+              trackColor={{ false: colors.line, true: colors.primary }}
+              thumbColor={colors.white}
             />
           </View>
         </Card>
@@ -182,6 +185,13 @@ function SettingsForm({ data, reload }: { data: PathData; reload: () => Promise<
           <CardTitle>This path</CardTitle>
           {path.status === 'active' ? (
             <Button label="Pause" icon="pause" variant="secondary" onPress={() => void pausePath(db, path.id).then(() => after('Paused. Nothing counts as missed until you resume.'))} />
+          ) : path.status === 'draft' ? (
+            // Saved by an AI app (ChatGPT, Claude) whose calendar wasn't planned yet.
+            <Button
+              label="Start this path"
+              icon="play"
+              onPress={() => void startPath(db, path.id).then(() => after('Started. Your study sessions are planned from today.'))}
+            />
           ) : path.status === 'paused' || path.status === 'archived' || path.status === 'completed' ? (
             <Button
               label="Resume"
