@@ -5,7 +5,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, Switch, Text, View } from '
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiField, Chips } from '@/components/ai/ai-parts';
-import { Card, CardTitle, WeekdayPicker } from '@/components/paths/parts';
+import { Card, CardTitle, TimeWindowsEditor, WeekdayPicker } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
 import { Button, EmptyState } from '@/components/ui';
 import { pausePath, planCalendar, resumePath } from '@/data/path-calendar';
@@ -14,8 +14,8 @@ import { usePath, type PathData } from '@/hooks/use-path';
 import { confirm } from '@/lib/confirm';
 import { addDays, dayKey, fromDayKey } from '@/lib/dates';
 import { minutesPerWeek } from '@/lib/path-plan';
-import { clock, dayLabel, duration } from '@/lib/path-view';
-import type { Availability, Level, Preferences, TargetLevel } from '@/lib/paths';
+import { dayLabel, duration } from '@/lib/path-view';
+import { windowsTotal, type Availability, type Level, type Preferences, type TargetLevel } from '@/lib/paths';
 import { refreshSessionAlerts } from '@/services/path-alerts';
 
 const LEVELS: { value: Level; label: string }[] = [
@@ -81,7 +81,6 @@ function SettingsForm({ data, reload }: { data: PathData; reload: () => Promise<
   const today = dayKey(new Date());
   const change = (patch: Partial<Form>) => setForm({ ...form, ...patch });
   const avail = (patch: Partial<Availability>) => change({ availability: { ...form.availability, ...patch } });
-  const windowMinutes = form.availability.to - form.availability.from;
 
   const after = async (message: string) => {
     setNotice(message);
@@ -144,20 +143,14 @@ function SettingsForm({ data, reload }: { data: PathData; reload: () => Promise<
         <Card>
           <CardTitle>Study time</CardTitle>
           <WeekdayPicker days={form.availability.days} onChange={(days) => avail({ days })} />
-          <Stepper label="From" value={form.availability.from} text={clock(form.availability.from)} step={30} min={0} max={form.availability.to - 30} onChange={(from) => avail({ from })} />
-          <Stepper label="Until" value={form.availability.to} text={clock(form.availability.to)} step={30} min={form.availability.from + 30} max={24 * 60} onChange={(to) => avail({ to })} />
-          <Stepper
-            label="Time a day"
-            value={form.availability.minutesPerDay}
-            text={duration(Math.min(form.availability.minutesPerDay, windowMinutes))}
-            step={15}
-            min={15}
-            max={windowMinutes}
-            onChange={(minutesPerDay) => avail({ minutesPerDay })}
-          />
+          <Text className="px-1 text-sm font-bold text-ink">Study times</Text>
+          <TimeWindowsEditor windows={form.availability.windows} onChange={(windows) => avail({ windows, minutesPerDay: windowsTotal(windows) })} />
           <Stepper label="Longest session" value={form.availability.maxSessionMinutes} text={`${form.availability.maxSessionMinutes} min`} step={5} min={15} max={120} onChange={(maxSessionMinutes) => avail({ maxSessionMinutes })} />
           <Stepper label="Break between" value={form.availability.breakMinutes} text={`${form.availability.breakMinutes} min`} step={5} min={0} max={30} onChange={(breakMinutes) => avail({ breakMinutes })} />
-          <Text className="text-sm text-muted">About {duration(minutesPerWeek(form.availability))} a week.</Text>
+          <Text className="text-sm text-muted">
+            {form.availability.days.length} {form.availability.days.length === 1 ? 'day' : 'days'} × {duration(windowsTotal(form.availability.windows))} ={' '}
+            {duration(minutesPerWeek(form.availability))} a week
+          </Text>
           <Text className="px-1 text-sm font-bold text-ink">Finish by</Text>
           <Text className="px-1 text-xs text-muted">Now: {path.endDate ? dayLabel(path.endDate, today) : 'no deadline'}</Text>
           <Chips label="Finish by" options={FINISH} value={form.finishWeeks ?? -1} onChange={(finishWeeks) => change({ finishWeeks })} />

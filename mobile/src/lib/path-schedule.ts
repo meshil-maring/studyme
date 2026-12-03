@@ -3,7 +3,7 @@
 // in the student's study days and time window, in roadmap order, with breaks and without
 // overlapping anything already on the calendar.
 import { addDays, dayKey, fromDayKey } from './dates';
-import type { Availability, PathNode, SessionKind } from './paths';
+import { windowsTotal, type Availability, type PathNode, type SessionKind } from './paths';
 
 /** Days after a topic's quiz when it is revised. */
 export const REVISION_DAYS = [1, 3, 7] as const;
@@ -41,7 +41,9 @@ export type TopicParts = { main: Block[]; revisions: { block: Block; afterDays: 
  * share of what's left), then a quiz, plus short revisions after it. Projects: project sessions only.
  */
 export function topicParts(node: Pick<PathNode, 'id' | 'kind' | 'estMinutes'>, availability: Availability, practiceShare: number): TopicParts {
-  const max = Math.max(MIN_SESSION, Math.min(availability.maxSessionMinutes, availability.minutesPerDay, availability.to - availability.from));
+  // A session fits in one study time, so none is longer than the longest of them.
+  const longest = Math.max(0, ...availability.windows.map((w) => w.to - w.from));
+  const max = Math.max(MIN_SESSION, Math.min(availability.maxSessionMinutes, availability.minutesPerDay, longest));
   const total = Math.max(MIN_SESSION, node.estMinutes || 60);
   const block = (kind: SessionKind, minutes: number): Block => ({ nodeId: node.id, kind, minutes });
   if (node.kind === 'project') return { main: chunk(total, max).map((m) => block('project', m)), revisions: [] };
@@ -134,7 +136,8 @@ export type ScheduleResult = {
  */
 export function schedule(input: ScheduleInput): ScheduleResult {
   const a = input.availability;
-  const daily = Math.min(a.minutesPerDay, a.to - a.from);
+  const daily = Math.min(a.minutesPerDay, windowsTotal(a.windows));
+  const windows = [...a.windows].sort((x, y) => x.from - y.from);
   const busy = [...(input.busy ?? [])];
   const queue = [...input.main];
   const due = [...(input.revisions ?? [])].sort((x, y) => x.dueDay.localeCompare(y.dueDay));
@@ -150,11 +153,22 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     const day = dayKey(date);
     if (!a.days.includes(date.getDay())) continue;
     let used = input.load?.get(day) ?? 0;
-    let cursor = d === 0 && input.notBefore !== undefined ? Math.max(a.from, input.notBefore) : a.from;
+    // Nothing starts before this: now (on the first day), then the end of the last session plus a break.
+    let cursor = d === 0 && input.notBefore !== undefined ? input.notBefore : 0;
+
+    /** The earliest start for a block in one of the day's study times, from the cursor on. */
+    const findStart = (minutes: number): number | null => {
+      for (const w of windows) {
+        if (w.to <= cursor) continue;
+        const at = firstFit(busy, day, Math.max(w.from, cursor), w.to, minutes, a.breakMinutes);
+        if (at !== null) return at;
+      }
+      return null;
+    };
 
     const place = (block: Block): boolean => {
       if (used + block.minutes > daily) return false;
-      const at = firstFit(busy, day, cursor, a.to, block.minutes, a.breakMinutes);
+      const at = findStart(block.minutes);
       if (at === null) return false;
       const placed: Placed = { nodeId: block.nodeId, kind: block.kind, day, startMinute: at, minutes: block.minutes, replacesId: block.replacesId ?? null };
       sessions.push(placed);

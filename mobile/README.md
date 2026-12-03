@@ -198,8 +198,9 @@ student does. From More → Learning Paths or AI tools; screens in `app/paths*`.
   per node in `path_nodes` (schema v23, with `learning_paths`, `path_sessions`, `path_exercises`,
   `exercise_attempts`, `path_decisions`; all synced, rules in `data/paths.ts`).
 - **Calendar** (`lib/path-schedule.ts`, `data/path-calendar.ts`, no AI): each topic's time split into
-  learning, practice and a quiz, revision 1, 3 and 7 days later, placed in the student's days, window, daily
-  time and breaks, in roadmap order, never overlapping. Missed sessions are kept as `missed` and made up;
+  learning, practice and a quiz, revision 1, 3 and 7 days later, placed on the student's days in their study
+  times (one or more a day, e.g. 11:00–12:00 and 19:00–20:00; `availability.windows`, older paths' single
+  `from`/`to` read as one), with breaks, in roadmap order, never overlapping and never across two times. Missed sessions are kept as `missed` and made up;
   studied, skipped and hand-moved ones are never touched; pausing doesn't count as missing. When the app opens
   (`PathCalendarKeeper`), paths that missed something are planned again and session reminders are set
   (`services/path-alerts.ts`; the study reminder only replaces its own notifications).

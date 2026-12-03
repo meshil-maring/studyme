@@ -6,7 +6,7 @@ import { randomUUID } from 'expo-crypto';
 import type { NewNode } from '@/data/paths';
 
 import { daysBetween, fromDayKey } from './dates';
-import { inOrder, buildTree, type Availability, type Level, type PathNode, type TargetLevel } from './paths';
+import { inOrder, buildTree, windowsTotal, type Availability, type Level, type PathNode, type TargetLevel } from './paths';
 import type { Difficulty } from './quiz';
 
 // --- the AI's plan (as the server checked it) -------------------------------------------------
@@ -48,9 +48,9 @@ export type PlanRequest = {
 /** Most syllabus or notes text sent with a plan (the server allows 60,000). */
 export const SYLLABUS_CHARS = 55_000;
 
-/** Study minutes in a week: the study days times the daily time, which must fit in the time window. */
+/** Study minutes in a week: the study days times the daily time, which must fit in the study times. */
 export function minutesPerWeek(a: Availability): number {
-  return a.days.length * Math.min(a.minutesPerDay, a.to - a.from);
+  return a.days.length * Math.min(a.minutesPerDay, windowsTotal(a.windows));
 }
 
 /** Whole weeks from start to end (at least 1), or undefined with no end. */

@@ -14,7 +14,7 @@ beforeEach(async () => {
 // Monday 7 December 2026, 5 pm (before the 6-9 pm study window).
 const MONDAY_5PM = new Date(2026, 11, 7, 17, 0);
 const at = (days: number, hour = 17, minute = 0) => new Date(2026, 11, 7 + days, hour, minute);
-const AVAIL = { days: [1, 3, 5], from: 18 * 60, to: 21 * 60, minutesPerDay: 90, breakMinutes: 10, maxSessionMinutes: 45 };
+const AVAIL = { days: [1, 3, 5], windows: [{ from: 18 * 60, to: 21 * 60 }], minutesPerDay: 90, breakMinutes: 10, maxSessionMinutes: 45 };
 
 async function path(title = 'Python', availability = AVAIL) {
   const id = await createPath(db, { title, goal: 'Learn', availability, preferences: { practiceShare: 0.5 } });

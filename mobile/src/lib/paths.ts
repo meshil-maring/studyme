@@ -27,13 +27,18 @@ export const EXERCISE_KINDS: readonly ExerciseKind[] = ['mcq', 'coding', 'proble
 export const RUNNABLE_LANGUAGES = ['javascript', 'python'] as const;
 
 /** When the student can study. Times are local, in minutes after midnight. */
+/** A stretch of a day the student studies in, e.g. 11:00–12:00; minutes after midnight. */
+export type TimeWindow = { from: number; to: number };
+
 export type Availability = {
   /** 0 = Sunday. */
   days: number[];
-  /** Earliest start and latest end of a day's study. */
-  from: number;
-  to: number;
-  /** Most minutes of study a day (breaks not counted). */
+  /**
+   * When they study on each of those days: one or more times, e.g. 11:00–12:00 and 19:00–20:00.
+   * In order, not overlapping. (Paths saved before this had one `from`/`to`; read as one window.)
+   */
+  windows: TimeWindow[];
+  /** Most minutes of study a day (breaks not counted); the app keeps it at the windows' total. */
   minutesPerDay: number;
   /** Break between two sessions, in minutes. */
   breakMinutes: number;
@@ -217,12 +222,42 @@ export type ExerciseAttempt = {
 
 export const DEFAULT_AVAILABILITY: Availability = {
   days: [1, 2, 3, 4, 5],
-  from: 18 * 60,
-  to: 21 * 60,
+  windows: [{ from: 18 * 60, to: 19 * 60 }],
   minutesPerDay: 60,
   breakMinutes: 10,
   maxSessionMinutes: 45,
 };
+
+/** Most study times in a day. */
+export const MAX_WINDOWS = 6;
+/** Shortest study time, in minutes. */
+export const MIN_WINDOW = 15;
+
+/** Total minutes of a day's study times. */
+export const windowsTotal = (windows: TimeWindow[]) => windows.reduce((sum, w) => sum + (w.to - w.from), 0);
+
+/**
+ * Study times made safe: whole minutes within the day, at least MIN_WINDOW long, in order, and
+ * times that overlap or touch joined into one. At most MAX_WINDOWS.
+ */
+export function tidyWindows(value: unknown): TimeWindow[] {
+  const list = Array.isArray(value) ? value.filter(isObject) : [];
+  const windows = list
+    .map((w) => {
+      const from = intIn(w.from, 0, 24 * 60 - MIN_WINDOW, -1);
+      const to = intIn(w.to, MIN_WINDOW, 24 * 60, -1);
+      return from >= 0 && to >= from + MIN_WINDOW ? { from, to } : null;
+    })
+    .filter((w): w is TimeWindow => w !== null)
+    .sort((a, b) => a.from - b.from);
+  const joined: TimeWindow[] = [];
+  for (const w of windows) {
+    const last = joined.at(-1);
+    if (last && w.from <= last.to) last.to = Math.max(last.to, w.to);
+    else joined.push({ ...w });
+  }
+  return joined.slice(0, MAX_WINDOWS);
+}
 
 export const DEFAULT_PREFERENCES: Preferences = { style: '', practiceShare: 0.5, sourceNoteIds: [], notify: true, codeLanguage: null };
 
@@ -265,14 +300,17 @@ export function tidyAvailability(value: unknown): Availability {
   const v = isObject(value) ? value : {};
   const d = DEFAULT_AVAILABILITY;
   const days = Array.isArray(v.days) ? [0, 1, 2, 3, 4, 5, 6].filter((day) => (v.days as unknown[]).includes(day)) : d.days;
-  const from = intIn(v.from, 0, 24 * 60 - 15, d.from);
-  let to = intIn(v.to, 15, 24 * 60, d.to);
-  if (to <= from) to = Math.min(24 * 60, from + 60);
+  // Saved before several study times a day: one from/to, read as one window.
+  let windows = tidyWindows(Array.isArray(v.windows) ? v.windows : [{ from: v.from, to: v.to }]);
+  if (windows.length === 0) {
+    const from = intIn(v.from, 0, 24 * 60 - MIN_WINDOW, d.windows[0].from);
+    windows = [{ from, to: Math.min(24 * 60, from + 60) }];
+  }
+  const total = windowsTotal(windows);
   return {
     days,
-    from,
-    to,
-    minutesPerDay: intIn(v.minutesPerDay, 10, to - from, Math.min(d.minutesPerDay, to - from)),
+    windows,
+    minutesPerDay: intIn(v.minutesPerDay, 10, total, Math.min(d.minutesPerDay, total)),
     breakMinutes: intIn(v.breakMinutes, 0, 60, d.breakMinutes),
     maxSessionMinutes: intIn(v.maxSessionMinutes, 10, 240, d.maxSessionMinutes),
   };

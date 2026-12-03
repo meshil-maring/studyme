@@ -20,7 +20,7 @@ beforeEach(async () => {
 // Monday 7 December 2026, 5 pm.
 const MONDAY_5PM = new Date(2026, 11, 7, 17, 0);
 const at = (days: number, hour = 17) => new Date(2026, 11, 7 + days, hour, 0);
-const AVAIL = { days: [1, 2, 3, 4, 5], from: 18 * 60, to: 21 * 60, minutesPerDay: 90, breakMinutes: 10, maxSessionMinutes: 45 };
+const AVAIL = { days: [1, 2, 3, 4, 5], windows: [{ from: 18 * 60, to: 21 * 60 }], minutesPerDay: 90, breakMinutes: 10, maxSessionMinutes: 45 };
 
 const QUESTIONS: QuizQuestion[] = [
   { id: 'q1', type: 'true_false', question: 'range(3) gives 0, 1, 2', answer: true, explanation: '' },

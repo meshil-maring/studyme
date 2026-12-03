@@ -22,7 +22,7 @@ import { createTestDb } from '@/test-utils/test-db';
 jest.setTimeout(120_000);
 
 const START = new Date(2026, 0, 5, 17, 0); // a Monday
-const AVAIL = { days: [1, 2, 3, 4, 5, 6], from: 17 * 60, to: 22 * 60, minutesPerDay: 120, breakMinutes: 10, maxSessionMinutes: 45 };
+const AVAIL = { days: [1, 2, 3, 4, 5, 6], windows: [{ from: 17 * 60, to: 22 * 60 }], minutesPerDay: 120, breakMinutes: 10, maxSessionMinutes: 45 };
 const QUESTIONS: QuizQuestion[] = Array.from({ length: 10 }, (_, i) => ({ id: `q${i + 1}`, type: 'true_false', question: `Statement ${i + 1}`, answer: true, explanation: '' }));
 
 let db: SQLiteDatabase;

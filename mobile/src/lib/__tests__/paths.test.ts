@@ -4,6 +4,8 @@ import {
   inOrder,
   studyItems,
   tidyAvailability,
+  tidyWindows,
+  windowsTotal,
   tidyCriteria,
   tidyPreferences,
   tidySpec,
@@ -62,13 +64,38 @@ describe('completion', () => {
 
 describe('tidying stored values', () => {
   it('keeps availability sensible', () => {
-    expect(tidyAvailability({ days: [9, 1, 1, 0], from: 600, to: 500, minutesPerDay: 999 })).toMatchObject({
+    expect(tidyAvailability({ days: [9, 1, 1, 0], windows: [{ from: 600, to: 660 }], minutesPerDay: 999 })).toMatchObject({
       days: [0, 1],
-      from: 600,
-      to: 660,
+      windows: [{ from: 600, to: 660 }],
       minutesPerDay: 60,
     });
-    expect(tidyAvailability('nonsense')).toMatchObject({ days: [1, 2, 3, 4, 5], minutesPerDay: 60 });
+    expect(tidyAvailability('nonsense')).toMatchObject({ days: [1, 2, 3, 4, 5], windows: [{ from: 1080, to: 1140 }], minutesPerDay: 60 });
+  });
+
+  it('reads a path saved with one study time (from/to) as one window', () => {
+    expect(tidyAvailability({ days: [1], from: 18 * 60, to: 21 * 60, minutesPerDay: 90 })).toMatchObject({
+      windows: [{ from: 18 * 60, to: 21 * 60 }],
+      minutesPerDay: 90,
+    });
+    // A broken old one still gets a usable hour.
+    expect(tidyAvailability({ days: [1], from: 600, to: 500 }).windows).toEqual([{ from: 600, to: 660 }]);
+  });
+
+  it('keeps study times in order, joins ones that overlap, and drops broken ones', () => {
+    expect(
+      tidyWindows([
+        { from: 19 * 60, to: 20 * 60 },
+        { from: 11 * 60, to: 12 * 60 },
+        { from: 11 * 60 + 30, to: 12 * 60 + 30 },
+        { from: 600, to: 605 },
+        { from: 'x', to: 3 },
+        'nope',
+      ]),
+    ).toEqual([
+      { from: 11 * 60, to: 12 * 60 + 30 },
+      { from: 19 * 60, to: 20 * 60 },
+    ]);
+    expect(windowsTotal(tidyWindows([{ from: 660, to: 720 }, { from: 1140, to: 1200 }]))).toBe(120);
   });
 
   it('keeps practice a large share of the time', () => {

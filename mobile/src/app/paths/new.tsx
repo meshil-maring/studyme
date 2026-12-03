@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips } from '@/components/ai/ai-parts';
 import { NotePicker } from '@/components/notes/note-picker';
-import { Card, CardTitle, ChoiceCards, StepHeader, WeekdayPicker } from '@/components/paths/parts';
+import { Card, CardTitle, ChoiceCards, StepHeader, TimeWindowsEditor, WeekdayPicker } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
 import { Button, Icon, IconButton, Pill, useColors } from '@/components/ui';
 import { startPath } from '@/data/path-calendar';
@@ -16,8 +16,8 @@ import { useAiTask } from '@/hooks/use-path';
 import { noteForAi } from '@/lib/ai';
 import { addDays, dayKey } from '@/lib/dates';
 import { minutesPerWeek, planRequest, planTotals, removeTopic, type PathPlan } from '@/lib/path-plan';
-import { clock, duration } from '@/lib/path-view';
-import { DEFAULT_AVAILABILITY, type Availability, type Level, type TargetLevel } from '@/lib/paths';
+import { duration } from '@/lib/path-view';
+import { DEFAULT_AVAILABILITY, windowsTotal, type Availability, type Level, type TargetLevel } from '@/lib/paths';
 import { runAi } from '@/services/ai-api';
 
 const LEVELS: { value: Level; label: string; hint: string }[] = [
@@ -93,7 +93,6 @@ function NewPath() {
   const today = dayKey(new Date());
   const endDate = weeks > 0 ? dayKey(addDays(new Date(), weeks * 7 - 1)) : null;
   const change = (patch: Partial<Availability>) => setAvailability((a) => ({ ...a, ...patch }));
-  const windowMinutes = availability.to - availability.from;
 
   async function makePlan(instructions?: string) {
     const syllabus = sources
@@ -188,25 +187,30 @@ function NewPath() {
               <WeekdayPicker days={availability.days} onChange={(days) => change({ days })} />
             </Card>
             <Card>
-              <CardTitle>Study time</CardTitle>
-              <Stepper label="From" value={availability.from} text={clock(availability.from)} step={30} min={0} max={availability.to - 30} onChange={(from) => change({ from })} />
-              <Stepper label="Until" value={availability.to} text={clock(availability.to)} step={30} min={availability.from + 30} max={24 * 60} onChange={(to) => change({ to })} />
-              <Stepper
-                label="Time a day"
-                value={availability.minutesPerDay}
-                text={duration(Math.min(availability.minutesPerDay, windowMinutes))}
-                step={15}
-                min={15}
-                max={windowMinutes}
-                onChange={(minutesPerDay) => change({ minutesPerDay })}
-              />
+              <CardTitle>Study times</CardTitle>
+              <Text className="-mt-1 text-xs text-muted">When you study on those days. Add more than one if you study in parts, e.g. a morning hour and an evening hour.</Text>
+              <TimeWindowsEditor windows={availability.windows} onChange={(windows) => change({ windows, minutesPerDay: windowsTotal(windows) })} />
+            </Card>
+            <Card>
+              <CardTitle>Sessions</CardTitle>
               <Stepper label="Longest session" value={availability.maxSessionMinutes} text={`${availability.maxSessionMinutes} min`} step={5} min={15} max={120} onChange={(maxSessionMinutes) => change({ maxSessionMinutes })} />
               <Stepper label="Break between" value={availability.breakMinutes} text={`${availability.breakMinutes} min`} step={5} min={0} max={30} onChange={(breakMinutes) => change({ breakMinutes })} />
-              <Text className="text-sm text-muted">About {duration(weekly)} a week.</Text>
+              <Text className="text-xs text-muted">Longer work is split into sessions, with a break between them.</Text>
             </Card>
+            <View className="flex-row items-center gap-2 rounded-2xl bg-primary-soft px-4 py-3">
+              <Icon name="time-outline" size={18} color={colors.primary} />
+              <Text className="flex-1 text-sm font-semibold text-ink">
+                {availability.days.length} {availability.days.length === 1 ? 'day' : 'days'} × {duration(windowsTotal(availability.windows))} = {duration(weekly)} a week
+              </Text>
+            </View>
             <View className="gap-1.5">
               <Text className="px-1 text-sm font-bold text-ink">How long should it take?</Text>
-              <Chips label="Duration" options={DURATIONS} value={weeks} onChange={setWeeks} />
+              <Chips
+                label="Duration"
+                options={DURATIONS.map((d) => ({ value: d.value, label: d.value > 0 && weekly > 0 ? `${d.label} · ~${Math.round((d.value * weekly) / 60)} h` : d.label }))}
+                value={weeks}
+                onChange={setWeeks}
+              />
             </View>
           </>
         ) : step === 'more' ? (

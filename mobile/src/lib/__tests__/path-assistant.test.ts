@@ -42,8 +42,8 @@ describe('the journey the assistant is told', () => {
       'Its objectives: Write a for loop.',
       'Lessons completed: Variables.',
       'Topics that need work: Loops (stuck on exercise "Count down").',
-      // Variables is completed: its leftover practice isn't listed, but its revision is.
-      'Coming sessions: Today 19:00–19:10 Learn Loops; Today 19:20–19:30 Practise Loops; Today 19:40–19:50 Quiz Loops; Tomorrow 18:00–18:10 Revise Variables.',
+      // Variables is completed: its leftover practice (today's hour) isn't listed, but its revision is.
+      'Coming sessions: Tomorrow 18:00–18:10 Revise Variables; Tomorrow 18:20–18:30 Learn Loops; Tomorrow 18:40–18:50 Practise Loops; Wed Dec 9 18:00–18:10 Quiz Loops.',
       'Next topic after that: Functions.',
     ]);
   });

@@ -132,11 +132,14 @@ describe('planning a path', () => {
     await fireEvent.press(screen.getByText('Know the basics'));
     await fireEvent.press(screen.getByText('Next'));
     await fireEvent.press(screen.getByLabelText('Sat'));
-    await fireEvent.press(screen.getByText('2 months'));
+    // A second study time each day: 18:00-19:00, then 20:00-21:00.
+    await fireEvent.press(screen.getByText('Add another time'));
+    expect(screen.getByText('6 days × 2 h = 12 h a week')).toBeTruthy();
+    await fireEvent.press(screen.getByText('2 months · ~96 h'));
     await fireEvent.press(screen.getByText('Next'));
     // The last step recaps what will be sent, and offers learning styles and practice to tap.
     expect(screen.getByText('Know the basics → Solid basics')).toBeTruthy();
-    expect(screen.getByText(/6 days a week · 6 h a week · over 2 months/)).toBeTruthy();
+    expect(screen.getByText(/6 days a week · 12 h a week · over 2 months/)).toBeTruthy();
     await fireEvent.press(screen.getByText('Examples first'));
     await fireEvent.press(screen.getByText('Lots of practice'));
     await fireEvent.changeText(screen.getByLabelText('Anything else? (optional)'), 'Analogies help');
@@ -146,7 +149,7 @@ describe('planning a path', () => {
     expect(await screen.findByText('Python for data')).toBeTruthy();
     const [action, request] = jest.mocked(runAi).mock.calls[0];
     expect(action).toBe('path_plan');
-    expect(request).toMatchObject({ goal: 'Learn Python for data analysis', level: 'intermediate', weeks: 8, minutesPerWeek: 6 * 60, style: 'Examples first; Lots of practice; Analogies help' });
+    expect(request).toMatchObject({ goal: 'Learn Python for data analysis', level: 'intermediate', weeks: 8, minutesPerWeek: 12 * 60, style: 'Examples first; Lots of practice; Analogies help' });
     expect(screen.getByText('Write a script that counts words')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Remove Loops'));
@@ -156,6 +159,7 @@ describe('planning a path', () => {
     await waitFor(() => expect(mockRouter.router.replace).toHaveBeenCalled());
     const [path] = await listPaths(mockDb);
     expect(path).toMatchObject({ title: 'Python for data', status: 'active', level: 'intermediate', preferences: { codeLanguage: 'python', practiceShare: 0.65 } });
+    expect(path.availability).toMatchObject({ windows: [{ from: 18 * 60, to: 19 * 60 }, { from: 20 * 60, to: 21 * 60 }], minutesPerDay: 120 });
     expect((await listNodes(mockDb, path.id)).map((n) => n.title)).not.toContain('Loops');
     expect((await listSessions(mockDb, path.id)).length).toBeGreaterThan(0);
     expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/paths/[id]', params: { id: path.id } });

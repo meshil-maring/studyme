@@ -18,7 +18,7 @@ const MONDAY = '2026-12-07';
 const weekday = (day: string) => fromDayKey(day).getDay();
 const plus = (day: string, n: number) => dayKey(addDays(fromDayKey(day), n));
 
-const AVAIL: Availability = { days: [1, 3, 5], from: 18 * 60, to: 21 * 60, minutesPerDay: 90, breakMinutes: 10, maxSessionMinutes: 45 };
+const AVAIL: Availability = { days: [1, 3, 5], windows: [{ from: 18 * 60, to: 21 * 60 }], minutesPerDay: 90, breakMinutes: 10, maxSessionMinutes: 45 };
 
 const topic = (id: string, estMinutes = 120) => ({ id, kind: 'topic' as const, estMinutes, state: 'not_started' as const });
 
@@ -28,8 +28,8 @@ function expectValid(sessions: Placed[], a: Availability) {
   const byDay = new Map<string, Placed[]>();
   for (const s of sessions) {
     expect(a.days).toContain(weekday(s.day));
-    expect(s.startMinute).toBeGreaterThanOrEqual(a.from);
-    expect(s.startMinute + s.minutes).toBeLessThanOrEqual(a.to);
+    // Inside one of the study times, never across two.
+    expect(a.windows.some((w) => s.startMinute >= w.from && s.startMinute + s.minutes <= w.to)).toBe(true);
     expect(s.minutes).toBeLessThanOrEqual(a.maxSessionMinutes);
     expect(s.startMinute % 5).toBe(0);
     byDay.set(s.day, [...(byDay.get(s.day) ?? []), s]);
@@ -127,7 +127,7 @@ describe('schedule', () => {
   it('puts due revision first on its day', () => {
     const revision: Block = { nodeId: 'old', kind: 'revision', minutes: 15 };
     const result = schedule({ availability: AVAIL, startDay: MONDAY, ...work(['a']), revisions: [{ block: revision, dueDay: '2026-12-01' }] });
-    expect(inTimeOrder(result.sessions)[0]).toMatchObject({ nodeId: 'old', kind: 'revision', day: MONDAY, startMinute: AVAIL.from });
+    expect(inTimeOrder(result.sessions)[0]).toMatchObject({ nodeId: 'old', kind: 'revision', day: MONDAY, startMinute: AVAIL.windows[0].from });
   });
 
   it('keeps clear of other sessions and of time already past today', () => {
@@ -142,6 +142,33 @@ describe('schedule', () => {
     const { main, revisionsAfter } = work(['a', 'b', 'c', 'd', 'e', 'f']);
     expect(schedule({ availability: AVAIL, startDay: MONDAY, main, revisionsAfter, endDay: plus(MONDAY, 4) }).late).toBe(true);
     expect(schedule({ availability: AVAIL, startDay: MONDAY, main, revisionsAfter, endDay: '2027-12-31' }).late).toBe(false);
+  });
+
+  it('uses every study time of a day, e.g. 11:00–12:00 and 19:00–20:00, never across the gap', () => {
+    const twoTimes: Availability = { ...AVAIL, days: [1], windows: [{ from: 11 * 60, to: 12 * 60 }, { from: 19 * 60, to: 20 * 60 }], minutesPerDay: 120 };
+    const { main, revisionsAfter } = work(['a', 'b']);
+    const result = schedule({ availability: twoTimes, startDay: MONDAY, main, revisionsAfter });
+    expectValid(result.sessions, twoTimes);
+    const monday = inTimeOrder(result.sessions).filter((s) => s.day === MONDAY);
+    expect(monday.some((s) => s.startMinute < 12 * 60)).toBe(true);
+    expect(monday.some((s) => s.startMinute >= 19 * 60)).toBe(true);
+    // Roadmap order holds across the two times.
+    const order = inTimeOrder(result.sessions).filter((s) => s.kind !== 'revision');
+    expect(order.map((s) => `${s.nodeId}:${s.kind}`)).toEqual(main.map((b) => `${b.nodeId}:${b.kind}`));
+  });
+
+  it('starts in a later study time when the earlier one has passed today', () => {
+    const twoTimes: Availability = { ...AVAIL, days: [1], windows: [{ from: 11 * 60, to: 12 * 60 }, { from: 19 * 60, to: 20 * 60 }], minutesPerDay: 120 };
+    const result = schedule({ availability: twoTimes, startDay: MONDAY, notBefore: 14 * 60, ...work(['a']) });
+    const today = result.sessions.filter((s) => s.day === MONDAY);
+    expect(today.length).toBeGreaterThan(0);
+    expect(today.every((s) => s.startMinute >= 19 * 60)).toBe(true);
+  });
+
+  it('keeps a session within the shortest gap it fits: none longer than the longest study time', () => {
+    const short: Availability = { ...AVAIL, windows: [{ from: 7 * 60, to: 7 * 60 + 30 }, { from: 20 * 60, to: 20 * 60 + 30 }], minutesPerDay: 60 };
+    const parts = topicParts(topic('a', 120), short, 0.5);
+    expect(Math.max(...parts.main.map((b) => b.minutes))).toBeLessThanOrEqual(30);
   });
 
   it('gives up cleanly when there is no study day at all', () => {

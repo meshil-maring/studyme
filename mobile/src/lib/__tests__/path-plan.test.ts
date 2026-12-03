@@ -37,8 +37,10 @@ const PLAN: PathPlan = {
 describe('asking for a plan', () => {
   it('works out study time a week from the availability', () => {
     expect(minutesPerWeek({ ...DEFAULT_AVAILABILITY, days: [1, 3, 5], minutesPerDay: 60 })).toBe(180);
-    // The daily time can't be more than the time window.
-    expect(minutesPerWeek({ ...DEFAULT_AVAILABILITY, days: [6], from: 600, to: 630, minutesPerDay: 90 })).toBe(30);
+    // The daily time can't be more than the study times add up to.
+    expect(minutesPerWeek({ ...DEFAULT_AVAILABILITY, days: [6], windows: [{ from: 600, to: 630 }], minutesPerDay: 90 })).toBe(30);
+    // Two study times a day: an hour in the morning and an hour in the evening.
+    expect(minutesPerWeek({ ...DEFAULT_AVAILABILITY, days: [1, 2], windows: [{ from: 660, to: 720 }, { from: 1140, to: 1200 }], minutesPerDay: 120 })).toBe(240);
   });
 
   it('counts whole weeks to the target date', () => {

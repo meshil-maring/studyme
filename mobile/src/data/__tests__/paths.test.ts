@@ -53,7 +53,7 @@ describe('learning paths', () => {
     const id = await newPath();
     const path = await getPath(db, id);
     expect(path).toMatchObject({ title: 'Python', status: 'draft', level: 'beginner', target: 'intermediate' });
-    expect(path!.availability).toMatchObject({ days: [1, 3], minutesPerDay: 45, from: 18 * 60, to: 21 * 60 });
+    expect(path!.availability).toMatchObject({ days: [1, 3], minutesPerDay: 45, windows: [{ from: 18 * 60, to: 19 * 60 }] });
     expect(path!.preferences).toMatchObject({ practiceShare: 0.5, notify: true });
   });
 

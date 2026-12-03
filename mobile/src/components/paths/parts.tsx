@@ -6,8 +6,9 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Icon, useColors, type IconName } from '@/components/ui';
 import type { Recommendation } from '@/lib/path-adapt';
 import type { MasteryLevel } from '@/lib/path-mastery';
-import { dayLabel, MASTERY_LEVELS, NODE_STATES, SESSION_KINDS, timeRange, WEEKDAY_OPTIONS } from '@/lib/path-view';
-import type { NodeState, PathSession } from '@/lib/paths';
+import { Stepper } from '@/components/stats/parts';
+import { clock, dayLabel, duration, MASTERY_LEVELS, NODE_STATES, SESSION_KINDS, timeRange, WEEKDAY_OPTIONS } from '@/lib/path-view';
+import { MAX_WINDOWS, MIN_WINDOW, type NodeState, type PathSession, type TimeWindow } from '@/lib/paths';
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <View className={`gap-3 rounded-2xl border border-line bg-card p-4 ${className}`}>{children}</View>;
@@ -282,6 +283,97 @@ export function ChoiceCards<T extends string | number>({
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+const QUICK_WINDOWS: { label: string; window: TimeWindow }[] = [
+  { label: 'Morning', window: { from: 7 * 60, to: 8 * 60 } },
+  { label: 'Afternoon', window: { from: 13 * 60, to: 14 * 60 } },
+  { label: 'Evening', window: { from: 19 * 60, to: 20 * 60 } },
+];
+
+const overlapsAny = (w: TimeWindow, windows: TimeWindow[]) => windows.some((o) => w.from < o.to && o.from < w.to);
+
+/**
+ * The times of day the student studies, e.g. 11:00–12:00 and 19:00–20:00: each with its start and
+ * end (in 15-minute steps, never running into the next), a way to add another or remove one, and
+ * quick ones to add.
+ */
+export function TimeWindowsEditor({ windows, onChange }: { windows: TimeWindow[]; onChange: (windows: TimeWindow[]) => void }) {
+  const colors = useColors();
+  const sorted = [...windows].sort((a, b) => a.from - b.from);
+  const set = (i: number, patch: Partial<TimeWindow>) => onChange(sorted.map((w, k) => (k === i ? { ...w, ...patch } : w)));
+  const add = (w: TimeWindow) => onChange([...sorted, w].sort((a, b) => a.from - b.from));
+
+  /** The next free hour after the last study time, or before the first. */
+  function nextFree(): TimeWindow | null {
+    const last = sorted.at(-1);
+    if (!last) return { from: 18 * 60, to: 19 * 60 };
+    const after = { from: Math.min(last.to + 60, 23 * 60), to: Math.min(last.to + 120, 24 * 60) };
+    if (after.to - after.from >= MIN_WINDOW && !overlapsAny(after, sorted)) return after;
+    const first = sorted[0];
+    const before = { from: Math.max(0, first.from - 120), to: Math.max(MIN_WINDOW, first.from - 60) };
+    return before.to - before.from >= MIN_WINDOW && !overlapsAny(before, sorted) ? before : null;
+  }
+  const free = sorted.length < MAX_WINDOWS ? nextFree() : null;
+
+  return (
+    <View className="gap-3">
+      {sorted.map((w, i) => {
+        const prevEnd = i > 0 ? sorted[i - 1].to : 0;
+        const nextStart = i < sorted.length - 1 ? sorted[i + 1].from : 24 * 60;
+        return (
+          <View key={`${i}-${w.from}`} className="gap-2 rounded-xl bg-surface p-3">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-sm font-bold text-ink">
+                {clock(w.from)} – {clock(w.to)} <Text className="font-normal text-muted">· {duration(w.to - w.from)}</Text>
+              </Text>
+              {sorted.length > 1 ? (
+                <Pressable
+                  onPress={() => onChange(sorted.filter((_, k) => k !== i))}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${clock(w.from)} to ${clock(w.to)}`}
+                  hitSlop={10}
+                >
+                  <Icon name="close" size={18} color={colors.muted} />
+                </Pressable>
+              ) : null}
+            </View>
+            <Stepper label="Starts" value={w.from} text={clock(w.from)} step={15} min={prevEnd} max={w.to - MIN_WINDOW} onChange={(from) => set(i, { from })} />
+            <Stepper label="Ends" value={w.to} text={clock(w.to)} step={15} min={w.from + MIN_WINDOW} max={nextStart} onChange={(to) => set(i, { to })} />
+          </View>
+        );
+      })}
+      {free ? (
+        <Pressable onPress={() => add(free)} accessibilityRole="button" className="flex-row items-center gap-2 self-start rounded-full border border-line px-3 py-1.5 active:bg-surface">
+          <Icon name="add" size={16} color={colors.primary} />
+          <Text className="text-sm font-semibold text-primary">Add another time</Text>
+        </Pressable>
+      ) : null}
+      {sorted.length < MAX_WINDOWS ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Text className="text-xs text-muted">Quick add:</Text>
+          {QUICK_WINDOWS.map(({ label, window }) => {
+            const taken = overlapsAny(window, sorted);
+            return (
+              <Pressable
+                key={label}
+                onPress={() => add(window)}
+                disabled={taken}
+                accessibilityRole="button"
+                accessibilityLabel={`Add ${label}, ${clock(window.from)} to ${clock(window.to)}`}
+                accessibilityState={{ disabled: taken }}
+                className={`rounded-full px-3 py-1 ${taken ? 'bg-surface opacity-50' : 'bg-surface active:bg-line'}`}
+              >
+                <Text className="text-xs font-semibold text-ink">
+                  {label} {clock(window.from)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 }
