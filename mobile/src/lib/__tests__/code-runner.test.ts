@@ -145,6 +145,27 @@ describe('the sandbox client', () => {
     }
   });
 
+  it('says at once when the sandbox could not start, and starts a new one next time', async () => {
+    let made = 0;
+    const client = new SandboxClient(() => {
+      const attempt = ++made;
+      let reply: (msg: unknown) => void = () => {};
+      return {
+        start: (onMessage) => {
+          reply = onMessage;
+          // The first sandbox fails to start; the second is fine.
+          onMessage(attempt === 1 ? { type: 'failed', error: 'blocked by the browser' } : { type: 'ready' });
+        },
+        send: (msg) => reply({ id: msg.id, results: [{ got: '1' }] }),
+        stop: () => {},
+      };
+    }, '');
+    const first = client.run({ language: 'javascript', code: 'x', inputs: ['1'] });
+    expect(await first).toEqual({ ok: false, error: 'The code runner could not start (blocked by the browser). Please try again.' });
+    expect(await client.run({ language: 'javascript', code: 'x', inputs: ['1'] })).toMatchObject({ ok: true });
+    expect(made).toBe(2);
+  });
+
   it('refuses code that is far too long', async () => {
     const client = new SandboxClient(fakeSandbox().make, '');
     expect(await client.run({ language: 'javascript', code: 'x'.repeat(60_000), inputs: [] })).toMatchObject({ ok: false });

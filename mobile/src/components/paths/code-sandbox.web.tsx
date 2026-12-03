@@ -1,10 +1,11 @@
-// Web: the code sandbox is a Web Worker (its own thread, no access to the page or the app's data).
-// A run that is stopped terminates the worker; the next run starts a new one. Phones use a hidden
-// web view instead (code-sandbox.tsx).
+// Web: the code sandbox is a Web Worker started inside a sandboxed iframe (lib/code-runner-source.ts
+// sandboxFrameHtml). The frame has an opaque origin, so code run there can't use the student's
+// cookies, the app's storage or its local database, and its own thread can be stopped by removing
+// the frame. Phones use a hidden web view instead (code-sandbox.tsx).
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { pyodideBase } from '@/lib/code-runner';
-import { RUNNER_SOURCE } from '@/lib/code-runner-source';
+import { FRAME_TAG, sandboxFrameHtml } from '@/lib/code-runner-source';
 import { SandboxClient } from '@/lib/sandbox-client';
 
 const SandboxContext = createContext<SandboxClient | null>(null);
@@ -14,21 +15,35 @@ export function CodeSandboxProvider({ children }: { children: ReactNode }) {
   const [client] = useState(
     () =>
       new SandboxClient(() => {
-        let worker: Worker | null = null;
-        let url = '';
+        let frame: HTMLIFrameElement | null = null;
+        let listener: ((e: MessageEvent) => void) | null = null;
         return {
           start: (onMessage) => {
-            url = URL.createObjectURL(new Blob([RUNNER_SOURCE], { type: 'text/javascript' }));
-            worker = new Worker(url);
-            worker.onmessage = (e) => onMessage(e.data);
+            const own = document.createElement('iframe');
+            // allow-scripts only: no allow-same-origin, so the frame's origin is opaque.
+            own.setAttribute('sandbox', 'allow-scripts');
+            own.setAttribute('aria-hidden', 'true');
+            own.tabIndex = -1;
+            own.style.display = 'none';
+            listener = (e: MessageEvent) => {
+              const data = e.data as Record<string, unknown> | null;
+              if (e.source === own.contentWindow && data && data[FRAME_TAG] === true) onMessage(data.data);
+            };
+            window.addEventListener('message', listener);
+            own.srcdoc = sandboxFrameHtml();
+            document.body.appendChild(own);
+            frame = own;
           },
-          send: (msg) => worker?.postMessage(msg),
+          send: (msg) => frame?.contentWindow?.postMessage(msg, '*'),
           stop: () => {
-            worker?.terminate();
-            worker = null;
-            if (url) URL.revokeObjectURL(url);
+            if (listener) window.removeEventListener('message', listener);
+            // Removing the frame ends its worker, even one stuck in a loop.
+            frame?.remove();
+            frame = null;
+            listener = null;
           },
         };
+        // From an opaque origin, Python must be fetched by its full address.
       }, pyodideBase(typeof window === 'undefined' ? undefined : window.location.origin)),
   );
   useEffect(() => () => client.stop(), [client]);

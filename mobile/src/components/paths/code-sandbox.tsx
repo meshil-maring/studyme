@@ -10,8 +10,10 @@ import { RUNNER_SOURCE } from '@/lib/code-runner-source';
 import { SandboxClient, type SandboxTransport } from '@/lib/sandbox-client';
 
 const HTML = `<!doctype html><html><head><meta charset="utf-8"></head><body><script>${RUNNER_SOURCE}</script></body></html>`;
-// The page's address: Python is downloaded from the same site, so it is allowed.
-const BASE_URL = pyodideBase().replace(/pyodide\/[^/]+\/$/, '');
+// The page's own address: a reserved name no one can own (RFC 2606), so the sandbox shares no
+// origin with StudyMe or anything else (no cookies, no storage). Python is fetched from the website
+// by its full address, which allows it (public/_headers).
+const BASE_URL = 'https://sandbox.invalid/';
 
 // react-native-webview's props default to `& undefined`, which TypeScript reads as never.
 const SandboxWebView = WebView<object>;

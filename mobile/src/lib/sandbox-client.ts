@@ -57,6 +57,13 @@ export class SandboxClient {
       const msg = (typeof raw === 'string' ? safeParse(raw) : raw) as Reply | null;
       if (!msg) return;
       if (msg.type === 'ready') this.markReady?.();
+      else if (msg.type === 'failed') {
+        // The sandbox couldn't start (e.g. the browser refused it): say so now, not at the time limit.
+        const error = typeof msg.error === 'string' && msg.error ? msg.error : 'unknown';
+        for (const resolve of this.waiting.values()) resolve({ error: `The code runner could not start (${error}). Please try again.` });
+        this.waiting.clear();
+        this.stop();
+      }
       else if (typeof msg.id === 'string') this.waiting.get(msg.id)?.(msg);
     });
     return this.ready;

@@ -46,18 +46,16 @@ def __studyme_run(code, inputs_json):
 `;
 
 const RUNNER_BODY = String.raw`
-var isWorker = typeof importScripts === 'function' && typeof window === 'undefined';
+// A worker (the web sandbox's module worker) or a web view page (phones).
+var isWorker = typeof window === 'undefined' && typeof postMessage === 'function';
 function send(msg) {
   if (isWorker) postMessage(msg);
   else window.ReactNativeWebView.postMessage(JSON.stringify(msg));
 }
 
 var pyodideReady = null;
+/** Phones' web view: Pyodide's classic script, which defines loadPyodide. */
 function loadScript(url) {
-  if (isWorker) {
-    importScripts(url);
-    return Promise.resolve();
-  }
   return new Promise(function (resolve, reject) {
     var s = document.createElement('script');
     s.src = url;
@@ -66,11 +64,26 @@ function loadScript(url) {
     document.head.appendChild(s);
   });
 }
-function getPyodide(base) {
+/**
+ * Pyodide's loadPyodide. In a worker it is imported as a module: Pyodide only runs in module
+ * workers, and from the web sandbox's opaque origin a CORS module import (which the website
+ * allows) works where importScripts is refused. In the web view, by script.
+ */
+function pyodideLoader(base) {
+  if (isWorker) {
+    return import(base + 'pyodide.mjs').then(
+      function (m) { return m.loadPyodide; },
+      function () { throw new Error('download'); }
+    );
+  }
+  return loadScript(base + 'pyodide.js').then(function () { return loadPyodide; });
+}
+// index: where Pyodide finds its other files; the same as base except in the Node check, where
+// Pyodide wants a file path but the import needs a URL.
+function getPyodide(base, index) {
   if (!pyodideReady) {
-    pyodideReady = Promise.resolve()
-      .then(function () { return loadScript(base + 'pyodide.js'); })
-      .then(function () { return loadPyodide({ indexURL: base }); })
+    pyodideReady = pyodideLoader(base)
+      .then(function (load) { return load({ indexURL: index || base }); })
       .then(function (py) { py.runPython(PY_HARNESS); return py; });
     pyodideReady.catch(function () { pyodideReady = null; });
   }
@@ -112,7 +125,7 @@ function runJs(req) {
 }
 
 function runPy(req) {
-  return getPyodide(req.pyodideBase).then(function (py) {
+  return getPyodide(req.pyodideBase, req.pyodideIndex).then(function (py) {
     var run = py.globals.get('__studyme_run');
     try {
       return JSON.parse(run(req.code, JSON.stringify(req.inputs)));
@@ -142,3 +155,33 @@ send({ type: 'ready' });
 
 /** The whole sandbox script. */
 export const RUNNER_SOURCE = `(function () {\nvar PY_HARNESS = ${JSON.stringify(PY_HARNESS)};\n${RUNNER_BODY}\n})();`;
+
+/** Marks messages from the web sandbox frame, so the page ignores any other postMessage. */
+export const FRAME_TAG = 'studymeSandbox';
+
+/**
+ * The web sandbox: a page for an iframe with sandbox="allow-scripts" (and not allow-same-origin),
+ * so it has an opaque origin: no cookies, no access to the app's storage or local database, and the
+ * StudyMe server's CORS refuses it. It starts the runner in a module Worker (Pyodide needs one; an
+ * endless loop is stopped by removing the frame) and passes messages between the page and the Worker.
+ * Without this, code run in a Worker made by the page itself could act as the signed-in student.
+ */
+export function sandboxFrameHtml(): string {
+  // '<' escaped so nothing in the source can close the <script> early.
+  const source = JSON.stringify(RUNNER_SOURCE).replace(/</g, '\\u003c');
+  return (
+    '<!doctype html><html><head><meta charset="utf-8"></head><body><script>\n' +
+    '(function () {\n' +
+    `  var TAG = ${JSON.stringify(FRAME_TAG)};\n` +
+    '  function up(data) { var m = {}; m[TAG] = true; m.data = data; parent.postMessage(m, "*"); }\n' +
+    '  var worker;\n' +
+    // A data: URL: from an opaque origin a blob: module worker is refused, a data: one isn't.
+    `  try { worker = new Worker("data:text/javascript;charset=utf-8," + encodeURIComponent(${source}), { type: "module" }); }\n` +
+    '  catch (e) { up({ type: "failed", error: String(e && e.message || e) }); return; }\n' +
+    '  worker.onmessage = function (e) { up(e.data); };\n' +
+    '  worker.onerror = function (e) { up({ type: "failed", error: (e.message || "The code runner stopped.") + (e.filename ? " (" + e.filename + ":" + e.lineno + ")" : "") }); };\n' +
+    '  addEventListener("message", function (e) { if (e.source === parent) worker.postMessage(e.data); });\n' +
+    '})();\n' +
+    '</script></body></html>'
+  );
+}

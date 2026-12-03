@@ -1,7 +1,9 @@
 // Runs the code sandbox's script (src/lib/code-runner-source.ts) in Node, as a Web Worker would,
 // with real JavaScript and real Python (Pyodide from node_modules), to check both work end to end.
 // Jest can't load Pyodide, so this is separate:  npm run check:runner
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -9,23 +11,27 @@ const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { RUNNER_SOURCE } = await import(pathToFileURL(join(root, 'src/lib/code-runner-source.ts')).href);
 
-// A worker-like global: importScripts loads Pyodide's Node build, postMessage collects answers.
+// A worker-like global: postMessage collects answers. The runner is loaded as a module file, as in
+// the web sandbox's module worker, so it imports Pyodide (from node_modules, by file URL) itself.
 const waiting = new Map();
 globalThis.self = globalThis;
-globalThis.importScripts = () => {
-  globalThis.loadPyodide = require('pyodide').loadPyodide;
-};
 globalThis.postMessage = (msg) => {
   if (msg.id && waiting.has(msg.id)) waiting.get(msg.id)(msg);
 };
-new Function(RUNNER_SOURCE)();
+const runnerFile = join(mkdtempSync(join(tmpdir(), 'studyme-runner-')), 'runner.mjs');
+writeFileSync(runnerFile, RUNNER_SOURCE);
+await import(pathToFileURL(runnerFile).href);
+// The module is imported by URL; Node's Pyodide wants its other files by path.
+const pyodideDir = dirname(require.resolve('pyodide/package.json'));
+const pyodideBase = `${pathToFileURL(pyodideDir).href}/`;
+const pyodideIndex = `${pyodideDir}/`;
 
 let next = 0;
 const run = (language, code, inputs) =>
   new Promise((resolve) => {
     const id = `r${++next}`;
     waiting.set(id, resolve);
-    self.onmessage({ data: { id, language, code, inputs, pyodideBase: `${dirname(require.resolve('pyodide/package.json'))}/` } });
+    self.onmessage({ data: { id, language, code, inputs, pyodideBase, pyodideIndex } });
   });
 
 let failed = 0;

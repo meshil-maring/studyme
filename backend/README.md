@@ -149,7 +149,7 @@ with "StudyMeAI AI" as its author.
 | `summarize` | `{ title, body, format: quick\|detailed\|exam\|key_points\|definitions\|last_minute, length: short\|medium\|long, source: note\|folder, instructions? }` | `{ body }`. Kept in the cache, so the same request gives the same summary without using a daily request (`cached: true`); `?fresh=1` for a new one. Quick, detailed and exam use `AI_MODEL`, the rest `AI_FAST_MODEL` |
 | `quiz` | `{ title, body, source: note\|folder\|notes, types: [mcq\|true_false\|fill_blank\|short_answer\|long_answer\|conceptual], count (3–30), difficulty: easy\|medium\|hard, instructions? }` | `{ questions, dropped }`. Every question is checked first (`checkQuestions`): right shape for its kind, one clear answer (4 different options; a single blank whose answer isn't in the sentence), no repeats; multiple-choice options are shuffled. `dropped` counts the rest |
 | `learning_insights` | `{ stats }` (the learning snapshot the app measured, mobile/src/lib/learning.ts; up to 20,000 characters) | `{ summary, suggestions }`. `onlyMeasured` removes any sentence that uses a percentage or a number over 10 that isn't in `stats`, or predicts exam results |
-| `chat` | `{ messages: [{ role: user\|assistant, content }] (last = the question, up to 60), sources?: [{ ref: "N1", title, body }] (up to 40, 160,000 characters in all), scope? }` | `{ answer, sources: ["N1", …], basis: notes\|mixed\|general\|not_found }` (only refs that were sent; `general` when none is cited) |
+| `chat` | `{ messages: [{ role: user\|assistant, content }] (last = the question, up to 60), sources?: [{ ref: "N1", title, body }] (up to 40, 160,000 characters in all), scope?, journey? }` (`journey`, up to 6,000 characters: where the student is in a learning path, measured on the device; used to pitch answers, never to invent progress) | `{ answer, sources: ["N1", …], basis: notes\|mixed\|general\|not_found }` (only refs that were sent; `general` when none is cited) |
 | `flashcards` | `{ title, body, count (1–50), instructions? }` | `{ cards: [{ front, back }] }` |
 | `explain_card` | `{ front, back, deck?, style: simpler\|example\|analogy\|mnemonic\|why }` | `{ text }`: another way to understand a card; it must agree with the card's answer |
 | `related_cards` | `{ deck, weak: [{ front, back }] (1–20), existing: [fronts], count (1–20) }` | `{ cards }`: new cards on the ideas the student keeps missing; repeats of `existing` or `weak` are dropped (`cleanCards`) |
@@ -157,9 +157,21 @@ with "StudyMeAI AI" as its author.
 | `key_points` | `{ title, body, instructions? }` | `{ body }` ("- " bullets) |
 | `questions` | `{ title, body, count (3–30), instructions? }` | `{ body, count }` ("Q: …/A: …", as Q&A tabs store it) |
 
-To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (input schema, prompt, how to read the
-answer, `fast` or `smart` model), then call it from the app with `runAi` (mobile/src/services/ai-api.ts). `tier` may be a function of the input,
-and `cache: true` lets the same request be answered from the cache.
+**Learning paths** (`src/ai/path-actions.ts`; the app's side is in mobile/README.md):
+
+| Action | Body | Answer |
+| --- | --- | --- |
+| `path_plan` | `{ goal, subject?, level, target, weeks?, minutesPerWeek, style?, syllabus? (up to 60,000), instructions? }` | `{ plan, totals }`: stages → modules → topics and projects. `checkPlan` keeps sizes in bounds (80 topics, 10–480 min), drops repeats and prerequisites that are unknown, the topic itself or in a later module, breaks loops, and orders each module so a topic comes after what it needs. One daily request |
+| `path_lesson` | `{ path, topic, prerequisites, language?, depth: standard\|simpler\|deeper, style?, instructions? }` | `{ body, keyPoints }`; refused unless it has the required sections (`checkLesson`). Cached |
+| `path_exercises` | `{ path, topic, language?, kinds: [mcq\|coding\|problem\|assignment\|mini_project\|project], count (1–10), difficulty, lesson?, avoid, focus?, instructions? }` | `{ exercises, dropped }`. `checkExercises`: coding ones need a function name, 3+ tests that call it with JSON answers, some visible and some hidden, and a solution the prompt and starter code don't give away. The app then runs each solution against its tests and keeps only those that pass |
+| `path_code_review` | `{ exercise, code, run: { ran, testsRun, testsPassed, failures, error? }, attempt }` | `{ summary, issues, improvements }`: the run results are stated as facts; code blocks over 6 lines are removed (`withoutSolutions`) so it never hands over the answer |
+| `path_review_answer` | `{ exercise: { kind, title, prompt, rubric }, answer }` | `{ met, score, passed, feedback, improvements }`: the AI only says which rubric points are met; the score (and pass at 70%) is worked out here |
+| `path_insights` | `{ snapshot }` (measured on the device, up to 20,000 characters) | `{ summary, suggestions }`, filtered by `onlyMeasured` like `learning_insights` |
+
+To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (or `PATH_ACTIONS` in `src/ai/path-actions.ts`;
+`src/ai/registry.ts` lists them all) with its input schema, prompt, how to read the answer and `fast` or
+`smart` model, then call it from the app with `runAi` (mobile/src/services/ai-api.ts). `tier` may be a
+function of the input, and `cache: true` lets the same request be answered from the cache.
 
 ## Connect an AI app (MCP)
 

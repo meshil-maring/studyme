@@ -11,6 +11,11 @@ config.server.enhanceMiddleware = (middleware) => {
   return (req, res, next) => {
     res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    // Python for the code sandbox, which runs in an opaque origin: as public/_headers does.
+    if (req.url && req.url.startsWith('/pyodide/')) {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
     middleware(req, res, next);
   };
 };

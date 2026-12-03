@@ -188,6 +188,47 @@ When releasing, deploy the server before the app: an older server rejects a sync
 - **Never touched:** a card's reviews and schedule. Adding an explanation only changes its back; reviews are
   stored separately (`study_events`) and spaced repetition replays them, so nothing is reset.
 
+## Learning paths
+
+A goal ("learn Python for data analysis") becomes a roadmap, a calendar and practice that adjusts to how the
+student does. From More → Learning Paths or AI tools; screens in `app/paths*`.
+
+- **Roadmap** (`path_plan`, `lib/path-plan.ts`): stages → modules → topics and projects with objectives,
+  prerequisites and time, checked on the server and previewed (and trimmed) before it starts. Stored one row
+  per node in `path_nodes` (schema v23, with `learning_paths`, `path_sessions`, `path_exercises`,
+  `exercise_attempts`, `path_decisions`; all synced, rules in `data/paths.ts`).
+- **Calendar** (`lib/path-schedule.ts`, `data/path-calendar.ts`, no AI): each topic's time split into
+  learning, practice and a quiz, revision 1, 3 and 7 days later, placed in the student's days, window, daily
+  time and breaks, in roadmap order, never overlapping. Missed sessions are kept as `missed` and made up;
+  studied, skipped and hand-moved ones are never touched; pausing doesn't count as missing. When the app opens
+  (`PathCalendarKeeper`), paths that missed something are planned again and session reminders are set
+  (`services/path-alerts.ts`; the study reminder only replaces its own notifications).
+- **Lessons** are notes in "Learning paths / <path>", with their key points as a tab. **Exercises** come from
+  `path_exercises`; coding ones run in a sandbox (`lib/code-runner*.ts`, `components/paths/code-sandbox*.tsx`):
+  JavaScript directly, Python on Pyodide, which `npm install` copies to `public/pyodide/` and the website
+  serves at `/pyodide/<version>/`. On the web the sandbox is a module Worker in a sandboxed iframe (an opaque
+  origin: no cookies, storage or local database); on phones a hidden web view at `https://sandbox.invalid/`.
+  Run checks the visible tests and isn't recorded; Submit runs all of them. Hints and the solution are only
+  shown when asked for, and remembered (`spec.revealed`).
+- **Mastery is measured, never assumed** (`lib/path-mastery.ts`): passed = the topic quiz at its target and
+  the exercises solved without the solution; mastered = passed and still known at a revision check (a quiz,
+  or the lesson's flashcards). Opening a lesson only starts a topic. Completion and mastery are shown apart.
+- **Adapting** (`lib/path-adapt.ts`, `data/path-adapt.ts`): suggestions from those results, each with its
+  numbers (more practice on the mistakes, a simpler lesson, revision, moving on, harder exercises…). Nothing
+  changes until the student accepts; a dismissed one returns only with new results.
+- **With the rest of the app:** topic quizzes are ordinary quizzes (`source.kind = 'path_topic'`); the path
+  has a deck for flashcards from its lessons; finished sessions count in study time and the streak; the study
+  assistant can be asked about a path (it gets `journeyContext`); `path_insights` explains progress from the
+  measured numbers only.
+
+**Checks:** `npm test`; `npm run check:runner` (the sandbox script with real JavaScript and Python, in Node);
+`npm run check:sandbox` (the web sandbox in headless Chrome or Edge: runs code, stops an endless loop, and
+can't reach the session, storage or API).
+
+**Releasing:** deploy the server first (new synced tables and AI actions; an older server rejects a sync with
+them), then the website (it serves `/pyodide/`, open without the access code), then the app. Session
+reminders need a build with expo-notifications, like the study reminder.
+
 ## AI tools hub
 
 `app/ai.tsx` lists every in-app AI tool by what it helps with (understand, test yourself, flashcards, write and
