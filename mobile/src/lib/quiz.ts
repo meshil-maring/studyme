@@ -26,7 +26,10 @@ export type WrittenQuestion = Extract<QuizQuestion, { type: 'short_answer' | 'lo
 export type QuizSource =
   | { kind: 'note'; id: string; title: string }
   | { kind: 'folder'; id: string; title: string }
-  | { kind: 'notes'; ids: string[]; title: string };
+  | { kind: 'notes'; ids: string[]; title: string }
+  // A learning-path topic's quiz: its results count towards the topic's mastery (lib/path-mastery.ts).
+  // `noteId` is the topic's lesson, when it has one.
+  | { kind: 'path_topic'; pathId: string; nodeId: string; noteId: string | null; title: string };
 
 export type Mark = 'correct' | 'partial' | 'wrong';
 

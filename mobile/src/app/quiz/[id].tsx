@@ -57,6 +57,7 @@ export default function QuizScreen() {
     const source = current.source;
     if (source?.kind === 'note') router.push({ pathname: '/note/[id]', params: { id: source.id } });
     else if (source?.kind === 'folder') router.push({ pathname: '/folder/[id]', params: { id: source.id } });
+    else if (source?.kind === 'path_topic' && source.noteId) router.push({ pathname: '/note/[id]', params: { id: source.noteId } });
   }
 
   return (
@@ -69,7 +70,7 @@ export default function QuizScreen() {
             {quiz.questions.length} questions · {DIFFICULTIES.find((d) => d.value === quiz.difficulty)?.label}
             {best !== null ? ` · Best ${best}%` : ''}
           </Text>
-          {quiz.source && quiz.source.kind !== 'notes' ? (
+          {quiz.source && (quiz.source.kind === 'note' || quiz.source.kind === 'folder' || (quiz.source.kind === 'path_topic' && quiz.source.noteId)) ? (
             <Pressable onPress={openSource} accessibilityRole="link" className="flex-row items-center gap-1.5 self-start">
               <Icon name={quiz.source.kind === 'folder' ? 'folder-outline' : 'document-text-outline'} size={16} color={colors.primary} />
               <Text className="text-sm font-semibold text-primary">From {quiz.source.title}</Text>

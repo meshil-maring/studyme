@@ -115,7 +115,7 @@ function NewQuiz() {
       const { usage, questions, dropped } = await runAi('quiz', {
         title: material.source.title,
         body: material.text,
-        source: material.source.kind,
+        source: material.source.kind === 'path_topic' ? 'note' : material.source.kind,
         types,
         count,
         difficulty,

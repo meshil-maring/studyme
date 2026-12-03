@@ -111,6 +111,8 @@ export type ScheduleInput = {
   /** Revisions to add after each topic's last main block (its quiz), by node id. */
   revisionsAfter?: Map<string, { block: Block; afterDays: number }[]>;
   busy?: Busy[];
+  /** Minutes of this path already planned on a day, counted against its daily time. */
+  load?: Map<string, number>;
   /** Target finish day; the plan says if it runs past it. */
   endDay?: string | null;
 };
@@ -147,7 +149,7 @@ export function schedule(input: ScheduleInput): ScheduleResult {
     const date = addDays(start, d);
     const day = dayKey(date);
     if (!a.days.includes(date.getDay())) continue;
-    let used = 0;
+    let used = input.load?.get(day) ?? 0;
     let cursor = d === 0 && input.notBefore !== undefined ? Math.max(a.from, input.notBefore) : a.from;
 
     const place = (block: Block): boolean => {
@@ -206,21 +208,23 @@ export type PlanWork = {
 };
 
 /**
- * The work still to schedule for a path: for each topic and project not completed or skipped, in
- * roadmap order, its parts less those already done, skipped on purpose, or kept on the calendar
+ * The work still to schedule for a path: for each topic and project not skipped, in roadmap order
+ * (completed ones only for their revisions), its parts less those already done, skipped on purpose, or kept on the calendar
  * (sessions the student placed by hand). Missed sessions are made up: the first new block of the same topic
  * and kind says which missed session it replaces.
  */
 export function remainingWork(
-  items: Pick<PathNode, 'id' | 'kind' | 'estMinutes' | 'state'>[],
+  items: (Pick<PathNode, 'id' | 'kind' | 'estMinutes' | 'state'> & { completedAt?: string | null })[],
   sessions: KnownSession[],
   availability: Availability,
   practiceShare: number,
 ): PlanWork {
   const work: PlanWork = { main: [], revisions: [], revisionsAfter: new Map() };
   for (const item of items) {
-    if (item.state === 'completed' || item.state === 'skipped') continue;
-    const parts = topicParts(item, availability, practiceShare);
+    if (item.state === 'skipped') continue;
+    const full = topicParts(item, availability, practiceShare);
+    // A completed topic has no work left, but its revisions still come: finishing doesn't mean remembered.
+    const parts = item.state === 'completed' ? { ...full, main: [] } : full;
     const mine = sessions.filter((s) => s.nodeId === item.id);
     // Done, skipped on purpose, or placed by hand: not scheduled again.
     const covered = (kind: SessionKind) =>
@@ -256,8 +260,10 @@ export function remainingWork(
     const anchor =
       latest(mine.filter((s) => s.kind === 'quiz' && s.status !== 'missed' && s.status !== 'skipped')) ??
       latest(mine.filter((s) => s.kind !== 'revision' && s.status !== 'missed' && s.status !== 'skipped'));
+    // With no sessions at all (finished early), they count from the day it was completed.
+    const from = anchor ? fromDayKey(anchor.day) : item.completedAt ? new Date(item.completedAt) : null;
     for (const r of wanted) {
-      work.revisions.push({ block: r.block, dueDay: anchor ? dayKey(addDays(fromDayKey(anchor.day), r.afterDays)) : '0000-00-00' });
+      work.revisions.push({ block: r.block, dueDay: from ? dayKey(addDays(from, r.afterDays)) : '0000-00-00' });
     }
   }
   return work;

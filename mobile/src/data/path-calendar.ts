@@ -28,6 +28,13 @@ const minuteOf = (date: Date) => date.getHours() * 60 + date.getMinutes();
 /** How far ahead other paths' sessions are read, to keep clear of them. */
 const LOOKAHEAD_DAYS = 3 * 365;
 
+/** Minutes of a path's sessions on each day (kept ones count against the daily time). */
+export function dayLoad(sessions: PathSession[]): Map<string, number> {
+  const load = new Map<string, number>();
+  for (const s of sessions) if (s.status === 'planned' || s.status === 'done') load.set(s.day, (load.get(s.day) ?? 0) + s.minutes);
+  return load;
+}
+
 export type CalendarResult = Omit<ScheduleResult, 'sessions'> & { added: number; missed: number };
 
 const NOTHING: CalendarResult = { added: 0, missed: 0, lastDay: null, late: false, unplaced: 0 };
@@ -58,7 +65,7 @@ export async function planCalendar(db: SQLiteDatabase, pathId: string, now: Date
   const kept = sessions.filter((s) => s.status !== 'missed' && s.day >= today);
   const busy: Busy[] = [...others, ...kept].filter((s) => s.status === 'planned' || s.status === 'done');
 
-  const result = schedule({ ...work, availability: path.availability, startDay: today, notBefore: nowMinute, busy, endDay: path.endDate });
+  const result = schedule({ ...work, availability: path.availability, startDay: today, notBefore: nowMinute, busy, load: dayLoad(kept), endDay: path.endDate });
   await addSessions(db, pathId, result.sessions);
   return { added: result.sessions.length, missed: missed.length, lastDay: result.lastDay, late: result.late, unplaced: result.unplaced };
 }
