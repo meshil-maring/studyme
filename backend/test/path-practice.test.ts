@@ -254,3 +254,50 @@ describe('path_review_answer action', () => {
     expect(await res.json()).toMatchObject({ met: [true, false, true, false], score: 0.5, passed: false, feedback: 'Good start.' });
   });
 });
+
+describe('chat with a learning path', () => {
+  it('gives the assistant where the student is, as information only', async () => {
+    const { cookie } = await server.signUp('journey@example.com');
+    answer = JSON.stringify({ answer: 'A loop repeats steps.', sources: [], basis: 'general' });
+    const journey = 'Learning path: Python. Current topic: Loops. Needs work: Loops (best quiz 50%, target 80%).';
+    const res = await post(cookie, 'chat', { messages: [{ role: 'user', content: 'Explain loops' }], journey });
+    expect(res.status).toBe(200);
+    const system = asked.at(-1)!.messages[0].content;
+    expect(system).toContain(`<journey>\n${journey}\n</journey>`);
+    expect(system).toContain('never invent progress');
+
+    await post(cookie, 'chat', { messages: [{ role: 'user', content: 'Explain loops' }] });
+    expect(asked.at(-1)!.messages[0].content).not.toContain('<journey>');
+  });
+
+  it('refuses an oversized journey', async () => {
+    const { cookie } = await server.signUp('journey-big@example.com');
+    expect((await post(cookie, 'chat', { messages: [{ role: 'user', content: 'Hi' }], journey: 'x'.repeat(7000) })).status).toBe(400);
+  });
+});
+
+describe('path_insights action', () => {
+  const snapshot = { completion: { done: 3, total: 8, percent: 38 }, mastery: { mastered: 1, percent: 13 }, topics: [{ name: 'Loops', level: 'struggling', bestQuiz: 55 }] };
+
+  it('explains the measured snapshot and drops anything it does not back up', async () => {
+    const { cookie } = await server.signUp('path-insights@example.com');
+    answer = JSON.stringify({
+      summary: 'You have finished 3 of 8 topics. Your Loops quiz is at 55%. You are 92% likely to pass the exam.',
+      suggestions: ['Practise Loops before moving on.', 'You will score 75% next time.'],
+    });
+    const res = await post(cookie, 'path_insights', { snapshot });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { summary: string; suggestions: string[] };
+    expect(body.summary).toContain('3 of 8');
+    expect(body.summary).toContain('55%');
+    expect(body.summary).not.toContain('92%');
+    expect(body.suggestions).toEqual(['Practise Loops before moving on.']);
+    expect(asked.at(-1)!.model).toBe('fast-model');
+  });
+
+  it('fails clearly when nothing is backed by the numbers', async () => {
+    const { cookie } = await server.signUp('path-insights-bad@example.com');
+    answer = JSON.stringify({ summary: 'You are at 99%.', suggestions: ['Aim for 97%.'] });
+    expect((await post(cookie, 'path_insights', { snapshot })).status).toBe(502);
+  });
+});

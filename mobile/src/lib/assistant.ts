@@ -98,6 +98,7 @@ export function scopeForPrompt(scope: ChatScope): string | undefined {
   if (scope.kind === 'folder') return `the folder "${scope.name}"`;
   if (scope.kind === 'note') return `the note "${scope.title}"`;
   if (scope.kind === 'all') return 'all their notes';
+  if (scope.kind === 'path') return `the lessons of their learning path "${scope.title}"`;
   return undefined;
 }
 
@@ -106,6 +107,7 @@ export function scopeLabel(scope: ChatScope): string {
   if (scope.kind === 'folder') return scope.name || 'A folder';
   if (scope.kind === 'note') return scope.title || 'A note';
   if (scope.kind === 'all') return 'All my notes';
+  if (scope.kind === 'path') return scope.title || 'A learning path';
   return 'General (no notes)';
 }
 

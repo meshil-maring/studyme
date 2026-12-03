@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ReactNode } from 'react';
 
+import AssistantChatScreen from '@/app/assistant/[id]';
 import ExerciseScreen from '@/app/paths/[id]/exercise/[exerciseId]';
 import PathScreen from '@/app/paths/[id]';
 import PathProgressScreen from '@/app/paths/[id]/progress';
@@ -11,6 +12,7 @@ import TopicScreen from '@/app/paths/[id]/topic/[nodeId]';
 import PathsScreen from '@/app/paths';
 import NewPathScreen from '@/app/paths/new';
 import { getNote } from '@/data/notes';
+import { saveLesson } from '@/data/path-lessons';
 import { startPath } from '@/data/path-calendar';
 import { addExercises, addNodes, createPath, getNode, getPath, listExerciseAttempts, listNodes, listPaths, listSessions, setNodeState } from '@/data/paths';
 import type { PathPlan } from '@/lib/path-plan';
@@ -22,6 +24,7 @@ import { createTestDb } from '@/test-utils/test-db';
 
 let mockDb: SQLiteDatabase;
 
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('expo-router', () => jest.requireActual('@/test-utils/mock-router').mockRouter);
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('expo-sqlite', () => ({ useSQLiteContext: () => mockDb }));
@@ -290,5 +293,64 @@ describe('path settings', () => {
     await fireEvent.press(screen.getByText('Delete path'));
     await waitFor(async () => expect(await getPath(mockDb, id)).toBeNull());
     expect(mockRouter.router.dismissTo).toHaveBeenCalledWith('/paths');
+  });
+});
+
+describe('working with the rest of the app', () => {
+  it('lets the study assistant answer from the lessons, knowing where the student is', async () => {
+    const id = await startedPath();
+    await saveLesson(mockDb, 'a', { body: '## In simple words\nA variable names a value.', keyPoints: [] });
+    jest.mocked(runAi).mockResolvedValue({ answer: 'A variable is a name.', sources: ['N1'], basis: 'notes', usage } as never);
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'new', pathId: id, nodeId: 'a' });
+    await render(wrap(<AssistantChatScreen />));
+
+    await fireEvent.changeText(await screen.findByLabelText('Your question'), 'What is a variable?');
+    await fireEvent.press(screen.getByLabelText('Send'));
+    expect(await screen.findByText('A variable is a name.')).toBeTruthy();
+    const [action, input] = jest.mocked(runAi).mock.calls[0] as unknown as [string, { sources: { title: string }[]; scope: string; journey: string }];
+    expect(action).toBe('chat');
+    expect(input.sources.map((s) => s.title)).toEqual(['Variables']);
+    expect(input.scope).toBe('the lessons of their learning path "Python"');
+    expect(input.journey).toContain('Learning path: Python. Goal: Learn Python.');
+    expect(input.journey).toContain('Asking about the topic: Variables');
+    expect(input.journey).toContain('Coming sessions:');
+  });
+
+  it('counts a finished session in the streak and statistics', async () => {
+    const id = await startedPath();
+    const [session] = await listSessions(mockDb, id);
+    mockRouter.useLocalSearchParams.mockReturnValue({ id, nodeId: session.nodeId, sessionId: session.id });
+    await render(wrap(<TopicScreen />));
+    await fireEvent.press(await screen.findByText('Finish session'));
+    await waitFor(async () => expect((await listSessions(mockDb, id)).find((s) => s.id === session.id)!.status).toBe('done'));
+  });
+
+  it('makes flashcards from the lesson into the path deck', async () => {
+    const id = await startedPath();
+    await saveLesson(mockDb, 'a', { body: 'Lesson', keyPoints: [] });
+    mockRouter.useLocalSearchParams.mockReturnValue({ id, nodeId: 'a' });
+    await render(wrap(<TopicScreen />));
+    await fireEvent.press(await screen.findByText('Make flashcards from the lesson'));
+    await waitFor(() => expect(mockRouter.router.push).toHaveBeenCalled());
+    const deckId = (await getPath(mockDb, id))!.deckId;
+    expect(deckId).toBeTruthy();
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-cards', params: { noteId: (await getNode(mockDb, 'a'))!.noteId, ai: '1', deckId } });
+  });
+
+  it('explains progress from the measured snapshot', async () => {
+    const id = await startedPath();
+    await setNodeState(mockDb, 'a', 'completed');
+    jest.mocked(runAi).mockResolvedValue({ summary: 'You finished 1 of 2 topics.', suggestions: ['Quiz yourself on Variables.'], usage } as never);
+    mockRouter.useLocalSearchParams.mockReturnValue({ id });
+    await render(wrap(<PathProgressScreen />));
+    await fireEvent.press(await screen.findByText('Explain my progress'));
+    expect(await screen.findByText('You finished 1 of 2 topics.')).toBeTruthy();
+    const [action, input] = jest.mocked(runAi).mock.calls[0] as unknown as [string, { snapshot: { completion: unknown; topics: { name: string; state: string }[] } }];
+    expect(action).toBe('path_insights');
+    expect(input.snapshot.completion).toMatchObject({ done: 1, total: 2, percent: 50 });
+    expect(input.snapshot.topics.map((t) => [t.name, t.state])).toEqual([
+      ['Variables', 'completed'],
+      ['Loops', 'not_started'],
+    ]);
   });
 });

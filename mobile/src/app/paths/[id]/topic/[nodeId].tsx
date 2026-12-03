@@ -10,7 +10,8 @@ import { Button, EmptyState, Icon, Pill, useColors } from '@/components/ui';
 import { completeRecommendation } from '@/data/path-adapt';
 import { planCalendar } from '@/data/path-calendar';
 import { saveLesson } from '@/data/path-lessons';
-import { finishSession, getSession, setNodeState } from '@/data/paths';
+import { pathDeck, recordPathStudy, topicCards } from '@/data/path-integration';
+import { getSession, setNodeState } from '@/data/paths';
 import { loadQuizData } from '@/data/quizzes';
 import { useAiTask, usePath } from '@/hooks/use-path';
 import { formatDuration, useStudyTimer } from '@/hooks/use-study-timer';
@@ -35,6 +36,7 @@ export default function TopicScreen() {
   const { run, working, error } = useAiTask();
   const [session, setSession] = useState<PathSession | null>(null);
   const [quizId, setQuizId] = useState<string | null | undefined>(undefined);
+  const [cards, setCards] = useState<{ id: string; deckId: string }[]>([]);
   const autoRun = useRef(false);
 
   useEffect(() => {
@@ -44,6 +46,7 @@ export default function TopicScreen() {
     void loadQuizData(db).then(({ quizzes }) =>
       setQuizId(quizzes.filter((q) => q.source?.kind === 'path_topic' && q.source.nodeId === params.nodeId).at(-1)?.id ?? null),
     );
+    void topicCards(db, params.nodeId).then(setCards);
   }, [db, params.nodeId, data]);
 
   const studying = session?.status === 'planned';
@@ -82,7 +85,8 @@ export default function TopicScreen() {
 
   async function finish() {
     if (!session) return;
-    await finishSession(db, session.id, timer.seconds);
+    // Marked done, and the time counts in the streak and statistics too.
+    await recordPathStudy(db, session, timer.seconds);
     setSession({ ...session, status: 'done', seconds: session.seconds + timer.seconds });
     await reload();
   }
@@ -201,6 +205,39 @@ export default function TopicScreen() {
               onPress={() => (quizId ? router.push({ pathname: '/quiz/[id]', params: { id: quizId } }) : router.push({ pathname: '/quiz-new', params: { pathNodeId: node.id } }))}
             />
           ) : null}
+        </Card>
+
+        <Card>
+          <CardTitle>Revise and ask</CardTitle>
+          <Button
+            label="Ask the assistant about this topic"
+            icon="chatbubbles-outline"
+            variant="secondary"
+            onPress={() => router.push({ pathname: '/assistant/[id]', params: { id: 'new', pathId: path.id, nodeId: node.id } })}
+          />
+          {node.noteId ? (
+            <Button
+              label="Make flashcards from the lesson"
+              icon="albums-outline"
+              variant="secondary"
+              onPress={() =>
+                void pathDeck(db, path.id).then((deckId) => router.push({ pathname: '/note-cards', params: { noteId: node.noteId!, ai: '1', deckId } }))
+              }
+            />
+          ) : null}
+          {cards.length > 0 ? (
+            <Button
+              label={`Review this topic's cards (${cards.length})`}
+              icon="repeat-outline"
+              variant="secondary"
+              onPress={() => {
+                const deckId = cards[0].deckId;
+                const ids = cards.filter((c) => c.deckId === deckId).map((c) => c.id);
+                router.push({ pathname: '/study/[id]', params: { id: deckId, cards: ids.join(',') } });
+              }}
+            />
+          ) : null}
+          <Text className="text-xs text-muted">Your card reviews count towards this topic’s revision check.</Text>
         </Card>
 
         <View className="gap-2">

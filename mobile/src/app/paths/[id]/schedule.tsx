@@ -10,7 +10,8 @@ import { Stepper } from '@/components/stats/parts';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { Button, EmptyState } from '@/components/ui';
 import { moveSessionChecked, planCalendar } from '@/data/path-calendar';
-import { finishSession, markSession } from '@/data/paths';
+import { recordPathStudy } from '@/data/path-integration';
+import { markSession } from '@/data/paths';
 import { usePath } from '@/hooks/use-path';
 import { addDays, dayKey } from '@/lib/dates';
 import { clock, dayLabel, dayOptions, timeRange } from '@/lib/path-view';
@@ -138,7 +139,8 @@ export default function ScheduleScreen() {
                     onPress: () => {
                       const s = chosen;
                       setChosen(null);
-                      void finishSession(db, s.id, s.minutes * 60).then(() => changed());
+                      // The planned time counts in the streak and statistics too.
+                      void recordPathStudy(db, s, s.minutes * 60).then(() => changed());
                     },
                   },
                   {

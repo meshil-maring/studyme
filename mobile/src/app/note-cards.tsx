@@ -76,8 +76,11 @@ export default function NoteCardsScreen() {
     count: aiCount,
     wish,
     cards: aiCards,
+    deckId: givenDeck,
   } = useLocalSearchParams<{
     noteId: string;
+    /** The deck to add to at first, e.g. a learning path's. */
+    deckId?: string;
     front?: string;
     back?: string;
     tabId?: string;
@@ -143,9 +146,10 @@ export default function NoteCardsScreen() {
         const found = suggestCards(n).map((c) => ({ ...c, key: newKey(), include: true }));
         setCards(found.length > 0 ? found : [{ key: newKey(), front: '', back: '', include: true }]);
       }
-      // Add to the deck with the note's name if there is one; else make that deck.
+      // Add to the deck asked for; else the deck with the note's name if there is one; else make that deck.
+      const given = givenDeck ? d.find((deck) => deck.id === givenDeck) : undefined;
       const same = d.find((deck) => deck.name.trim().toLowerCase() === n.title.trim().toLowerCase());
-      setDeckId(same?.id ?? NEW_DECK);
+      setDeckId(given?.id ?? same?.id ?? NEW_DECK);
       setDeckName(n.title);
     });
     return () => {

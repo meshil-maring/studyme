@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { extra, NOTE_FORMAT, readJson, ROLE, tidyDiagrams, unfence, wishes, words, type Action } from './actions.ts';
+import { extra, NOTE_FORMAT, numbersIn, onlyMeasured, readJson, ROLE, tidyDiagrams, unfence, wishes, words, type Action } from './actions.ts';
 import { AiError } from './model.ts';
 
 // AI for learning paths (the app's app/paths screens). Like every action, these only write and
@@ -738,10 +738,58 @@ export const pathReviewAnswer: Action<AnswerReviewInput> = {
   },
 };
 
+// --- Explaining progress ------------------------------------------------------------------------
+
+const insightsAnswer = z.object({ summary: z.string(), suggestions: z.array(z.string()).default([]) });
+
+/**
+ * Explains a learning path's progress to the student from a snapshot measured on their device
+ * (mobile/src/lib/path-assistant.ts pathSnapshot). Like learning_insights, any sentence with a
+ * number that isn't in the snapshot, or that predicts marks, is dropped (onlyMeasured).
+ */
+export const pathInsights: Action<{ snapshot: Record<string, unknown> }> = {
+  tier: 'fast',
+  json: true,
+  input: z.object({
+    snapshot: z
+      .record(z.string(), z.unknown())
+      .refine((value) => JSON.stringify(value).length <= 20_000, { message: 'Too much to explain at once.' }),
+  }),
+  maxTokens: () => 4000,
+  messages: (i) => [
+    {
+      role: 'system',
+      content:
+        `${ROLE}\n\nYou explain to a student how their learning path is going, kindly and plainly, and suggest what ` +
+        'to do next. The snapshot was measured from their own sessions, quizzes and exercises:\n' +
+        '- Use only these numbers. Never invent, estimate or round a number into a new one.\n' +
+        '- "completion" is work done; "mastery" is shown by results (quiz at the target, exercises solved on ' +
+        'their own, and a revision check later). Never call a topic mastered unless the snapshot says so.\n' +
+        '- Never predict exam results, marks or grades. If there is too little data, say so.\n' +
+        '- Suggestions must follow from the numbers: which topic to practise or revise, how to keep to the plan.\n\n' +
+        'Answer with JSON only: {"summary": "<2-4 short sentences>", "suggestions": ["<a short, specific next step>", … up to 4]}. ' +
+        'Plain text, no markdown.',
+    },
+    { role: 'user', content: `My learning path:\n${JSON.stringify(i.snapshot, null, 1)}` },
+  ],
+  parse: (answer, input) => {
+    const result = readJson(answer, insightsAnswer);
+    const allowed = numbersIn(input.snapshot);
+    const summary = onlyMeasured(result.summary, allowed);
+    const suggestions = result.suggestions
+      .map((s) => onlyMeasured(s, allowed))
+      .filter(Boolean)
+      .slice(0, 4);
+    if (!summary && suggestions.length === 0) throw new AiError("The AI's explanation didn't match your results. Please try again.");
+    return { summary, suggestions };
+  },
+};
+
 export const PATH_ACTIONS = {
   path_plan: pathPlan,
   path_lesson: pathLesson,
   path_exercises: pathExercises,
   path_code_review: pathCodeReview,
   path_review_answer: pathReviewAnswer,
+  path_insights: pathInsights,
 } as Record<string, Action<unknown>>;

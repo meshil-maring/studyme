@@ -33,6 +33,10 @@ import {
 } from '@/data/assistant';
 import { getFolder } from '@/data/folders';
 import { createNote, getNote, listNotesInside } from '@/data/notes';
+import { pathProgress } from '@/data/path-adapt';
+import { getPath, listNodes, listSessions } from '@/data/paths';
+import { dayKey } from '@/lib/dates';
+import { journeyContext } from '@/lib/path-assistant';
 import type { Note } from '@/data/types';
 import { AI_AUTHOR } from '@/lib/ai';
 import { ASSISTANT_STARTERS, chatTitle, pickSources, scopeForPrompt, scopeLabel } from '@/lib/assistant';
@@ -63,7 +67,7 @@ function ChatView() {
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const updateUsage = useUpdateAiUsage();
-  const params = useLocalSearchParams<{ id: string; noteId?: string; folderId?: string }>();
+  const params = useLocalSearchParams<{ id: string; noteId?: string; folderId?: string; pathId?: string; nodeId?: string }>();
   const scroller = useRef<ScrollViewInstance>(null);
 
   const [chatId, setChatId] = useState<string | null>(params.id && params.id !== 'new' ? params.id : null);
@@ -93,7 +97,10 @@ function ChatView() {
         return;
       }
       let start: ChatScope = { kind: 'all' };
-      if (params.noteId) {
+      if (params.pathId) {
+        const path = await getPath(db, params.pathId);
+        if (path) start = { kind: 'path', id: path.id, title: path.title, nodeId: params.nodeId ?? null };
+      } else if (params.noteId) {
         const note = await getNote(db, params.noteId);
         if (note) start = { kind: 'note', id: note.id, title: note.title || 'Untitled' };
       } else if (params.folderId) {
@@ -116,7 +123,20 @@ function ChatView() {
     }
     if (about.kind === 'folder') return listNotesInside(db, about.id);
     if (about.kind === 'all') return listNotesInside(db, null);
+    if (about.kind === 'path') {
+      const path = await getPath(db, about.id);
+      return path?.folderId ? listNotesInside(db, path.folderId) : [];
+    }
     return [];
+  }
+
+  /** For a learning-path chat: where the student is in it, measured on this device. */
+  async function journeyFor(about: ChatScope): Promise<string | undefined> {
+    if (about.kind !== 'path') return undefined;
+    const path = await getPath(db, about.id);
+    if (!path) return undefined;
+    const [nodes, sessions, { mastery }] = await Promise.all([listNodes(db, path.id), listSessions(db, path.id), pathProgress(db, path.id)]);
+    return journeyContext({ path, nodes, sessions, mastery, today: dayKey(new Date()), focusNodeId: about.nodeId });
   }
 
   /** Asks about the last message of `history` (the student's question), and adds the answer. */
@@ -131,6 +151,7 @@ function ChatView() {
         messages: history.slice(-HISTORY).map((m) => ({ role: m.role, content: m.content })),
         sources: picked.sources,
         scope: scopeForPrompt(scope),
+        journey: await journeyFor(scope),
       });
       updateUsage(usage);
       const reply: ChatMessage = {
@@ -184,6 +205,7 @@ function ChatView() {
     let folderId: string | null = null;
     if (scope?.kind === 'folder') folderId = scope.id;
     else if (scope?.kind === 'note') folderId = (await getNote(db, scope.id))?.folderId ?? null;
+    else if (scope?.kind === 'path') folderId = (await getPath(db, scope.id))?.folderId ?? null;
     const noteId = await createNote(db, folderId, {
       title: question ? chatTitle(question.content) : 'From the study assistant',
       style: 'plain',
@@ -384,6 +406,7 @@ function ChatView() {
 
 const SCOPE_ICONS: Record<ChatScope['kind'], IconName> = {
   all: 'library-outline',
+  path: 'map-outline',
   folder: 'folder-outline',
   note: 'document-text-outline',
   none: 'globe-outline',

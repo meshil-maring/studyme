@@ -78,6 +78,8 @@ type Actions = {
       messages: { role: 'user' | 'assistant'; content: string }[];
       sources: { ref: string; title: string; body: string }[];
       scope?: string;
+      /** Where the student is in a learning path (lib/path-assistant.ts journeyContext). */
+      journey?: string;
     };
     output: { answer: string; sources: string[]; basis: ChatBasis };
   };
@@ -109,6 +111,7 @@ type Actions = {
   path_lesson: { input: LessonRequest; output: { body: string; keyPoints: string[] } };
   path_exercises: { input: ExercisesRequest; output: { exercises: GeneratedExercise[]; dropped: number } };
   path_code_review: { input: CodeReviewRequest; output: CodeReview };
+  path_insights: { input: { snapshot: Record<string, unknown> }; output: { summary: string; suggestions: string[] } };
   path_review_answer: {
     input: { exercise: { kind: string; title: string; prompt: string; rubric: string[] }; answer: string };
     output: AnswerReview;

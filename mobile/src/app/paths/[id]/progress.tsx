@@ -1,10 +1,14 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Card, CardTitle, CompletionAndMastery, ListRow, MasteryBadge, ProgressBar, SessionRow, StatTile } from '@/components/paths/parts';
-import { EmptyState, Icon, useColors } from '@/components/ui';
-import { usePath } from '@/hooks/use-path';
+import { AiErrorBox, AiInlineGate, AiUsageLine, AiWorking } from '@/components/ai/ai-parts';
+import { Button, EmptyState, Icon, useColors } from '@/components/ui';
+import { useAiTask, usePath } from '@/hooks/use-path';
+import { pathSnapshot } from '@/lib/path-assistant';
+import { runAi } from '@/services/ai-api';
 import { dayKey } from '@/lib/dates';
 import { duration, pathStats } from '@/lib/path-view';
 import { studyItems } from '@/lib/paths';
@@ -15,6 +19,8 @@ export default function PathProgressScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data } = usePath(id);
+  const { run, working, error } = useAiTask();
+  const [explained, setExplained] = useState<{ summary: string; suggestions: string[] } | null>(null);
 
   if (data === undefined) return <View className="flex-1 bg-page" />;
   if (data === null) return <EmptyState icon="stats-chart-outline" title="This path isn't here" text="It may have been deleted." />;
@@ -42,6 +48,38 @@ export default function PathProgressScreen() {
           </View>
           {stats.currentStage ? <Text className="text-sm text-ink">Now in: {stats.currentStage}</Text> : null}
           {stats.modules.total > 0 ? <ProgressBar label="Modules finished" percent={(stats.modules.done / stats.modules.total) * 100} detail={`${stats.modules.done} of ${stats.modules.total}`} /> : null}
+        </Card>
+
+        <Card>
+          <CardTitle>In words</CardTitle>
+          {working ? (
+            <AiWorking label={working} />
+          ) : explained ? (
+            <>
+              <Text className="text-sm leading-5 text-ink">{explained.summary}</Text>
+              {explained.suggestions.map((s) => (
+                <Text key={s} className="text-sm text-ink">
+                  • {s}
+                </Text>
+              ))}
+              <Text className="text-xs text-muted">Only your measured numbers are used; anything else the AI said was left out.</Text>
+            </>
+          ) : (
+            <AiInlineGate>
+              <Button
+                label="Explain my progress"
+                icon="sparkles"
+                variant="secondary"
+                onPress={() =>
+                  void run('Reading your results…', () => runAi('path_insights', { snapshot: pathSnapshot({ path, nodes, stats, mastery: progress.mastery }) })).then(
+                    (r) => r && setExplained({ summary: r.summary, suggestions: r.suggestions }),
+                  )
+                }
+              />
+            </AiInlineGate>
+          )}
+          {error ? <AiErrorBox message={error} /> : null}
+          <AiUsageLine />
         </Card>
 
         <Card>

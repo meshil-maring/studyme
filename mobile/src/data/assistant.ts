@@ -6,12 +6,15 @@ import type { ChatBasis } from '@/services/ai-api';
 // Conversations with the study assistant (table ai_chats, db.ts v21), kept on the device and
 // synced like everything else. A chat's messages are one JSON list, so it syncs as one row.
 
-/** What a chat is about: all the student's notes, one folder (with its folders), one note, or none. */
+/** What a chat is about: all the student's notes, one folder (with its folders), one note, a learning path, or none. */
 export type ChatScope =
   | { kind: 'all' }
   | { kind: 'none' }
   | { kind: 'folder'; id: string; name: string }
-  | { kind: 'note'; id: string; title: string };
+  | { kind: 'note'; id: string; title: string }
+  // A learning path: its lessons are the notes, and the assistant knows where the student is in it.
+  // `nodeId` is the topic the chat was started from, if any.
+  | { kind: 'path'; id: string; title: string; nodeId?: string | null };
 
 /** A note an answer used, to open from the answer. */
 export type ChatSource = { noteId: string; title: string };
@@ -60,6 +63,9 @@ function readScope(text: string): ChatScope {
   const scope = parse<Partial<ChatScope> & Record<string, unknown>>(text, { kind: 'all' });
   if (scope.kind === 'folder' && typeof scope.id === 'string') return { kind: 'folder', id: scope.id, name: String(scope.name ?? '') };
   if (scope.kind === 'note' && typeof scope.id === 'string') return { kind: 'note', id: scope.id, title: String(scope.title ?? '') };
+  if (scope.kind === 'path' && typeof scope.id === 'string') {
+    return { kind: 'path', id: scope.id, title: String(scope.title ?? ''), nodeId: typeof scope.nodeId === 'string' ? scope.nodeId : null };
+  }
   if (scope.kind === 'none') return { kind: 'none' };
   return { kind: 'all' };
 }
