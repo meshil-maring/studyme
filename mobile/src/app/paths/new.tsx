@@ -40,10 +40,12 @@ const DURATIONS = [
   { value: 26, label: '6 months' },
 ];
 const PRACTICE = [
-  { value: 0.4, label: 'Some' },
-  { value: 0.5, label: 'Half' },
-  { value: 0.65, label: 'Mostly practice' },
+  { value: 0.4, label: 'Lighter', hint: 'More reading, some practice' },
+  { value: 0.5, label: 'Balanced', hint: 'Half learning, half practice' },
+  { value: 0.65, label: 'Hands-on', hint: 'Mostly exercises and projects' },
 ];
+/** Ways of learning to tap; sent to the AI as the student's learning style. */
+const STYLES = ['Examples first', 'Step by step', 'Short explanations', 'Visual and diagrams', 'Real-world projects', 'Lots of practice'];
 const EXAMPLES = ['Learn Python from beginner to advanced', 'JavaScript for web development', 'Data structures and algorithms', 'Prepare for my university chemistry exam'];
 
 type Step = 'goal' | 'time' | 'more' | 'preview';
@@ -77,7 +79,9 @@ function NewPath() {
   const [target, setTarget] = useState<TargetLevel>('intermediate');
   const [availability, setAvailability] = useState<Availability>(DEFAULT_AVAILABILITY);
   const [weeks, setWeeks] = useState(0);
-  const [style, setStyle] = useState('');
+  const [styleTags, setStyleTags] = useState<string[]>([]);
+  const [styleExtra, setStyleExtra] = useState('');
+  const style = [...styleTags, styleExtra.trim()].filter(Boolean).join('; ');
   const [practiceShare, setPracticeShare] = useState(0.5);
   const [notify, setNotify] = useState(true);
   const [sources, setSources] = useState<Note[]>([]);
@@ -207,36 +211,101 @@ function NewPath() {
           </>
         ) : step === 'more' ? (
           <>
-            <AiField label="How do you like to learn? (optional)" value={style} onChange={setStyle} placeholder="e.g. Examples first, short explanations" maxLength={500} />
-            <AiField
-              label="Subject (optional)"
-              hint="AI works it out from your goal if you leave it empty."
-              value={subject}
-              onChange={setSubject}
-              placeholder="e.g. Python"
-              maxLength={200}
-            />
-            <View className="gap-1.5">
-              <Text className="px-1 text-sm font-bold text-ink">How much practice?</Text>
-              <Chips label="Practice share" options={PRACTICE} value={practiceShare} onChange={setPracticeShare} />
-            </View>
-            <Card>
-              <CardTitle right={<Button label="Add" icon="add" variant="secondary" onPress={() => setPicking(true)} className="px-3 py-2" />}>Syllabus or notes (optional)</CardTitle>
-              <Text className="text-sm text-muted">The roadmap follows them where they fit, e.g. your course outline.</Text>
-              {sources.map((note) => (
-                <View key={note.id} className="flex-row items-center gap-2">
-                  <Icon name="document-text-outline" size={18} color={colors.primary} />
-                  <Text className="flex-1 text-sm text-ink" numberOfLines={1}>
-                    {note.title || 'Untitled'}
-                  </Text>
-                  <IconButton icon="close" label={`Remove ${note.title}`} onPress={() => setSources(sources.filter((n) => n.id !== note.id))} />
-                </View>
-              ))}
+            {/* What is about to be sent, with a way back to change it. */}
+            <Card className="gap-2 bg-surface">
+              <Text className="text-sm font-semibold text-ink" numberOfLines={2}>
+                {goal.trim()}
+              </Text>
+              <View className="flex-row items-center justify-between gap-2">
+                <Text className="flex-1 text-xs text-muted">
+                  {LEVELS.find((l) => l.value === level)?.label} → {TARGETS.find((t) => t.value === target)?.label}
+                </Text>
+                <Pressable onPress={() => setStep('goal')} accessibilityRole="button" accessibilityLabel="Change the goal or levels" hitSlop={8}>
+                  <Text className="text-xs font-semibold text-primary">Change</Text>
+                </Pressable>
+              </View>
+              <View className="flex-row items-center justify-between gap-2">
+                <Text className="flex-1 text-xs text-muted">
+                  {availability.days.length} {availability.days.length === 1 ? 'day' : 'days'} a week · {duration(weekly)} a week ·{' '}
+                  {weeks > 0 ? `over ${DURATIONS.find((d) => d.value === weeks)?.label}` : 'AI suggests how long'}
+                </Text>
+                <Pressable onPress={() => setStep('time')} accessibilityRole="button" accessibilityLabel="Change the study time" hitSlop={8}>
+                  <Text className="text-xs font-semibold text-primary">Change</Text>
+                </Pressable>
+              </View>
             </Card>
-            <View className="flex-row items-center justify-between rounded-2xl border border-line bg-card px-4 py-3">
-              <Text className="flex-1 text-sm font-semibold text-ink">Remind me before each session</Text>
-              <Switch value={notify} onValueChange={setNotify} accessibilityLabel="Remind me before each session" />
+
+            <View className="gap-2">
+              <Text className="px-1 text-sm font-bold text-ink">How do you like to learn?</Text>
+              <Text className="px-1 text-xs text-muted">Pick any that suit you; lessons and exercises follow them.</Text>
+              <View className="flex-row flex-wrap gap-2" accessibilityLabel="How you like to learn">
+                {STYLES.map((tag) => {
+                  const on = styleTags.includes(tag);
+                  return (
+                    <Pressable
+                      key={tag}
+                      onPress={() => setStyleTags(on ? styleTags.filter((t) => t !== tag) : [...styleTags, tag])}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }}
+                      className={`flex-row items-center gap-1 rounded-full px-3 py-1.5 ${on ? 'bg-primary' : 'bg-surface active:bg-line'}`}
+                    >
+                      {on ? <Icon name="checkmark" size={14} color={colors.white} /> : null}
+                      <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-ink'}`}>{tag}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <AiField label="Anything else? (optional)" value={styleExtra} onChange={setStyleExtra} placeholder="e.g. I learn best with analogies" maxLength={300} />
             </View>
+
+            <View className="gap-2">
+              <Text className="px-1 text-sm font-bold text-ink">How much practice?</Text>
+              <ChoiceCards label="How much practice" options={PRACTICE} value={practiceShare} onChange={setPracticeShare} />
+            </View>
+
+            <Card>
+              <CardTitle>Extra details (optional)</CardTitle>
+              <AiField
+                label="Subject"
+                hint="AI works it out from your goal if you leave it empty."
+                value={subject}
+                onChange={setSubject}
+                placeholder="e.g. Python"
+                maxLength={200}
+              />
+              <View className="gap-1.5">
+                <Text className="px-1 text-sm font-bold text-ink">Syllabus or notes</Text>
+                <Text className="px-1 text-xs text-muted">The roadmap follows them where they fit, e.g. your course outline.</Text>
+                {sources.map((note) => (
+                  <View key={note.id} className="flex-row items-center gap-2 rounded-xl bg-surface pl-3">
+                    <Icon name="document-text-outline" size={18} color={colors.primary} />
+                    <Text className="flex-1 text-sm text-ink" numberOfLines={1}>
+                      {note.title || 'Untitled'}
+                    </Text>
+                    <IconButton icon="close" label={`Remove ${note.title}`} onPress={() => setSources(sources.filter((n) => n.id !== note.id))} />
+                  </View>
+                ))}
+                <Pressable
+                  onPress={() => setPicking(true)}
+                  accessibilityRole="button"
+                  className="flex-row items-center gap-2 self-start rounded-full border border-line px-3 py-1.5 active:bg-surface"
+                >
+                  <Icon name="add" size={16} color={colors.primary} />
+                  <Text className="text-sm font-semibold text-primary">{sources.length ? 'Add another note' : 'Add a note'}</Text>
+                </Pressable>
+              </View>
+            </Card>
+
+            <Card>
+              <View className="flex-row items-center gap-3">
+                <Icon name="notifications-outline" size={20} color={colors.primary} />
+                <View className="flex-1">
+                  <Text className="text-sm font-semibold text-ink">Remind me before each session</Text>
+                  <Text className="text-xs text-muted">A notification 10 minutes before, on this device.</Text>
+                </View>
+                <Switch value={notify} onValueChange={setNotify} accessibilityLabel="Remind me before each session" />
+              </View>
+            </Card>
           </>
         ) : plan && totals ? (
           <>

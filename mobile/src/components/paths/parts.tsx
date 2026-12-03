@@ -253,7 +253,7 @@ export function StepHeader({ steps, current }: { steps: string[]; current: numbe
 }
 
 /** Two to four choices side by side, each with a short line on what it means. */
-export function ChoiceCards<T extends string>({
+export function ChoiceCards<T extends string | number>({
   label,
   options,
   value,
@@ -270,7 +270,7 @@ export function ChoiceCards<T extends string>({
         const on = option.value === value;
         return (
           <Pressable
-            key={option.value}
+            key={String(option.value)}
             onPress={() => onChange(option.value)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
