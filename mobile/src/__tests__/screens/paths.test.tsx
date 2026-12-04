@@ -111,11 +111,13 @@ describe('learning paths list', () => {
     await startedPath();
     await setNodeState(mockDb, 'a', 'completed');
     await render(wrap(<PathsScreen />));
+    await fireEvent.press(await screen.findByLabelText('Paths'));
     expect(await screen.findByText('Python')).toBeTruthy();
     expect(screen.getByText('Completed')).toBeTruthy();
     expect(screen.getByText('Mastered')).toBeTruthy();
     expect(screen.getByText('1 of 2 · 50%')).toBeTruthy();
     expect(screen.getByText('Next: Loops')).toBeTruthy();
+    expect(screen.getByText('Continue learning')).toBeTruthy();
   });
 });
 
@@ -169,12 +171,12 @@ describe('planning a path', () => {
     expect(screen.getByText('6 days × 2 h = 12 h a week')).toBeTruthy();
     await fireEvent.press(screen.getByText('2 months · ~96 h'));
     await fireEvent.press(screen.getByText('Next'));
-    // The last step recaps what will be sent, and offers learning styles and practice to tap.
-    expect(screen.getByText('Know the basics → Solid basics')).toBeTruthy();
-    expect(screen.getByText(/6 days a week · 12 h a week · over 2 months/)).toBeTruthy();
+    // The last step offers learning styles and practice to tap, and more details if wanted.
+    expect(screen.getByText('Step 3 of 4 · How you learn')).toBeTruthy();
     await fireEvent.press(screen.getByText('Examples first'));
     await fireEvent.press(screen.getByText('Lots of practice'));
-    await fireEvent.changeText(screen.getByLabelText('Anything else? (optional)'), 'Analogies help');
+    await fireEvent.press(screen.getByText('Add more details (optional)'));
+    await fireEvent.changeText(screen.getByLabelText('Anything else?'), 'Analogies help');
     await fireEvent.press(screen.getByText('Hands-on'));
     await fireEvent.press(screen.getByText('Plan my roadmap'));
 
@@ -205,7 +207,8 @@ describe('the roadmap', () => {
     mockRouter.useLocalSearchParams.mockReturnValue({ id });
     await render(wrap(<PathScreen />));
 
-    expect(await screen.findByText('Stage 1: Basics')).toBeTruthy();
+    // The current stage starts open.
+    expect(await screen.findByLabelText(/^Stage 1: Basics,/)).toBeTruthy();
     expect(screen.getByText('Variables')).toBeTruthy();
     expect(screen.getByText(/Milestone: Write a script/)).toBeTruthy();
     // Variables is done, but nothing shows it was learned: the app asks for a quiz.
@@ -221,9 +224,9 @@ describe('a topic', () => {
     jest.mocked(runAi).mockResolvedValue({ body: '## In simple words\nA variable is a name for a value.', keyPoints: ['Names hold values'], usage } as never);
     await render(wrap(<TopicScreen />));
 
-    expect(await screen.findByText(/Score 80% or more on the topic quiz/)).toBeTruthy();
+    expect(await screen.findByText('Score 80% or more')).toBeTruthy();
     await fireEvent.press(screen.getByText('Make the lesson'));
-    expect(await screen.findByText('Open the lesson')).toBeTruthy();
+    expect(await screen.findByText('Lesson ready in your notes')).toBeTruthy();
     expect(jest.mocked(runAi).mock.calls[0][0]).toBe('path_lesson');
     const node = await getNode(mockDb, 'a');
     expect(node!.state).toBe('in_progress');
@@ -377,7 +380,7 @@ describe('working with the rest of the app', () => {
     await saveLesson(mockDb, 'a', { body: 'Lesson', keyPoints: [] });
     mockRouter.useLocalSearchParams.mockReturnValue({ id, nodeId: 'a' });
     await render(wrap(<TopicScreen />));
-    await fireEvent.press(await screen.findByText('Make flashcards from the lesson'));
+    await fireEvent.press(await screen.findByText('Make flashcards'));
     await waitFor(() => expect(mockRouter.router.push).toHaveBeenCalled());
     const deckId = (await getPath(mockDb, id))!.deckId;
     expect(deckId).toBeTruthy();

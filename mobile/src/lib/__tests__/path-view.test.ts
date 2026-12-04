@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addExercises, addNodes, createPath, getExercise, listExerciseAttempts, recordReveal, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
 import { pathMastery } from '@/lib/path-mastery';
-import { clock, dayLabel, dayOptions, duration, nextItem, parseClock, pathStats, timeRange } from '@/lib/path-view';
+import { clock, dayLabel, dayOptions, duration, missedRecap, nextItem, parseClock, pathStats, timeRange } from '@/lib/path-view';
 import { tidyCriteria, type ExerciseAttempt, type PathNode, type PathSession } from '@/lib/paths';
 import { createTestDb } from '@/test-utils/test-db';
 
@@ -170,5 +170,50 @@ describe('hints, solutions and feedback', () => {
     const [a] = await listExerciseAttempts(db, { exerciseId: id });
     expect(a).toMatchObject({ passed: false, result: { testsRun: 3, testsPassed: 1, feedback: 'Check the empty list.' } });
     expect(a.score).toBeCloseTo(1 / 3);
+  });
+});
+
+describe('missed sessions on Today', () => {
+  const session = (id: string, day: string, status: PathSession['status'], nodeId: string | null, kind: PathSession['kind'] = 'learn', startMinute = 18 * 60): PathSession => ({
+    id,
+    pathId: 'p',
+    nodeId,
+    kind,
+    day,
+    startMinute,
+    minutes: 30,
+    status,
+    replacesId: null,
+    edited: false,
+    seconds: 0,
+    doneAt: null,
+    createdAt: '',
+    updatedAt: '',
+  } as PathSession);
+
+  it('is nothing when nothing was missed', () => {
+    expect(missedRecap([session('a', '2026-12-03', 'done', 'x')], '2026-12-04')).toBeNull();
+  });
+
+  it('says where each missed session went: the same topic and kind first', () => {
+    const recap = missedRecap(
+      [
+        session('m1', '2026-12-03', 'missed', 'x', 'learn'),
+        session('m2', '2026-12-03', 'missed', 'y', 'quiz', 19 * 60),
+        session('p1', '2026-12-04', 'planned', 'x', 'practice'),
+        session('p2', '2026-12-05', 'planned', 'x', 'learn'),
+        session('old', '2026-11-20', 'missed', 'z'),
+      ],
+      '2026-12-04',
+    )!;
+    expect(recap.yesterday).toBe(true);
+    expect(recap.items.map((i) => [i.missed.id, i.movedTo?.id ?? null])).toEqual([
+      ['m2', null],
+      ['m1', 'p2'],
+    ]);
+  });
+
+  it('knows when they were not all yesterday', () => {
+    expect(missedRecap([session('m', '2026-12-01', 'missed', 'x')], '2026-12-04')!.yesterday).toBe(false);
   });
 });

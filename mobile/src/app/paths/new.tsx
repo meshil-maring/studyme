@@ -1,10 +1,10 @@
 import { router, Stack } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips } from '@/components/ai/ai-parts';
+import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips, useUpdateAiUsage } from '@/components/ai/ai-parts';
 import { NotePicker } from '@/components/notes/note-picker';
 import { Card, CardTitle, ChoiceCards, StepHeader, TimeWindowsEditor, WeekdayPicker } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
@@ -12,13 +12,12 @@ import { Button, Icon, IconButton, Pill, useColors } from '@/components/ui';
 import { startPath } from '@/data/path-calendar';
 import { createPath, savePlan } from '@/data/paths';
 import type { Note } from '@/data/types';
-import { useAiTask } from '@/hooks/use-path';
 import { noteForAi } from '@/lib/ai';
 import { addDays, dayKey } from '@/lib/dates';
 import { minutesPerWeek, planRequest, planTotals, removeTopic, type PathPlan } from '@/lib/path-plan';
 import { duration } from '@/lib/path-view';
 import { DEFAULT_AVAILABILITY, windowsTotal, type Availability, type Level, type TargetLevel } from '@/lib/paths';
-import { runAi } from '@/services/ai-api';
+import { clearPlanJob, getPlanJob, startPlanning, updatePlanJob, usePlanJob, type PlanDraft } from '@/services/path-planner';
 
 const LEVELS: { value: Level; label: string; hint: string }[] = [
   { value: 'beginner', label: 'New to it', hint: 'Starting from zero' },
@@ -70,42 +69,59 @@ function NewPath() {
   const colors = useColors();
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
-  const { run, working, error, setError } = useAiTask();
+  const updateUsage = useUpdateAiUsage();
+  // Planning runs in the background (services/path-planner): the student can leave and come back.
+  const job = usePlanJob();
+  const [initial] = useState(() => getPlanJob());
+  const saved = initial?.draft;
 
-  const [step, setStep] = useState<Step>('goal');
-  const [goal, setGoal] = useState('');
-  const [subject, setSubject] = useState('');
-  const [level, setLevel] = useState<Level>('beginner');
-  const [target, setTarget] = useState<TargetLevel>('intermediate');
-  const [availability, setAvailability] = useState<Availability>(DEFAULT_AVAILABILITY);
-  const [weeks, setWeeks] = useState(0);
-  const [styleTags, setStyleTags] = useState<string[]>([]);
-  const [styleExtra, setStyleExtra] = useState('');
+  const [step, setStep] = useState<Step>(initial ? (initial.plan ? 'preview' : 'more') : 'goal');
+  const [goal, setGoal] = useState(saved?.goal ?? '');
+  const [subject, setSubject] = useState(saved?.subject ?? '');
+  const [level, setLevel] = useState<Level>(saved?.level ?? 'beginner');
+  const [target, setTarget] = useState<TargetLevel>(saved?.target ?? 'intermediate');
+  const [availability, setAvailability] = useState<Availability>(saved?.availability ?? DEFAULT_AVAILABILITY);
+  const [weeks, setWeeks] = useState(saved?.weeks ?? 0);
+  const [styleTags, setStyleTags] = useState<string[]>(saved?.styleTags ?? []);
+  const [styleExtra, setStyleExtra] = useState(saved?.styleExtra ?? '');
   const style = [...styleTags, styleExtra.trim()].filter(Boolean).join('; ');
-  const [practiceShare, setPracticeShare] = useState(0.5);
-  const [notify, setNotify] = useState(true);
+  const [practiceShare, setPracticeShare] = useState(saved?.practiceShare ?? 0.5);
+  const [notify, setNotify] = useState(saved?.notify ?? true);
   const [showMore, setShowMore] = useState(false);
-  const [sources, setSources] = useState<Note[]>([]);
+  const [sources, setSources] = useState<Note[]>(saved?.sources ?? []);
   const [picking, setPicking] = useState(false);
-  const [plan, setPlan] = useState<PathPlan | null>(null);
-  const [changes, setChanges] = useState('');
+  const [changes, setChanges] = useState(saved?.changes ?? '');
   const [starting, setStarting] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const plan = job?.plan ?? null;
+  const setPlan = (next: PathPlan) => updatePlanJob({ plan: next });
+  const working = job?.status === 'planning' ? job.label : null;
+  const error = saveError ?? (job?.status === 'failed' ? job.error : null);
+
+  // The roadmap arrived: show it.
+  const lastStatus = useRef(job?.status);
+  useEffect(() => {
+    if (lastStatus.current === 'planning' && job?.status === 'ready') {
+      setStep('preview');
+      setChanges('');
+    }
+    lastStatus.current = job?.status;
+  }, [job?.status]);
 
   const today = dayKey(new Date());
   const endDate = weeks > 0 ? dayKey(addDays(new Date(), weeks * 7 - 1)) : null;
   const change = (patch: Partial<Availability>) => setAvailability((a) => ({ ...a, ...patch }));
 
-  async function makePlan(instructions?: string) {
+  function makePlan(instructions?: string) {
     const syllabus = sources
       .map((n) => `# ${n.title}\n${noteForAi(n)}`)
       .join('\n\n')
       .trim();
     const request = planRequest({ goal, subject, level, target, availability, startDate: today, endDate, style, syllabus, instructions });
-    const result = await run('Planning your roadmap…', () => runAi('path_plan', request, { fresh: Boolean(instructions) }));
-    if (result) {
-      setPlan(result.plan);
-      setStep('preview');
-    }
+    const draft: PlanDraft = { goal, subject, level, target, availability, weeks, styleTags, styleExtra, practiceShare, notify, sources, changes };
+    setSaveError(null);
+    startPlanning(draft, request, { fresh: Boolean(instructions), onUsage: updateUsage });
   }
 
   async function start() {
@@ -125,10 +141,11 @@ function NewPath() {
       });
       await savePlan(db, pathId, plan);
       await startPath(db, pathId);
+      clearPlanJob();
       router.replace({ pathname: '/paths/[id]', params: { id: pathId } });
     } catch {
       setStarting(false);
-      setError('Could not save the path. Please try again.');
+      setSaveError('Could not save the path. Please try again.');
     }
   }
 
@@ -141,7 +158,28 @@ function NewPath() {
       <ScrollView className="flex-1" contentContainerClassName="w-full max-w-2xl self-center gap-4 px-4 pb-8 pt-3" keyboardShouldPersistTaps="handled">
         {!working ? <StepHeader steps={STEP_NAMES} current={STEPS.indexOf(step)} /> : null}
         {working ? (
-          <AiWorking label={working} />
+          <>
+            <AiWorking label={working} />
+            <Card>
+              <View className="flex-row items-start gap-3">
+                <Icon name="information-circle-outline" size={20} color={colors.primary} />
+                <Text className="flex-1 text-sm leading-5 text-ink">
+                  You can leave this screen. Planning keeps going, and your roadmap waits for you in Learning paths.
+                </Text>
+              </View>
+              <Button label="Back to Learning paths" icon="map-outline" variant="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/paths'))} />
+              <Pressable
+                onPress={() => {
+                  clearPlanJob();
+                  setStep('more');
+                }}
+                accessibilityRole="button"
+                className="items-center py-1"
+              >
+                <Text className="text-sm font-semibold text-muted">Cancel planning</Text>
+              </Pressable>
+            </Card>
+          </>
         ) : step === 'goal' ? (
           <>
             <AiField
@@ -362,10 +400,10 @@ function NewPath() {
               </Card>
             ))}
             <AiField label="Want something different?" value={changes} onChange={setChanges} placeholder="e.g. More on web scraping, skip the history" multiline maxLength={1000} />
-            <Button label="Plan it again" icon="refresh" variant="secondary" disabled={!changes.trim()} onPress={() => void makePlan(changes.trim())} />
+            <Button label="Plan it again" icon="refresh" variant="secondary" disabled={!changes.trim()} onPress={() => makePlan(changes.trim())} />
           </>
         ) : null}
-        {error ? <AiErrorBox message={error} onRetry={() => void makePlan()} /> : null}
+        {error ? <AiErrorBox message={error} onRetry={() => makePlan()} /> : null}
       </ScrollView>
 
       {!working ? (
@@ -374,7 +412,7 @@ function NewPath() {
             {step === 'preview' ? (
               <Button label={starting ? 'Starting…' : 'Start this path'} icon="play" variant="cta" disabled={starting || !plan?.stages.length} onPress={() => void start()} />
             ) : step === 'more' ? (
-              <Button label="Plan my roadmap" icon="sparkles" variant="cta" onPress={() => void makePlan()} />
+              <Button label="Plan my roadmap" icon="sparkles" variant="cta" onPress={() => makePlan()} />
             ) : (
               <Button label="Next" icon="arrow-forward" disabled={!canNext} onPress={() => setStep(step === 'goal' ? 'time' : 'more')} />
             )}

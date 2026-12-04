@@ -79,6 +79,7 @@ export function SessionRow({
   showDay,
   onPress,
   first,
+  note,
 }: {
   session: PathSession;
   topic: string | null;
@@ -86,6 +87,8 @@ export function SessionRow({
   showDay?: boolean;
   onPress?: () => void;
   first?: boolean;
+  /** Extra detail at the end of the second line, e.g. the path's name. */
+  note?: string;
 }) {
   const colors = useColors();
   const kind = SESSION_KINDS[session.kind];
@@ -111,6 +114,7 @@ export function SessionRow({
         <Text className="text-xs text-muted">
           {showDay ? `${dayLabel(session.day, today)} · ` : ''}
           {timeRange(session)} · {session.minutes} min{status ? ` · ${status}` : ''}
+          {note ? ` · ${note}` : ''}
         </Text>
       </View>
       {onPress ? <Icon name="chevron-forward" size={16} color={colors.muted} /> : null}

@@ -190,3 +190,34 @@ export function dayOptions(today: string, count = 15): { day: string; label: str
     return { day, label: dayLabel(day, today) };
   });
 }
+
+/** How far back the Today tab looks for missed sessions. */
+export const MISSED_RECAP_DAYS = 7;
+
+export type MissedRecap = {
+  /** Missed sessions in the last week, newest first, each with where its work went (if planned again). */
+  items: { missed: PathSession; movedTo: PathSession | null }[];
+  /** All of them were yesterday. */
+  yesterday: boolean;
+};
+
+/**
+ * Sessions missed lately, and where the calendar put that work again: the next planned session for
+ * the same topic (the same kind of session if there is one). Null when nothing was missed.
+ */
+export function missedRecap(sessions: PathSession[], today: string): MissedRecap | null {
+  const since = dayKey(addDays(fromDayKey(today), -MISSED_RECAP_DAYS));
+  const yesterday = dayKey(addDays(fromDayKey(today), -1));
+  const missed = sessions
+    .filter((s) => s.status === 'missed' && s.day < today && s.day >= since)
+    .sort((a, b) => b.day.localeCompare(a.day) || b.startMinute - a.startMinute);
+  if (missed.length === 0) return null;
+  const ahead = sessions
+    .filter((s) => s.status === 'planned' && s.day >= today)
+    .sort((a, b) => a.day.localeCompare(b.day) || a.startMinute - b.startMinute);
+  const items = missed.map((m) => {
+    const same = ahead.filter((s) => s.pathId === m.pathId && s.nodeId !== null && s.nodeId === m.nodeId);
+    return { missed: m, movedTo: same.find((s) => s.kind === m.kind) ?? same[0] ?? null };
+  });
+  return { items, yesterday: missed.every((s) => s.day === yesterday) };
+}
