@@ -5,17 +5,23 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips, useUpdateAiUsage } from '@/components/ai/ai-parts';
+import { FolderPicker } from '@/components/notes/folder-picker';
+import { FolderTrail } from '@/components/notes/folder-trail';
 import { NotePicker } from '@/components/notes/note-picker';
 import { Card, CardTitle, ChoiceCards, StepHeader, TimeWindowsEditor, WeekdayPicker } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
 import { Button, Icon, IconButton, Pill, useColors } from '@/components/ui';
+import { ActionSheet } from '@/components/ui/action-sheet';
 import { startPath } from '@/data/path-calendar';
-import { createPath, savePlan } from '@/data/paths';
-import type { Note } from '@/data/types';
+import { getFolderPath } from '@/data/folders';
+import { createPathFolder, PATHS_FOLDER } from '@/data/path-lessons';
+import { createPath, listPaths, savePlan } from '@/data/paths';
+import type { FolderCrumb, Note } from '@/data/types';
 import { noteForAi } from '@/lib/ai';
 import { addDays, dayKey } from '@/lib/dates';
 import { minutesPerWeek, planRequest, planTotals, removeTopic, type PathPlan } from '@/lib/path-plan';
-import { duration } from '@/lib/path-view';
+import { timeClashes, type TimeClash } from '@/lib/path-schedule';
+import { clashWhen, duration } from '@/lib/path-view';
 import { DEFAULT_AVAILABILITY, windowsTotal, type Availability, type Level, type TargetLevel } from '@/lib/paths';
 import { clearPlanJob, getPlanJob, startPlanning, updatePlanJob, usePlanJob, type PlanDraft } from '@/services/path-planner';
 
@@ -93,6 +99,17 @@ function NewPath() {
   const [changes, setChanges] = useState(saved?.changes ?? '');
   const [starting, setStarting] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Study times shared with another active path: asked about on leaving the time step. null = not
+  // asked yet (or the times changed since); [] = share the time; ids = those paths give it up.
+  const [takeTimeFrom, setTakeTimeFrom] = useState<string[] | null>(saved?.takeTimeFrom ?? null);
+  const [clashes, setClashes] = useState<TimeClash[]>([]);
+  // Where the lessons folder goes: undefined = "Learning paths" (the default), null = top of Notes.
+  const [lessonsParentId, setLessonsParentId] = useState<string | null | undefined>(saved?.lessonsParentId);
+  const [lessonsCrumbs, setLessonsCrumbs] = useState<FolderCrumb[]>([]);
+  const [choosingFolder, setChoosingFolder] = useState(false);
+  useEffect(() => {
+    void getFolderPath(db, lessonsParentId ?? null).then(setLessonsCrumbs);
+  }, [db, lessonsParentId]);
 
   const plan = job?.plan ?? null;
   const setPlan = (next: PathPlan) => updatePlanJob({ plan: next });
@@ -111,7 +128,28 @@ function NewPath() {
 
   const today = dayKey(new Date());
   const endDate = weeks > 0 ? dayKey(addDays(new Date(), weeks * 7 - 1)) : null;
-  const change = (patch: Partial<Availability>) => setAvailability((a) => ({ ...a, ...patch }));
+  const change = (patch: Partial<Availability>) => {
+    setAvailability((a) => ({ ...a, ...patch }));
+    setTakeTimeFrom(null);
+  };
+
+  /** Leaves the time step, first asking what to do if another path already studies then. */
+  async function leaveTime() {
+    if (takeTimeFrom === null) {
+      const active = (await listPaths(db)).filter((p) => p.status === 'active');
+      const found = timeClashes(availability, active);
+      if (found.length > 0) {
+        setClashes(found);
+        return;
+      }
+    }
+    setStep('more');
+  }
+  function decideClash(take: boolean) {
+    setTakeTimeFrom(take ? clashes.map((c) => c.pathId) : []);
+    setClashes([]);
+    setStep('more');
+  }
 
   function makePlan(instructions?: string) {
     const syllabus = sources
@@ -119,7 +157,7 @@ function NewPath() {
       .join('\n\n')
       .trim();
     const request = planRequest({ goal, subject, level, target, availability, startDate: today, endDate, style, syllabus, instructions });
-    const draft: PlanDraft = { goal, subject, level, target, availability, weeks, styleTags, styleExtra, practiceShare, notify, sources, changes };
+    const draft: PlanDraft = { goal, subject, level, target, availability, weeks, styleTags, styleExtra, practiceShare, notify, sources, changes, takeTimeFrom: takeTimeFrom ?? [], lessonsParentId };
     setSaveError(null);
     startPlanning(draft, request, { fresh: Boolean(instructions), onUsage: updateUsage });
   }
@@ -139,8 +177,9 @@ function NewPath() {
         startDate: today,
         endDate,
       });
+      if (lessonsParentId !== undefined) await createPathFolder(db, pathId, lessonsParentId);
       await savePlan(db, pathId, plan);
-      await startPath(db, pathId);
+      await startPath(db, pathId, new Date(), takeTimeFrom ?? []);
       clearPlanJob();
       router.replace({ pathname: '/paths/[id]', params: { id: pathId } });
     } catch {
@@ -306,6 +345,19 @@ function NewPath() {
               />
             </Pressable>
 
+            {/* Where the lessons go in Notes, shown like a folder on a computer. */}
+            <View className="gap-1.5">
+              <Text className="px-1 text-sm font-bold text-ink">Where should the lessons go?</Text>
+              <FolderTrail
+                label="Lessons folder"
+                crumbs={lessonsParentId === undefined ? [] : lessonsCrumbs}
+                extra={`${lessonsParentId === undefined ? `${PATHS_FOLDER} › ` : ''}${goal.trim().slice(0, 40) || 'This path'}${goal.trim().length > 40 ? '…' : ''}`}
+                onMove={() => setChoosingFolder(true)}
+                moveLabel="Choose folder"
+              />
+              <Text className="px-1 text-xs text-muted">A folder for this path, with a folder per stage and the lessons inside. You can move it later.</Text>
+            </View>
+
             {/* Optional extras stay out of the way until asked for. */}
             <Pressable
               onPress={() => setShowMore(!showMore)}
@@ -414,7 +466,7 @@ function NewPath() {
             ) : step === 'more' ? (
               <Button label="Plan my roadmap" icon="sparkles" variant="cta" onPress={() => makePlan()} />
             ) : (
-              <Button label="Next" icon="arrow-forward" disabled={!canNext} onPress={() => setStep(step === 'goal' ? 'time' : 'more')} />
+              <Button label="Next" icon="arrow-forward" disabled={!canNext} onPress={() => (step === 'goal' ? setStep('time') : void leaveTime())} />
             )}
             {!canNext ? (
               <Text className="text-center text-xs text-muted">
@@ -430,6 +482,35 @@ function NewPath() {
           </View>
         </View>
       ) : null}
+      <ActionSheet
+        visible={clashes.length > 0}
+        title="You already study then"
+        subtitle={clashes.map((c) => `${c.title || 'Another path'}: ${clashWhen(c)}`).join('\n')}
+        wrapSubtitle
+        onClose={() => setClashes([])}
+        actions={[
+          { icon: 'time-outline', label: 'Change the time', tint: 'primary', onPress: () => setClashes([]) },
+          {
+            icon: 'swap-horizontal',
+            label: clashes.length === 1 ? `Use it for this path (${clashes[0].title || 'the other path'} moves)` : 'Use it for this path (the others move)',
+            tint: 'cta',
+            onPress: () => decideClash(true),
+          },
+          { icon: 'git-merge-outline', label: 'Keep the same time (share it)', tint: 'calm', onPress: () => decideClash(false) },
+        ]}
+      />
+      <FolderPicker
+        visible={choosingFolder}
+        title="Keep the lessons in…"
+        verb="Keep in"
+        currentFolderId=""
+        movingFolderIds={[]}
+        onClose={() => setChoosingFolder(false)}
+        onPick={(id) => {
+          setChoosingFolder(false);
+          setLessonsParentId(id);
+        }}
+      />
       <NotePicker
         visible={picking}
         title="Use a note as the syllabus"

@@ -11,6 +11,15 @@ import {
 } from '@/lib/rich-text';
 
 describe('parseInline', () => {
+  it('reads `code`, leaving marks inside it as written', () => {
+    expect(parseInline('run `python a.py` then `**x**`')).toEqual([
+      { text: 'run ' },
+      { text: 'python a.py', code: true },
+      { text: ' then ' },
+      { text: '**x**', code: true },
+    ]);
+  });
+
   it('reads bold, italic, underline and highlight', () => {
     expect(parseInline('a **b** *c* __d__ ==e==')).toEqual([
       { text: 'a ' },

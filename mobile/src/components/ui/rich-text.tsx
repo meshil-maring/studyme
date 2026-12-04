@@ -494,7 +494,11 @@ function Spans({ spans, tone }: { spans: Span[]; tone: 'default' | 'onDark' }) {
       span.math !== undefined ? 'italic' : '',
     ].join(' ');
     // Dark text on the highlight on the blue answer side, so it stays readable in both themes.
-    const style = span.highlight && tone === 'onDark' ? { color: colors.highlightInk } : undefined;
+    const style = span.code
+      ? { fontFamily: CODE_FONT, backgroundColor: tone === 'onDark' ? 'rgba(255,255,255,0.18)' : colors.surface }
+      : span.highlight && tone === 'onDark'
+        ? { color: colors.highlightInk }
+        : undefined;
     return (
       <Text key={i} className={classes} style={style}>
         {span.text}

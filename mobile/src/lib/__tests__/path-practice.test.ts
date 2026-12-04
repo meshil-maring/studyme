@@ -1,10 +1,10 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { getFolder } from '@/data/folders';
+import { createFolder, getFolder, getFolderPath } from '@/data/folders';
 import { listNoteTabs } from '@/data/note-tabs';
 import { getNote } from '@/data/notes';
-import { pathFolder, saveGeneratedExercises, saveLesson } from '@/data/path-lessons';
-import { addNodes, createPath, getNode, getPath, listExercises, setNodeState } from '@/data/paths';
+import { createPathFolder, movePathFolder, pathFolder, saveGeneratedExercises, saveLesson } from '@/data/path-lessons';
+import { addNodes, createPath, getNode, getPath, listExerciseAttempts, listExercises, recordReveal, retryExercise, saveExerciseAttempt, setNodeState } from '@/data/paths';
 import {
   codeReviewRequest,
   defaultKinds,
@@ -176,6 +176,34 @@ describe('saving lessons and exercises', () => {
     expect((await getFolder(db, await pathFolder(db, other)))!.parentId).toBe(folder!.parentId);
   });
 
+  it('keeps lessons like files: the chosen folder › the path › a folder per stage', async () => {
+    const school = await createFolder(db, { parentId: null, name: 'School' });
+    const pathId = await createPath(db, { title: 'Python', goal: 'Learn Python' });
+    await addNodes(db, pathId, [
+      { id: 's1', kind: 'stage', title: 'Basics' },
+      { id: 'm1', parentId: 's1', kind: 'module', title: 'Setup' },
+      { id: 't1', parentId: 'm1', kind: 'topic', title: 'Installing Python' },
+      { id: 's2', kind: 'stage', title: 'Data' },
+      { id: 't2', parentId: 's2', kind: 'topic', title: 'Lists' },
+    ]);
+    await createPathFolder(db, pathId, school);
+    const names = async (noteId: string) => (await getFolderPath(db, (await getNote(db, noteId))!.folderId)).map((f) => f.name);
+    expect(await names(await saveLesson(db, 't1', { body: 'x', keyPoints: [] }))).toEqual(['School', 'Python', '1. Basics']);
+    expect(await names(await saveLesson(db, 't2', { body: 'y', keyPoints: [] }))).toEqual(['School', 'Python', '2. Data']);
+
+    // The whole folder moves, and new lessons still go in it.
+    await movePathFolder(db, pathId, null);
+    expect(await names((await getNode(db, 't1'))!.noteId!)).toEqual(['Python', '1. Basics']);
+  });
+
+  it("gives a second path with the same name its own folder", async () => {
+    const a = await createPath(db, { title: 'Python', goal: 'One' });
+    const b = await createPath(db, { title: 'Python', goal: 'Two' });
+    const fa = await getFolder(db, await pathFolder(db, a));
+    const fb = await getFolder(db, await pathFolder(db, b));
+    expect([fa!.name, fb!.name]).toEqual(['Python', 'Python (2)']);
+  });
+
   it('rewrites the same note when the lesson is made again, and never moves a finished topic back', async () => {
     await setup();
     const first = await saveLesson(db, 'a', { body: 'v1', keyPoints: ['one'] });
@@ -185,6 +213,17 @@ describe('saving lessons and exercises', () => {
     expect((await getNote(db, first))!.body).toBe('v2 simpler');
     expect((await listNoteTabs(db, first)).map((t) => t.body)).toEqual(['- uno']);
     expect((await getNode(db, 'a'))!.state).toBe('completed');
+  });
+
+  it('counts a solve on their own again after "try again", but not before', async () => {
+    await setup();
+    const [id] = await saveGeneratedExercises(db, 'a', [{ ...twice, kind: 'problem', title: 'Explain', prompt: 'Why?' }]);
+    const attempt = (passed: boolean) => saveExerciseAttempt(db, { exerciseId: id, submission: 'x', result: {}, score: passed ? 1 : 0, passed, seconds: 5 });
+    await recordReveal(db, id, { solution: true });
+    await attempt(true);
+    await retryExercise(db, id);
+    await attempt(true);
+    expect((await listExerciseAttempts(db, { exerciseId: id })).map((a) => a.solutionSeen).sort()).toEqual([false, true]);
   });
 
   it('saves checked exercises on the topic', async () => {

@@ -2,7 +2,7 @@
 // numbers on the progress screen. Completion (work done) and mastery (results) are always apart.
 import type { IconName } from '@/components/ui';
 
-import { addDays, dayKey, fromDayKey, shortDate, WEEKDAYS } from './dates';
+import { addDays, dayKey, fromDayKey, shortDate, WEEKDAY_NAMES, WEEKDAYS } from './dates';
 import type { MasteryLevel, PathMastery } from './path-mastery';
 import { buildTree, completion, studyItems, type ExerciseAttempt, type ExerciseKind, type NodeState, type NodeTree, type PathNode, type PathSession, type SessionKind } from './paths';
 
@@ -82,6 +82,17 @@ export const EXERCISE_LABELS: Record<ExerciseKind, string> = {
 };
 
 export const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((d) => ({ day: d, label: WEEKDAYS[d] }));
+
+/** When two paths' study times meet, e.g. "Mon, Wed · 19:00–20:00"; Monday first, every day as "Every day". */
+export function clashWhen(clash: { days: number[]; windows: { from: number; to: number }[] }): string {
+  const days =
+    clash.days.length === 7
+      ? 'Every day'
+      : WEEKDAY_OPTIONS.filter((o) => clash.days.includes(o.day))
+          .map((o) => o.label)
+          .join(', ');
+  return `${days} · ${clash.windows.map((w) => `${clock(w.from)}–${clock(w.to)}`).join(', ')}`;
+}
 
 /** The stage the student is in: the first with a topic or project not completed or skipped. */
 export function currentStage(tree: NodeTree[]): NodeTree | null {
@@ -194,12 +205,24 @@ export function dayOptions(today: string, count = 15): { day: string; label: str
 /** How far back the Today tab looks for missed sessions. */
 export const MISSED_RECAP_DAYS = 7;
 
+export type MissedItem = { missed: PathSession; movedTo: PathSession | null };
+
 export type MissedRecap = {
   /** Missed sessions in the last week, newest first, each with where its work went (if planned again). */
-  items: { missed: PathSession; movedTo: PathSession | null }[];
+  items: MissedItem[];
+  /** The same, by day (newest first), then by path within the day (in the order first met). */
+  days: { day: string; paths: { pathId: string; items: MissedItem[] }[] }[];
   /** All of them were yesterday. */
   yesterday: boolean;
 };
+
+/** A recent past day: "Yesterday", "Wednesday", or "Wednesday, Nov 25" once it's a week back. */
+export function pastDayLabel(day: string, today: string): string {
+  const back = Math.round((fromDayKey(today).getTime() - fromDayKey(day).getTime()) / 86_400_000);
+  if (back === 1) return 'Yesterday';
+  const date = fromDayKey(day);
+  return back > 1 && back < 7 ? WEEKDAY_NAMES[date.getDay()] : `${WEEKDAY_NAMES[date.getDay()]}, ${shortDate(date)}`;
+}
 
 /**
  * Sessions missed lately, and where the calendar put that work again: the next planned session for
@@ -219,5 +242,13 @@ export function missedRecap(sessions: PathSession[], today: string): MissedRecap
     const same = ahead.filter((s) => s.pathId === m.pathId && s.nodeId !== null && s.nodeId === m.nodeId);
     return { missed: m, movedTo: same.find((s) => s.kind === m.kind) ?? same[0] ?? null };
   });
-  return { items, yesterday: missed.every((s) => s.day === yesterday) };
+  const days: MissedRecap['days'] = [];
+  for (const item of items) {
+    let day = days.find((d) => d.day === item.missed.day);
+    if (!day) days.push((day = { day: item.missed.day, paths: [] }));
+    let path = day.paths.find((p) => p.pathId === item.missed.pathId);
+    if (!path) day.paths.push((path = { pathId: item.missed.pathId, items: [] }));
+    path.items.push(item);
+  }
+  return { items, days, yesterday: missed.every((s) => s.day === yesterday) };
 }

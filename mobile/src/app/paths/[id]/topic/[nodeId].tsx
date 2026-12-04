@@ -5,8 +5,9 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiInlineGate, AiUsageLine, AiWorking } from '@/components/ai/ai-parts';
-import { Card, CardTitle, MasteryBadge, StateIcon } from '@/components/paths/parts';
-import { Button, EmptyState, Icon, Pill, useColors, type IconName } from '@/components/ui';
+import { Card, CardTitle, MasteryBadge } from '@/components/paths/parts';
+import { LessonLocation } from '@/components/paths/path-folders';
+import { Button, EmptyState, Icon, useColors, type IconName } from '@/components/ui';
 import { completeRecommendation } from '@/data/path-adapt';
 import { planCalendar } from '@/data/path-calendar';
 import { saveLesson } from '@/data/path-lessons';
@@ -18,8 +19,8 @@ import { formatDuration, useStudyTimer } from '@/hooks/use-study-timer';
 import { dayKey } from '@/lib/dates';
 import { blockedBy } from '@/lib/path-plan';
 import { lessonRequest, type LessonDepth } from '@/lib/path-practice';
-import { dayLabel, duration, NODE_STATES, SESSION_KINDS } from '@/lib/path-view';
-import type { PathSession } from '@/lib/paths';
+import { dayLabel, duration, SESSION_KINDS } from '@/lib/path-view';
+import type { PathSession, SessionKind } from '@/lib/paths';
 import { runAi } from '@/services/ai-api';
 import { refreshSessionAlerts } from '@/services/path-alerts';
 
@@ -38,6 +39,7 @@ export default function TopicScreen() {
   const [session, setSession] = useState<PathSession | null>(null);
   const [quizId, setQuizId] = useState<string | null | undefined>(undefined);
   const [cards, setCards] = useState<{ id: string; deckId: string }[]>([]);
+  const [showGoals, setShowGoals] = useState(false);
   const autoRun = useRef(false);
 
   useEffect(() => {
@@ -131,7 +133,11 @@ export default function TopicScreen() {
       done: Boolean(exercises?.solvedAt),
       detail:
         exercises && exercises.required > 0
-          ? `${exercises.solved} of ${exercises.required} ${exercises.required === 1 ? 'exercise' : 'exercises'} solved on your own`
+          ? `${exercises.solved} of ${exercises.required} solved on your own${
+              exercises.withSolution > 0
+                ? ` · ${exercises.withSolution} used the solution: try ${exercises.withSolution === 1 ? 'it' : 'them'} again on your own to count`
+                : ''
+            }`
           : isProject
             ? 'Work through it step by step'
             : 'Solve an exercise on your own',
@@ -168,93 +174,107 @@ export default function TopicScreen() {
     }
   }
   const doneCount = steps.filter((s) => s.done).length;
-  const next = steps.find((s) => !s.done && !s.waiting);
+  // During a session, the step it is for comes first, so the screen asks for one thing only.
+  const forSession = studying ? steps.find((s) => s.key === SESSION_STEP[session!.kind] && !s.done && !s.waiting) : undefined;
+  const next = forSession ?? steps.find((s) => !s.done && !s.waiting);
+  const allDone = doneCount === steps.length;
+  // "Completed" next to steps still open reads as a contradiction: say it was marked done.
+  const stateText =
+    node.state === 'completed' ? (allDone ? 'Completed' : 'Marked done') : node.state === 'skipped' ? 'Skipped' : node.state === 'in_progress' ? 'In progress' : null;
 
   return (
     <View className="flex-1 bg-page">
       <Stack.Screen options={{ title: node.title }} />
       <ScrollView contentContainerClassName="w-full max-w-3xl gap-4 self-center p-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
         {session ? (
-          <Card className={studying ? 'border-primary' : ''}>
-            <View className="flex-row items-center gap-3">
-              <Icon name={SESSION_KINDS[session.kind].icon} size={22} color={colors.primary} />
-              <View className="flex-1">
-                <Text className="text-base font-bold text-ink">
-                  {SESSION_KINDS[session.kind].label} · {session.minutes} min
-                </Text>
-                <Text className="text-sm text-muted">{studying ? `Studying: ${formatDuration(timer.seconds)}` : `Done · ${Math.round(session.seconds / 60)} min`}</Text>
-              </View>
+          // The session: a slim bar with its timer, so it doesn't compete with the step to do.
+          <View className={`flex-row items-center gap-3 rounded-2xl border px-3 py-2.5 ${studying ? 'border-primary bg-primary-soft' : 'border-line bg-card'}`}>
+            <View className={`h-9 w-9 items-center justify-center rounded-full ${studying ? 'bg-primary' : 'bg-calm'}`}>
+              <Icon name={studying ? SESSION_KINDS[session.kind].icon : 'checkmark'} size={18} color={colors.white} />
             </View>
-            {studying ? <Button label="Finish session" icon="checkmark" variant="cta" onPress={() => void finish()} /> : null}
-          </Card>
+            <View className="flex-1">
+              <Text className="text-sm font-bold text-ink">
+                {SESSION_KINDS[session.kind].label} session · {session.minutes} min
+              </Text>
+              <Text className="text-xs text-muted" accessibilityLiveRegion="none">
+                {studying ? `Studying · ${formatDuration(timer.seconds)}` : `Done · ${Math.round(session.seconds / 60)} min`}
+              </Text>
+            </View>
+            {studying ? (
+              <Pressable
+                onPress={() => void finish()}
+                accessibilityRole="button"
+                accessibilityLabel="Finish session"
+                className="flex-row items-center gap-1 rounded-full bg-card px-3 py-2 active:bg-surface"
+              >
+                <Icon name="checkmark" size={16} color={colors.primary} />
+                <Text className="text-sm font-semibold text-primary">Finish</Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
 
-        {/* What it is */}
-        <View className="gap-3 px-1">
-          <View className="flex-row flex-wrap items-center gap-1.5">
-            <View className="flex-row items-center gap-1 pr-1">
-              <StateIcon state={node.state} size={16} />
-              <Text className="text-sm font-semibold text-muted">{NODE_STATES[node.state].label}</Text>
-            </View>
-            <Pill label={isProject ? 'Project' : 'Topic'} />
-            <Pill label={node.difficulty} />
-            <Pill icon="time-outline" label={duration(node.estMinutes)} />
-          </View>
+        {/* What it is: one line of facts, the description, and the goals folded away */}
+        <View className="gap-2 px-1">
+          <Text className="text-xs font-semibold uppercase tracking-wide text-muted">
+            {[isProject ? 'Project' : 'Topic', node.difficulty, duration(node.estMinutes), stateText].filter(Boolean).join(' · ')}
+          </Text>
           {node.description ? <Text className="text-base leading-6 text-ink">{node.description}</Text> : null}
-          {before.length > 0 ? (
-            <View className="flex-row items-start gap-2 rounded-xl bg-surface p-3">
-              <Icon name="information-circle-outline" size={18} color={colors.muted} />
-              <Text className="flex-1 text-sm text-muted">Usually comes after {before.map((n) => n.title).join(', ')}. You can still start it.</Text>
+          {before.length > 0 ? <Text className="text-sm text-muted">Usually comes after {before.map((n) => n.title).join(', ')}. You can still start it.</Text> : null}
+          {node.objectives.length > 0 ? (
+            <View className="gap-2">
+              <Pressable
+                onPress={() => setShowGoals(!showGoals)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showGoals }}
+                hitSlop={8}
+                className="flex-row items-center gap-1 self-start py-1"
+              >
+                <Text className="text-sm font-semibold text-primary">What you’ll be able to do ({node.objectives.length})</Text>
+                <Icon name={showGoals ? 'chevron-up' : 'chevron-down'} size={16} color={colors.primary} />
+              </Pressable>
+              {showGoals
+                ? node.objectives.map((o) => (
+                    <View key={o} className="flex-row items-start gap-2">
+                      <Icon name="checkmark-circle-outline" size={16} color={mastery?.level === 'mastered' ? colors.calm : colors.primary} />
+                      <Text className="flex-1 text-sm leading-5 text-ink">{o}</Text>
+                    </View>
+                  ))
+                : null}
             </View>
           ) : null}
         </View>
 
-        {node.objectives.length > 0 ? (
-          <Card>
-            <CardTitle>You’ll be able to</CardTitle>
-            <View className="gap-2">
-              {node.objectives.map((o) => (
-                <View key={o} className="flex-row items-start gap-2">
-                  <Icon name="checkmark-circle-outline" size={18} color={mastery?.level === 'mastered' ? colors.calm : colors.primary} />
-                  <Text className="flex-1 text-sm leading-5 text-ink">{o}</Text>
-                </View>
-              ))}
-            </View>
-          </Card>
-        ) : null}
-
-        {/* The steps, with the next one opened up */}
+        {/* The steps, with the one to do now opened up: the only big button on the screen */}
         <Card>
-          <CardTitle right={mastery ? <MasteryBadge level={mastery.level} /> : null}>Your steps</CardTitle>
-          <View className="gap-1.5">
-            <View className="flex-row gap-1">
-              {steps.map((s) => (
-                <View key={s.key} className={`h-1.5 flex-1 rounded-full ${s.done ? 'bg-calm' : s === next ? 'bg-primary' : 'bg-surface'}`} />
-              ))}
-            </View>
-            <Text className="text-xs text-muted">
-              {doneCount === steps.length ? 'All steps done' : `${doneCount} of ${steps.length} done`}
-              {mastery && mastery.minutes > 0 ? ` · ${mastery.minutes} min studied` : ''}
-              {mastery?.cards.accuracy != null ? ` · cards ${mastery.cards.accuracy}% right` : ''}
-            </Text>
-          </View>
-
+          <CardTitle right={mastery ? <MasteryBadge level={mastery.level} /> : null}>
+            Your steps <Text className="text-sm font-normal text-muted">· {allDone ? 'all done' : `${doneCount} of ${steps.length} done`}</Text>
+          </CardTitle>
           {working ? <AiWorking label={working} /> : null}
           <View className="gap-1">
             {steps.map((s, i) => (
-              <StepRow key={s.key} step={s} number={i + 1} next={s === next && !working} />
+              <StepRow key={s.key} step={s} number={i + 1} next={s === next && !working} nowLabel={s === forSession ? 'This session' : 'Up next'} />
             ))}
           </View>
           {error ? <AiErrorBox message={error} /> : null}
+          {node.noteId ? <LessonLocation key={node.noteId} noteId={node.noteId} /> : null}
+          {mastery && (mastery.minutes > 0 || mastery.cards.accuracy != null) ? (
+            <Text className="text-xs text-muted">
+              {[mastery.minutes > 0 ? `${mastery.minutes} min studied` : null, mastery.cards.accuracy != null ? `cards ${mastery.cards.accuracy}% right` : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          ) : null}
           {mastery?.level === 'mastered' ? (
             <Text className="text-sm text-calm">Mastered: you passed it and still knew it at the revision check.</Text>
           ) : null}
         </Card>
 
-        {/* Help when it doesn't click */}
-        <Card>
-          <CardTitle>Need help?</CardTitle>
+        {/* Help when it doesn't click: small, out of the way */}
+        <View className="gap-2">
+          <Text className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">Stuck?</Text>
           <View className="flex-row flex-wrap gap-2">
+            {node.noteId && !working ? <Chip icon="bulb-outline" label="Explain more simply" onPress={() => void makeLesson('simpler')} /> : null}
             <Chip
               icon="chatbubbles-outline"
               label="Ask the assistant"
@@ -262,7 +282,6 @@ export default function TopicScreen() {
             />
             {node.noteId && !working ? (
               <>
-                <Chip icon="bulb-outline" label="Explain more simply" onPress={() => void makeLesson('simpler')} />
                 <Chip icon="trending-up-outline" label="Go deeper" onPress={() => void makeLesson('deeper')} />
                 <Chip icon="albums-outline" label="Make flashcards" onPress={makeCards} />
               </>
@@ -270,26 +289,26 @@ export default function TopicScreen() {
             {cards.length > 0 && next?.key !== 'revise' ? <Chip icon="repeat-outline" label={`Review cards (${cards.length})`} onPress={reviewCards} /> : null}
           </View>
           <AiUsageLine />
-        </Card>
+        </View>
 
-        {/* Completed / skipped */}
-        <View className="gap-2">
-          <View className="flex-row gap-2">
-            {node.state !== 'completed' ? (
-              <Button label="Mark done" icon="checkmark-circle-outline" variant="secondary" className="flex-1 px-2" onPress={() => void setState('completed')} />
-            ) : null}
-            {node.state === 'completed' || node.state === 'skipped' ? (
-              <Button label="Revisit" icon="refresh" variant="secondary" className="flex-1 px-2" onPress={() => void setState('in_progress')} />
-            ) : (
-              <Button label="Skip" icon="play-skip-forward-outline" variant="secondary" className="flex-1 px-2" onPress={() => void setState('skipped')} />
-            )}
-          </View>
-          <Text className="px-1 text-center text-xs text-muted">Done means you did the work. Mastered comes from your quiz, exercises and revision.</Text>
+        {/* Completed / skipped: quiet links at the end */}
+        <View className="flex-row items-center justify-center gap-6 pt-1">
+          {node.state !== 'completed' ? (
+            <TextLink icon="checkmark-circle-outline" label="Mark as done" onPress={() => void setState('completed')} />
+          ) : null}
+          {node.state === 'completed' || node.state === 'skipped' ? (
+            <TextLink icon="refresh" label="Study it again" onPress={() => void setState('in_progress')} />
+          ) : (
+            <TextLink icon="play-skip-forward-outline" label="Skip this topic" onPress={() => void setState('skipped')} />
+          )}
         </View>
       </ScrollView>
     </View>
   );
 }
+
+/** The step each kind of session is for. */
+const SESSION_STEP: Record<SessionKind, Step['key']> = { learn: 'learn', practice: 'practise', project: 'practise', quiz: 'quiz', revision: 'revise' };
 
 type Step = {
   key: 'learn' | 'practise' | 'quiz' | 'revise';
@@ -302,7 +321,7 @@ type Step = {
 };
 
 /** A numbered step: a tick when done; the next one is highlighted with its button. */
-function StepRow({ step, number, next }: { step: Step; number: number; next: boolean }) {
+function StepRow({ step, number, next, nowLabel }: { step: Step; number: number; next: boolean; nowLabel: string }) {
   const colors = useColors();
   const circle = step.done ? 'bg-calm' : next ? 'bg-primary' : 'border border-line bg-surface';
   const header = (
@@ -319,7 +338,7 @@ function StepRow({ step, number, next }: { step: Step; number: number; next: boo
       <View className="flex-1">
         <View className="flex-row items-center gap-2">
           <Text className={`text-base font-semibold ${step.done ? 'text-muted' : 'text-ink'}`}>{step.title}</Text>
-          {next ? <Text className="text-xs font-bold uppercase text-primary">Up next</Text> : null}
+          {next ? <Text className="text-xs font-bold uppercase text-primary">{nowLabel}</Text> : null}
         </View>
         <Text className="text-xs text-muted">{step.detail}</Text>
       </View>
@@ -328,7 +347,7 @@ function StepRow({ step, number, next }: { step: Step; number: number; next: boo
   );
 
   if (next) {
-    const button = <Button label={step.action.label} icon={step.action.icon} variant={step.key === 'learn' ? 'primary' : 'cta'} onPress={step.action.onPress} />;
+    const button = <Button label={step.action.label} icon={step.action.icon} variant="cta" onPress={step.action.onPress} />;
     return (
       <View className="gap-3 rounded-2xl border border-primary bg-primary-soft p-3">
         {header}
@@ -355,6 +374,17 @@ function Chip({ icon, label, onPress }: { icon: IconName; label: string; onPress
     <Pressable onPress={onPress} accessibilityRole="button" className="flex-row items-center gap-1.5 rounded-full border border-line bg-card px-3 py-2 active:bg-surface">
       <Icon name={icon} size={16} color={colors.primary} />
       <Text className="text-sm font-semibold text-ink">{label}</Text>
+    </Pressable>
+  );
+}
+
+/** A small text button with an icon, for actions that are rarely needed. */
+function TextLink({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" hitSlop={8} className="flex-row items-center gap-1.5 py-2">
+      <Icon name={icon} size={16} color={colors.muted} />
+      <Text className="text-sm font-semibold text-muted">{label}</Text>
     </Pressable>
   );
 }

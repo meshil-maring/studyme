@@ -23,6 +23,10 @@ export type PlanDraft = {
   notify: boolean;
   sources: Note[];
   changes: string;
+  /** Active paths whose study times this one shares and that give that time to it (the student chose). */
+  takeTimeFrom?: string[];
+  /** Where the path's lessons folder goes in Notes: undefined = "Learning paths", null = the top. */
+  lessonsParentId?: string | null;
 };
 
 export type PlanJob = {

@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { calendarOverlaps, catchUp, moveSessionChecked, pausePath, planCalendar, resumePath, startPath } from '@/data/path-calendar';
-import { addNodes, createPath, finishSession, getPath, listSessions, markSession, setNodeState } from '@/data/paths';
+import { autoPausedOn, calendarOverlaps, catchUp, moveSessionChecked, pausePath, planCalendar, resumePath, startPath } from '@/data/path-calendar';
+import { addNodes, addSessions, createPath, finishSession, getPath, listSessions, markSession, setNodeState } from '@/data/paths';
 import { dayKey } from '@/lib/dates';
 import type { PathSession } from '@/lib/paths';
 import { createTestDb } from '@/test-utils/test-db';
@@ -54,6 +54,17 @@ describe('making a calendar', () => {
     await startPath(db, b, MONDAY_5PM);
     expect((await listSessions(db, b)).length).toBeGreaterThan(0);
     expect(await calendarOverlaps(db, '2026-12-01', '2027-12-31')).toEqual([]);
+  });
+
+  it('gives a new path the time another path used, when the student chose that', async () => {
+    const a = await path('A');
+    await startPath(db, a, MONDAY_5PM);
+    expect((await listSessions(db, a))[0]).toMatchObject({ day: '2026-12-07', startMinute: 18 * 60 });
+    const b = await path('B');
+    await startPath(db, b, MONDAY_5PM, [a]);
+    expect((await listSessions(db, b))[0]).toMatchObject({ day: '2026-12-07', startMinute: 18 * 60 });
+    expect((await listSessions(db, a)).length).toBeGreaterThan(0);
+    expect(await calendarOverlaps(db, '2026-12-01', '2029-12-31')).toEqual([]);
   });
 
   it('does not plan before now on the first day', async () => {
@@ -119,6 +130,24 @@ describe('rescheduling', () => {
     expect(findOverlapsIn(after)).toEqual([]);
   });
 
+  it('never doubles the calendar when two catch-ups start at once', async () => {
+    const id = await path();
+    await startPath(db, id, MONDAY_5PM);
+    await Promise.all([catchUp(db, at(1, 9)), catchUp(db, at(1, 9)), planCalendar(db, id, at(1, 9))]);
+    expect(findOverlapsIn(await listSessions(db, id))).toEqual([]);
+  });
+
+  it('clears copies an earlier double planning left behind', async () => {
+    const id = await path();
+    await startPath(db, id, MONDAY_5PM);
+    const sessions = await listSessions(db, id);
+    const later = sessions.filter((s) => s.day > '2026-12-08');
+    await addSessions(db, id, later.map((s) => ({ nodeId: s.nodeId, kind: s.kind, day: s.day, startMinute: s.startMinute, minutes: s.minutes, replacesId: null })));
+    expect(findOverlapsIn(await listSessions(db, id)).length).toBeGreaterThan(0);
+    await planCalendar(db, id, at(1, 9));
+    expect(findOverlapsIn(await listSessions(db, id))).toEqual([]);
+  });
+
   it('catches up only paths that missed something', async () => {
     const a = await path('A');
     const b = await path('B', { ...AVAIL, days: [2, 4] });
@@ -144,6 +173,30 @@ describe('pausing', () => {
     const sessions = await listSessions(db, id);
     expect(sessions.filter((s) => s.status === 'missed')).toEqual([]);
     expect(sessions.every((s) => s.day >= dayKey(at(14)))).toBe(true);
+    expect((await getPath(db, id))!.status).toBe('active');
+  });
+});
+
+describe('pausing by itself', () => {
+  it('pauses a path after three study days missed in a row, and not again right after resuming', async () => {
+    const id = await path();
+    await startPath(db, id, MONDAY_5PM);
+    // Mon, Wed and Fri pass with nothing done; it's Saturday now.
+    expect((await catchUp(db, at(5, 9))).map((c) => c.paused)).toEqual([true]);
+    expect((await getPath(db, id))!.status).toBe('paused');
+    expect(await autoPausedOn(db, id)).toBe('2026-12-12');
+
+    await resumePath(db, id, at(5, 10));
+    expect(await autoPausedOn(db, id)).toBeNull();
+    // One more missed day (Monday) after resuming doesn't pause it again.
+    expect((await catchUp(db, at(8, 9))).map((c) => c.paused)).toEqual([false]);
+    expect((await getPath(db, id))!.status).toBe('active');
+  });
+
+  it('keeps going when fewer than three days were missed', async () => {
+    const id = await path();
+    await startPath(db, id, MONDAY_5PM);
+    expect((await catchUp(db, at(3, 9))).map((c) => c.paused)).toEqual([false]);
     expect((await getPath(db, id))!.status).toBe('active');
   });
 });

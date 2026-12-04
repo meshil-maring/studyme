@@ -827,6 +827,21 @@ export async function recordReveal(db: SQLiteDatabase, exerciseId: string, revea
 }
 
 /**
+ * Starts an exercise again on the student's own: hints and the solution are hidden again, so the
+ * next attempt that passes counts as solved alone. Earlier attempts stay as they were.
+ */
+export async function retryExercise(db: SQLiteDatabase, exerciseId: string): Promise<void> {
+  const exercise = await getExercise(db, exerciseId);
+  if (!exercise) return;
+  await db.runAsync(
+    'UPDATE path_exercises SET spec = ?, updated_at = ? WHERE id = ?',
+    JSON.stringify({ ...exercise.spec, revealed: { hints: 0, solution: false } }),
+    now(),
+    exerciseId,
+  );
+}
+
+/**
  * Adds AI feedback to an attempt after it was saved. Only the feedback text changes; the score
  * and whether it passed never do.
  */

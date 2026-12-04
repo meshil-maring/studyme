@@ -36,7 +36,11 @@ export const SETTINGS = {
 // Auto-next time per deck is saved as 'autoNext:<deckId>'.
 // How a note is read (standard or textbook) and its bookmarked sections: 'noteView:<noteId>',
 // 'bookmarks:<noteId>'. These stay on the device.
+// Learning paths: 'pathResumed:<pathId>' = the day it was last resumed (missed days before it no
+// longer count towards pausing it), 'autoPaused:<pathId>' = the day it paused itself ('' = not).
 type SettingKey =
+  | `pathResumed:${string}`
+  | `autoPaused:${string}`
   | (typeof SETTINGS)[keyof typeof SETTINGS]
   | `tip:${string}`
   | `autoNext:${string}`

@@ -6,6 +6,7 @@ import {
   pastPlanned,
   remainingWork,
   schedule,
+  timeClashes,
   topicParts,
   type Block,
   type KnownSession,
@@ -237,5 +238,17 @@ describe('rescheduling', () => {
     const later = session('a', 'learn', 'planned');
     const done = session('a', 'learn', 'done', plus(MONDAY, -1));
     expect(pastPlanned([earlier, endedToday, later, done], MONDAY, 1040).map((s) => s.id)).toEqual([earlier.id, endedToday.id]);
+  });
+});
+
+describe('timeClashes', () => {
+  const mine = { days: [1, 3, 5], windows: [{ from: 18 * 60, to: 20 * 60 }] };
+  it('finds the days and the part of the time two paths share', () => {
+    const others = [
+      { id: 'a', title: 'Python', availability: { days: [3, 5, 6], windows: [{ from: 19 * 60, to: 21 * 60 }] } },
+      { id: 'b', title: 'Maths', availability: { days: [2, 4], windows: [{ from: 18 * 60, to: 20 * 60 }] } },
+      { id: 'c', title: 'Chem', availability: { days: [1], windows: [{ from: 20 * 60, to: 21 * 60 }] } },
+    ];
+    expect(timeClashes(mine, others)).toEqual([{ pathId: 'a', title: 'Python', days: [3, 5], windows: [{ from: 19 * 60, to: 20 * 60 }] }]);
   });
 });

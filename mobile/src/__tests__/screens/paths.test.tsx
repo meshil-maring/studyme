@@ -284,7 +284,8 @@ describe('an exercise', () => {
     await render(wrap(<ExerciseScreen />));
     expect(screen.queryByText(/return n \* 2/)).toBeNull();
     await fireEvent.press(await screen.findByText('Show a hint'));
-    expect(await screen.findByText('Hint 1: Multiply')).toBeTruthy();
+    expect(await screen.findByText('Hint 1')).toBeTruthy();
+    expect(screen.getByText('Multiply')).toBeTruthy();
     await fireEvent.press(screen.getByText('Show the solution'));
     expect(await screen.findByText('function twice(n) { return n * 2; }')).toBeTruthy();
 
@@ -371,7 +372,7 @@ describe('working with the rest of the app', () => {
     const [session] = await listSessions(mockDb, id);
     mockRouter.useLocalSearchParams.mockReturnValue({ id, nodeId: session.nodeId, sessionId: session.id });
     await render(wrap(<TopicScreen />));
-    await fireEvent.press(await screen.findByText('Finish session'));
+    await fireEvent.press(await screen.findByLabelText('Finish session'));
     await waitFor(async () => expect((await listSessions(mockDb, id)).find((s) => s.id === session.id)!.status).toBe('done'));
   });
 

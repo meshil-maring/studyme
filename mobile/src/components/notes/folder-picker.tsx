@@ -19,9 +19,12 @@ export function FolderPicker({
   movingFolderIds,
   onPick,
   onClose,
+  verb = 'Move to',
 }: {
   visible: boolean;
   title: string;
+  /** What a row does, for screen readers: "Move to Physics", "Save in Physics". */
+  verb?: string;
   currentFolderId: string | null;
   movingFolderIds: string[];
   onPick: (folderId: string | null) => void;
@@ -85,7 +88,7 @@ export function FolderPicker({
               key={place.id ?? 'top'}
               onPress={() => onPick(place.id)}
               accessibilityRole="button"
-              accessibilityLabel={`Move to ${place.label}`}
+              accessibilityLabel={`${verb} ${place.label}`}
               className="flex-row items-center gap-3 rounded-2xl bg-surface p-4 active:bg-line"
             >
               <Icon name={place.id === null ? 'home-outline' : 'folder-outline'} size={24} color={colors.primary} />

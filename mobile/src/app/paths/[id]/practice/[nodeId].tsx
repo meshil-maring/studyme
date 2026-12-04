@@ -14,6 +14,7 @@ import { listExercises } from '@/data/paths';
 import { getNote } from '@/data/notes';
 import { useAiTask, usePath } from '@/hooks/use-path';
 import { noteForAi } from '@/lib/ai';
+import { REQUIRED_KINDS } from '@/lib/path-mastery';
 import { defaultKinds, exercisesRequest, verifyExercises } from '@/lib/path-practice';
 import { EXERCISE_LABELS } from '@/lib/path-view';
 import type { ExerciseKind, PathExercise } from '@/lib/paths';
@@ -110,11 +111,34 @@ function Practice() {
   const attempts = data.attempts.filter((a) => a.nodeId === node.id);
   const status = (x: PathExercise) => {
     const mine = attempts.filter((a) => a.exerciseId === x.id);
-    if (mine.some((a) => a.passed && !a.solutionSeen)) return { text: 'Solved', icon: 'checkmark-circle' as const, color: colors.calm };
-    if (mine.some((a) => a.passed)) return { text: 'Solved with the solution', icon: 'checkmark-circle-outline' as const, color: colors.muted };
-    if (mine.length > 0) return { text: `${mine.length} attempt${mine.length > 1 ? 's' : ''}`, icon: 'ellipse-outline' as const, color: colors.warning };
-    return { text: 'New', icon: 'ellipse-outline' as const, color: colors.faint };
+    if (mine.some((a) => a.passed && !a.solutionSeen)) return { text: 'Solved on your own', icon: 'checkmark-circle' as const, color: colors.calm };
+    if (mine.some((a) => a.passed)) return { text: 'Used the solution · try again to count', icon: 'refresh-circle-outline' as const, color: colors.warning };
+    if (mine.length > 0) return { text: `Not right yet · ${mine.length} ${mine.length > 1 ? 'tries' : 'try'}`, icon: 'ellipse-outline' as const, color: colors.warning };
+    return { text: 'Not started', icon: 'ellipse-outline' as const, color: colors.faint };
   };
+  // Which exercises finish the Practise step (the rest are extra practice).
+  const isProject = node.kind === 'project';
+  const counts = (x: PathExercise) =>
+    !(x.kind === 'coding' && x.spec.verified === false) && (isProject ? x.kind === 'project' || x.kind === 'mini_project' : REQUIRED_KINDS.has(x.kind));
+  const progress = data.progress.mastery.topics.get(node.id)?.exercises;
+  const required = exercises.filter(counts);
+  const extra = exercises.filter((x) => !counts(x));
+  const open = (x: PathExercise) => router.push({ pathname: '/paths/[id]/exercise/[exerciseId]', params: { id: data.path.id, exerciseId: x.id } });
+  const rows = (list: PathExercise[]) =>
+    list.map((x, i) => {
+      const s = status(x);
+      return (
+        <ListRow
+          key={x.id}
+          first={i === 0}
+          icon={<Icon name={s.icon} size={20} color={s.color} />}
+          title={x.title}
+          detail={`${EXERCISE_LABELS[x.kind]} · ${x.difficulty} · ${s.text}${x.kind === 'coding' && x.spec.verified === false ? ' · AI review only' : ''}`}
+          label={`${x.title}, ${EXERCISE_LABELS[x.kind]}, ${s.text}`}
+          onPress={() => open(x)}
+        />
+      );
+    });
   const kindOptions = defaultKinds(data.path, node);
   const allKinds: ExerciseKind[] = data.path.preferences.codeLanguage
     ? ['coding', 'mcq', 'problem', 'mini_project', 'project']
@@ -126,22 +150,34 @@ function Practice() {
       <Stack.Screen options={{ title: `Practise: ${node.title}` }} />
       <ScrollView contentContainerClassName="w-full max-w-3xl gap-4 self-center p-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
         {exercises.length > 0 ? (
-          <Card className="p-0 py-1">
-            {exercises.map((x, i) => {
-              const s = status(x);
-              return (
-                <ListRow
-                  key={x.id}
-                  first={i === 0}
-                  icon={<Icon name={s.icon} size={20} color={s.color} />}
-                  title={x.title}
-                  detail={`${EXERCISE_LABELS[x.kind]} · ${x.difficulty} · ${s.text}${x.kind === 'coding' && x.spec.verified === false ? ' · AI review only' : ''}`}
-                  label={`${x.title}, ${EXERCISE_LABELS[x.kind]}, ${s.text}`}
-                  onPress={() => router.push({ pathname: '/paths/[id]/exercise/[exerciseId]', params: { id: data.path.id, exerciseId: x.id } })}
-                />
-              );
-            })}
-          </Card>
+          <>
+            {required.length > 0 ? (
+              <View className="gap-2">
+                <View className="gap-1.5 rounded-2xl bg-primary-soft p-3">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-sm font-bold text-ink">To finish Practise</Text>
+                    <Text className="text-sm font-bold text-primary">
+                      {progress?.solved ?? 0} / {required.length}
+                    </Text>
+                  </View>
+                  <View className="h-1.5 overflow-hidden rounded-full bg-card">
+                    <View className="h-full rounded-full bg-calm" style={{ width: `${Math.round(((progress?.solved ?? 0) / required.length) * 100)}%` }} />
+                  </View>
+                  <Text className="text-xs text-muted">
+                    Solve {required.length === 1 ? 'this one' : `these ${required.length}`} on your own, without opening the solution.
+                    {progress && progress.withSolution > 0 ? ' Used the solution? Open it and tap “Try again on your own”.' : ''}
+                  </Text>
+                </View>
+                <Card className="p-0 py-1">{rows(required)}</Card>
+              </View>
+            ) : null}
+            {extra.length > 0 ? (
+              <View className="gap-2">
+                <Text className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">{required.length ? 'Extra practice (optional)' : 'Exercises'}</Text>
+                <Card className="p-0 py-1">{rows(extra)}</Card>
+              </View>
+            ) : null}
+          </>
         ) : (
           <Text className="px-1 text-sm text-muted">No exercises yet. Practice is how a topic sticks: make a few below.</Text>
         )}

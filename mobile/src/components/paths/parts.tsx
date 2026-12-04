@@ -80,6 +80,7 @@ export function SessionRow({
   onPress,
   first,
   note,
+  label,
 }: {
   session: PathSession;
   topic: string | null;
@@ -89,6 +90,8 @@ export function SessionRow({
   first?: boolean;
   /** Extra detail at the end of the second line, e.g. the path's name. */
   note?: string;
+  /** Shown first on the second line, before the time, e.g. the path's name. */
+  label?: string;
 }) {
   const colors = useColors();
   const kind = SESSION_KINDS[session.kind];
@@ -100,7 +103,7 @@ export function SessionRow({
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${showDay ? `${dayLabel(session.day, today)}, ` : ''}${timeRange(session)}: ${kind.label}${topic ? `, ${topic}` : ''}${status ? `, ${status}` : ''}`}
+      accessibilityLabel={`${label ? `${label}, ` : ''}${showDay ? `${dayLabel(session.day, today)}, ` : ''}${timeRange(session)}: ${kind.label}${topic ? `, ${topic}` : ''}${status ? `, ${status}` : ''}`}
       className={`flex-row items-center gap-3 px-4 py-3 active:bg-surface ${first ? '' : 'border-t border-line'}`}
     >
       <View className={`h-9 w-9 items-center justify-center rounded-xl ${faded ? 'bg-surface' : 'bg-primary-soft'}`}>
@@ -111,7 +114,8 @@ export function SessionRow({
           {kind.label}
           {topic ? `: ${topic}` : ''}
         </Text>
-        <Text className="text-xs text-muted">
+        <Text className="text-xs text-muted" numberOfLines={1}>
+          {label ? <Text className="font-semibold text-primary">{label} · </Text> : null}
           {showDay ? `${dayLabel(session.day, today)} · ` : ''}
           {timeRange(session)} · {session.minutes} min{status ? ` · ${status}` : ''}
           {note ? ` · ${note}` : ''}

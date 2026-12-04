@@ -3,7 +3,7 @@
 // in the student's study days and time window, in roadmap order, with breaks and without
 // overlapping anything already on the calendar.
 import { addDays, dayKey, fromDayKey } from './dates';
-import { windowsTotal, type Availability, type PathNode, type SessionKind } from './paths';
+import { windowsTotal, type Availability, type PathNode, type SessionKind, type TimeWindow } from './paths';
 
 /** Days after a topic's quiz when it is revised. */
 export const REVISION_DAYS = [1, 3, 7] as const;
@@ -291,4 +291,61 @@ const latest = <T extends Busy>(list: T[]): T | undefined =>
  */
 export function pastPlanned<T extends KnownSession>(sessions: T[], today: string, nowMinute: number): T[] {
   return sessions.filter((s) => s.status === 'planned' && (s.day < today || (s.day === today && s.startMinute + s.minutes <= nowMinute)));
+}
+
+/** Study days missed in a row after which a path pauses itself, so missed work doesn't pile up. */
+export const AUTO_PAUSE_DAYS = 3;
+
+/**
+ * Study days in a row, counting back from yesterday, on which sessions were missed and none was
+ * done. Days with nothing planned (or only skipped sessions) don't break the run; a day with a
+ * session done does, and so does a session done today. Only days from `since` on count.
+ */
+export function missedDaysInARow(sessions: { day: string; status: string }[], today: string, since = '0000-00-00'): number {
+  if (sessions.some((s) => s.day === today && s.status === 'done')) return 0;
+  const days = new Map<string, { done: boolean; missed: boolean }>();
+  for (const s of sessions) {
+    if (s.day >= today || s.day < since) continue;
+    const d = days.get(s.day) ?? { done: false, missed: false };
+    if (s.status === 'done') d.done = true;
+    if (s.status === 'missed') d.missed = true;
+    days.set(s.day, d);
+  }
+  let run = 0;
+  for (const day of [...days.keys()].sort().reverse()) {
+    const d = days.get(day)!;
+    if (d.done) break;
+    if (d.missed) run += 1;
+  }
+  return run;
+}
+
+// --- study times shared with another path -----------------------------------------------------
+
+/** Another path studied on some of the same days, in some of the same times. */
+export type TimeClash = { pathId: string; title: string; days: number[]; windows: TimeWindow[] };
+
+/**
+ * Where these study days and times run into each other path's: the days both use, and the part
+ * of each time both use. Paths that share no day, or no minute of a day, aren't listed.
+ */
+export function timeClashes(
+  availability: Pick<Availability, 'days' | 'windows'>,
+  others: { id: string; title: string; availability: Pick<Availability, 'days' | 'windows'> }[],
+): TimeClash[] {
+  const clashes: TimeClash[] = [];
+  for (const other of others) {
+    const days = availability.days.filter((d) => other.availability.days.includes(d));
+    if (days.length === 0) continue;
+    const windows: TimeWindow[] = [];
+    for (const w of availability.windows) {
+      for (const o of other.availability.windows) {
+        const from = Math.max(w.from, o.from);
+        const to = Math.min(w.to, o.to);
+        if (from < to) windows.push({ from, to });
+      }
+    }
+    if (windows.length > 0) clashes.push({ pathId: other.id, title: other.title, days, windows: windows.sort((x, y) => x.from - y.from) });
+  }
+  return clashes;
 }

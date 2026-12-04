@@ -3,7 +3,7 @@
 //
 //   # Heading        ## Subheading      ### Heading 3      #### Heading 4
 //   - bullet         1. numbered
-//   **bold**   *italic*   __underline__   ==highlight==
+//   **bold**   *italic*   __underline__   ==highlight==   `code`
 //   | Name | Meaning |      a table: lines starting with "|";
 //   |---|---|               a |---| line under the first row makes it the header
 //   | cell | cell |
@@ -33,7 +33,7 @@
 
 import { latexToText, splitInlineMath } from '@/lib/math-text';
 
-export type SpanStyle = { bold?: boolean; italic?: boolean; underline?: boolean; highlight?: boolean };
+export type SpanStyle = { bold?: boolean; italic?: boolean; underline?: boolean; highlight?: boolean; code?: boolean };
 /**
  * A piece of a line. Inline maths has its LaTeX in `math` (and `display` for $$…$$ inside a
  * line); its `text` is a plain-text reading of it, for places that can't typeset.
@@ -191,8 +191,9 @@ export function extractSvg(text: string): string | null {
   return text.slice(start, end + '</svg>'.length);
 }
 
-// Order matters: ** before *, so bold isn't read as two italics.
-const INLINE = /\*\*(.+?)\*\*|__(.+?)__|==(.+?)==|\*([^*\s][^*]*?)\*/;
+// Order matters: `code` first, so marks inside it stay as written; ** before *, so bold isn't
+// read as two italics.
+const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|__(.+?)__|==(.+?)==|\*([^*\s][^*]*?)\*/;
 
 // While marks are read, each formula stands in as \u0001<n>\u0002, so a "*" or "_" inside the
 // maths can't be taken for a mark.
@@ -238,8 +239,9 @@ function parseMarks(text: string, style: SpanStyle, formulas: Formula[]): Span[]
       break;
     }
     if (match.index > 0) plain(rest.slice(0, match.index));
-    const [, bold, underline, highlight, italic] = match;
-    if (bold !== undefined) spans.push(...parseMarks(bold, { ...style, bold: true }, formulas));
+    const [, code, bold, underline, highlight, italic] = match;
+    if (code !== undefined) spans.push({ ...style, text: code, code: true });
+    else if (bold !== undefined) spans.push(...parseMarks(bold, { ...style, bold: true }, formulas));
     else if (underline !== undefined) spans.push(...parseMarks(underline, { ...style, underline: true }, formulas));
     else if (highlight !== undefined) spans.push(...parseMarks(highlight, { ...style, highlight: true }, formulas));
     else spans.push(...parseMarks(italic, { ...style, italic: true }, formulas));

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiField, Chips } from '@/components/ai/ai-parts';
 import { Card, CardTitle, TimeWindowsEditor, WeekdayPicker } from '@/components/paths/parts';
+import { PathFolder } from '@/components/paths/path-folders';
 import { Stepper } from '@/components/stats/parts';
 import { Button, EmptyState, useColors } from '@/components/ui';
 import { pausePath, planCalendar, resumePath, startPath } from '@/data/path-calendar';
@@ -180,6 +181,11 @@ function SettingsForm({ data, reload }: { data: PathData; reload: () => Promise<
         </Card>
 
         <Button label={saving ? 'Saving…' : 'Save changes'} icon="checkmark" disabled={saving || form.availability.days.length === 0} onPress={() => void save()} />
+
+        <Card>
+          <CardTitle>Lessons in Notes</CardTitle>
+          <PathFolder path={path} onMoved={() => void reload()} />
+        </Card>
 
         <Card>
           <CardTitle>This path</CardTitle>

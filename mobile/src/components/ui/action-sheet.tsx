@@ -27,12 +27,15 @@ export function ActionSheet({
   visible,
   title,
   subtitle,
+  wrapSubtitle = false,
   actions,
   onClose,
 }: {
   visible: boolean;
   title: string;
   subtitle?: string;
+  /** Shows the whole subtitle, on as many lines as it needs, instead of one line cut short. */
+  wrapSubtitle?: boolean;
   actions: SheetAction[];
   onClose: () => void;
 }) {
@@ -62,7 +65,7 @@ export function ActionSheet({
             {title}
           </Text>
           {subtitle ? (
-            <Text className="text-sm text-muted" numberOfLines={1}>
+            <Text className="text-sm text-muted" numberOfLines={wrapSubtitle ? undefined : 1}>
               {subtitle}
             </Text>
           ) : null}

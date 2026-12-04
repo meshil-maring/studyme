@@ -32,7 +32,8 @@ export const STUCK_ATTEMPTS = 3;
 /** Card reviews needed before the topic's cards say anything. */
 export const MIN_CARD_REVIEWS = 5;
 /** Kinds of exercise that must be solved for "passed" (multiple choice and projects are extra). */
-const REQUIRED_KINDS = new Set(['coding', 'problem', 'assignment']);
+/** Kinds of exercise a topic needs solved on the student's own; mini-projects and projects are extra. */
+export const REQUIRED_KINDS: ReadonlySet<string> = new Set(['coding', 'problem', 'assignment']);
 
 export type TopicEvidence = {
   node: PathNode;
@@ -50,7 +51,7 @@ export type TopicMastery = {
   nodeId: string;
   level: MasteryLevel;
   quiz: { attempts: number; first: number | null; latest: number | null; best: number | null; passedAt: string | null };
-  exercises: { required: number; solved: number; attempted: number; failedAttempts: number; solvedAt: string | null };
+  exercises: { required: number; solved: number; withSolution: number; attempted: number; failedAttempts: number; solvedAt: string | null };
   revision: { needed: boolean; dueDay: string | null; done: boolean; by: 'quiz' | 'cards' | null };
   cards: { reviews: number; accuracy: number | null; hard: number };
   minutes: number;
@@ -103,6 +104,8 @@ export function topicMastery(e: TopicEvidence, now: Date = new Date()): TopicMas
   const exercises = {
     required: required.length,
     solved: solvedTimes.filter(Boolean).length,
+    // Passed only after seeing the solution: done, but not on their own (yet).
+    withSolution: required.filter((x, i) => solvedTimes[i] === null && attemptsOf(x.id).some((a) => a.passed)).length,
     attempted: new Set(e.attempts.map((a) => a.exerciseId)).size,
     failedAttempts: e.attempts.filter((a) => !a.passed).length,
     solvedAt: exercisesOk ? (required.length > 0 ? solvedTimes.reduce<string | null>((m, t) => later(m, t), null) : anySolved) : null,

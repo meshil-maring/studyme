@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addDays, dayKey } from '@/lib/dates';
-import { findOverlaps, overlaps, pastPlanned, remainingWork, schedule, type Busy, type ScheduleResult } from '@/lib/path-schedule';
+import { AUTO_PAUSE_DAYS, findOverlaps, missedDaysInARow, overlaps, pastPlanned, remainingWork, schedule, type Busy, type ScheduleResult } from '@/lib/path-schedule';
 import { studyItems, type PathSession } from '@/lib/paths';
 
 import {
@@ -17,6 +17,7 @@ import {
   removePlannedSessions,
   setPathStatus,
 } from './paths';
+import { getSetting, setSetting } from './settings';
 
 // A learning path's calendar kept up to date (rules in lib/path-schedule.ts):
 // - planCalendar: missed sessions are marked missed (kept as history); the planned sessions still
@@ -39,15 +40,48 @@ export type CalendarResult = Omit<ScheduleResult, 'sessions'> & { added: number;
 
 const NOTHING: CalendarResult = { added: 0, missed: 0, lastDay: null, late: false, unplaced: 0 };
 
+// Calendar changes run one at a time. Two at once (the app opening on the paths screen starts a
+// catch-up there and one in PathCalendarKeeper) would both clear the calendar and both add it
+// again, leaving every session twice.
+let queue: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const run = queue.then(work, work);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/** Same day, time, topic and kind: one is a copy of the other. */
+const sameSlot = (a: PathSession, b: PathSession) => a.day === b.day && a.startMinute === b.startMinute && a.nodeId === b.nodeId && a.kind === b.kind;
+
+/** Planned sessions that copy an earlier one in the same slot (left by two plannings at once). */
+export function duplicatePlanned(sessions: PathSession[]): PathSession[] {
+  const seen: PathSession[] = [];
+  const copies: PathSession[] = [];
+  for (const s of sessions) {
+    if (s.status !== 'planned') continue;
+    if (seen.some((t) => sameSlot(s, t))) copies.push(s);
+    else seen.push(s);
+  }
+  return copies;
+}
+
 /**
  * Marks sessions whose time passed as missed, then makes the rest of the calendar again from the
  * work still to do. Only for active paths; a paused one keeps its calendar as it is.
  */
-export async function planCalendar(db: SQLiteDatabase, pathId: string, now: Date = new Date()): Promise<CalendarResult> {
+export function planCalendar(db: SQLiteDatabase, pathId: string, now: Date = new Date()): Promise<CalendarResult> {
+  return oneAtATime(() => plan(db, pathId, now));
+}
+
+async function plan(db: SQLiteDatabase, pathId: string, now: Date): Promise<CalendarResult> {
   const path = await getPath(db, pathId);
   if (!path || path.status !== 'active') return NOTHING;
   const today = dayKey(now);
   const nowMinute = minuteOf(now);
+
+  // Copies left by an earlier double planning go first, so they aren't kept as missed history.
+  const copies = duplicatePlanned(await listSessions(db, pathId));
+  if (copies.length > 0) await removePlannedSessions(db, copies.map((s) => s.id));
 
   let sessions = await listSessions(db, pathId);
   const missed = pastPlanned(sessions, today, nowMinute);
@@ -70,10 +104,32 @@ export async function planCalendar(db: SQLiteDatabase, pathId: string, now: Date
   return { added: result.sessions.length, missed: missed.length, lastDay: result.lastDay, late: result.late, unplaced: result.unplaced };
 }
 
-/** Starts a path (after the student accepted its roadmap) and makes its calendar. */
-export async function startPath(db: SQLiteDatabase, pathId: string, now: Date = new Date()): Promise<CalendarResult> {
-  await setPathStatus(db, pathId, 'active');
-  return planCalendar(db, pathId, now);
+/**
+ * Starts a path (after the student accepted its roadmap) and makes its calendar.
+ * `takeTimeFrom`: paths whose study times it shares and that give way to it (the student chose
+ * that). Their sessions still to come are cleared first, so the new path is planned in the time
+ * they shared; then they are planned again around it. Sessions done, under way or moved by the
+ * student stay where they are.
+ */
+export function startPath(db: SQLiteDatabase, pathId: string, now: Date = new Date(), takeTimeFrom: string[] = []): Promise<CalendarResult> {
+  return oneAtATime(async () => {
+    const giving = (await Promise.all(takeTimeFrom.map((id) => getPath(db, id)))).filter((p) => p && p.id !== pathId && p.status === 'active');
+    for (const other of giving) await clearComing(db, other!.id, now);
+    await setPathStatus(db, pathId, 'active');
+    const result = await plan(db, pathId, now);
+    for (const other of giving) await plan(db, other!.id, now);
+    return result;
+  });
+}
+
+/** Removes a path's planned sessions that haven't started yet (and weren't moved by the student). */
+async function clearComing(db: SQLiteDatabase, pathId: string, now: Date): Promise<void> {
+  const today = dayKey(now);
+  const nowMinute = minuteOf(now);
+  const coming = (await listSessions(db, pathId)).filter(
+    (s) => s.status === 'planned' && !s.edited && (s.day > today || (s.day === today && s.startMinute >= nowMinute)),
+  );
+  await removePlannedSessions(db, coming.map((s) => s.id));
 }
 
 /** Pauses a path: its calendar stays as it is and nothing in it counts as missed while paused. */
@@ -85,30 +141,57 @@ export async function pausePath(db: SQLiteDatabase, pathId: string): Promise<voi
  * Resumes a paused path. Sessions that fell in the pause weren't missed (the student said they'd
  * be away), so they are removed rather than marked missed; then the calendar is made again.
  */
-export async function resumePath(db: SQLiteDatabase, pathId: string, now: Date = new Date()): Promise<CalendarResult> {
-  const path = await getPath(db, pathId);
-  if (!path || path.status !== 'paused') return NOTHING;
-  const pausedDay = path.pausedAt ? dayKey(new Date(path.pausedAt)) : '0000-00-00';
-  const inPause = pastPlanned(await listSessions(db, pathId), dayKey(now), minuteOf(now)).filter((s) => s.day >= pausedDay);
-  await removePlannedSessions(db, inPause.map((s) => s.id));
-  await setPathStatus(db, pathId, 'active');
-  return planCalendar(db, pathId, now);
+export function resumePath(db: SQLiteDatabase, pathId: string, now: Date = new Date()): Promise<CalendarResult> {
+  return oneAtATime(async () => {
+    const path = await getPath(db, pathId);
+    if (!path || path.status !== 'paused') return NOTHING;
+    // Missed days before today no longer count towards pausing it again.
+    await setSetting(db, `pathResumed:${pathId}`, dayKey(now));
+    await setSetting(db, `autoPaused:${pathId}`, '');
+    const pausedDay = path.pausedAt ? dayKey(new Date(path.pausedAt)) : '0000-00-00';
+    const inPause = pastPlanned(await listSessions(db, pathId), dayKey(now), minuteOf(now)).filter((s) => s.day >= pausedDay);
+    await removePlannedSessions(db, inPause.map((s) => s.id));
+    await setPathStatus(db, pathId, 'active');
+    return plan(db, pathId, now);
+  });
 }
+
+/** The day a path paused itself after missed days, or null if it didn't (or was resumed since). */
+export async function autoPausedOn(db: SQLiteDatabase, pathId: string): Promise<string | null> {
+  return (await getSetting(db, `autoPaused:${pathId}`)) || null;
+}
+
+/** Forgets that a path paused itself (it stays paused); the student has seen the note. */
+export async function dismissAutoPause(db: SQLiteDatabase, pathId: string): Promise<void> {
+  await setSetting(db, `autoPaused:${pathId}`, '');
+}
+
+export type CatchUp = { pathId: string; result: CalendarResult; paused: boolean };
 
 /**
  * On opening the app: each active path with a planned session whose time has passed gets its
  * calendar made again. Paths with nothing missed are left alone, so opening the app doesn't
- * rewrite (and sync) every calendar.
+ * rewrite (and sync) every calendar. A path missed on AUTO_PAUSE_DAYS study days in a row (since
+ * it was last resumed) is paused, so the work doesn't keep piling up while the student is away.
  */
-export async function catchUp(db: SQLiteDatabase, now: Date = new Date()): Promise<{ pathId: string; result: CalendarResult }[]> {
-  const today = dayKey(now);
-  const done: { pathId: string; result: CalendarResult }[] = [];
-  for (const path of (await listPaths(db)).filter((p) => p.status === 'active')) {
-    const sessions = await listSessions(db, path.id, { from: '0000-00-00', to: today });
-    if (pastPlanned(sessions, today, minuteOf(now)).length === 0) continue;
-    done.push({ pathId: path.id, result: await planCalendar(db, path.id, now) });
-  }
-  return done;
+export function catchUp(db: SQLiteDatabase, now: Date = new Date()): Promise<CatchUp[]> {
+  return oneAtATime(async () => {
+    const today = dayKey(now);
+    const done: CatchUp[] = [];
+    for (const path of (await listPaths(db)).filter((p) => p.status === 'active')) {
+      const sessions = await listSessions(db, path.id, { from: '0000-00-00', to: today });
+      if (pastPlanned(sessions, today, minuteOf(now)).length === 0) continue;
+      const result = await plan(db, path.id, now);
+      const since = (await getSetting(db, `pathResumed:${path.id}`)) || '0000-00-00';
+      const paused = missedDaysInARow(await listSessions(db, path.id, { from: since, to: today }), today, since) >= AUTO_PAUSE_DAYS;
+      if (paused) {
+        await pausePath(db, path.id);
+        await setSetting(db, `autoPaused:${path.id}`, today);
+      }
+      done.push({ pathId: path.id, result, paused });
+    }
+    return done;
+  });
 }
 
 export type MoveResult = { ok: true } | { ok: false; reason: 'gone' | 'not_planned' | 'past'; conflict?: undefined } | { ok: false; reason: 'overlap'; conflict: PathSession };

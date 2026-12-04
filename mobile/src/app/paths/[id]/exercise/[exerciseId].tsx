@@ -8,10 +8,13 @@ import { AiErrorBox, AiInlineGate, AiUsageLine, AiWorking } from '@/components/a
 import { CodeSandboxProvider, useCodeRunner } from '@/components/paths/code-sandbox';
 import { Card, CardTitle } from '@/components/paths/parts';
 import { Button, EmptyState, Icon, Pill, useColors } from '@/components/ui';
-import { getExercise, listExerciseAttempts, recordReveal, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
+import { RichText } from '@/components/ui/rich-text';
+import { RichTextInput } from '@/components/ui/rich-text-input';
+import { getExercise, listExerciseAttempts, recordReveal, retryExercise, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
 import { useAiTask } from '@/hooks/use-path';
 import { runnableLanguage } from '@/lib/code-runner';
 import { confirm } from '@/lib/confirm';
+import { promptSteps, stepsAnswer, stepsStarted, type PromptSteps, type StepEntry } from '@/lib/exercise-steps';
 import { codeReviewRequest, markChoice, markCode, reviewText, type Marked } from '@/lib/path-practice';
 import { EXERCISE_LABELS } from '@/lib/path-view';
 import type { ExerciseAttempt, PathExercise } from '@/lib/paths';
@@ -19,6 +22,7 @@ import { runAi } from '@/services/ai-api';
 
 const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, Menlo, Consolas, monospace' });
 const PROJECT_KINDS = new Set(['project', 'mini_project']);
+const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 
 /**
  * One exercise: answer it, run and submit code, get feedback, and take hints one at a time. The
@@ -43,6 +47,9 @@ function Exercise() {
   const [exercise, setExercise] = useState<PathExercise | null | undefined>(undefined);
   const [attempts, setAttempts] = useState<ExerciseAttempt[]>([]);
   const [answer, setAnswer] = useState('');
+  // Step-by-step answers (exercises written as numbered steps): a tick and a note per step.
+  const [entries, setEntries] = useState<StepEntry[]>([]);
+  const [extra, setExtra] = useState('');
   const [choice, setChoice] = useState<number | null>(null);
   const [result, setResult] = useState<(Marked & { kind: 'run' | 'submit'; output?: string }) | null>(null);
   const [lastAttemptId, setLastAttemptId] = useState<string | null>(null);
@@ -80,6 +87,15 @@ function Exercise() {
   const revealed = spec.revealed ?? { hints: 0, solution: false };
   const hints = spec.hints ?? [];
   const isProject = PROJECT_KINDS.has(ex.kind);
+  const stepped = ex.kind !== 'coding' && ex.kind !== 'mcq' ? promptSteps(ex.prompt) : null;
+  const hasAnswer = stepped ? stepsStarted(entries, extra) : answer.trim() !== '';
+  /** Changes one step (or the extra note) and keeps the answer to submit in step with it. */
+  function editSteps(next: StepEntry[], nextExtra = extra) {
+    if (!stepped) return;
+    setEntries(next);
+    setExtra(nextExtra);
+    setAnswer(stepsAnswer(stepped.steps, next, nextExtra));
+  }
   const runnable = ex.kind === 'coding' && runnableLanguage(ex.language) !== null;
   const solvedAlone = attempts.some((a) => a.passed && !a.solutionSeen);
   const seconds = () => Math.round((Date.now() - startedAt) / 1000);
@@ -139,6 +155,18 @@ function Exercise() {
     await load();
   }
 
+  /** Hides hints and the solution again, so solving it now counts as on their own. */
+  async function tryAgain() {
+    await retryExercise(db, ex.id);
+    setAnswer(ex.kind === 'coding' ? (spec.starterCode ?? '') : '');
+    setEntries([]);
+    setExtra('');
+    setChoice(null);
+    setResult(null);
+    setFeedback(null);
+    await load();
+  }
+
   async function showSolution() {
     const ok = await confirm('Show the solution?', 'Trying it yourself is how it sticks. After you see the solution, solving it won’t count as done on your own.', 'Show it');
     if (!ok) return;
@@ -157,9 +185,18 @@ function Exercise() {
             {ex.language ? <Pill icon="code-slash-outline" label={ex.language} /> : null}
             {solvedAlone ? <Pill icon="checkmark-circle" label="Solved" /> : null}
           </View>
-          <Text className="text-base leading-6 text-ink" selectable>
-            {ex.prompt}
-          </Text>
+          {stepped ? (
+            <>
+              {stepped.before ? <RichText text={stepped.before} size="base" /> : null}
+              <View className="flex-row items-center gap-2 rounded-xl bg-primary-soft px-3 py-2">
+                <Icon name="list-outline" size={16} color={colors.primary} />
+                <Text className="flex-1 text-sm font-semibold text-primary">{stepped.steps.length} steps below: tick each one and note what you did</Text>
+              </View>
+              {stepped.after ? <RichText text={stepped.after} size="base" /> : null}
+            </>
+          ) : (
+            <RichText text={ex.prompt} size="base" />
+          )}
           {ex.kind === 'coding' && !runnable ? (
             <Text className="text-sm text-muted">{ex.language ?? 'This language'} can’t be run in the app, so your code gets an AI review (marked “not run”) instead of tests.</Text>
           ) : null}
@@ -170,21 +207,13 @@ function Exercise() {
             {spec.rubric?.length ? (
               <>
                 <CardTitle>Requirements</CardTitle>
-                {spec.rubric.map((r) => (
-                  <Text key={r} className="text-sm text-ink">
-                    • {r}
-                  </Text>
-                ))}
+                <RichText text={spec.rubric.map((r) => `- ${r}`).join('\n')} size="sm" />
               </>
             ) : null}
             {hints.length ? (
               <>
                 <CardTitle>Steps</CardTitle>
-                {hints.map((h, i) => (
-                  <Text key={h} className="text-sm text-ink">
-                    {i + 1}. {h}
-                  </Text>
-                ))}
+                <RichText text={hints.map((h, i) => `${i + 1}. ${h}`).join('\n')} size="sm" />
               </>
             ) : null}
           </Card>
@@ -204,7 +233,7 @@ function Exercise() {
                   accessibilityState={{ checked: picked }}
                   className={`rounded-xl border px-3 py-3 ${right ? 'border-calm bg-calm-soft' : picked ? (done ? 'border-alert bg-alert/10' : 'border-primary bg-primary-soft') : 'border-line bg-card'}`}
                 >
-                  <Text className="text-sm text-ink">{option}</Text>
+                  <RichText text={option} size="sm" />
                 </Pressable>
               );
             })}
@@ -212,6 +241,19 @@ function Exercise() {
           </Card>
         ) : (
           <Card>
+            <CardTitle
+              right={
+                stepped ? (
+                  <Text className="text-xs font-semibold text-muted">
+                    {entries.filter((e) => e?.done).length} of {stepped.steps.length} done
+                  </Text>
+                ) : answer.trim() && ex.kind !== 'coding' ? (
+                  <Text className="text-xs text-muted">{words(answer)} words</Text>
+                ) : null
+              }
+            >
+              {ex.kind === 'coding' ? 'Your code' : isProject ? 'What you built' : 'Your answer'}
+            </CardTitle>
             {ex.kind === 'coding' && spec.tests?.some((t) => t.visible) ? (
               <View className="gap-1">
                 <Text className="text-xs font-bold uppercase text-muted">Tests you can see</Text>
@@ -225,20 +267,38 @@ function Exercise() {
                 {spec.tests.some((t) => !t.visible) ? <Text className="text-xs text-muted">Plus {spec.tests.filter((t) => !t.visible).length} hidden tests when you submit.</Text> : null}
               </View>
             ) : null}
-            <TextInput
-              value={answer}
-              onChangeText={setAnswer}
-              multiline
-              autoCapitalize="none"
-              autoCorrect={ex.kind !== 'coding'}
-              spellCheck={ex.kind !== 'coding'}
-              textAlignVertical="top"
-              accessibilityLabel={ex.kind === 'coding' ? 'Your code' : 'Your answer'}
-              placeholder={ex.kind === 'coding' ? 'Write your code here' : isProject ? 'Describe what you built, how, and paste key parts' : 'Write your answer'}
-              placeholderTextColor={colors.faint}
-              className="min-h-48 rounded-xl border border-line bg-page p-3 text-sm text-ink"
-              style={ex.kind === 'coding' ? { fontFamily: MONO } : undefined}
-            />
+            {ex.kind === 'coding' ? (
+              <TextInput
+                value={answer}
+                onChangeText={setAnswer}
+                multiline
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                textAlignVertical="top"
+                accessibilityLabel="Your code"
+                placeholder="Write your code here"
+                placeholderTextColor={colors.faint}
+                className="min-h-48 rounded-xl border border-line bg-page p-3 text-sm text-ink"
+                style={{ fontFamily: MONO }}
+              />
+            ) : stepped ? (
+              <StepsForm steps={stepped} entries={entries} extra={extra} onChange={editSteps} />
+            ) : (
+              <>
+                <Text className="-mt-1 text-xs text-muted">
+                  {isProject
+                    ? 'Say what you built and how, and paste the key parts. Put code between ``` lines.'
+                    : 'Explain in your own words, step by step. Use the toolbar for lists and bold, and Preview to check how it looks.'}
+                </Text>
+                <RichTextInput
+                  value={answer}
+                  onChangeText={setAnswer}
+                  label={isProject ? 'What you built' : 'Your answer'}
+                  placeholder={isProject ? 'e.g. I built… It works by… The hardest part was…' : 'e.g. 1. The file was saved as… 2. To fix it…'}
+                />
+              </>
+            )}
             {ex.kind === 'coding' && runnable ? (
               <View className="flex-row gap-2">
                 <Button label="Run" icon="play-outline" variant="secondary" className="flex-1" disabled={busy || !answer.trim()} onPress={() => void runCode(false)} />
@@ -259,7 +319,7 @@ function Exercise() {
               </AiInlineGate>
             ) : (
               <AiInlineGate>
-                <Button label="Submit" icon="checkmark-done" disabled={!answer.trim() || Boolean(working)} onPress={() => void submitWritten()} />
+                <Button label="Submit" icon="checkmark-done" disabled={!hasAnswer || Boolean(working)} onPress={() => void submitWritten()} />
               </AiInlineGate>
             )}
             {busy ? <Text className="text-sm text-muted">Running… (Python takes a moment the first time)</Text> : null}
@@ -307,29 +367,52 @@ function Exercise() {
         {feedback ? (
           <Card>
             <CardTitle>Feedback</CardTitle>
-            <Text className="text-sm leading-5 text-ink" selectable>
-              {feedback}
-            </Text>
+            <RichText text={feedback} size="sm" />
           </Card>
         ) : null}
         {error ? <AiErrorBox message={error} /> : null}
+
+        {revealed.solution && !solvedAlone ? (
+          <View className="gap-2 rounded-2xl border border-warning bg-warning/10 p-3">
+            <View className="flex-row items-start gap-2">
+              <Icon name="refresh-circle-outline" size={20} color={colors.warning} />
+              <Text className="flex-1 text-sm text-ink">
+                You opened the solution, so this one doesn’t count as solved on your own yet. When you’re ready, hide it and solve it again yourself.
+              </Text>
+            </View>
+            <Button label="Try again on your own" icon="refresh" variant="secondary" onPress={() => void tryAgain()} />
+          </View>
+        ) : null}
 
         {!isProject ? (
           <Card>
             <CardTitle>Stuck?</CardTitle>
             {hints.slice(0, revealed.hints).map((h, i) => (
-              <Text key={h} className="text-sm text-ink">
-                Hint {i + 1}: {h}
-              </Text>
+              <View key={h} className="flex-row items-start gap-2 rounded-xl bg-surface p-3">
+                <Icon name="bulb-outline" size={16} color={colors.warning} />
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-xs font-bold uppercase text-muted">Hint {i + 1}</Text>
+                  <RichText text={h} size="sm" />
+                </View>
+              </View>
             ))}
             {revealed.hints < hints.length ? <Button label={revealed.hints ? 'Another hint' : 'Show a hint'} icon="bulb-outline" variant="secondary" onPress={() => void nextHint()} /> : null}
             {revealed.solution ? (
               <View className="gap-1">
                 <Text className="text-xs font-bold uppercase text-muted">Solution</Text>
-                <Text className="text-sm text-ink" style={ex.kind === 'coding' ? { fontFamily: MONO } : undefined} selectable>
-                  {ex.kind === 'mcq' ? (spec.options?.[spec.answer ?? -1] ?? '') : (spec.solution ?? 'No solution was given for this one.')}
-                </Text>
-                {spec.explanation ? <Text className="text-sm text-muted">{spec.explanation}</Text> : null}
+                <RichText
+                  text={
+                    ex.kind === 'mcq'
+                      ? (spec.options?.[spec.answer ?? -1] ?? '')
+                      : !spec.solution
+                        ? 'No solution was given for this one.'
+                        : ex.kind === 'coding' && !spec.solution.includes('```')
+                          ? `\`\`\`${ex.language ?? ''}\n${spec.solution}\n\`\`\``
+                          : spec.solution
+                  }
+                  size="sm"
+                />
+                {spec.explanation ? <RichText text={spec.explanation} size="sm" /> : null}
               </View>
             ) : ex.kind !== 'mcq' && spec.solution ? (
               <Pressable onPress={() => void showSolution()} accessibilityRole="button" className="items-center py-1">
@@ -353,5 +436,68 @@ function Exercise() {
         <AiUsageLine />
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+/** The answer as a checklist: each step with a tick and a box for what was typed and what appeared. */
+function StepsForm({
+  steps,
+  entries,
+  extra,
+  onChange,
+}: {
+  steps: PromptSteps;
+  entries: StepEntry[];
+  extra: string;
+  onChange: (entries: StepEntry[], extra?: string) => void;
+}) {
+  const colors = useColors();
+  const all = steps.steps.map((_, i) => entries[i] ?? { done: false, note: '' });
+  const set = (i: number, patch: Partial<StepEntry>) => onChange(all.map((e, k) => (k === i ? { ...e, ...patch } : e)));
+
+  return (
+    <View className="gap-2">
+      {steps.steps.map((step, i) => {
+        const entry = all[i];
+        return (
+          <View key={i} className={`gap-2 rounded-2xl border p-3 ${entry.done ? 'border-calm bg-calm-soft' : 'border-line bg-page'}`}>
+            <Pressable
+              onPress={() => set(i, { done: !entry.done })}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: entry.done }}
+              accessibilityLabel={`Step ${i + 1}: ${step}`}
+              className="flex-row items-start gap-3"
+            >
+              <View className={`mt-0.5 h-7 w-7 items-center justify-center rounded-full ${entry.done ? 'bg-calm' : 'border-2 border-line bg-card'}`}>
+                {entry.done ? <Icon name="checkmark" size={16} color={colors.white} /> : <Text className="text-xs font-bold text-muted">{i + 1}</Text>}
+              </View>
+              <View className="flex-1">
+                <RichText text={step} size="sm" />
+              </View>
+            </Pressable>
+            <TextInput
+              value={entry.note}
+              onChangeText={(note) => set(i, { note })}
+              multiline
+              textAlignVertical="top"
+              accessibilityLabel={`What you did in step ${i + 1}`}
+              placeholder="What you typed, and what appeared"
+              placeholderTextColor={colors.faint}
+              className="ml-10 min-h-12 rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink"
+            />
+          </View>
+        );
+      })}
+      <TextInput
+        value={extra}
+        onChangeText={(text) => onChange(all, text)}
+        multiline
+        textAlignVertical="top"
+        accessibilityLabel="Anything else"
+        placeholder="Anything else? (optional) e.g. what went wrong and how you fixed it"
+        placeholderTextColor={colors.faint}
+        className="min-h-16 rounded-xl border border-line bg-page px-3 py-2 text-sm text-ink"
+      />
+    </View>
   );
 }

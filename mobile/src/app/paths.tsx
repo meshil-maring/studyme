@@ -7,11 +7,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, CardTitle, CompletionAndMastery, ProgressBar, SessionRow, StatTile } from '@/components/paths/parts';
 import { Button, EmptyState, Icon, Pill, useColors, type IconName } from '@/components/ui';
 import { pathProgress } from '@/data/path-adapt';
-import { catchUp } from '@/data/path-calendar';
+import { autoPausedOn, catchUp, dismissAutoPause, resumePath } from '@/data/path-calendar';
 import { dismissTip, isTipDismissed } from '@/data/settings';
 import { listActiveSessions, listNodes, listPaths, type PathSummary } from '@/data/paths';
 import { addDays, dayKey, fromDayKey, WEEKDAYS } from '@/lib/dates';
-import { dayLabel, missedRecap, nextItem, SESSION_KINDS, timeRange } from '@/lib/path-view';
+import { dayLabel, missedRecap, nextItem, pastDayLabel, SESSION_KINDS, timeRange } from '@/lib/path-view';
+import { AUTO_PAUSE_DAYS } from '@/lib/path-schedule';
 import type { PathSession } from '@/lib/paths';
 import { refreshSessionAlerts } from '@/services/path-alerts';
 import { clearPlanJob, usePlanJob } from '@/services/path-planner';
@@ -52,6 +53,8 @@ export default function PathsScreen() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [sessions, setSessions] = useState<PathSession[]>([]);
   const [topics, setTopics] = useState<Map<string, string>>(new Map());
+  const [autoPaused, setAutoPaused] = useState<AutoPaused[]>([]);
+  const [version, setVersion] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -64,23 +67,31 @@ export default function PathsScreen() {
         const loadedSessions = await listActiveSessions(db, dayKey(addDays(now, -HISTORY_DAYS)), dayKey(addDays(now, AHEAD_DAYS)));
         const names = new Map<string, string>();
         const loaded: Row[] = [];
+        const paused: AutoPaused[] = [];
         for (const path of paths) {
           const nodes = await listNodes(db, path.id);
           for (const n of nodes) names.set(n.id, n.title);
           const { mastery } = await pathProgress(db, path.id);
           const next = nextItem(nodes);
+          if (path.status === 'paused') {
+            const day = await autoPausedOn(db, path.id);
+            if (day) paused.push({ id: path.id, title: path.title, day });
+          }
           loaded.push({ ...path, mastered: mastery.counts.mastered, masteredPercent: mastery.masteredPercent, next: next ? { id: next.id, title: next.title } : null });
         }
         if (!live) return;
         setRows(loaded);
         setSessions(loadedSessions);
         setTopics(names);
+        setAutoPaused(paused);
         void refreshSessionAlerts(db).catch(() => undefined);
       })();
       return () => {
         live = false;
       };
-    }, [db]),
+      // `version` loads everything again when it changes (ctx.reload).
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [db, version]),
   );
 
   const create = () => router.push('/paths/new');
@@ -105,7 +116,18 @@ export default function PathsScreen() {
 
   const pathTitles = new Map(rows.map((p) => [p.id, p.title]));
   const manyPaths = rows.filter((p) => p.status === 'active').length > 1;
-  const ctx: Ctx = { rows, sessions, topics, pathTitles, manyPaths, today: dayKey(new Date()), create, showSchedule: () => setTab('schedule') };
+  const ctx: Ctx = {
+    rows,
+    sessions,
+    topics,
+    pathTitles,
+    manyPaths,
+    autoPaused,
+    today: dayKey(new Date()),
+    create,
+    showSchedule: () => setTab('schedule'),
+    reload: () => setVersion((v) => v + 1),
+  };
 
   return (
     <View className="flex-1 bg-page">
@@ -124,15 +146,21 @@ export default function PathsScreen() {
   );
 }
 
+/** A path that paused itself after missed study days (data/path-calendar.ts catchUp). */
+type AutoPaused = { id: string; title: string; day: string };
+
 type Ctx = {
   rows: Row[];
   sessions: PathSession[];
   topics: Map<string, string>;
   pathTitles: Map<string, string>;
   manyPaths: boolean;
+  autoPaused: AutoPaused[];
   today: string;
   create: () => void;
   showSchedule: () => void;
+  /** Loads everything again (after resuming a path, say). */
+  reload: () => void;
 };
 
 /** Where a session leads: its topic (with the session's timer), or the path's schedule. */
@@ -219,13 +247,15 @@ function TodayTab({ ctx }: { ctx: Ctx }) {
   const todays = ctx.sessions.filter((s) => s.day === ctx.today && s.status !== 'skipped');
   const done = todays.filter((s) => s.status === 'done');
   const upNext = todays.find((s) => s.status === 'planned');
-  const plannedMinutes = todays.reduce((sum, s) => sum + s.minutes, 0);
   const doneMinutes = Math.round(done.reduce((sum, s) => sum + s.seconds, 0) / 60);
   const active = ctx.rows.filter((p) => p.status === 'active' && p.next);
   const tomorrow = ctx.sessions.find((s) => s.day > ctx.today && s.status === 'planned');
 
   return (
     <>
+      {ctx.autoPaused.map((p) => (
+        <AutoPausedNote key={p.id} ctx={ctx} path={p} />
+      ))}
       <MissedNote ctx={ctx} />
       {upNext ? (
         <Card className="border-primary">
@@ -269,27 +299,7 @@ function TodayTab({ ctx }: { ctx: Ctx }) {
         </Card>
       )}
 
-      {todays.length > 0 ? (
-        <Card className="p-0 py-3">
-          <View className="gap-2 px-4 pb-1">
-            <CardTitle right={<Text className="text-sm text-muted">{`${done.length} of ${todays.length}`}</Text>}>Today’s plan</CardTitle>
-            <ProgressBar label="Studied" percent={plannedMinutes ? (doneMinutes / plannedMinutes) * 100 : 0} detail={`${doneMinutes} of ${plannedMinutes} min`} tone="calm" />
-          </View>
-          <View>
-            {todays.map((s, i) => (
-              <SessionRow
-                key={s.id}
-                session={s}
-                topic={sessionTopic(ctx, s)}
-                today={ctx.today}
-                first={i === 0}
-                note={ctx.manyPaths ? ctx.pathTitles.get(s.pathId) : undefined}
-                onPress={() => openSession(s)}
-              />
-            ))}
-          </View>
-        </Card>
-      ) : null}
+      {todays.length > 0 ? <TodaysPlan ctx={ctx} todays={todays} /> : null}
 
       {active.length > 0 ? (
         <Card className="p-0 py-3">
@@ -324,6 +334,95 @@ function TodayTab({ ctx }: { ctx: Ctx }) {
   );
 }
 
+type PlanFilter = 'upcoming' | 'missed' | 'all';
+
+const PLAN_FILTERS: { key: PlanFilter; label: string; match: (s: PathSession) => boolean }[] = [
+  { key: 'upcoming', label: 'Upcoming', match: (s) => s.status === 'planned' },
+  { key: 'missed', label: 'Missed', match: (s) => s.status === 'missed' },
+  { key: 'all', label: 'All', match: () => true },
+];
+
+/**
+ * Today's sessions with a filter. Upcoming is one list by time, each row led by its path's name;
+ * Missed and All are in one section per path (in the order each path's first session comes).
+ */
+function TodaysPlan({ ctx, todays }: { ctx: Ctx; todays: PathSession[] }) {
+  const done = todays.filter((s) => s.status === 'done');
+  const plannedMinutes = todays.reduce((sum, s) => sum + s.minutes, 0);
+  const doneMinutes = Math.round(done.reduce((sum, s) => sum + s.seconds, 0) / 60);
+  const counts = Object.fromEntries(PLAN_FILTERS.map((f) => [f.key, todays.filter(f.match).length])) as Record<PlanFilter, number>;
+  const [filter, setFilter] = useState<PlanFilter>(counts.upcoming > 0 ? 'upcoming' : 'all');
+  const shown = todays.filter(PLAN_FILTERS.find((f) => f.key === filter)!.match);
+  const pathIds = [...new Set(shown.map((s) => s.pathId))];
+
+  return (
+    <Card className="p-0 py-3">
+      <View className="gap-2 px-4 pb-1">
+        <CardTitle right={<Text className="text-sm text-muted">{`${done.length} of ${todays.length}`}</Text>}>Today’s plan</CardTitle>
+        <ProgressBar label="Studied" percent={plannedMinutes ? (doneMinutes / plannedMinutes) * 100 : 0} detail={`${doneMinutes} of ${plannedMinutes} min`} tone="calm" />
+        <View className="flex-row gap-2 pt-1">
+          {PLAN_FILTERS.map((f) => {
+            const on = f.key === filter;
+            return (
+              <Pressable
+                key={f.key}
+                onPress={() => setFilter(f.key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                className={`rounded-full px-3.5 py-1.5 ${on ? 'bg-primary' : 'bg-surface active:bg-line'}`}
+              >
+                <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-ink'}`}>
+                  {f.label} {counts[f.key]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      {shown.length === 0 ? (
+        <Text className="px-4 py-3 text-sm text-muted">{filter === 'missed' ? 'Nothing missed today.' : 'Nothing left for today.'}</Text>
+      ) : filter === 'upcoming' ? (
+        // What's still to come is one list by time; each row says which path it's for.
+        <View className="mt-2 border-t border-line">
+          {[...shown]
+            .sort((x, y) => x.startMinute - y.startMinute)
+            .map((s, i) => (
+              <SessionRow
+                key={s.id}
+                session={s}
+                topic={sessionTopic(ctx, s)}
+                today={ctx.today}
+                first={i === 0}
+                label={ctx.pathTitles.get(s.pathId)}
+                onPress={() => openSession(s)}
+              />
+            ))}
+        </View>
+      ) : (
+        pathIds.map((pathId) => {
+          const all = todays.filter((s) => s.pathId === pathId);
+          const rows = shown.filter((s) => s.pathId === pathId);
+          return (
+            <View key={pathId} className="mt-2">
+              <View className="flex-row items-center gap-2 border-t border-line bg-surface/60 px-4 py-2">
+                <Text className="flex-1 text-sm font-bold text-ink" numberOfLines={1}>
+                  {ctx.pathTitles.get(pathId) ?? 'Learning path'}
+                </Text>
+                <Text className="text-xs text-muted">
+                  {all.filter((s) => s.status === 'done').length} of {all.length} done
+                </Text>
+              </View>
+              {rows.map((s) => (
+                <SessionRow key={s.id} session={s} topic={sessionTopic(ctx, s)} today={ctx.today} first={false} onPress={() => openSession(s)} />
+              ))}
+            </View>
+          );
+        })
+      )}
+    </Card>
+  );
+}
+
 /** How many missed sessions the note lists before "and N more". */
 const MISSED_SHOWN = 3;
 
@@ -337,6 +436,7 @@ function MissedNote({ ctx }: { ctx: Ctx }) {
   const recap = missedRecap(ctx.sessions, ctx.today);
   const key = recap ? `missed:${recap.items[0].missed.id}` : null;
   const [hidden, setHidden] = useState<boolean | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -350,6 +450,19 @@ function MissedNote({ ctx }: { ctx: Ctx }) {
   const n = recap.items.length;
   const moved = recap.items.filter((i) => i.movedTo).length;
   const plural = n === 1 ? 'session' : 'sessions';
+
+  // Collapsed, the first MISSED_SHOWN sessions are listed (newest first), still by day and path.
+  const limit = showAll ? Infinity : MISSED_SHOWN;
+  const groups = recap.days.flatMap(({ day, paths }) => paths.map((p) => ({ day, ...p })));
+  const before = groups.map((_, i) => groups.slice(0, i).reduce((sum, g) => sum + g.items.length, 0));
+  const shownDays = recap.days
+    .map(({ day }) => ({
+      day,
+      paths: groups
+        .map((g, i) => ({ ...g, items: g.items.slice(0, Math.max(0, limit - before[i])), total: g.items.length }))
+        .filter((g) => g.day === day && g.items.length > 0),
+    }))
+    .filter((d) => d.paths.length > 0);
 
   return (
     <Card className="border-warning/60">
@@ -368,22 +481,41 @@ function MissedNote({ ctx }: { ctx: Ctx }) {
           </Text>
         </View>
       </View>
-      <View className="gap-2">
-        {recap.items.slice(0, MISSED_SHOWN).map(({ missed, movedTo }) => (
-          <View key={missed.id} className="flex-row items-center gap-2">
-            <Icon name={SESSION_KINDS[missed.kind].icon} size={16} color={colors.muted} />
-            <View className="flex-1">
-              <Text className="text-sm text-ink" numberOfLines={1}>
-                {SESSION_KINDS[missed.kind].label}: {sessionTopic(ctx, missed) ?? 'Study session'}
-              </Text>
-              <Text className={`text-xs ${movedTo ? 'text-calm' : 'text-muted'}`}>
-                {recap.yesterday ? '' : `${dayLabel(missed.day, ctx.today)} → `}
-                {movedTo ? `Now ${dayLabel(movedTo.day, ctx.today).toLowerCase()}, ${timeRange(movedTo)}` : 'Back in your plan'}
-              </Text>
-            </View>
+      <View className="gap-3">
+        {shownDays.map(({ day, paths }) => (
+          <View key={day} className="gap-2">
+            <Text className="text-xs font-bold uppercase text-muted">{pastDayLabel(day, ctx.today)}</Text>
+            {paths.map(({ pathId, items, total }) => (
+              <View key={pathId} className="gap-1.5 rounded-xl bg-surface px-3 py-2">
+                <Text className="text-sm font-bold text-ink" numberOfLines={1}>
+                  {ctx.pathTitles.get(pathId) ?? 'Learning path'}{' '}
+                  <Text className="text-xs font-normal text-muted">
+                    ({total} {total === 1 ? 'session' : 'sessions'})
+                  </Text>
+                </Text>
+                {items.map(({ missed, movedTo }) => (
+                  <View key={missed.id} className="flex-row items-center gap-2">
+                    <Icon name={SESSION_KINDS[missed.kind].icon} size={16} color={colors.muted} />
+                    <View className="flex-1">
+                      <Text className="text-sm text-ink" numberOfLines={1}>
+                        {SESSION_KINDS[missed.kind].label}: {sessionTopic(ctx, missed) ?? 'Study session'}
+                      </Text>
+                      <Text className={`text-xs ${movedTo ? 'text-calm' : 'text-muted'}`}>
+                        {movedTo ? `Now ${dayLabel(movedTo.day, ctx.today).toLowerCase()}, ${timeRange(movedTo)}` : 'Back in your plan'}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ))}
           </View>
         ))}
-        {n > MISSED_SHOWN ? <Text className="text-xs text-muted">and {n - MISSED_SHOWN} more</Text> : null}
+        {n > MISSED_SHOWN ? (
+          <Pressable onPress={() => setShowAll((v) => !v)} accessibilityRole="button" className="flex-row items-center gap-1 self-start py-1">
+            <Text className="text-sm font-semibold text-primary">{showAll ? 'Show less' : `Show all ${n}`}</Text>
+            <Icon name={showAll ? 'chevron-up' : 'chevron-down'} size={14} color={colors.primary} />
+          </Pressable>
+        ) : null}
       </View>
       <View className="flex-row gap-2">
         <Button
@@ -397,6 +529,53 @@ function MissedNote({ ctx }: { ctx: Ctx }) {
           }}
         />
         <Button label="See schedule" icon="calendar-outline" variant="secondary" className="flex-1 px-2" onPress={ctx.showSchedule} />
+      </View>
+    </Card>
+  );
+}
+
+/**
+ * A path paused itself after AUTO_PAUSE_DAYS study days in a row were missed, so its work stopped
+ * piling up. Resume plans it again from today; "Keep paused" just hides the note.
+ */
+function AutoPausedNote({ ctx, path }: { ctx: Ctx; path: AutoPaused }) {
+  const colors = useColors();
+  const db = useSQLiteContext();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Card className="border-alert/50">
+      <View className="flex-row items-start gap-3">
+        <Icon name="pause-circle-outline" size={24} color={colors.alert} />
+        <View className="flex-1 gap-0.5">
+          <Text className="text-base font-bold text-ink">{path.title} is paused</Text>
+          <Text className="text-sm text-muted">
+            You missed {AUTO_PAUSE_DAYS} study days in a row, so we paused this path instead of piling up more sessions. Resume when you’re ready and it’s planned again from today.
+          </Text>
+        </View>
+      </View>
+      <View className="flex-row gap-2">
+        <Button
+          label="Keep paused"
+          icon="close"
+          variant="secondary"
+          className="flex-1 px-2"
+          disabled={busy}
+          onPress={() => {
+            setBusy(true);
+            void dismissAutoPause(db, path.id).finally(ctx.reload);
+          }}
+        />
+        <Button
+          label="Resume"
+          icon="play"
+          variant="cta"
+          className="flex-1 px-2"
+          disabled={busy}
+          onPress={() => {
+            setBusy(true);
+            void resumePath(db, path.id).finally(ctx.reload);
+          }}
+        />
       </View>
     </Card>
   );

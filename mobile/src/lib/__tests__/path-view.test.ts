@@ -2,7 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addExercises, addNodes, createPath, getExercise, listExerciseAttempts, recordReveal, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
 import { pathMastery } from '@/lib/path-mastery';
-import { clock, dayLabel, dayOptions, duration, missedRecap, nextItem, parseClock, pathStats, timeRange } from '@/lib/path-view';
+import { clashWhen, clock, dayLabel, dayOptions, duration, missedRecap, nextItem, parseClock, pastDayLabel, pathStats, timeRange } from '@/lib/path-view';
+import { missedDaysInARow } from '@/lib/path-schedule';
 import { tidyCriteria, type ExerciseAttempt, type PathNode, type PathSession } from '@/lib/paths';
 import { createTestDb } from '@/test-utils/test-db';
 
@@ -213,7 +214,50 @@ describe('missed sessions on Today', () => {
     ]);
   });
 
+  it('groups them by day, newest first, then by path', () => {
+    const other = (s: PathSession): PathSession => ({ ...s, pathId: 'q' });
+    const recap = missedRecap(
+      [
+        session('a', '2026-12-02', 'missed', 'x'),
+        other(session('b', '2026-12-03', 'missed', 'y', 'learn', 19 * 60)),
+        session('c', '2026-12-03', 'missed', 'x'),
+      ],
+      '2026-12-04',
+    )!;
+    expect(recap.days.map((d) => [d.day, d.paths.map((p) => [p.pathId, p.items.map((i) => i.missed.id)])])).toEqual([
+      ['2026-12-03', [['q', ['b']], ['p', ['c']]]],
+      ['2026-12-02', [['p', ['a']]]],
+    ]);
+  });
+
+  it('names recent days: yesterday, then the weekday, then the date a week back', () => {
+    expect(pastDayLabel('2026-12-03', '2026-12-04')).toBe('Yesterday');
+    expect(pastDayLabel('2026-12-02', '2026-12-04')).toBe('Wednesday');
+    expect(pastDayLabel('2026-11-27', '2026-12-04')).toBe('Friday, Nov 27');
+  });
+
+  it('counts study days missed in a row, skipping days with nothing planned', () => {
+    const days = [
+      session('1', '2026-11-27', 'done', 'x'),
+      session('2', '2026-11-30', 'missed', 'x'),
+      session('3', '2026-12-02', 'missed', 'x'),
+      session('4', '2026-12-02', 'skipped', 'x'),
+      session('5', '2026-12-03', 'missed', 'x'),
+    ];
+    expect(missedDaysInARow(days, '2026-12-04')).toBe(3);
+    expect(missedDaysInARow(days, '2026-12-04', '2026-12-01')).toBe(2);
+    expect(missedDaysInARow([...days, session('6', '2026-12-02', 'done', 'x')], '2026-12-04')).toBe(1);
+    expect(missedDaysInARow([...days, session('7', '2026-12-04', 'done', 'x')], '2026-12-04')).toBe(0);
+  });
+
   it('knows when they were not all yesterday', () => {
     expect(missedRecap([session('m', '2026-12-01', 'missed', 'x')], '2026-12-04')!.yesterday).toBe(false);
+  });
+});
+
+describe('clashWhen', () => {
+  it('says the shared days (Monday first) and times', () => {
+    expect(clashWhen({ days: [0, 3, 1], windows: [{ from: 19 * 60, to: 20 * 60 }] })).toBe('Mon, Wed, Sun · 19:00–20:00');
+    expect(clashWhen({ days: [0, 1, 2, 3, 4, 5, 6], windows: [{ from: 7 * 60, to: 8 * 60 }, { from: 19 * 60, to: 20 * 60 }] })).toBe('Every day · 07:00–08:00, 19:00–20:00');
   });
 });
