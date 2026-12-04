@@ -91,3 +91,21 @@ export function goalDays(activity: Activity, changes: GoalChange[]): string[] {
     .map((entry) => entry.day)
     .sort();
 }
+
+/** goalLevel for a day with some study but under its goal: drawn as an outline, not filled. */
+export const UNDER_GOAL = 1;
+
+/**
+ * A day's square on the streak grids: 0 no study; UNDER_GOAL (1) some study, but under the goal,
+ * so it doesn't count for the streak; 2–4 goal met (the days goalDays counts), darker the longer
+ * the study: the goal, twice it, three times it or more.
+ */
+export function goalLevel(entry: Pick<DayActivity, 'cards' | 'seconds'> | undefined, goalMinutes: number): number {
+  const seconds = entry?.seconds ?? 0;
+  if ((entry?.cards ?? 0) <= 0 && seconds <= 0) return 0;
+  const target = goalMinutes * 60;
+  if (seconds < target) return UNDER_GOAL;
+  if (seconds >= target * 3) return 4;
+  if (seconds >= target * 2) return 3;
+  return 2;
+}

@@ -1,22 +1,28 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { activityLevel, dayTitle, describeDay } from '@/components/study/activity-heatmap';
+import { dayTitle, describeGoalDay } from '@/components/study/activity-heatmap';
 import { Pager } from '@/components/stats/parts';
 import { scaled, useColors } from '@/components/ui';
 import type { DayActivity } from '@/data/activity';
 import { addDays, dayKey, fromDayKey, MONTHS, WEEKDAYS } from '@/lib/dates';
+import { goalLevel, goalsOn, UNDER_GOAL, type GoalChange } from '@/lib/goals';
 import { calendarMonth } from '@/lib/time-stats';
 
 type Props = {
   activity: ReadonlyMap<string, DayActivity>;
+  /** The daily goal over time: each day is judged against the goal it had. */
+  goals: GoalChange[];
   today: Date;
   /** Days a streak freeze covered. */
   frozen?: ReadonlySet<string>;
 };
 
-/** A month at a time; darker days had more study. Tap a day to read it. */
-export function StudyCalendar({ activity, today, frozen }: Props) {
+/**
+ * A month at a time: days that met their daily goal are filled, darker the longer the study; days
+ * under it are only outlined. Tap a day to read it.
+ */
+export function StudyCalendar({ activity, goals, today, frozen }: Props) {
   const colors = useColors();
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
@@ -33,6 +39,10 @@ export function StudyCalendar({ activity, today, frozen }: Props) {
   const first = [...activity.keys()].sort()[0];
   const hasEarlier = !!first && dayKey(month) > first;
   const selectedKey = selected ?? todayKey;
+  const dayText = (key: string) =>
+    frozen?.has(key)
+      ? 'Streak freeze used'
+      : describeGoalDay(activity.get(key), goalsOn(goals, key).dailyMinutes, key === todayKey);
 
   return (
     <View>
@@ -53,9 +63,10 @@ export function StudyCalendar({ activity, today, frozen }: Props) {
           {cells.slice(week * 7, week * 7 + 7).map((date, i) => {
             if (!date) return <View key={i} className="flex-1" />;
             const key = dayKey(date);
-            const entry = activity.get(key);
-            const level = activityLevel(entry?.cards ?? 0, entry?.seconds ?? 0);
+            const level = goalLevel(activity.get(key), goalsOn(goals, key).dailyMinutes);
+            const under = level === UNDER_GOAL;
             const future = key > todayKey;
+            const isSelected = key === selectedKey;
             const isFrozen = frozen?.has(key) ?? false;
             return (
               <Pressable
@@ -63,8 +74,8 @@ export function StudyCalendar({ activity, today, frozen }: Props) {
                 disabled={future}
                 onPress={() => setSelected(key)}
                 accessibilityRole="button"
-                accessibilityState={{ selected: key === selectedKey, disabled: future }}
-                accessibilityLabel={`${dayTitle(date, today)}: ${isFrozen ? 'Streak freeze used' : describeDay(entry)}`}
+                accessibilityState={{ selected: isSelected, disabled: future }}
+                accessibilityLabel={`${dayTitle(date, today)}: ${dayText(key)}`}
                 className="flex-1 items-center"
               >
                 <View
@@ -73,10 +84,11 @@ export function StudyCalendar({ activity, today, frozen }: Props) {
                     width: scaled(52),
                     height: scaled(52),
                     borderRadius: scaled(12),
-                    backgroundColor: future ? 'transparent' : colors.heat[level],
-                    borderWidth: key === selectedKey ? 2.5 : isFrozen ? 1.5 : 0,
-                    borderStyle: isFrozen && key !== selectedKey ? 'dashed' : 'solid',
-                    borderColor: colors.primary,
+                    // Filled when the goal was met; only outlined in yellow when under it.
+                    backgroundColor: future ? 'transparent' : colors.heat[under ? 0 : level],
+                    borderWidth: isSelected ? 2.5 : isFrozen || under ? 1.5 : 0,
+                    borderStyle: isFrozen && !isSelected ? 'dashed' : 'solid',
+                    borderColor: isSelected || isFrozen ? colors.primary : colors.heatShort,
                   }}
                 >
                   <Text className={`text-xs ${future ? 'text-muted' : level >= 3 ? 'font-bold text-white' : 'text-ink'}`}>
@@ -90,9 +102,7 @@ export function StudyCalendar({ activity, today, frozen }: Props) {
       ))}
       <View accessibilityLiveRegion="polite" className="mt-3 flex-row items-center justify-between rounded-2xl bg-card px-3 py-2">
         <Text className="text-sm font-semibold text-ink">{dayTitle(fromDayKey(selectedKey), today)}</Text>
-        <Text className="text-sm text-ink">
-          {frozen?.has(selectedKey) ? 'Streak freeze used' : describeDay(activity.get(selectedKey))}
-        </Text>
+        <Text className="ml-3 shrink text-right text-sm text-ink">{dayText(selectedKey)}</Text>
       </View>
     </View>
   );

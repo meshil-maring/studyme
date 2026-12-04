@@ -114,6 +114,22 @@ describe('progress screens', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith('/progress/insights');
   });
 
+  it('opens Study settings from the Settings button and the Daily Goal box', async () => {
+    await render(<StatsOverview />);
+
+    await fireEvent.press(await screen.findByLabelText(/^Daily goal: /));
+    await fireEvent.press(screen.getByLabelText('Study settings'));
+    expect(mockRouter.router.push.mock.calls).toEqual([['/progress/settings'], ['/progress/settings']]);
+  });
+
+  it('caps the weekly rise after a near-empty week', async () => {
+    // A minute on this day last week, three hours today: +17,900%, shown as 999%+.
+    load.mockResolvedValue(studyData({ activity: activity([key(-7), 0, 60], [key(0), 0, 3 * 3600]) }));
+    await render(<StatsOverview />);
+
+    expect(await screen.findByLabelText('Over 999% more than this time last week')).toHaveTextContent('↑ 999%+');
+  });
+
   it('changes what the tiles count when another period is picked', async () => {
     load.mockResolvedValue(studyData({ activity: activity([key(0), 4, 5400]) }));
     await render(<StatsOverview />);

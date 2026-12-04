@@ -427,15 +427,17 @@ Favourites are also a filter in **Create revision**, so you can mix "Favourites 
     body: `On **Home**, the **Consistency** box shows your study habit.
 - **Streak**: how many days in a row you reached your daily study goal (30 minutes unless you set another in **Goals**). Notes, flashcards, quizzes, practice and learning paths all add to it. A shorter day still shows on the grid and earns XP, but doesn't keep the streak.
 - **Best**: your longest streak so far.
-- **Grid**: one square per day. The darker the square, the more cards you studied that day.
+- **Grid**: one square per day. A filled square means you reached your daily goal, so the day counts for your streak; the darker it is, the longer you studied. A day with some study under the goal gets a yellow outline only. Tap a square to see how long you studied and how far it was from the goal.
 
 Tap your streak for **Consistency**:
 - **Streak freezes**: every 7 days in a streak earn one (up to 2). A missed day uses it by itself.
 - **Consistency score**: 60 points for how many days you studied in the last 28, 40 for how many met your daily goal
-- **Goals**: minutes a day, and minutes and days a week
-- A calendar, weekly and monthly challenges, and a study reminder
+- **Goals**: how today and this week are going against your goals
+- A calendar, and weekly and monthly challenges
 
-Tap the **Consistency** heading for all your progress: study time, flashcard accuracy, subjects, achievements, reports and study tips.
+Tap the **Consistency** heading for all your progress (**Consistency & Stats**): study time, flashcard accuracy, subjects, achievements, reports and study tips.
+
+**Study settings**: tap **Settings** at the top of **Consistency & Stats**, or its **Daily Goal** box, to change your goals (minutes a day, and minutes and days a week) and your study reminder. A new goal counts from today; earlier days keep the goal they had.
 
 **Spaced repetition**: a card you rate Hard is due the next day. OK and Easy make it due after 3, 7, 14, 30, then 60 days. It is mastered once it reaches 30 days after at least 3 successes on time.
 

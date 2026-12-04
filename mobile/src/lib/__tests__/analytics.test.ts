@@ -1,11 +1,11 @@
-import { achievements, CATEGORY_NAMES, levelFor, pathXp, todayNudge } from '@/lib/achievements';
+import { achievements, CATEGORY_NAMES, levelFor, lossLines, pathXp, todayNudge } from '@/lib/achievements';
 import { accuracy, cardStats, deckStats, retention } from '@/lib/card-stats';
 import { challengeProgress, completedChallenges, consistencyScore } from '@/lib/consistency';
 import { daysBetween } from '@/lib/dates';
-import { cleanGoals, dailyProgress, goalDays, weeklyProgress } from '@/lib/goals';
+import { cleanGoals, dailyProgress, goalDays, goalLevel, goalsOn, UNDER_GOAL, weeklyProgress } from '@/lib/goals';
 import { prediction, todayPlan, weekPlan } from '@/lib/insights';
 import { oldestOffset, report } from '@/lib/reports';
-import { previousRange, sessions, timeOfDay, timeStats } from '@/lib/time-stats';
+import { MAX_CHANGE_PERCENT, percentChange, previousRange, sessions, timeOfDay, timeStats } from '@/lib/time-stats';
 import { activity, card, deck, review, studyData, timeSpent } from '@/test-utils/study-data';
 
 // Wednesday 11 March 2026; the week began on Sunday 8 March.
@@ -18,6 +18,18 @@ describe('goals', () => {
   it('judges each day by the goal set then', () => {
     // The 9th missed the default 30 minutes; the 10th missed the 30 set that day.
     expect(goalDays(days, changes)).toEqual(['2026-03-11']);
+  });
+
+  it('fills only the days that count for the streak, darker the longer the study', () => {
+    const shade = (cards: number, minutes: number) => goalLevel({ cards, seconds: minutes * 60 }, 30);
+    // No study, then under the goal (an outline), however many cards.
+    expect([shade(0, 0), shade(40, 0), shade(25, 12), shade(0, 29)]).toEqual([0, UNDER_GOAL, UNDER_GOAL, UNDER_GOAL]);
+    // Goal met: the goal, twice it, three times it or more.
+    expect([30, 59, 60, 89, 90, 300].map((minutes) => shade(0, minutes))).toEqual([2, 2, 3, 3, 4, 4]);
+    expect(goalLevel(undefined, 30)).toBe(0);
+    // Filled on exactly the days the streak counts.
+    const filled = [...days.values()].filter((d) => goalLevel(d, goalsOn(changes, d.day).dailyMinutes) > UNDER_GOAL).map((d) => d.day);
+    expect(filled).toEqual(goalDays(days, changes));
   });
 
   it('shows completed and remaining time, capped at 100%', () => {
@@ -93,6 +105,15 @@ describe('study time', () => {
     const stats = timeStats(data, 'week', today);
     expect(stats).toMatchObject({ seconds: 1200, previousSeconds: 600, activeDays: 2, elapsedDays: 4, dailyAverageSeconds: 300 });
     expect(stats.bestDay?.day).toBe('2026-03-09');
+  });
+
+  it('caps the rise against the week before, which after a near-empty one would be huge', () => {
+    expect(percentChange(1200, 600)).toEqual({ percent: 100, capped: false });
+    expect(percentChange(300, 600)).toEqual({ percent: -50, capped: false });
+    expect(percentChange(600, 600)).toEqual({ percent: 0, capped: false });
+    expect(percentChange(600, 0)).toBeNull(); // nothing to compare with
+    // 9.5 hours after 50 seconds would read +68,300%.
+    expect(percentChange(9.5 * 3600, 50)).toEqual({ percent: MAX_CHANGE_PERCENT, capped: true });
   });
 
   it('counts a mixed-deck round as one session, and keeps deleted decks named', () => {
@@ -281,8 +302,32 @@ describe('achievements', () => {
     const { level } = achievements(data, today);
     expect(level.bySource).toMatchObject({ lostStreak: -20, missed: -5 });
     expect(level.lostThisWeek).toBe(-5);
+    // The streak was lost last week, so only the session is this week's.
+    expect(lossLines(level)).toEqual(['−5 XP: 1 planned path session missed.']);
     // Nothing earned yet: nothing to lose.
     expect(achievements(studyData({ wins: [{ kind: 'missed', id: 's1', day: '2026-03-10' }] }), today).level.points).toBe(0);
+  });
+
+  it('says which rule took XP away, since a day with some study can still miss the goal', () => {
+    // A 3-day streak (5th–7th) ended on Sunday the 8th: studied, but only 10 of 30 minutes.
+    const data = studyData({
+      activity: activity(['2026-03-05', 0, 1800], ['2026-03-06', 0, 1800], ['2026-03-07', 0, 1800], ['2026-03-08', 30, 600]),
+      wins: [
+        { kind: 'missed', id: 's1', day: '2026-03-09' },
+        { kind: 'missed', id: 's2', day: '2026-03-10' },
+      ],
+    });
+    const { level } = achievements(data, today);
+    expect(level.lostThisWeek).toBe(-30);
+    expect(level.lossesThisWeek).toEqual([
+      { day: '2026-03-08', source: 'lostStreak', xp: -20, streak: 3 },
+      { day: '2026-03-09', source: 'missed', xp: -5 },
+      { day: '2026-03-10', source: 'missed', xp: -5 },
+    ]);
+    expect(lossLines(level)).toEqual([
+      '−20 XP: Sunday missed the daily goal, ending a 3-day streak.',
+      '−10 XP: 2 planned path sessions missed.',
+    ]);
   });
 
   it("doesn't count a streak as lost before today is over, or when a freeze covers the day", () => {

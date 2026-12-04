@@ -75,7 +75,9 @@ describe('study statistics', () => {
 
     const { data } = await callTool(token, 'get_study_stats', { today: '2026-03-10' });
     expect(data.goals).toEqual({ dailyMinutes: 20, weeklyMinutes: 100, weeklyDays: 4 });
-    expect(data.streakDays).toEqual({ current: 2, longest: 2 });
+    // As in the app, only days that reached the daily goal count: the 9th (20 minutes over two
+    // devices) does, the 10th (5 minutes) doesn't, though it is still a day studied.
+    expect(data.streakDays).toEqual({ current: 1, longest: 1 });
     expect(data.last7Days).toEqual({ daysStudied: 2, studyMinutes: 25, cardsReviewed: 2, daysDailyGoalMet: 1 });
     expect(data.flashcards).toMatchObject({ cards: 2, reviewsOnRecord: 2, accuracyPercent: 50, dueToday: 0, notReviewedYet: 1 });
     expect(data.subjects).toEqual([
@@ -88,6 +90,8 @@ describe('study statistics', () => {
     const { token } = await signedIn('nobody@example.com');
     const { data } = await callTool(token, 'get_study_stats', { today: '2026-03-10' });
     expect(data.allTime).toEqual({ daysStudied: 0, studyMinutes: 0, cardsReviewed: 0 });
+    expect(data.goals).toEqual({ dailyMinutes: 30, weeklyMinutes: 150, weeklyDays: 5 }); // the app's defaults
+    expect(data.streakDays).toEqual({ current: 0, longest: 0 });
     expect(data.flashcards.accuracyPercent).toBeNull();
     expect(data.subjects).toEqual([]);
   });

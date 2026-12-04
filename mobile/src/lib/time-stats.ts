@@ -29,6 +29,19 @@ export function periodRange(period: Period, today: Date, offset = 0): Range {
   return { start: new Date(year, 0, 1), end: new Date(year, 11, 31), label: String(year) };
 }
 
+/** The biggest rise shown as a number: past it, "999%+" (after a near-empty week a rise reads +68,000%). */
+export const MAX_CHANGE_PERCENT = 999;
+
+/**
+ * `now` against `before` as a whole percentage, or null with nothing before to compare with. A rise
+ * past MAX_CHANGE_PERCENT is given as that, with `capped` set.
+ */
+export function percentChange(now: number, before: number): { percent: number; capped: boolean } | null {
+  if (before <= 0) return null;
+  const percent = Math.round((now / before - 1) * 100);
+  return percent > MAX_CHANGE_PERCENT ? { percent: MAX_CHANGE_PERCENT, capped: true } : { percent, capped: false };
+}
+
 /**
  * The same stretch of the period before: all of it, or, for a period still going, only as many
  * days as have passed, so a week half over isn't compared with a whole one.

@@ -85,6 +85,7 @@ export default function RootLayout() {
                 <Stack.Screen name="progress/reports" options={{ title: 'Reports' }} />
                 <Stack.Screen name="progress/insights" options={{ title: 'Learning insights' }} />
                 <Stack.Screen name="progress/quizzes" options={{ title: 'Quiz statistics' }} />
+                <Stack.Screen name="progress/settings" options={{ title: 'Study settings' }} />
                 <Stack.Screen name="card-editor" options={{ title: '', presentation: 'modal' }} />
                 <Stack.Screen name="coming-soon" options={{ title: '' }} />
                 <Stack.Screen name="account" options={{ title: 'Account' }} />

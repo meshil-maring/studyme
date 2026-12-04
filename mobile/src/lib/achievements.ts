@@ -4,7 +4,7 @@
 import type { StudyData, Win } from '@/data/analytics';
 
 import { completedChallenges } from './consistency';
-import { addDays, dayKey, fromDayKey, weekStart } from './dates';
+import { addDays, dayKey, fromDayKey, WEEKDAY_NAMES, weekStart } from './dates';
 import { goalDays, goalsOn } from './goals';
 import { dayStreakReached, goalStreaks, type Streaks } from './streaks';
 
@@ -97,7 +97,11 @@ export const XP_SOURCES: Record<XpSource, string> = {
 /** The sources that take XP away. */
 export const XP_LOSSES: XpSource[] = ['missed', 'lostStreak'];
 
-type Earning = { day: string; source: XpSource; xp: number; kind?: Win['kind'] };
+/** For a lost streak, `streak` is how many days it had reached. */
+type Earning = { day: string; source: XpSource; xp: number; kind?: Win['kind']; streak?: number };
+
+/** XP taken away on `day` (`xp` is negative). */
+export type XpLoss = { day: string; source: XpSource; xp: number; streak?: number };
 
 /**
  * The wins that count: a topic only when finished on a day of study, a missed session only when
@@ -155,6 +159,8 @@ export type XpSummary = {
   bySource: Record<XpSource, number>;
   /** XP lost this week (negative or 0). */
   lostThisWeek: number;
+  /** What lost it, oldest first (see lossLines). */
+  lossesThisWeek: XpLoss[];
   /** Where today stands, to nudge a study day. */
   todayPlan: {
     /** Today's study reached the daily goal, so today counts for the streak. */
@@ -189,16 +195,19 @@ function dayReached(amounts: [day: string, amount: number][], target: number): s
   return null;
 }
 
-/** The days streaks of `XP.lostStreakDays` or more were lost: the first missed day no freeze covered. */
-function lostStreaks(streak: Streaks, todayKey: string): string[] {
+/**
+ * The streaks of `XP.lostStreakDays` or more that were lost: the day each was lost (the first missed
+ * day no freeze covered), and how long it had been.
+ */
+function lostStreaks(streak: Streaks, todayKey: string): { day: string; length: number }[] {
   const frozen = new Set(streak.frozen);
-  const lost: string[] = [];
+  const lost: { day: string; length: number }[] = [];
   for (const run of streak.runs) {
     if (run.studied.length < XP.lostStreakDays) continue;
     let day = dayKey(addDays(fromDayKey(run.end), 1));
     while (frozen.has(day)) day = dayKey(addDays(fromDayKey(day), 1));
     // Today isn't missed until it is over.
-    if (day < todayKey) lost.push(day);
+    if (day < todayKey) lost.push({ day, length: run.studied.length });
   }
   return lost;
 }
@@ -323,7 +332,7 @@ export function achievements(data: StudyData, today: Date) {
     ...challenges.map((c): Earning => ({ day: c.day, source: 'challenges', xp: XP.challenge })),
     ...earned.map((a): Earning => ({ day: a.earnedOn!, source: 'badges', xp: a.unbreakable ? XP.unbreakable : XP.achievement })),
     ...wins,
-    ...lostStreaks(streak, dayKey(today)).map((day): Earning => ({ day, source: 'lostStreak', xp: XP.lostStreak })),
+    ...lostStreaks(streak, dayKey(today)).map(({ day, length }): Earning => ({ day, source: 'lostStreak', xp: XP.lostStreak, streak: length })),
   ];
 
   const todayKey = dayKey(today);
@@ -333,6 +342,7 @@ export function achievements(data: StudyData, today: Date) {
   let todayXp = 0;
   let week = 0;
   let lostThisWeek = 0;
+  const lossesThisWeek: XpLoss[] = [];
   // Oldest first, so XP never goes below 0 on the way (a loss can't be saved up against).
   for (const e of earnings.sort((a, b) => a.day.localeCompare(b.day) || b.xp - a.xp)) {
     if (e.day > todayKey) continue;
@@ -342,7 +352,10 @@ export function achievements(data: StudyData, today: Date) {
     if (e.day === todayKey) todayXp += xp;
     if (e.day >= weekKey) {
       week += xp;
-      if (xp < 0) lostThisWeek += xp;
+      if (xp < 0) {
+        lostThisWeek += xp;
+        lossesThisWeek.push({ day: e.day, source: e.source, xp, ...(e.streak ? { streak: e.streak } : {}) });
+      }
     }
   }
   const goalMinutes = goalsOn(data.goals, todayKey).dailyMinutes;
@@ -357,7 +370,7 @@ export function achievements(data: StudyData, today: Date) {
     tomorrowBonus: streakBonus(Math.max(1, place) + 1),
     atRisk: !goalMet && streak.freezes === 0 && streak.current >= XP.lostStreakDays ? streak.current : null,
   };
-  const level: XpSummary = { ...levelFor(points), today: todayXp, week, bySource, lostThisWeek, todayPlan };
+  const level: XpSummary = { ...levelFor(points), today: todayXp, week, bySource, lostThisWeek, lossesThisWeek, todayPlan };
 
   const totals = {
     studySeconds: days.reduce((sum, d) => sum + d.seconds, 0),
@@ -431,6 +444,28 @@ export function pathXp(data: StudyData, pathId: string, today: Date): PathXp {
 
   const total = Object.values(parts).reduce((sum, n) => sum + n, 0);
   return { total: Math.max(0, total), week, parts };
+}
+
+/**
+ * What took XP away this week, in words: which rule it was, since a day can have study and still
+ * miss the daily goal. E.g. "−20 XP: Thursday missed the daily goal, ending a 3-day streak."
+ */
+export function lossLines(xp: XpSummary): string[] {
+  const lost = (source: XpSource) => xp.lossesThisWeek.filter((l) => l.source === source);
+  const total = (list: XpLoss[]) => `−${Math.abs(list.reduce((sum, l) => sum + l.xp, 0)).toLocaleString()} XP`;
+  const lines: string[] = [];
+  const streaks = lost('lostStreak');
+  if (streaks.length === 1) {
+    const [{ day, streak }] = streaks;
+    lines.push(`${total(streaks)}: ${WEEKDAY_NAMES[fromDayKey(day).getDay()]} missed the daily goal, ending a ${streak}-day streak.`);
+  } else if (streaks.length > 1) {
+    lines.push(`${total(streaks)}: ${streaks.length} streaks ended this week on days that missed the daily goal.`);
+  }
+  const missed = lost('missed');
+  if (missed.length > 0) {
+    lines.push(`${total(missed)}: ${missed.length} planned path ${missed.length === 1 ? 'session' : 'sessions'} missed.`);
+  }
+  return lines;
 }
 
 /** One line nudging today's study, for Home and the achievements screen. */

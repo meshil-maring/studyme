@@ -1,4 +1,4 @@
-import { activityLevel, dayTitle, describeDay } from '@/components/study/activity-heatmap';
+import { activityLevel, dayTitle, describeDay, describeGoalDay } from '@/components/study/activity-heatmap';
 
 describe('activityLevel', () => {
   it('maps cards studied to a shade from 0 to 4', () => {
@@ -29,5 +29,20 @@ describe('describeDay', () => {
     expect(describeDay({ cards: 1, seconds: 0 })).toBe('1 card');
     expect(describeDay({ cards: 0, seconds: 45 })).toBe('45 sec');
     expect(describeDay({ cards: 12, seconds: 3900 })).toBe('1 h 05 min · 12 cards');
+  });
+});
+
+describe('describeGoalDay', () => {
+  it('says whether the day reached its goal, and by how much it fell short', () => {
+    expect(describeGoalDay(undefined, 30, false)).toBe('No study');
+    expect(describeGoalDay({ cards: 8, seconds: 3900 }, 30, false)).toBe('1 h 05 min · 8 cards · goal met');
+    expect(describeGoalDay({ cards: 0, seconds: 1800 }, 30, false)).toBe('30 min · goal met');
+    expect(describeGoalDay({ cards: 14, seconds: 24 * 60 }, 30, false)).toBe('24 min · 14 cards · 6 min short of goal');
+    expect(describeGoalDay({ cards: 0, seconds: 1799 }, 30, false)).toBe('29 min · 1 min short of goal');
+  });
+
+  it("counts what is left today, which isn't over yet", () => {
+    expect(describeGoalDay({ cards: 3, seconds: 600 }, 30, true)).toBe('10 min · 3 cards · 20 min to go');
+    expect(describeGoalDay(undefined, 30, true)).toBe('No study');
   });
 });

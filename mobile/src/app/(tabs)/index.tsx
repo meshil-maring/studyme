@@ -15,7 +15,7 @@ import { listGoals } from '@/data/goals';
 import { getLastReadNote, type LastReadNote as LastNote } from '@/data/notes';
 import type { DeckWithCount } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
-import { achievements, todayNudge, type XpSummary } from '@/lib/achievements';
+import { achievements, lossLines, todayNudge, type XpSummary } from '@/lib/achievements';
 import { comingSoonHref } from '@/lib/coming-soon';
 import { dayKey } from '@/lib/dates';
 import { goalDays, goalsOn, type GoalChange } from '@/lib/goals';
@@ -214,8 +214,8 @@ function Consistency({ activity, goals, xp }: { activity: Map<string, DayActivit
   const colors = useColors();
   const today = new Date();
   const todayKey = dayKey(today);
-  // A day counts for the streak once its study reaches the daily goal.
-  const { current: streak, longest: best } = goalStreaks(activity, goals, today);
+  // A day counts for the streak once its study reaches the daily goal; the grid shows the same.
+  const { current: streak, longest: best, frozen } = goalStreaks(activity, goals, today);
   const goal = goalsOn(goals, todayKey).dailyMinutes;
   const goalMet = goalDays(activity, goals).includes(todayKey);
   const left = Math.max(1, Math.ceil(goal - (activity.get(todayKey)?.seconds ?? 0) / 60));
@@ -250,7 +250,7 @@ function Consistency({ activity, goals, xp }: { activity: Map<string, DayActivit
         </View>
         <Icon name="chevron-forward" size={20} color={colors.muted} />
       </Pressable>
-      <ActivityHeatmap activity={activity} today={today} />
+      <ActivityHeatmap activity={activity} goals={goals} frozen={new Set(frozen)} today={today} />
       {xp ? <LevelBar xp={xp} /> : null}
     </View>
   );
@@ -285,11 +285,11 @@ function LevelBar({ xp }: { xp: XpSummary }) {
           {xp.points.toLocaleString()} XP · {(xp.next - xp.points).toLocaleString()} to level {xp.level + 1}
         </Text>
         <Text className={`text-xs font-bold ${nudge.warn ? 'text-alert' : 'text-primary'}`}>{nudge.text}</Text>
-        {xp.lostThisWeek < 0 ? (
-          <Text className="text-xs font-bold text-alert">
-            −{Math.abs(xp.lostThisWeek).toLocaleString()} XP lost this week for missed study.
+        {lossLines(xp).map((line) => (
+          <Text key={line} className="text-xs font-bold text-alert">
+            {line}
           </Text>
-        ) : null}
+        ))}
       </View>
       <Icon name="chevron-forward" size={20} color={colors.muted} />
     </Pressable>

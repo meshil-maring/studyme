@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import ConsistencyScreen from '@/app/consistency';
 import * as analytics from '@/data/analytics';
-import * as goals from '@/data/goals';
 import { addDays, dayKey } from '@/lib/dates';
 import { mockRouter } from '@/test-utils/mock-router';
 import { activity, studyData } from '@/test-utils/study-data';
@@ -13,8 +12,6 @@ jest.mock('expo-sqlite', () => {
   return { useSQLiteContext: () => db };
 });
 jest.mock('@/data/analytics', () => ({ loadStudyData: jest.fn() }));
-jest.mock('@/data/goals', () => ({ saveGoals: jest.fn() }));
-jest.mock('@/services/reminders', () => ({ remindersSupported: () => false, applyReminder: jest.fn() }));
 
 const load = jest.mocked(analytics.loadStudyData);
 const today = new Date();
@@ -35,18 +32,16 @@ describe('Consistency screen', () => {
     expect(screen.getByLabelText('Last 30 days: studied 2 of 30 days')).toBeOnTheScreen();
     expect(screen.getByLabelText(/^Score: \d+ of 100$/)).toBeOnTheScreen();
     expect(screen.getByLabelText('Today: 33%')).toBeOnTheScreen(); // 10 of the default 30 minutes
-    expect(screen.getByText(/Reminders work in the newest Android app/)).toBeOnTheScreen();
+    // The calendar reads today against the same goal.
+    expect(screen.getByText('10 min · 4 cards · 20 min to go')).toBeOnTheScreen();
   });
 
-  it('saves changed goals', async () => {
+  it('sends you to Study settings to change the goals and reminder', async () => {
     load.mockResolvedValue(twoDays());
     await render(<ConsistencyScreen />);
 
-    await fireEvent.press(await screen.findByText('Change goals'));
-    await fireEvent.press(screen.getByLabelText('More: Minutes a day'));
-    await fireEvent.press(screen.getByText('Save goals'));
-
-    expect(goals.saveGoals).toHaveBeenCalledWith(expect.anything(), { dailyMinutes: 35, weeklyMinutes: 150, weeklyDays: 5 });
+    await fireEvent.press(await screen.findByText('Change goals and reminder'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/progress/settings');
   });
 
   it('invites you to study when there is no history', async () => {

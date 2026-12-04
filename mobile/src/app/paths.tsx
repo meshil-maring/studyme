@@ -801,7 +801,9 @@ function ProgressTab({ ctx }: { ctx: Ctx }) {
             <Text className="text-2xl font-extrabold text-ink">
               {streak} {streak === 1 ? 'day' : 'days'}
             </Text>
-            <Text className="text-sm text-muted">{streak > 0 ? 'Study streak. Keep it going!' : 'Finish a session today to start a streak.'}</Text>
+            <Text className="text-sm text-muted">
+              {streak > 0 ? 'Session streak: days in a row with a planned session done.' : 'Finish a planned session today to start a session streak.'}
+            </Text>
           </View>
         </View>
       </Card>

@@ -15,6 +15,7 @@ import {
   type DashboardIcon,
 } from '@/components/stats/dashboard-parts';
 import { useDashboardColors } from '@/components/stats/dashboard-theme';
+import { STUDY_SETTINGS } from '@/components/stats/goals-section';
 import { Button, EmptyState, scaled } from '@/components/ui';
 import type { StudyData } from '@/data/analytics';
 import { useStudyData } from '@/hooks/use-study-data';
@@ -22,7 +23,7 @@ import { accuracy, deckStats } from '@/lib/card-stats';
 import { dailyProgress } from '@/lib/goals';
 import { todayPlan } from '@/lib/insights';
 import { goalStreaks } from '@/lib/streaks';
-import { inRange, periodRange, timeStats } from '@/lib/time-stats';
+import { inRange, percentChange, periodRange, timeStats } from '@/lib/time-stats';
 
 const PERIODS = [
   { key: 'week', label: 'This Week' },
@@ -79,11 +80,11 @@ export default function StatsScreen() {
   );
 }
 
-/** Back to where the screen was opened from. */
+/** Back to where the screen was opened from, and the study settings (goals and reminder). */
 function Header() {
   const colors = useDashboardColors();
   return (
-    <View className="mb-4 flex-row items-center gap-2">
+    <View className="mb-4 flex-row items-center justify-between gap-2">
       <Pressable
         // Opened straight from a link there is nothing behind it, so go Home.
         onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
@@ -93,8 +94,35 @@ function Header() {
       >
         <Glyph name="arrow-left" size={38} color={colors.ink} />
       </Pressable>
+      <Pressable
+        onPress={() => router.push(STUDY_SETTINGS)}
+        accessibilityRole="button"
+        accessibilityLabel="Study settings"
+        accessibilityHint="Change your daily and weekly goals and your study reminder"
+        hitSlop={8}
+        className="flex-row items-center gap-1.5 rounded-xl px-3 py-2"
+        style={{ borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card }}
+      >
+        <Glyph name="cog-outline" size={22} color={colors.ink} />
+        <Text className="text-sm font-semibold" style={{ color: colors.ink }}>
+          Settings
+        </Text>
+      </Pressable>
     </View>
   );
+}
+
+type Change = NonNullable<ReturnType<typeof percentChange>>;
+
+/** "↑ 12%", "↓ 8%", or "↑ 999%+" for a rise past the cap; the arrow gives the direction. */
+function changeText({ percent, capped }: Change): string {
+  if (percent === 0) return 'Same as last week';
+  return `${percent < 0 ? '↓' : '↑'} ${Math.abs(percent)}%${capped ? '+' : ''}`;
+}
+
+function changeLabel({ percent, capped }: Change): string {
+  if (percent === 0) return 'The same as this time last week';
+  return `${capped ? 'Over ' : ''}${Math.abs(percent)}% ${percent < 0 ? 'less' : 'more'} than this time last week`;
 }
 
 /** "12.5 h", or minutes under an hour (seconds under a minute). */
@@ -117,7 +145,7 @@ function Dashboard({ data }: { data: StudyData }) {
   const percent = accuracy(data.reviews.filter((r) => inRange(r.day, range)));
 
   const week = timeStats(data, 'week', today);
-  const change = week.previousSeconds > 0 ? Math.round((week.seconds / week.previousSeconds - 1) * 100) : null;
+  const change = percentChange(week.seconds, week.previousSeconds);
   const goal = dailyProgress(data.activity, data.goals, today);
 
   return (
@@ -165,12 +193,11 @@ function Dashboard({ data }: { data: StudyData }) {
               </Text>
               {change !== null ? (
                 <Text
-                  accessibilityLabel={`${Math.abs(change)}% ${change < 0 ? 'less' : 'more'} than this time last week`}
+                  accessibilityLabel={changeLabel(change)}
                   className="text-sm font-bold"
-                  style={{ color: change < 0 ? colors.muted : colors.accent }}
+                  style={{ color: change.percent > 0 ? colors.accent : colors.muted }}
                 >
-                  {change < 0 ? '↓' : '↑'} {change > 0 ? '+' : ''}
-                  {change}%
+                  {changeText(change)}
                 </Text>
               ) : null}
             </View>
@@ -178,9 +205,10 @@ function Dashboard({ data }: { data: StudyData }) {
           </Panel>
         </View>
         <Pressable
-          onPress={() => router.push('/consistency')}
+          onPress={() => router.push(STUDY_SETTINGS)}
           accessibilityRole="button"
           accessibilityLabel={`Daily goal: ${Math.floor(goal.seconds / 60)} of ${goal.targetSeconds / 60} minutes`}
+          accessibilityHint="Opens Study settings to change your goal"
           style={{ flexGrow: 2, flexBasis: scaled(200) }}
         >
           <Panel style={{ flexGrow: 1 }}>
@@ -217,7 +245,7 @@ function Dashboard({ data }: { data: StudyData }) {
 
 /** The most useful thing to say right now, from the measured numbers (lib/insights.ts). */
 export function insightText(data: StudyData, today: Date, streak: number): string {
-  const opening = streak >= 2 ? `You've studied ${streak} days in a row! ` : '';
+  const opening = streak >= 2 ? `You've reached your daily goal ${streak} days in a row! ` : '';
   const weak = deckStats(data, today)
     .filter((d) => d.accuracy !== null && d.standing !== 'not-enough' && d.standing !== 'strong')
     .sort((a, b) => a.accuracy! - b.accuracy!)[0];

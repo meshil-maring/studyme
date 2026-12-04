@@ -5,9 +5,11 @@ import { plural, scaled, useColors } from '@/components/ui';
 import type { DayActivity } from '@/data/activity';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
 import { addDays, dayKey, MONTHS, WEEKDAYS } from '@/lib/dates';
+import { goalLevel, goalsOn, UNDER_GOAL, type GoalChange } from '@/lib/goals';
 
-// Like GitHub's contribution graph: one column per week (Sunday at the top),
-// one square per day, darker = more cards studied that day.
+// Like GitHub's contribution graph: one column per week (Sunday at the top), one square per day.
+// A day that reached its daily goal is filled, darker the longer the study, so the filled squares
+// are exactly the streak days; a day with some study under the goal is only outlined in yellow.
 const CELL = scaled(20); // square size
 const GAP = scaled(5);
 const DAY_LABEL_WIDTH = scaled(46);
@@ -16,8 +18,9 @@ const DAY_LABELS: Record<number, string> = { 1: 'Mon', 3: 'Wed', 5: 'Fri' };
 
 
 /**
- * 0 = no study, 1–4 = how much: cards reviewed that day, or minutes studied
- * (whichever shows more, so a long session on a few hard cards still counts).
+ * How much was studied, whatever the goal (the statistics' volume grid): 0 = no study, 1–4 = cards
+ * reviewed that day, or minutes studied (whichever shows more, so a long session on a few hard
+ * cards still counts). The streak grids use goalLevel instead.
  */
 export function activityLevel(cards: number, seconds = 0): number {
   const minutes = seconds / 60;
@@ -47,15 +50,35 @@ export function describeDay(activity: Pick<DayActivity, 'cards' | 'seconds'> | u
   return parts.join(' · ');
 }
 
+/**
+ * One day's study and where it stood against its daily goal: "1 h 05 min · goal met",
+ * "24 min · 14 cards · 6 min short of goal", or "10 min · 20 min to go" today, which isn't over.
+ */
+export function describeGoalDay(
+  activity: Pick<DayActivity, 'cards' | 'seconds'> | undefined,
+  goalMinutes: number,
+  isToday: boolean,
+): string {
+  const study = describeDay(activity);
+  if (goalLevel(activity, goalMinutes) === 0) return study;
+  const missing = goalMinutes * 60 - (activity?.seconds ?? 0);
+  if (missing <= 0) return `${study} · goal met`;
+  return `${study} · ${Math.ceil(missing / 60)} min ${isToday ? 'to go' : 'short of goal'}`;
+}
+
 type Props = {
   /** Study per day, keyed "YYYY-MM-DD". */
   activity: ReadonlyMap<string, DayActivity>;
+  /** The daily goal over time: each day is judged against the goal it had. */
+  goals: GoalChange[];
+  /** Days a streak freeze covered, ringed with a dashed line. */
+  frozen?: ReadonlySet<string>;
   today: Date;
   /** Show this many weeks (scrolling sideways if they don't fit), instead of as many as fit. */
   showWeeks?: number;
 };
 
-export function ActivityHeatmap({ activity, today, showWeeks }: Props) {
+export function ActivityHeatmap({ activity, goals, frozen, today, showWeeks }: Props) {
   const colors = useColors();
   const [width, setWidth] = useState(0);
   const [selected, setSelected] = useState<string | null>(null); // tapped day, "YYYY-MM-DD"
@@ -98,6 +121,10 @@ export function ActivityHeatmap({ activity, today, showWeeks }: Props) {
   const selectedKey = selected ?? todayKey;
   const [y, m, d] = selectedKey.split('-').map(Number);
   const selectedDay = new Date(y, m - 1, d);
+  const dayText = (key: string) =>
+    frozen?.has(key)
+      ? 'Streak freeze used'
+      : describeGoalDay(activity.get(key), goalsOn(goals, key).dailyMinutes, key === todayKey);
 
   return (
     <View testID="activity-heatmap" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
@@ -133,9 +160,20 @@ export function ActivityHeatmap({ activity, today, showWeeks }: Props) {
                 {days.map((day) => {
                   const key = dayKey(day);
                   const future = day > today && key !== todayKey;
-                  const entry = activity.get(key);
-                  const level = activityLevel(entry?.cards ?? 0, entry?.seconds ?? 0);
+                  const level = goalLevel(activity.get(key), goalsOn(goals, key).dailyMinutes);
+                  const under = level === UNDER_GOAL;
                   const isSelected = key === selectedKey;
+                  const isFrozen = frozen?.has(key) ?? false;
+                  // One ring at a time: the tapped day, a freeze, under the goal, then today.
+                  const ring = isSelected
+                    ? { width: 2.5, color: colors.primary }
+                    : isFrozen
+                      ? { width: 1.5, color: colors.primary }
+                      : under
+                        ? { width: 1.5, color: colors.heatShort }
+                        : key === todayKey
+                          ? { width: 1.5, color: colors.ink }
+                          : null;
                   return (
                     <Pressable
                       key={key}
@@ -144,15 +182,16 @@ export function ActivityHeatmap({ activity, today, showWeeks }: Props) {
                       hitSlop={GAP / 2}
                       accessibilityRole="button"
                       accessibilityState={{ selected: isSelected }}
-                      accessibilityLabel={`${dayTitle(day, today)}: ${describeDay(entry)}`}
+                      accessibilityLabel={`${dayTitle(day, today)}: ${dayText(key)}`}
                       style={{
                         width: CELL,
                         height: CELL,
                         marginBottom: GAP,
                         borderRadius: scaled(5),
-                        backgroundColor: future ? 'transparent' : colors.heat[level],
-                        borderWidth: isSelected ? 2.5 : key === todayKey ? 1.5 : 0,
-                        borderColor: isSelected ? colors.primary : colors.ink,
+                        backgroundColor: future ? 'transparent' : colors.heat[under ? 0 : level],
+                        borderWidth: ring?.width ?? 0,
+                        borderStyle: isFrozen && !isSelected ? 'dashed' : 'solid',
+                        borderColor: ring?.color ?? 'transparent',
                       }}
                     />
                   );
@@ -169,11 +208,11 @@ export function ActivityHeatmap({ activity, today, showWeeks }: Props) {
             className="mt-1 flex-row items-center justify-between rounded-2xl bg-card px-3 py-2"
           >
             <Text className="text-sm font-semibold text-ink">{dayTitle(selectedDay, today)}</Text>
-            <Text className="text-sm text-ink">{describeDay(activity.get(selectedKey))}</Text>
+            <Text className="ml-3 shrink text-right text-sm text-ink">{dayText(selectedKey)}</Text>
           </View>
 
-          {/* Summary and legend */}
-          <View className="mt-3 flex-row items-center justify-between">
+          {/* Summary and legend (the legend moves under the summary when they don't fit side by side) */}
+          <View className="mt-3 flex-row flex-wrap items-center justify-between gap-y-2">
             <Text
               className="text-xs text-muted"
               accessibilityLabel={`Studied on ${plural(studiedDays, 'day')} of the last ${plural(shownDays, 'day')}`}
@@ -181,12 +220,28 @@ export function ActivityHeatmap({ activity, today, showWeeks }: Props) {
               {studiedDays} of {plural(shownDays, 'day')}
               {shownSeconds > 0 ? ` · ${formatStudyTotal(shownSeconds)}` : ''}
             </Text>
-            <View className="flex-row items-center" style={{ gap: GAP }}>
-              <Text className="text-xs text-muted">Less</Text>
-              {colors.heat.map((color) => (
+            <View
+              accessible
+              accessibilityLabel="Outlined: studied, but under the daily goal. Filled: goal met, darker the longer you studied."
+              className="flex-row items-center"
+              style={{ gap: GAP }}
+            >
+              <Text className="text-xs text-muted">Under goal</Text>
+              <View
+                style={{
+                  width: CELL,
+                  height: CELL,
+                  borderRadius: scaled(5),
+                  backgroundColor: colors.heat[0],
+                  borderWidth: 1.5,
+                  borderColor: colors.heatShort,
+                }}
+              />
+              <Text className="ml-2 text-xs text-muted">Goal met</Text>
+              {[2, 3, 4].map((level) => (
                 <View
-                  key={color}
-                  style={{ width: CELL, height: CELL, borderRadius: scaled(5), backgroundColor: color }}
+                  key={level}
+                  style={{ width: CELL, height: CELL, borderRadius: scaled(5), backgroundColor: colors.heat[level] }}
                 />
               ))}
               <Text className="text-xs text-muted">More</Text>

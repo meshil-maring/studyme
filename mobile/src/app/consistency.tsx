@@ -4,7 +4,6 @@ import { Pressable, Text, View } from 'react-native';
 import { ActivityViews } from '@/components/stats/activity-views';
 import { GoalsSection } from '@/components/stats/goals-section';
 import { Meter, Row, Section, StatsScreen, Tile, Tiles } from '@/components/stats/parts';
-import { ReminderSection } from '@/components/stats/reminder-section';
 import { StudyCalendar } from '@/components/stats/study-calendar';
 import { plural } from '@/components/ui';
 import type { StudyData } from '@/data/analytics';
@@ -13,12 +12,15 @@ import { challengeProgress, consistencyScore, SCORE_WEIGHTS } from '@/lib/consis
 import { addDays, dayKey, fromDayKey, shortDate } from '@/lib/dates';
 import { DAYS_PER_FREEZE, MAX_FREEZES, goalStreaks } from '@/lib/streaks';
 
-/** The study habit: streaks and freezes, score, goals, calendar, challenges and reminders. */
+/**
+ * The study habit: streaks and freezes, score, goals, calendar and challenges. The goals and the
+ * study reminder are changed in Study settings (app/progress/settings.tsx).
+ */
 export default function ConsistencyScreen() {
-  const { db, data, failed, reload } = useStudyData();
+  const { data, failed, reload } = useStudyData();
   return (
     <StatsScreen data={data} failed={failed} reload={reload} emptyText="Reach your daily study goal to start a streak. Your stats will build up here.">
-      {(loaded) => <Consistency data={loaded} db={db} reload={reload} />}
+      {(loaded) => <Consistency data={loaded} />}
     </StatsScreen>
   );
 }
@@ -28,10 +30,11 @@ const dateText = (key: string, today: Date) => {
   return date.getFullYear() === today.getFullYear() ? shortDate(date) : `${shortDate(date)}, ${date.getFullYear()}`;
 };
 
-function Consistency({ data, db, reload }: { data: StudyData; db: ReturnType<typeof useStudyData>['db']; reload: () => void }) {
+function Consistency({ data }: { data: StudyData }) {
   const today = new Date();
   const { activity, goals } = data;
   const streak = goalStreaks(activity, goals, today);
+  const frozen = new Set(streak.frozen);
   const score = consistencyScore(activity, goals, today);
   const studied = (length: number) =>
     Array.from({ length }, (_, i) => dayKey(addDays(today, -i))).filter((day) => activity.has(day)).length;
@@ -69,19 +72,22 @@ function Consistency({ data, db, reload }: { data: StudyData; db: ReturnType<typ
         </Section>
       ) : null}
 
-      <GoalsSection db={db} data={data} today={today} onChange={reload} />
+      <GoalsSection data={data} today={today} />
 
       <Section title="How regular you are">
         <Meter label="Last 7 days" value={`${week} of 7 days`} percent={(week / 7) * 100} accessibilityLabel={`Last 7 days: studied ${week} of 7 days`} />
         <Meter label="Last 30 days" value={`${month} of 30 days`} percent={(month / 30) * 100} accessibilityLabel={`Last 30 days: studied ${month} of 30 days`} />
       </Section>
 
-      <Section title="Calendar" note="A dashed ring marks a day covered by a streak freeze.">
-        <StudyCalendar activity={activity} today={today} frozen={new Set(streak.frozen)} />
+      <Section
+        title="Calendar"
+        note="A filled day reached your daily goal and counts for your streak; the darker, the longer you studied. A yellow outline marks a day with some study, but under the goal. A dashed ring marks a day covered by a streak freeze."
+      >
+        <StudyCalendar activity={activity} goals={goals} today={today} frozen={frozen} />
       </Section>
 
       <Section title="Activity">
-        <ActivityViews activity={activity} today={today} />
+        <ActivityViews activity={activity} goals={goals} frozen={frozen} today={today} />
       </Section>
 
       {(['week', 'month'] as const).map((period) => (
@@ -111,8 +117,6 @@ function Consistency({ data, db, reload }: { data: StudyData; db: ReturnType<typ
             />
           ))}
       </Section>
-
-      <ReminderSection db={db} />
 
       <View className="mt-6 items-center">
         <Pressable onPress={() => router.push({ pathname: '/help/[topic]', params: { topic: 'streak' } })} accessibilityRole="link" hitSlop={8}>

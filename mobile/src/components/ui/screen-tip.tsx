@@ -13,7 +13,7 @@ type Tip = { title: string; text: string; topic: string };
 export const TIPS = {
   home: {
     title: 'Build a streak',
-    text: 'Study a few cards every day. Each day you study fills a square in your Consistency grid.',
+    text: 'Reach your daily study goal every day: each day you do fills a square in your Consistency grid. A shorter day only gets an outline.',
     topic: 'streak',
   },
   flashcards: {

@@ -20,34 +20,6 @@ export function addDays(date: Date, n: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + n);
 }
 
-/**
- * Days in a row with study, counting back from today. If today has no study
- * yet, the streak still counts up to yesterday (it isn't broken until the day ends).
- */
-export function currentStreak(studiedDays: ReadonlySet<string>, today: Date): number {
-  let day = studiedDays.has(dayKey(today)) ? today : addDays(today, -1);
-  let count = 0;
-  while (studiedDays.has(dayKey(day))) {
-    count += 1;
-    day = addDays(day, -1);
-  }
-  return count;
-}
-
-/** The most days in a row ever studied. */
-export function longestStreak(studiedDays: ReadonlySet<string>): number {
-  const sorted = [...studiedDays].sort();
-  let best = 0;
-  let run = 0;
-  let previous: string | null = null;
-  for (const key of sorted) {
-    run = previous !== null && dayKey(addDays(fromDayKey(previous), 1)) === key ? run + 1 : 1;
-    best = Math.max(best, run);
-    previous = key;
-  }
-  return best;
-}
-
 /** "just now", "5 min ago", "3 h ago", or the date. */
 export function syncedAgo(iso: string, now = new Date()): string {
   const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60000);

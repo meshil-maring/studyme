@@ -51,6 +51,11 @@ export const lightColors = {
   noteFill: '#f8f5ff',
   /** The study heatmap, from no activity to a lot. */
   heat: ['#e1e5eb', '#fde3c0', '#fbc986', '#f6a94a', '#e07c12'],
+  /**
+   * The outline of a day with some study but under the daily goal, on the streak grids: a see-through
+   * yellow (less see-through here than in the dark theme, or it vanishes on the light grey).
+   */
+  heatShort: '#eab30899',
 };
 
 export type Colors = typeof lightColors;
@@ -94,6 +99,7 @@ export const darkColors: Colors = {
   noteBorder: '#4d4480',
   noteFill: '#1f1b2e',
   heat: ['#2f3740', '#4f3b1c', '#7d5620', '#b57a24', '#ffab26'],
+  heatShort: '#facc1566',
 };
 
 /** Other colours for part of the app (the statistics pages, components/stats/stats-look.tsx). */

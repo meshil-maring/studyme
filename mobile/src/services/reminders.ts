@@ -43,7 +43,7 @@ export async function applyReminder(reminder: Reminder): Promise<'ok' | 'denied'
   for (const day of reminder.days) {
     await Notifications.scheduleNotificationAsync({
       identifier: `study-reminder-${day}`,
-      content: { title: 'Time to study', body: 'A few cards now keeps your streak going.' },
+      content: { title: 'Time to study', body: 'Reach your daily goal today to keep your streak going.' },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
         weekday: day + 1, // 1 = Sunday
