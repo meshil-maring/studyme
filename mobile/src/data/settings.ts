@@ -32,6 +32,8 @@ export const SETTINGS = {
   noteSections: 'note_sections',
   /** The study reminder on this device, as JSON (data/reminders.ts). */
   studyReminder: 'study_reminder',
+  /** The highest level seen on this device, so reaching a new one is celebrated once (components/stats/level-up.tsx). */
+  xpLevelSeen: 'xp_level_seen',
 } as const;
 
 // Screen tips are saved one key each, e.g. 'tip:study' (see components/ui/screen-tip.tsx).

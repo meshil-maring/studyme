@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useUniwind } from 'uniwind';
 
 import { DatabaseGate } from '@/components/database-gate';
+import { LevelUpWatcher } from '@/components/stats/level-up';
 import { PathCalendarKeeper } from '@/components/paths/calendar-keeper';
 import { StudyPill } from '@/components/study/study-pill';
 import { HeaderHomeButton } from '@/components/ui/header-home-button';
@@ -51,6 +52,8 @@ export default function RootLayout() {
               <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
               {/* Learning-path calendars: missed sessions and reminders, on open (components/paths/calendar-keeper.tsx). */}
               <PathCalendarKeeper />
+              {/* Celebrates reaching a new XP level, wherever the student is (components/stats/level-up.tsx). */}
+              <LevelUpWatcher />
               <Stack
                 screenOptions={{
                   ...headerOptions(colors),

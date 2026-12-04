@@ -53,6 +53,9 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedStyle: (style: () => object) => style(),
     withTiming: now,
     withSpring: now,
+    withDelay: (_delay: number, value: unknown) => value,
+    withSequence: (...values: unknown[]) => values[values.length - 1],
+    useReducedMotion: () => false,
     Easing: { out: now, in: now, inOut: now, ease: 0, linear: 0, cubic: 0 },
   };
 });
