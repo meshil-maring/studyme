@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useHideStudyPill } from '@/components/study/study-pill';
 import { Button, Icon, type IconName, lightColors, useColors } from '@/components/ui';
 import { markWelcomeSeen } from '@/data/settings';
 
@@ -60,6 +61,7 @@ const WELCOME_PAGES: Page[] = [
 
 /** The welcome tour: shown once on first launch, and again from More → Help → App tour. */
 export default function WelcomeScreen() {
+  useHideStudyPill();
   const colors = useColors();
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();

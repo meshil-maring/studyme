@@ -7,6 +7,7 @@ import type { AttachmentItem } from '@/components/cards/attachments';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { FlipCard } from '@/components/cards/flip-card';
 import { FocusSoundButton } from '@/components/study/focus-sound';
+import { useHideStudyPill } from '@/components/study/study-pill';
 import { Button, EmptyState, Icon, type IconName, plural, ratingColors, ratingIcons, SubjectIcon, useColors } from '@/components/ui';
 import { recordReview } from '@/data/activity';
 import { listAttachmentsForCards } from '@/data/attachments';
@@ -58,6 +59,8 @@ export function StudySession({
   pauseOnAnswer = false,
 }: Props) {
   const colors = useColors();
+  // The music button is in the header here, so the floating pill isn't needed.
+  useHideStudyPill();
   const db = useSQLiteContext();
   // The cards in this round: all of them at first, or the ones picked on the summary.
   const [pool, setPool] = useState<Card[]>(cards);

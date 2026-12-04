@@ -19,6 +19,7 @@ import { AttachmentList, type AttachmentItem } from '@/components/cards/attachme
 import { AudioRecorderModal } from '@/components/cards/audio-recorder';
 import { FolderPath } from '@/components/notes/folder-browser';
 import { InkCanvas, InkToolbar, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
+import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { RichTextInput } from '@/components/ui/rich-text-input';
 import { TagPicker, type TagChoice } from '@/components/tags/tag-picker';
@@ -174,6 +175,8 @@ export default function NoteEditorScreen() {
   }
 
   const handwritten = style === 'handwritten';
+  // Out of the way of the pen while writing by hand.
+  useHideStudyPill(handwritten);
   const canSave = title.trim().length > 0 && !saving;
   // A "Good to know" note collects typed key points, so it can't be handwritten.
   const styleChoices = STYLES.filter(

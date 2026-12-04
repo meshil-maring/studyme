@@ -6,6 +6,7 @@ import { useUniwind } from 'uniwind';
 
 import { DatabaseGate } from '@/components/database-gate';
 import { PathCalendarKeeper } from '@/components/paths/calendar-keeper';
+import { StudyPill } from '@/components/study/study-pill';
 import { HeaderHomeButton } from '@/components/ui/header-home-button';
 import { useColors } from '@/components/ui';
 import { FocusSoundProvider } from '@/providers/focus-sound';
@@ -117,6 +118,8 @@ export default function RootLayout() {
                 <Stack.Screen name="note-cards" options={{ title: 'Make flashcards', presentation: 'modal' }} />
                 <Stack.Screen name="note-flashcards" options={{ title: 'Flashcards from note' }} />
               </Stack>
+              {/* Timer and sound controls floating over every screen while either is on (components/study/study-pill.tsx). */}
+              <StudyPill />
               </PomodoroProvider>
               </FocusSoundProvider>
             </ReadingSizeProvider>

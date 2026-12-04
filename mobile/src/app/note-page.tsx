@@ -6,6 +6,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { InkCanvas, InkToolbar, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
+import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { textbookBody } from '@/components/notes/textbook-note';
 import { Icon, useColors } from '@/components/ui';
@@ -24,6 +25,8 @@ const SAVE_AFTER_MS = 700;
  * go to the pages of the headings and questions around it.
  */
 export default function NotePageScreen() {
+  // Out of the way of the pen.
+  useHideStudyPill();
   const insets = useSafeAreaInsets();
   const db = useSQLiteContext();
   const { noteId, page, title } = useLocalSearchParams<{ noteId: string; page: string; title?: string }>();

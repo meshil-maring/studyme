@@ -17,6 +17,7 @@ import { NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
 import { TextbookNote } from '@/components/notes/textbook-note';
 import { ReadAloudButton, ReadAloudPlayer, useReadAloud } from '@/components/notes/read-aloud';
 import { FocusSoundButton } from '@/components/study/focus-sound';
+import { useHideStudyPill } from '@/components/study/study-pill';
 import { PatrickHand_400Regular, useFonts } from '@expo-google-fonts/patrick-hand';
 
 import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
@@ -65,6 +66,8 @@ import { sortNotes } from '@/lib/sort';
 export default function NoteScreen() {
   // focus=1: opened with Previous / Next from focus mode, so stay in focus mode.
   const { id, focus: startInFocus } = useLocalSearchParams<{ id: string; focus?: string }>();
+  // The music button is in the header here, so the floating pill isn't needed.
+  useHideStudyPill();
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const [note, setNote] = useState<Note | null | undefined>(undefined); // undefined = loading

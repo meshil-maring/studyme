@@ -19,6 +19,8 @@ export const SETTINGS = {
   focusSound: 'focus_sound',
   /** Pomodoro timer: the lengths picked, as JSON (lib/pomodoro.ts). */
   pomodoro: 'pomodoro',
+  /** Where the floating timer and sounds pill was dragged to, as JSON (lib/study-pill.ts). */
+  studyPill: 'study_pill',
   /** Custom pen and highlighter colours picked before, newest first, as JSON. */
   inkColors: 'ink_colors',
   /**
