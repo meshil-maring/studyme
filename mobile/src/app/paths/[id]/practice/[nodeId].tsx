@@ -13,6 +13,7 @@ import { checkSavedExercises, needsCheck, saveGeneratedExercises } from '@/data/
 import { listExercises } from '@/data/paths';
 import { getNote } from '@/data/notes';
 import { useAiTask, usePath } from '@/hooks/use-path';
+import { useStudyTime } from '@/hooks/use-study-time';
 import { noteForAi } from '@/lib/ai';
 import { REQUIRED_KINDS } from '@/lib/path-mastery';
 import { defaultKinds, exercisesRequest, verifyExercises } from '@/lib/path-practice';
@@ -49,6 +50,7 @@ function Practice() {
   const [difficulty, setDifficulty] = useState<Difficulty | null>(params.run === 'harder' ? 'hard' : null);
   const [notice, setNotice] = useState<string | null>(null);
   const autoRun = useRef(false);
+  useStudyTime(db, { kind: 'practice', pathId: params.id, nodeId: params.nodeId });
 
   const node = data?.nodes.find((n) => n.id === params.nodeId);
   useEffect(() => {

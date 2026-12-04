@@ -8,6 +8,7 @@ import { QuestionWithAnswer } from '@/components/quiz/question-card';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
 import { RichText } from '@/components/ui/rich-text';
 import { getQuiz, listAttempts, saveAttempt, type Quiz } from '@/data/quizzes';
+import { useStudyTime } from '@/hooks/use-study-time';
 import {
   isAutoMarked,
   markAnswer,
@@ -75,6 +76,9 @@ function Play({ quiz, questions, mode }: { quiz: Quiz; questions: QuizQuestion[]
   const [checked, setChecked] = useState<Mark | null>(null);
   const [revealed, setRevealed] = useState(false); // written answers: model answer shown
   const [finished, setFinished] = useState(false);
+  // Time on the quiz counts as study, and towards its learning-path topic when it has one.
+  const source = quiz.source;
+  useStudyTime(db, finished ? null : source?.kind === 'path_topic' ? { kind: 'quiz', pathId: source.pathId, nodeId: source.nodeId } : { kind: 'quiz' });
 
   const question = questions[index];
   const written = question.type === 'short_answer' || question.type === 'long_answer' || question.type === 'conceptual' ? question : null;

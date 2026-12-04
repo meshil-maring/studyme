@@ -22,15 +22,23 @@ export async function pathDeck(db: SQLiteDatabase, pathId: string): Promise<stri
 }
 
 /**
- * A study session finished: it is marked done with the time spent, and that time counts in the
- * day's total (streak, consistency) and as a study session on the path's deck (statistics).
+ * A session marked done without the app counting it (e.g. "I did this" on the schedule): marked
+ * done with the time given, and that time counts in the day's total and statistics.
  */
 export async function recordPathStudy(db: SQLiteDatabase, session: Pick<PathSession, 'id' | 'pathId'>, seconds: number, when: Date = new Date()): Promise<void> {
   const secs = Math.max(0, Math.round(seconds));
   await finishSession(db, session.id, secs);
   if (secs === 0) return;
   await recordStudyTime(db, secs, when);
-  await addSessionTime(db, `path:${session.id}`, await pathDeck(db, session.pathId), secs, when);
+  await addSessionTime(db, `path-${session.id}`, await pathDeck(db, session.pathId), secs, when);
+}
+
+/**
+ * Finishes the session under way. Its time was recorded as it happened (data/study-time.ts), in
+ * the day's total and the statistics, so here it is only marked done with that time.
+ */
+export async function finishPathSession(db: SQLiteDatabase, session: Pick<PathSession, 'id'>, seconds: number): Promise<void> {
+  await finishSession(db, session.id, seconds);
 }
 
 /** The flashcards made from a topic's lesson, with the deck they are in. */

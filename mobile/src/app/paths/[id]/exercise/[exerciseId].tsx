@@ -12,6 +12,7 @@ import { RichText } from '@/components/ui/rich-text';
 import { RichTextInput } from '@/components/ui/rich-text-input';
 import { getExercise, listExerciseAttempts, recordReveal, retryExercise, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
 import { useAiTask } from '@/hooks/use-path';
+import { useStudyTime } from '@/hooks/use-study-time';
 import { runnableLanguage } from '@/lib/code-runner';
 import { confirm } from '@/lib/confirm';
 import { promptSteps, stepsAnswer, stepsStarted, type PromptSteps, type StepEntry } from '@/lib/exercise-steps';
@@ -56,6 +57,7 @@ function Exercise() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [startedAt] = useState(() => Date.now());
+  useStudyTime(db, exercise ? { kind: 'exercise', pathId: exercise.pathId, nodeId: exercise.nodeId } : null);
 
   const load = useCallback(async () => {
     const found = await getExercise(db, exerciseId);

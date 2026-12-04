@@ -41,8 +41,14 @@ export async function addSessionTime(
   deckId: string,
   seconds: number,
   when: Date = new Date(),
+  data?: StudyData,
 ): Promise<void> {
-  await addTime(db, `${sessionId}:${deckId}:${dayKey(when)}`, 'session', { deckId }, seconds, when);
+  await addTime(db, `${sessionId}:${deckId}:${dayKey(when)}`, 'session', { deckId }, seconds, when, data);
+}
+
+/** Adds time to a stretch of study that is about no deck or note (a quiz, an exercise, a path topic). */
+export async function addActivityTime(db: SQLiteDatabase, visitId: string, seconds: number, when: Date = new Date(), data?: StudyData): Promise<void> {
+  await addTime(db, `${visitId}:-:${dayKey(when)}`, 'session', {}, seconds, when, data);
 }
 
 /** Adds time to one visit's reading of a note. */
@@ -52,9 +58,16 @@ export async function addReadingTime(
   noteId: string,
   seconds: number,
   when: Date = new Date(),
+  data?: StudyData,
 ): Promise<void> {
-  await addTime(db, `${visitId}:${noteId}:${dayKey(when)}`, 'reading', { noteId }, seconds, when);
+  await addTime(db, `${visitId}:${noteId}:${dayKey(when)}`, 'reading', { noteId }, seconds, when, data);
 }
+
+/**
+ * What the time was for, kept as JSON with it: the learning path and topic, and the path session
+ * it was added to (time in a session counts in the session's own seconds, not again on top).
+ */
+export type StudyData = { pathId: string; nodeId: string | null; sessionId?: string; kind?: string };
 
 async function addTime(
   db: SQLiteDatabase,
@@ -63,14 +76,15 @@ async function addTime(
   about: { deckId?: string; noteId?: string },
   seconds: number,
   when: Date,
+  data?: StudyData,
 ): Promise<void> {
   const secs = Math.round(seconds);
   if (secs <= 0) return;
   // The row keeps the time it started (midnight, if that was the day before).
   const started = new Date(when.getTime() - secs * 1000);
   await db.runAsync(
-    `INSERT INTO study_events (id, type, day, hour, occurred_at, deck_id, note_id, seconds)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO study_events (id, type, day, hour, occurred_at, deck_id, note_id, seconds, data)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET seconds = seconds + excluded.seconds`,
     id,
     type,
@@ -80,5 +94,6 @@ async function addTime(
     about.deckId ?? null,
     about.noteId ?? null,
     secs,
+    data ? JSON.stringify(data) : null,
   );
 }

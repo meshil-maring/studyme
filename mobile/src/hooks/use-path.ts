@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { useUpdateAiUsage } from '@/components/ai/ai-parts';
 import { pathProgress, type PathProgress } from '@/data/path-adapt';
 import { getPath, listExerciseAttempts, listExercises, listNodes, listSessions } from '@/data/paths';
+import { pathTimeOutsideSessions } from '@/data/study-time';
 import type { ExerciseAttempt, LearningPath, PathExercise, PathNode, PathSession } from '@/lib/paths';
 import { AiRequestError } from '@/services/ai-api';
 
@@ -15,6 +16,8 @@ export type PathData = {
   attempts: ExerciseAttempt[];
   exercises: PathExercise[];
   progress: PathProgress;
+  /** Study on the path outside its sessions (lesson, quiz, exercises, cards), by day and topic. */
+  outside: { day: string; nodeId: string | null; seconds: number }[];
 };
 
 /**
@@ -29,14 +32,15 @@ export function usePath(pathId: string | undefined) {
     if (!pathId) return setData(null);
     const path = await getPath(db, pathId);
     if (!path) return setData(null);
-    const [nodes, sessions, attempts, exercises, progress] = await Promise.all([
+    const [nodes, sessions, attempts, exercises, progress, outside] = await Promise.all([
       listNodes(db, pathId),
       listSessions(db, pathId),
       listExerciseAttempts(db, { pathId }),
       listExercises(db, { pathId }),
       pathProgress(db, pathId),
+      pathTimeOutsideSessions(db, pathId),
     ]);
-    setData({ path, nodes, sessions, attempts, exercises, progress });
+    setData({ path, nodes, sessions, attempts, exercises, progress, outside });
   }, [db, pathId]);
 
   useFocusEffect(

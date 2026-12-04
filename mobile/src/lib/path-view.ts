@@ -132,8 +132,11 @@ export function pathStats(input: {
   mastery: PathMastery;
   attempts: ExerciseAttempt[];
   today: string;
+  /** Study on the path outside its sessions (data/study-time.ts), counted in today and this week. */
+  outside?: { day: string; seconds: number }[];
 }): PathStats {
   const { nodes, sessions, mastery, attempts, today } = input;
+  const outside = input.outside ?? [];
   const tree = buildTree(nodes);
   const items = studyItems(nodes);
   const modules = nodes.filter((n) => n.kind === 'module');
@@ -151,7 +154,9 @@ export function pathStats(input: {
   const weekStart = dayKey(addDays(fromDayKey(today), -6));
   const week = sessions.filter((s) => s.day >= weekStart && s.day <= today);
   const plannedDays = new Set(week.map((s) => s.day));
-  const studiedDays = new Set(week.filter((s) => s.status === 'done').map((s) => s.day));
+  const weekOutside = outside.filter((o) => o.day >= weekStart && o.day <= today);
+  const outsideSeconds = (list: { seconds: number }[]) => list.reduce((sum, o) => sum + o.seconds, 0);
+  const studiedDays = new Set([...week.filter((s) => s.status === 'done').map((s) => s.day), ...weekOutside.filter((o) => o.seconds >= 60).map((o) => o.day)]);
   const todays = sessions.filter((s) => s.day === today && s.status !== 'skipped');
 
   const solved = new Set(attempts.filter((a) => a.passed && !a.solutionSeen).map((a) => a.exerciseId));
@@ -171,7 +176,9 @@ export function pathStats(input: {
     currentStage: stageOpen?.title ?? null,
     modules: { done: modules.filter(moduleDone).length, total: modules.length },
     today: {
-      minutesStudied: Math.round(todays.filter((s) => s.status === 'done').reduce((sum, s) => sum + s.seconds, 0) / 60),
+      minutesStudied: Math.round(
+        (todays.filter((s) => s.status === 'done').reduce((sum, s) => sum + s.seconds, 0) + outsideSeconds(outside.filter((o) => o.day === today))) / 60,
+      ),
       minutesPlanned: todays.filter((s) => s.status !== 'missed').reduce((sum, s) => sum + s.minutes, 0),
       sessionsDone: todays.filter((s) => s.status === 'done').length,
       sessionsPlanned: todays.filter((s) => s.status !== 'missed').length,
@@ -179,7 +186,7 @@ export function pathStats(input: {
     week: {
       daysPlanned: plannedDays.size,
       daysStudied: studiedDays.size,
-      minutes: Math.round(week.filter((s) => s.status === 'done').reduce((sum, s) => sum + s.seconds, 0) / 60),
+      minutes: Math.round((week.filter((s) => s.status === 'done').reduce((sum, s) => sum + s.seconds, 0) + outsideSeconds(weekOutside)) / 60),
       missed: week.filter((s) => s.status === 'missed').length,
     },
     exercises: {

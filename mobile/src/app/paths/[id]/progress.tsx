@@ -27,7 +27,7 @@ export default function PathProgressScreen() {
 
   const { path, nodes, sessions, attempts, progress } = data;
   const today = dayKey(new Date());
-  const stats = pathStats({ nodes, sessions, mastery: progress.mastery, attempts, today });
+  const stats = pathStats({ nodes, sessions, mastery: progress.mastery, attempts, today, outside: data.outside });
   const title = (nodeId: string | null) => nodes.find((n) => n.id === nodeId)?.title ?? null;
   const items = studyItems(nodes).filter((n) => n.state !== 'skipped');
 

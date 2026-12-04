@@ -8,10 +8,11 @@ import { ScreenTip } from '@/components/ui/screen-tip';
 import { FlipCard } from '@/components/cards/flip-card';
 import { FocusSoundButton } from '@/components/study/focus-sound';
 import { Button, EmptyState, Icon, type IconName, plural, ratingColors, ratingIcons, SubjectIcon, useColors } from '@/components/ui';
-import { recordReview, recordStudyTime } from '@/data/activity';
+import { recordReview } from '@/data/activity';
 import { listAttachmentsForCards } from '@/data/attachments';
 import { getCard, rateCard, setFavorite } from '@/data/cards';
-import { addSessionTime, newEventId, saveReview } from '@/data/events';
+import { newEventId, saveReview } from '@/data/events';
+import { recordTime, studyTags, type StudyTags } from '@/data/study-time';
 import { addStudyTime } from '@/data/decks';
 import type { Attachment, Card, Rating } from '@/data/types';
 import { groupByRating, rankByTime, RATING_LABELS, SESSION_GROUP_LABELS, SESSION_GROUP_ORDER } from '@/lib/revision';
@@ -513,12 +514,21 @@ function useDeckStudyTime(
   }, [sessionId]);
   const lastSeconds = useRef(seconds);
   const pending = useRef(new Map<string, number>());
+  // Which learning path each deck belongs to (looked up once per deck).
+  const tags = useRef(new Map<string, Promise<StudyTags>>());
 
   const flush = useCallback(() => {
     for (const [id, secs] of pending.current) {
       addStudyTime(db, id, secs);
-      recordStudyTime(db, secs); // for the day's total on Home
-      addSessionTime(db, session.current, id, secs);
+      const about = { kind: 'flashcards', deckId: id };
+      let tagged = tags.current.get(id);
+      if (!tagged) {
+        tagged = studyTags(db, about).catch(() => ({ pathId: null, nodeId: null }));
+        tags.current.set(id, tagged);
+      }
+      // The day's total, the statistics, and the deck's learning path (data/study-time.ts).
+      const sessionKey = session.current;
+      void tagged.then((t) => recordTime(db, sessionKey, about, t, secs));
     }
     pending.current = new Map();
   }, [db]);

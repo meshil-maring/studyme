@@ -35,7 +35,7 @@ export default function PathScreen() {
 
   const { path, nodes, sessions, attempts, progress } = data;
   const today = dayKey(new Date());
-  const stats = pathStats({ nodes, sessions, mastery: progress.mastery, attempts, today });
+  const stats = pathStats({ nodes, sessions, mastery: progress.mastery, attempts, today, outside: data.outside });
   const tree = buildTree(nodes);
   const stage = currentStage(tree);
   const title = (nodeId: string | null) => nodes.find((n) => n.id === nodeId)?.title ?? null;

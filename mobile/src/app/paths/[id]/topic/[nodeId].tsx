@@ -11,11 +11,12 @@ import { Button, EmptyState, Icon, useColors, type IconName } from '@/components
 import { completeRecommendation } from '@/data/path-adapt';
 import { planCalendar } from '@/data/path-calendar';
 import { saveLesson } from '@/data/path-lessons';
-import { pathDeck, recordPathStudy, topicCards } from '@/data/path-integration';
+import { finishPathSession, pathDeck, topicCards } from '@/data/path-integration';
 import { getSession, setNodeState } from '@/data/paths';
 import { loadQuizData } from '@/data/quizzes';
 import { useAiTask, usePath } from '@/hooks/use-path';
-import { formatDuration, useStudyTimer } from '@/hooks/use-study-timer';
+import { useStudyTime } from '@/hooks/use-study-time';
+import { formatDuration } from '@/hooks/use-study-timer';
 import { dayKey } from '@/lib/dates';
 import { blockedBy } from '@/lib/path-plan';
 import { lessonRequest, type LessonDepth } from '@/lib/path-practice';
@@ -23,6 +24,7 @@ import { dayLabel, duration, SESSION_KINDS } from '@/lib/path-view';
 import type { PathSession, SessionKind } from '@/lib/paths';
 import { runAi } from '@/services/ai-api';
 import { refreshSessionAlerts } from '@/services/path-alerts';
+import { endPathSession, liveSeconds, startPathSession, useActivePathSession } from '@/services/study-clock';
 
 /**
  * One topic or project of a learning path: what it is, how the student is doing on it (measured,
@@ -53,7 +55,14 @@ export default function TopicScreen() {
   }, [db, params.nodeId, data]);
 
   const studying = session?.status === 'planned';
-  const timer = useStudyTimer(studying);
+  // The session counts every bit of study on this path until it is finished: here, the lesson,
+  // the quiz, exercises and the path's flashcards (services/study-clock.ts).
+  useEffect(() => {
+    if (session?.status === 'planned') startPathSession(session);
+  }, [session]);
+  useStudyTime(db, { kind: 'topic', pathId: params.id, nodeId: params.nodeId });
+  const running = useActivePathSession() === session?.id && studying;
+  const elapsed = useLiveSeconds(running);
 
   const node = data?.nodes.find((n) => n.id === params.nodeId);
 
@@ -88,9 +97,10 @@ export default function TopicScreen() {
 
   async function finish() {
     if (!session) return;
-    // Marked done, and the time counts in the streak and statistics too.
-    await recordPathStudy(db, session, timer.seconds);
-    setSession({ ...session, status: 'done', seconds: session.seconds + timer.seconds });
+    // Marked done with the time counted for it (already in the streak and statistics).
+    const seconds = endPathSession(session.id);
+    await finishPathSession(db, session, seconds);
+    setSession({ ...session, status: 'done', seconds: session.seconds + seconds });
     await reload();
   }
 
@@ -197,7 +207,7 @@ export default function TopicScreen() {
                 {SESSION_KINDS[session.kind].label} session · {session.minutes} min
               </Text>
               <Text className="text-xs text-muted" accessibilityLiveRegion="none">
-                {studying ? `Studying · ${formatDuration(timer.seconds)}` : `Done · ${Math.round(session.seconds / 60)} min`}
+                {studying ? `Studying · ${formatDuration(session.seconds + elapsed)}` : `Done · ${Math.round(session.seconds / 60)} min`}
               </Text>
             </View>
             {studying ? (
@@ -387,4 +397,20 @@ function TextLink({ icon, label, onPress }: { icon: IconName; label: string; onP
       <Text className="text-sm font-semibold text-muted">{label}</Text>
     </Pressable>
   );
+}
+
+/** The running session's time, ticking every second while it runs. */
+function useLiveSeconds(running: boolean): number {
+  const [seconds, setSeconds] = useState(() => (running ? liveSeconds() : 0));
+  useEffect(() => {
+    if (!running) return;
+    const tick = () => setSeconds(liveSeconds());
+    const id = setInterval(tick, 1000);
+    const first = setTimeout(tick, 0);
+    return () => {
+      clearInterval(id);
+      clearTimeout(first);
+    };
+  }, [running]);
+  return running ? seconds : 0;
 }

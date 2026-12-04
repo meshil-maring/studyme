@@ -23,6 +23,7 @@ import {
   setNodeState,
 } from './paths';
 import { loadQuizData } from './quizzes';
+import { pathTimeOutsideSessions } from './study-time';
 
 // A learning path's progress and what to change, from the student's own data on this device:
 // mastery per topic (lib/path-mastery.ts) and recommendations (lib/path-adapt.ts). Recommendations
@@ -34,12 +35,13 @@ export async function loadPathEvidence(
   db: SQLiteDatabase,
   pathId: string,
 ): Promise<{ nodes: PathNode[]; sessions: PathSession[]; evidence: TopicEvidence[] }> {
-  const [nodes, sessions, exercises, attempts, quizData] = await Promise.all([
+  const [nodes, sessions, exercises, attempts, quizData, outside] = await Promise.all([
     listNodes(db, pathId),
     listSessions(db, pathId),
     listExercises(db, { pathId }),
     listExerciseAttempts(db, { pathId }),
     loadQuizData(db),
+    pathTimeOutsideSessions(db, pathId),
   ]);
   const items = studyItems(nodes);
   const quizzes = quizData.quizzes.filter((q) => q.source?.kind === 'path_topic' && q.source.pathId === pathId);
@@ -64,6 +66,7 @@ export async function loadPathEvidence(
       exercises: exercises.filter((x) => x.nodeId === node.id),
       attempts: attempts.filter((a) => a.nodeId === node.id),
       sessions: sessions.filter((s) => s.nodeId === node.id),
+      outsideSeconds: outside.filter((o) => o.nodeId === node.id).reduce((sum, o) => sum + o.seconds, 0),
       reviews: node.noteId ? reviews.filter((r) => r.note_id === node.noteId).map((r) => ({ day: r.day, rating: r.rating })) : [],
     };
   });

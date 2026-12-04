@@ -1,16 +1,15 @@
 import { renderHook } from '@testing-library/react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import * as activity from '@/data/activity';
-import * as events from '@/data/events';
+import * as studyTime from '@/data/study-time';
 import { MAX_READING_SECONDS, useReadingTime } from '@/hooks/use-reading-time';
 
 jest.mock('expo-router', () => jest.requireActual('@/test-utils/mock-router').mockRouter);
-jest.mock('@/data/activity', () => ({ recordStudyTime: jest.fn() }));
-jest.mock('@/data/events', () => ({ newEventId: () => 'visit', addReadingTime: jest.fn() }));
+jest.mock('@/data/events', () => ({ newEventId: () => 'visit' }));
+jest.mock('@/data/study-time', () => ({ studyTags: jest.fn(async () => ({ pathId: null, nodeId: null })), recordTime: jest.fn() }));
 
 const db = {} as SQLiteDatabase;
-const saved = () => jest.mocked(activity.recordStudyTime).mock.calls.reduce((sum, [, seconds]) => sum + seconds, 0);
+const saved = () => jest.mocked(studyTime.recordTime).mock.calls.reduce((sum, call) => sum + call[4], 0);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -22,6 +21,9 @@ async function read(seconds: number) {
   const view = await renderHook(() => useReadingTime(db, 'n1'));
   jest.advanceTimersByTime(seconds * 1000);
   await view.unmount();
+  // Saving waits for the path lookup (a promise).
+  await Promise.resolve();
+  await Promise.resolve();
 }
 
 describe('reading time', () => {
@@ -33,7 +35,7 @@ describe('reading time', () => {
   it('records the whole visit once it is long enough', async () => {
     await read(50);
     expect(saved()).toBe(50);
-    expect(events.addReadingTime).toHaveBeenLastCalledWith(db, 'visit', 'n1', expect.any(Number));
+    expect(studyTime.recordTime).toHaveBeenLastCalledWith(db, 'visit', { kind: 'reading', noteId: 'n1' }, { pathId: null, nodeId: null }, expect.any(Number));
   });
 
   it('stops counting a note left open', async () => {

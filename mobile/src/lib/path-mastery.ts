@@ -45,6 +45,8 @@ export type TopicEvidence = {
   sessions: PathSession[];
   /** Reviews of the flashcards made from the topic's lesson. */
   reviews: { day: string; rating: Rating }[];
+  /** Seconds studied on the topic outside its sessions (lesson, quiz, exercises). */
+  outsideSeconds?: number;
 };
 
 export type TopicMastery = {
@@ -140,7 +142,7 @@ export function topicMastery(e: TopicEvidence, now: Date = new Date()): TopicMas
   const revision = { needed, dueDay, done: by !== null, by };
 
   // Signals.
-  const minutes = Math.round(e.sessions.filter((s) => s.status === 'done').reduce((sum, s) => sum + s.seconds, 0) / 60);
+  const minutes = Math.round((e.sessions.filter((s) => s.status === 'done').reduce((sum, s) => sum + s.seconds, 0) + (e.outsideSeconds ?? 0)) / 60);
   const wrongCount = new Map<string, number>();
   for (const a of e.quizAttempts) for (const r of a.responses) if (r.mark === 'wrong') wrongCount.set(`${a.quizId}/${r.questionId}`, (wrongCount.get(`${a.quizId}/${r.questionId}`) ?? 0) + 1);
   const questionText = new Map<string, string>(e.quizzes.flatMap((q) => q.questions.map((x) => [`${q.id}/${x.id}`, x.question] as const)));
