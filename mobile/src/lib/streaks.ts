@@ -1,12 +1,16 @@
 // Study streaks with streak freezes, worked out from the days studied. Nothing is stored, so
 // every device arrives at the same answer.
 //
-// - A study day is a day with at least one card rated, or some study time recorded.
+// - A streak day is a day whose study time reached the daily goal set then (goalStreaks); a day
+//   of less study still shows on the calendar, but doesn't keep the streak.
 // - Every 7th study day of a streak earns a freeze; at most 2 are held.
 // - A missed day uses a freeze by itself, but only if the freezes held cover every day missed.
 //   Frozen days keep the streak alive without adding to it.
 // - Today doesn't count as missed until it is over.
+import type { DayActivity } from '@/data/activity';
+
 import { addDays, dayKey, fromDayKey } from './dates';
+import { goalDays, type GoalChange } from './goals';
 
 export const DAYS_PER_FREEZE = 7;
 export const MAX_FREEZES = 2;
@@ -70,6 +74,11 @@ export function streaks(studiedDays: ReadonlySet<string>, today: Date): Streaks 
   }
 
   return { current, longest: Math.max(0, ...runs.map((r) => r.studied.length)), freezes, frozen, runs };
+}
+
+/** The streak, counting the days the daily goal was met: what consistency means here. */
+export function goalStreaks(activity: ReadonlyMap<string, DayActivity>, goals: GoalChange[], today: Date): Streaks {
+  return streaks(new Set(goalDays(activity, goals)), today);
 }
 
 /** The first day a streak reached `length` study days, or null. */

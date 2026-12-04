@@ -11,13 +11,13 @@ import type { StudyData } from '@/data/analytics';
 import { useStudyData } from '@/hooks/use-study-data';
 import { challengeProgress, consistencyScore, SCORE_WEIGHTS } from '@/lib/consistency';
 import { addDays, dayKey, fromDayKey, shortDate } from '@/lib/dates';
-import { DAYS_PER_FREEZE, MAX_FREEZES, streaks } from '@/lib/streaks';
+import { DAYS_PER_FREEZE, MAX_FREEZES, goalStreaks } from '@/lib/streaks';
 
 /** The study habit: streaks and freezes, score, goals, calendar, challenges and reminders. */
 export default function ConsistencyScreen() {
   const { db, data, failed, reload } = useStudyData();
   return (
-    <StatsScreen data={data} failed={failed} reload={reload} emptyText="Study a card to start a streak. Your stats will build up here.">
+    <StatsScreen data={data} failed={failed} reload={reload} emptyText="Reach your daily study goal to start a streak. Your stats will build up here.">
       {(loaded) => <Consistency data={loaded} db={db} reload={reload} />}
     </StatsScreen>
   );
@@ -31,7 +31,7 @@ const dateText = (key: string, today: Date) => {
 function Consistency({ data, db, reload }: { data: StudyData; db: ReturnType<typeof useStudyData>['db']; reload: () => void }) {
   const today = new Date();
   const { activity, goals } = data;
-  const streak = streaks(new Set(activity.keys()), today);
+  const streak = goalStreaks(activity, goals, today);
   const score = consistencyScore(activity, goals, today);
   const studied = (length: number) =>
     Array.from({ length }, (_, i) => dayKey(addDays(today, -i))).filter((day) => activity.has(day)).length;
@@ -48,7 +48,7 @@ function Consistency({ data, db, reload }: { data: StudyData; db: ReturnType<typ
 
       <Section
         title="Streak freezes"
-        note={`A study day is one with a card rated or study time. Every ${DAYS_PER_FREEZE} study days in a streak earn a freeze (you can hold ${MAX_FREEZES}). A missed day uses one by itself, if you hold enough to cover every day missed.`}
+        note={`A day counts for your streak once your study time reaches your daily goal. Every ${DAYS_PER_FREEZE} streak days in a streak earn a freeze (you can hold ${MAX_FREEZES}). A missed day uses one by itself, if you hold enough to cover every day missed.`}
       >
         <Row label="Freezes ready" value={`${streak.freezes} of ${MAX_FREEZES}`} />
         <Row

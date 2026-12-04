@@ -11,6 +11,7 @@ import {
   type TextStyle,
 } from "react-native";
 
+import { ProfileSummary } from "@/components/stats/profile-summary";
 import { Button, Icon, type IconName, useColors } from "@/components/ui";
 import { useAccount } from "@/providers/account";
 import { authClient } from "@/services/auth-client";
@@ -98,6 +99,8 @@ function SignedIn() {
         <Text className="text-xl font-extrabold text-ink">{user.name}</Text>
         <Text className="text-base text-muted">{user.email}</Text>
       </View>
+
+      <ProfileSummary />
 
       <View className="gap-3 rounded-3xl bg-surface p-5">
         <View className="flex-row items-center gap-3">
@@ -319,6 +322,8 @@ function SignInForm() {
       contentContainerClassName="w-full max-w-xl self-center p-5 gap-4"
       keyboardShouldPersistTaps="handled"
     >
+      {/* A guest's progress is on this device; signing in keeps it. */}
+      {mode === "sign-in" ? <ProfileSummary /> : null}
       <View className="gap-1">
         <Text className="text-2xl font-extrabold text-ink">
           {mode === "sign-in"

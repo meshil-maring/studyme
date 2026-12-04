@@ -24,6 +24,10 @@ jest.mock('@/data/decks', () => ({
 
 jest.mock('@/data/activity', () => ({ listActivity: jest.fn() }));
 jest.mock('@/data/notes', () => ({ getLastReadNote: jest.fn() }));
+jest.mock('@/data/goals', () => ({ listGoals: jest.fn(async () => []) }));
+jest.mock('@/data/analytics', () => ({
+  loadStudyData: jest.fn(async () => jest.requireActual('@/test-utils/study-data').studyData()),
+}));
 
 const mockedDecks = jest.mocked(decks);
 const mockedActivity = jest.mocked(activity);
@@ -51,6 +55,14 @@ beforeEach(() => {
 });
 
 describe('Home screen', () => {
+  it('shows the level and links to where the XP came from', async () => {
+    mockedDecks.listDecks.mockResolvedValue([]);
+    await render(<HomeScreen />);
+    expect(await screen.findByText('Study 30 minutes today to count for your streak: +3 XP streak bonus.')).toBeOnTheScreen();
+    fireEvent.press(screen.getByLabelText(/^Level 1, 0 XP/));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/progress/achievements');
+  });
+
   it('continues the most recently studied deck', async () => {
     mockedDecks.listDecks.mockResolvedValue([
       deck({ id: 'maths', name: 'Maths', cardCount: 5 }),
@@ -148,23 +160,38 @@ describe('Home screen', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith('/ai');
   });
 
-  it('shows the day streak and best streak', async () => {
+  it('shows the day streak and best streak, counting days the daily goal was reached', async () => {
     mockedDecks.listDecks.mockResolvedValue([]);
     const today = new Date();
+    const goal = 30 * 60; // the default daily goal
     mockedActivity.listActivity.mockResolvedValue([
-      { day: dayKey(addDays(today, -10)), cards: 3, seconds: 0 },
-      { day: dayKey(addDays(today, -9)), cards: 3, seconds: 0 },
-      { day: dayKey(addDays(today, -8)), cards: 3, seconds: 0 },
-      { day: dayKey(addDays(today, -7)), cards: 3, seconds: 0 },
-      { day: dayKey(addDays(today, -1)), cards: 5, seconds: 0 },
-      { day: dayKey(today), cards: 12, seconds: 0 },
+      { day: dayKey(addDays(today, -10)), cards: 3, seconds: goal },
+      { day: dayKey(addDays(today, -9)), cards: 3, seconds: goal },
+      { day: dayKey(addDays(today, -8)), cards: 3, seconds: goal },
+      { day: dayKey(addDays(today, -7)), cards: 3, seconds: goal },
+      { day: dayKey(addDays(today, -1)), cards: 5, seconds: goal },
+      { day: dayKey(today), cards: 12, seconds: goal },
     ]);
 
     await render(<HomeScreen />);
 
     expect(await screen.findByText('2-day streak')).toBeOnTheScreen();
     expect(screen.getByText('4 days')).toBeOnTheScreen(); // best
-    expect(screen.getByText('You studied today. Nice work!')).toBeOnTheScreen();
+    expect(screen.getByText('Daily goal reached: today counts. Nice work!')).toBeOnTheScreen();
+  });
+
+  it("doesn't count a day short of the daily goal, and says how much is left", async () => {
+    mockedDecks.listDecks.mockResolvedValue([]);
+    const today = new Date();
+    mockedActivity.listActivity.mockResolvedValue([
+      { day: dayKey(addDays(today, -1)), cards: 50, seconds: 20 * 60 },
+      { day: dayKey(today), cards: 0, seconds: 12 * 60 },
+    ]);
+
+    await render(<HomeScreen />);
+
+    expect(await screen.findByText('0-day streak')).toBeOnTheScreen();
+    expect(screen.getByText('18 more minutes today to start a streak')).toBeOnTheScreen();
   });
 
   it('opens the study stats from the Consistency section', async () => {
@@ -186,7 +213,7 @@ describe('Home screen', () => {
     ]);
 
     await render(<HomeScreen />);
-    await screen.findByText('2-day streak');
+    await screen.findByText('1-day streak'); // today is short of the goal so far
     await fireEvent(screen.getByTestId('activity-heatmap'), 'layout', {
       nativeEvent: { layout: { width: 400, height: 200 } },
     });
@@ -205,6 +232,6 @@ describe('Home screen', () => {
 
     await render(<HomeScreen />);
 
-    expect(await screen.findByText('Study a card to start a streak')).toBeOnTheScreen();
+    expect(await screen.findByText('Study 30 minutes a day to start a streak')).toBeOnTheScreen();
   });
 });

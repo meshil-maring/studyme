@@ -21,7 +21,7 @@ import { useStudyData } from '@/hooks/use-study-data';
 import { accuracy, deckStats } from '@/lib/card-stats';
 import { dailyProgress } from '@/lib/goals';
 import { todayPlan } from '@/lib/insights';
-import { streaks } from '@/lib/streaks';
+import { goalStreaks } from '@/lib/streaks';
 import { inRange, periodRange, timeStats } from '@/lib/time-stats';
 
 const PERIODS = [
@@ -42,7 +42,7 @@ const SECTIONS: { icon: DashboardIcon; title: string; detail: string; href: Href
   { icon: 'layers-outline', title: 'Flashcard Statistics', detail: 'Reviews, retention and mastery', href: '/progress/flashcards' },
   { icon: 'clipboard-text-outline', title: 'Quiz Statistics', detail: 'Scores, accuracy and improvement', href: '/progress/quizzes' },
   { icon: 'book-open-outline', title: 'Subject Performance', detail: 'Progress across your subjects', href: '/progress/subjects' },
-  { icon: 'trophy-outline', title: 'Achievements', detail: 'Badges, points and challenges', href: '/progress/achievements' },
+  { icon: 'trophy-outline', title: 'Achievements', detail: 'Level, XP, badges and challenges', href: '/progress/achievements' },
   { icon: 'file-chart-outline', title: 'Reports', detail: 'Weekly and monthly study summaries', href: '/progress/reports' },
   { icon: 'creation', title: 'Learning Insights', detail: 'Strong and weak topics, what to revise next', href: '/progress/insights', badge: 'AI' },
 ];
@@ -111,7 +111,7 @@ function Dashboard({ data }: { data: StudyData }) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number]['key']>('week');
   const [span, setSpan] = useState<(typeof SPANS)[number]['key']>('12');
 
-  const streak = streaks(new Set(data.activity.keys()), today).current;
+  const streak = goalStreaks(data.activity, data.goals, today).current;
   const chosen = timeStats(data, period, today);
   const range = periodRange(period, today);
   const percent = accuracy(data.reviews.filter((r) => inRange(r.day, range)));

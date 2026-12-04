@@ -7,6 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, CardTitle, CompletionAndMastery, ProgressBar, SessionRow, StatTile } from '@/components/paths/parts';
 import { Button, EmptyState, Icon, Pill, useColors, type IconName } from '@/components/ui';
 import { pathProgress } from '@/data/path-adapt';
+import { useStudyData } from '@/hooks/use-study-data';
+import { pathXp } from '@/lib/achievements';
 import { autoPausedOn, catchUp, dismissAutoPause, resumePath } from '@/data/path-calendar';
 import { dismissTip, isTipDismissed } from '@/data/settings';
 import { listActiveSessions, listNodes, listPaths, type PathSummary } from '@/data/paths';
@@ -762,6 +764,8 @@ function ScheduleTab({ ctx }: { ctx: Ctx }) {
 
 function ProgressTab({ ctx }: { ctx: Ctx }) {
   const colors = useColors();
+  const study = useStudyData().data;
+  const xpOf = (pathId: string) => (study ? pathXp(study, pathId, new Date()) : null);
   const past = ctx.sessions.filter((s) => s.day <= ctx.today);
   const doneDays = new Set(past.filter((s) => s.status === 'done').map((s) => s.day));
 
@@ -826,6 +830,7 @@ function ProgressTab({ ctx }: { ctx: Ctx }) {
         <CardTitle>By path</CardTitle>
         {ctx.rows
           .filter((p) => p.topics > 0)
+          .map((p) => ({ ...p, xp: xpOf(p.id) }))
           .map((p) => (
             <Pressable
               key={p.id}
@@ -833,7 +838,11 @@ function ProgressTab({ ctx }: { ctx: Ctx }) {
               accessibilityRole="button"
               className="gap-1 rounded-xl active:bg-surface"
             >
-              <ProgressBar label={p.title} percent={p.percent} detail={`${p.percent}% · ${p.mastered} mastered`} />
+              <ProgressBar
+                label={p.title}
+                percent={p.percent}
+                detail={`${p.percent}% · ${p.mastered} mastered${p.xp ? ` · ${p.xp.total.toLocaleString()} XP` : ''}`}
+              />
             </Pressable>
           ))}
       </Card>

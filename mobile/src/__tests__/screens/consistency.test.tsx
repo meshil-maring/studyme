@@ -19,7 +19,7 @@ jest.mock('@/services/reminders', () => ({ remindersSupported: () => false, appl
 const load = jest.mocked(analytics.loadStudyData);
 const today = new Date();
 const twoDays = () =>
-  studyData({ activity: activity([dayKey(addDays(today, -1)), 8, 3900], [dayKey(today), 4, 300]) });
+  studyData({ activity: activity([dayKey(addDays(today, -1)), 8, 3900], [dayKey(today), 4, 600]) });
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -29,11 +29,12 @@ describe('Consistency screen', () => {
 
     await render(<ConsistencyScreen />);
 
-    expect(await screen.findByLabelText('Current streak: 2 days')).toBeOnTheScreen();
+    // Yesterday reached the daily goal; today (10 of 30 minutes) doesn't count yet.
+    expect(await screen.findByLabelText('Current streak: 1 day')).toBeOnTheScreen();
     expect(screen.getByLabelText('Last 7 days: studied 2 of 7 days')).toBeOnTheScreen();
     expect(screen.getByLabelText('Last 30 days: studied 2 of 30 days')).toBeOnTheScreen();
     expect(screen.getByLabelText(/^Score: \d+ of 100$/)).toBeOnTheScreen();
-    expect(screen.getByLabelText('Today: 33%')).toBeOnTheScreen(); // 5 of 15 minutes
+    expect(screen.getByLabelText('Today: 33%')).toBeOnTheScreen(); // 10 of the default 30 minutes
     expect(screen.getByText(/Reminders work in the newest Android app/)).toBeOnTheScreen();
   });
 
@@ -45,7 +46,7 @@ describe('Consistency screen', () => {
     await fireEvent.press(screen.getByLabelText('More: Minutes a day'));
     await fireEvent.press(screen.getByText('Save goals'));
 
-    expect(goals.saveGoals).toHaveBeenCalledWith(expect.anything(), { dailyMinutes: 20, weeklyMinutes: 90, weeklyDays: 5 });
+    expect(goals.saveGoals).toHaveBeenCalledWith(expect.anything(), { dailyMinutes: 35, weeklyMinutes: 150, weeklyDays: 5 });
   });
 
   it('invites you to study when there is no history', async () => {
@@ -64,6 +65,6 @@ describe('Consistency screen', () => {
 
     await fireEvent.press(await screen.findByText('Try again'));
 
-    expect(await screen.findByLabelText('Current streak: 2 days')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Current streak: 1 day')).toBeOnTheScreen();
   });
 });

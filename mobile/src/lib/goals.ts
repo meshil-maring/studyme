@@ -8,7 +8,8 @@ export type Goals = { dailyMinutes: number; weeklyMinutes: number; weeklyDays: n
 export type GoalChange = { day: string; goals: Goals };
 
 /** Used until the student sets their own. */
-export const DEFAULT_GOALS: Goals = { dailyMinutes: 15, weeklyMinutes: 90, weeklyDays: 5 };
+/** A day counts for the streak once its study reaches the daily goal (30 minutes unless set). */
+export const DEFAULT_GOALS: Goals = { dailyMinutes: 30, weeklyMinutes: 150, weeklyDays: 5 };
 
 export const GOAL_LIMITS = {
   dailyMinutes: { min: 5, max: 12 * 60, step: 5 },

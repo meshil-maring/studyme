@@ -13,6 +13,7 @@ import { RichTextInput } from '@/components/ui/rich-text-input';
 import { getExercise, listExerciseAttempts, recordReveal, retryExercise, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
 import { useAiTask } from '@/hooks/use-path';
 import { useStudyTime } from '@/hooks/use-study-time';
+import { exerciseXp } from '@/lib/achievements';
 import { runnableLanguage } from '@/lib/code-runner';
 import { confirm } from '@/lib/confirm';
 import { promptSteps, stepsAnswer, stepsStarted, type PromptSteps, type StepEntry } from '@/lib/exercise-steps';
@@ -100,6 +101,9 @@ function Exercise() {
   }
   const runnable = ex.kind === 'coding' && runnableLanguage(ex.language) !== null;
   const solvedAlone = attempts.some((a) => a.passed && !a.solutionSeen);
+  // XP comes with the first solve on your own (lib/achievements.ts).
+  const firstSolve = attempts.filter((a) => a.passed && !a.solutionSeen).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+  const earnedXp = result?.kind === 'submit' && result.passed && firstSolve && firstSolve.id === lastAttemptId ? exerciseXp(ex.difficulty) : 0;
   const seconds = () => Math.round((Date.now() - startedAt) / 1000);
 
   async function save(marked: Marked, submission: string): Promise<string> {
@@ -342,6 +346,7 @@ function Exercise() {
                       : 'Not yet'}
               </Text>
             </View>
+            {earnedXp ? <Text className="text-sm font-bold text-calm">+{earnedXp} XP for solving it on your own</Text> : null}
             {result.kind === 'run' && result.passed ? <Text className="text-sm text-muted">The visible tests pass. Submit to run the hidden ones too.</Text> : null}
             {result.result.error && result.result.ran === false && runnable ? <Text className="text-sm text-alert">{result.result.error}</Text> : null}
             {(result.result.failures ?? []).map((f) => (

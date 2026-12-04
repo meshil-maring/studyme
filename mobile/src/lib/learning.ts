@@ -9,7 +9,7 @@ import { addDays, dayKey } from './dates';
 import { todayPlan, type Tip } from './insights';
 import { quizTopics, quizzesInDays, quizzesToRetry, type QuizData } from './quiz-stats';
 import { schedules } from './srs';
-import { streaks } from './streaks';
+import { goalStreaks } from './streaks';
 import { sumRange } from './study-stats';
 
 /** A subject (deck) or quiz topic with a clear standing. */
@@ -77,8 +77,7 @@ export function learningSnapshot(data: StudyData, quizzes: QuizData, today: Date
   const plans = schedules(data.reviews);
   const decks = deckStats(data, today, plans);
   const topics = quizTopics(quizzes);
-  const studied = new Set(data.activity.keys());
-  const streak = streaks(studied, today);
+  const streak = goalStreaks(data.activity, data.goals, today);
 
   const results: TopicResult[] = [
     ...decks
@@ -103,7 +102,7 @@ export function learningSnapshot(data: StudyData, quizzes: QuizData, today: Date
       })),
   ];
 
-  const last14 = [...studied].filter((day) => day > dayKey(addDays(today, -14)) && day <= dayKey(today)).length;
+  const last14 = [...data.activity.keys()].filter((day) => day > dayKey(addDays(today, -14)) && day <= dayKey(today)).length;
 
   return {
     overview: {

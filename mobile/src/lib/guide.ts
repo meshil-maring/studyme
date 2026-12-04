@@ -425,12 +425,12 @@ Favourites are also a filter in **Create revision**, so you can mix "Favourites 
     title: 'Streak and consistency',
     summary: 'Build a habit by studying a little every day.',
     body: `On **Home**, the **Consistency** box shows your study habit.
-- **Streak**: how many days in a row you have studied. A day counts when you rate a card, or study or read a note for a while.
+- **Streak**: how many days in a row you reached your daily study goal (30 minutes unless you set another in **Goals**). Notes, flashcards, quizzes, practice and learning paths all add to it. A shorter day still shows on the grid and earns XP, but doesn't keep the streak.
 - **Best**: your longest streak so far.
 - **Grid**: one square per day. The darker the square, the more cards you studied that day.
 
 Tap your streak for **Consistency**:
-- **Streak freezes**: every 7 study days in a streak earn one (up to 2). A missed day uses it by itself.
+- **Streak freezes**: every 7 days in a streak earn one (up to 2). A missed day uses it by itself.
 - **Consistency score**: 60 points for how many days you studied in the last 28, 40 for how many met your daily goal
 - **Goals**: minutes a day, and minutes and days a week
 - A calendar, weekly and monthly challenges, and a study reminder

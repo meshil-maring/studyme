@@ -9,6 +9,7 @@ import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui
 import { RichText } from '@/components/ui/rich-text';
 import { getQuiz, listAttempts, saveAttempt, type Quiz } from '@/data/quizzes';
 import { useStudyTime } from '@/hooks/use-study-time';
+import { quizXp } from '@/lib/achievements';
 import {
   isAutoMarked,
   markAnswer,
@@ -313,6 +314,7 @@ function Results({ quiz, questions, responses }: { quiz: Quiz; questions: QuizQu
           <Text className="pt-1 text-center text-sm text-muted">
             {percent >= 80 ? 'Great work.' : percent >= 50 ? 'Good progress. Go over the ones you missed.' : 'Keep going: retry the ones you missed.'}
           </Text>
+          <Text className="pt-1 text-sm font-bold text-calm">+{quizXp(percent)} XP · your best score on each quiz counts once a day</Text>
         </View>
         {missed.length > 0 ? (
           <>

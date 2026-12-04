@@ -10,13 +10,15 @@ import { setRunning } from '@/services/study-clock';
 /** The most one visit can count, so a screen left open isn't hours of study. */
 export const MAX_VISIT_SECONDS = 30 * 60;
 const SAVE_EVERY_MS = 15_000;
+/** A visit shorter than this is a glance, not study: it doesn't count (or keep a streak going). */
+export const MIN_VISIT_SECONDS = 30;
 
 /**
  * Records the time a screen is studied: while it is on screen and the app is open. A visit
  * shorter than `minSeconds` is a glance and isn't recorded. Keeps no state, so the screen isn't
  * drawn again as time passes. `about` null = nothing to record (e.g. still loading).
  */
-export function useStudyTime(db: SQLiteDatabase, about: StudyAbout | null, { minSeconds = 0 }: { minSeconds?: number } = {}) {
+export function useStudyTime(db: SQLiteDatabase, about: StudyAbout | null, { minSeconds = MIN_VISIT_SECONDS }: { minSeconds?: number } = {}) {
   // Rebuilt only when what is studied changes, not on every render.
   const key = about ? JSON.stringify(about) : null;
   useFocusEffect(

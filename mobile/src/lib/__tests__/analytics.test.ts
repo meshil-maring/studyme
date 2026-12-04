@@ -1,4 +1,4 @@
-import { achievements, levelFor } from '@/lib/achievements';
+import { achievements, CATEGORY_NAMES, levelFor, pathXp, todayNudge } from '@/lib/achievements';
 import { accuracy, cardStats, deckStats, retention } from '@/lib/card-stats';
 import { challengeProgress, completedChallenges, consistencyScore } from '@/lib/consistency';
 import { daysBetween } from '@/lib/dates';
@@ -16,8 +16,8 @@ describe('goals', () => {
   const days = activity(['2026-03-09', 1, 20 * 60], ['2026-03-10', 1, 20 * 60], ['2026-03-11', 1, 45 * 60]);
 
   it('judges each day by the goal set then', () => {
-    // The 9th met the default 15 minutes; the 10th missed the new 30.
-    expect(goalDays(days, changes)).toEqual(['2026-03-09', '2026-03-11']);
+    // The 9th missed the default 30 minutes; the 10th missed the 30 set that day.
+    expect(goalDays(days, changes)).toEqual(['2026-03-11']);
   });
 
   it('shows completed and remaining time, capped at 100%', () => {
@@ -48,13 +48,13 @@ describe('consistency score', () => {
   });
 
   it('does not reward hours beyond the goal', () => {
-    const short = consistencyScore(activity(['2026-03-11', 1, 15 * 60]), [], today);
+    const short = consistencyScore(activity(['2026-03-11', 1, 30 * 60]), [], today);
     const long = consistencyScore(activity(['2026-03-11', 1, 10 * 3600]), [], today);
     expect(long).toEqual(short);
   });
 
   it('does not count today against you before you study', () => {
-    const days = activity(...Array.from({ length: 7 }, (_, i): [string, number, number] => [`2026-03-${String(4 + i).padStart(2, '0')}`, 1, 900]));
+    const days = activity(...Array.from({ length: 7 }, (_, i): [string, number, number] => [`2026-03-${String(4 + i).padStart(2, '0')}`, 1, 1800]));
     expect(consistencyScore(days, [], today)?.score).toBe(100);
   });
 });
@@ -176,7 +176,7 @@ describe('flashcard statistics', () => {
 });
 
 describe('achievements', () => {
-  const data = studyData({ activity: activity(['2026-03-08', 60, 1800], ['2026-03-09', 50, 1800], ['2026-03-10', 1, 0]) });
+  const data = studyData({ activity: activity(['2026-03-08', 60, 1800], ['2026-03-09', 50, 1800], ['2026-03-10', 1, 1800]) });
 
   it('earns each once, on the day the history reached it', () => {
     const { earned } = achievements(data, today);
@@ -195,18 +195,114 @@ describe('achievements', () => {
     const long = studyData({ activity: activity(['2026-03-08', 0, 10 * 3600]) });
     expect(achievements(long, today).level.points).toBeLessThan(500);
   });
+
+  it('counts a day for the streak only once the daily goal (30 minutes unless set) is reached', () => {
+    const run = studyData({ activity: activity(['2026-03-09', 0, 1800], ['2026-03-10', 0, 1800], ['2026-03-11', 40, 600]) });
+    // 3 + 6 for the streak; the 11th (10 minutes so far) doesn't count yet, however many cards.
+    const { level, earned } = achievements(run, today);
+    expect(level.bySource.streak).toBe(9);
+    expect(earned.map((a) => a.id)).not.toContain('streak-3');
+    expect(level.todayPlan).toMatchObject({ goalMet: false, goalMinutes: 30, minutesLeft: 20, streakBonus: 9, tomorrowBonus: 12, atRisk: null });
+    expect(todayNudge(level).text).toBe('Study 20 more minutes today to count for your streak: +9 XP streak bonus.');
+    // A goal set lower counts from then on.
+    const lower = achievements({ ...run, goals: [{ day: '2026-03-11', goals: { dailyMinutes: 10, weeklyMinutes: 60, weeklyDays: 3 } }] }, today).level;
+    expect(lower.todayPlan.goalMet).toBe(true);
+  });
+
+  it("caps a day's cards, so cramming doesn't beat studying every day", () => {
+    const cram = achievements(studyData({ activity: activity(['2026-03-10', 1000, 0]) }), today).level.bySource;
+    expect(cram.cards).toBe(150);
+  });
+
+  it('warns when a streak ends tonight, and says what studying today earns', () => {
+    const days = activity(['2026-03-07', 10, 1800], ['2026-03-08', 10, 1800], ['2026-03-09', 10, 1800], ['2026-03-10', 10, 1800]);
+    const { level } = achievements(studyData({ activity: days }), today);
+    expect(level.todayPlan).toMatchObject({ atRisk: 4, streakBonus: 15 });
+    expect(todayNudge(level)).toMatchObject({ warn: true });
+    const done = achievements(studyData({ activity: new Map([...days, ['2026-03-11', { day: '2026-03-11', cards: 10, seconds: 1800 }]]) }), today).level;
+    expect(todayNudge(done)).toEqual({ warn: false, text: 'Streak bonus earned today (+15). Come back tomorrow for +18.' });
+  });
+
+  it('gives nothing for ticking off a topic on a day without study, or a missed session when the path was studied anyway', () => {
+    const data = studyData({
+      activity: activity(['2026-03-10', 20, 0]),
+      time: [timeSpent('t1', '2026-03-10', 900, { pathId: 'p1' })],
+      wins: [
+        { kind: 'topic', id: 't1', day: '2026-03-09', pathId: 'p1' },
+        { kind: 'topic', id: 't2', day: '2026-03-10', pathId: 'p1' },
+        { kind: 'missed', id: 's1', day: '2026-03-10', pathId: 'p1' },
+        { kind: 'missed', id: 's2', day: '2026-03-09', pathId: 'p1' },
+      ],
+    });
+    expect(achievements(data, today).level.bySource).toMatchObject({ paths: 20, missed: -5 });
+    expect(pathXp(data, 'p1', today).parts).toMatchObject({ topics: 20, missed: -5, time: 15 });
+  });
+
+  it('gives XP for quizzes, exercises and learning paths, without counting repeats', () => {
+    const data = studyData({
+      activity: activity(['2026-03-11', 0, 0]), // a study day, for the topic finished on it
+      wins: [
+        { kind: 'quiz', id: 'q1', day: '2026-03-10', percent: 40 },
+        { kind: 'quiz', id: 'q1', day: '2026-03-10', percent: 100 }, // same quiz, same day: the best counts
+        { kind: 'quiz', id: 'q1', day: '2026-03-11', percent: 0 },
+        { kind: 'exercise', id: 'e1', day: '2026-03-10', difficulty: 'hard' },
+        { kind: 'exercise', id: 'e1', day: '2026-03-11', difficulty: 'hard' }, // solved again: no more
+        { kind: 'topic', id: 't1', day: '2026-03-11' },
+        { kind: 'session', id: 's1', day: '2026-03-11' },
+      ],
+    });
+    const { level, earned } = achievements(data, today);
+    expect(level.bySource).toMatchObject({ quizzes: 20 + 5, practice: 30, paths: 20 + 10 });
+    expect(earned.map((a) => a.id)).toEqual(expect.arrayContaining(['quizzes-1', 'quiz-perfect', 'exercises-1', 'topics-1']));
+    expect(level.bySource.badges).toBe(5 * 50); // and the first study session
+  });
+
+  it('has an unbreakable badge in every category, worth more XP', () => {
+    const { list } = achievements(studyData(), today);
+    for (const category of Object.keys(CATEGORY_NAMES)) {
+      expect(list.filter((a) => a.category === category && a.unbreakable)).toHaveLength(1);
+    }
+    expect(list.find((a) => a.id === 'streak-365')).toMatchObject({ unbreakable: true, title: 'Unbreakable: 365-day streak' });
+    const year = Array.from({ length: 365 }, (_, i): [string, number, number] => {
+      const d = new Date(2025, 2, 12 + i);
+      return [`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, 0, 1800];
+    });
+    const { earned, totals } = achievements(studyData({ activity: activity(...year) }), today);
+    expect(earned.find((a) => a.id === 'streak-365')?.earnedOn).toBe('2026-03-11');
+    expect(totals).toMatchObject({ studyDays: 365, currentStreak: 365, longestStreak: 365 });
+  });
+
+  it('takes XP away for missed sessions and a lost streak, but never below 0', () => {
+    // A 3-day streak (1st–3rd) lost on the 4th, and a session missed on the 10th.
+    const data = studyData({
+      activity: activity(['2026-03-01', 50, 1800], ['2026-03-02', 50, 1800], ['2026-03-03', 50, 1800]),
+      wins: [{ kind: 'missed', id: 's1', day: '2026-03-10' }],
+    });
+    const { level } = achievements(data, today);
+    expect(level.bySource).toMatchObject({ lostStreak: -20, missed: -5 });
+    expect(level.lostThisWeek).toBe(-5);
+    // Nothing earned yet: nothing to lose.
+    expect(achievements(studyData({ wins: [{ kind: 'missed', id: 's1', day: '2026-03-10' }] }), today).level.points).toBe(0);
+  });
+
+  it("doesn't count a streak as lost before today is over, or when a freeze covers the day", () => {
+    const days = Array.from({ length: 7 }, (_, i): [string, number, number] => [`2026-03-0${i + 1}`, 1, 1800]);
+    // Studied the 1st–7th (a freeze earned), missed the 8th (frozen), studied the 9th and 10th.
+    const data = studyData({ activity: activity(...days, ['2026-03-09', 1, 1800], ['2026-03-10', 1, 1800]) });
+    expect(achievements(data, today).level.bySource.lostStreak).toBe(0);
+  });
 });
 
 describe('reports', () => {
   const data = studyData({
-    activity: activity(['2026-02-20', 5, 600], ['2026-03-02', 2, 300], ['2026-03-09', 12, 1200]),
+    activity: activity(['2026-02-20', 5, 600], ['2026-03-02', 2, 300], ['2026-03-09', 12, 1800]),
     decks: [deck('d1', 'Biology')],
     reviews: Array.from({ length: 12 }, (_, i) => review('2026-03-09', i < 3 ? 'ok' : 'hard', `c${i}`)),
   });
 
   it('compares the week with the one before and says what to improve', () => {
     const r = report(data, 'week', today);
-    expect(r).toMatchObject({ seconds: 1200, activeDays: 1, cards: 12, accuracy: 25, goalMet: 1 });
+    expect(r).toMatchObject({ seconds: 1800, activeDays: 1, cards: 12, accuracy: 25, goalMet: 1 });
     expect(r.previous).toMatchObject({ seconds: 300, activeDays: 1, cards: 2 });
     expect(r.toImprove).toContain('Biology: 25% of reviews remembered.');
   });
@@ -227,8 +323,8 @@ describe('insights', () => {
 
   it('shares the rest of the weekly goal over the days left', () => {
     const data = studyData({ activity: activity(['2026-03-09', 0, 30 * 60]) });
-    // 90 a week, 30 done, Wednesday to Saturday: never less than the 15-minute daily goal.
-    expect(weekPlan(data, today).map((d) => d.minutes)).toEqual([15, 15, 15, 15]);
+    // 150 a week, 30 done, Wednesday to Saturday: 120 over 4 days, the 30-minute daily goal each.
+    expect(weekPlan(data, today).map((d) => d.minutes)).toEqual([30, 30, 30, 30]);
   });
 
   it('does not predict from too little history', () => {

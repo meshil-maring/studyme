@@ -7,6 +7,8 @@ import { Card, CardTitle, CompletionAndMastery, hasProjects, ListRow, MasteryBad
 import { AiErrorBox, AiInlineGate, AiUsageLine, AiWorking } from '@/components/ai/ai-parts';
 import { Button, EmptyState, Icon, useColors } from '@/components/ui';
 import { useAiTask, usePath } from '@/hooks/use-path';
+import { useStudyData } from '@/hooks/use-study-data';
+import { PATH_XP_PARTS, pathXp, type PathXpPart } from '@/lib/achievements';
 import { pathSnapshot } from '@/lib/path-assistant';
 import { runAi } from '@/services/ai-api';
 import { dayKey } from '@/lib/dates';
@@ -19,6 +21,7 @@ export default function PathProgressScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data } = usePath(id);
+  const study = useStudyData().data;
   const { run, working, error } = useAiTask();
   const [explained, setExplained] = useState<{ summary: string; suggestions: string[] } | null>(null);
 
@@ -50,6 +53,8 @@ export default function PathProgressScreen() {
           {stats.currentStage ? <Text className="text-sm text-ink">Now in: {stats.currentStage}</Text> : null}
           {stats.modules.total > 0 ? <ProgressBar label="Modules finished" percent={(stats.modules.done / stats.modules.total) * 100} detail={`${stats.modules.done} of ${stats.modules.total}`} /> : null}
         </Card>
+
+        {study ? <PathXpCard xp={pathXp(study, path.id, new Date())} /> : null}
 
         <Card>
           <CardTitle>In words</CardTitle>
@@ -154,5 +159,40 @@ export default function PathProgressScreen() {
         ) : null}
       </ScrollView>
     </View>
+  );
+}
+
+/** The XP this path has earned, and from what. */
+function PathXpCard({ xp }: { xp: ReturnType<typeof pathXp> }) {
+  const parts = (Object.keys(PATH_XP_PARTS) as PathXpPart[]).filter((p) => xp.parts[p] !== 0);
+  const gained = parts.filter((p) => xp.parts[p] > 0).reduce((sum, p) => sum + xp.parts[p], 0);
+  return (
+    <Card>
+      <CardTitle right={<Text className="text-lg font-extrabold text-primary">{xp.total.toLocaleString()} XP</Text>}>XP from this path</CardTitle>
+      <Text className="text-sm text-muted">
+        {xp.week > 0 ? `+${xp.week.toLocaleString()}` : xp.week < 0 ? `−${Math.abs(xp.week).toLocaleString()}` : 'No'} XP this week
+      </Text>
+      {parts.length === 0 ? (
+        <Text className="text-sm text-muted">Finish a topic, a session, an exercise or a quiz to earn XP here.</Text>
+      ) : (
+        parts.map((p) => (
+          <View key={p} accessible accessibilityLabel={`${PATH_XP_PARTS[p]}: ${xp.parts[p]} XP`} className="gap-1">
+            <View className="flex-row justify-between gap-3">
+              <Text className="flex-1 text-sm font-bold text-ink">{PATH_XP_PARTS[p]}</Text>
+              <Text className={`text-sm font-bold ${xp.parts[p] < 0 ? 'text-alert' : 'text-ink'}`}>
+                {xp.parts[p] > 0 ? '+' : '−'}
+                {Math.abs(xp.parts[p]).toLocaleString()} XP
+              </Text>
+            </View>
+            {xp.parts[p] > 0 ? (
+              <View className="h-1.5 overflow-hidden rounded-full bg-line">
+                <View className="h-1.5 rounded-full bg-primary" style={{ width: `${(xp.parts[p] / gained) * 100}%` }} />
+              </View>
+            ) : null}
+          </View>
+        ))
+      )}
+      <Text className="text-xs text-muted">Streak, daily goal and badge XP count for your studying as a whole, so they are not shown here.</Text>
+    </Card>
   );
 }

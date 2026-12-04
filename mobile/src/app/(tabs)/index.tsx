@@ -9,13 +9,17 @@ import { ScreenTip } from '@/components/ui/screen-tip';
 import { DeckBadge, Icon, plural, scaled, SectionHeader, SubjectIcon, useColors } from '@/components/ui';
 import { ActivityHeatmap } from '@/components/study/activity-heatmap';
 import { listActivity, type DayActivity } from '@/data/activity';
+import { loadStudyData } from '@/data/analytics';
 import { listDecks, pickContinueDeck } from '@/data/decks';
+import { listGoals } from '@/data/goals';
 import { getLastReadNote, type LastReadNote as LastNote } from '@/data/notes';
 import type { DeckWithCount } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
+import { achievements, todayNudge, type XpSummary } from '@/lib/achievements';
 import { comingSoonHref } from '@/lib/coming-soon';
 import { dayKey } from '@/lib/dates';
-import { streaks } from '@/lib/streaks';
+import { goalDays, goalsOn, type GoalChange } from '@/lib/goals';
+import { goalStreaks } from '@/lib/streaks';
 
 const NEW_DECK: Href = { pathname: '/flashcards', params: { new: 'deck' } };
 
@@ -31,12 +35,19 @@ export default function HomeScreen() {
   const [decks, setDecks] = useState<DeckWithCount[]>([]);
   const [activity, setActivity] = useState<Map<string, DayActivity>>(new Map());
   const [lastNote, setLastNote] = useState<LastNote | null>(null);
+  const [xp, setXp] = useState<XpSummary | null>(null);
+  const [goals, setGoals] = useState<GoalChange[]>([]);
 
   // Reload when Home comes back into view (e.g. after a study session).
   const load = useCallback(() => {
     listDecks(db).then(setDecks);
     getLastReadNote(db).then(setLastNote);
     listActivity(db).then((rows) => setActivity(new Map(rows.map((r) => [r.day, r]))));
+    listGoals(db).then(setGoals);
+    loadStudyData(db).then(
+      (data) => setXp(achievements(data, new Date()).level),
+      (error: unknown) => console.error('Could not work out XP:', error),
+    );
   }, [db]);
   useFocusEffect(load);
   useReloadAfterSync(load);
@@ -160,7 +171,7 @@ export default function HomeScreen() {
       <View className="mt-8">
         <SectionHeader title="Consistency" onMore={openProgress} />
         <ScreenTip id="home" className="mb-3" />
-        <Consistency activity={activity} />
+        <Consistency activity={activity} goals={goals} xp={xp} />
       </View>
     </ScrollView>
   );
@@ -199,18 +210,23 @@ function ContinueNote({ last }: { last: LastNote }) {
   );
 }
 
-function Consistency({ activity }: { activity: Map<string, DayActivity> }) {
+function Consistency({ activity, goals, xp }: { activity: Map<string, DayActivity>; goals: GoalChange[]; xp: XpSummary | null }) {
   const colors = useColors();
   const today = new Date();
-  const studiedDays = new Set(activity.keys());
-  const { current: streak, longest: best } = streaks(studiedDays, today);
-  const studiedToday = studiedDays.has(dayKey(today));
+  const todayKey = dayKey(today);
+  // A day counts for the streak once its study reaches the daily goal.
+  const { current: streak, longest: best } = goalStreaks(activity, goals, today);
+  const goal = goalsOn(goals, todayKey).dailyMinutes;
+  const goalMet = goalDays(activity, goals).includes(todayKey);
+  const left = Math.max(1, Math.ceil(goal - (activity.get(todayKey)?.seconds ?? 0) / 60));
 
-  const status = studiedToday
-    ? 'You studied today. Nice work!'
-    : streak > 0
-      ? 'Study today to keep your streak going'
-      : 'Study a card to start a streak';
+  const status = goalMet
+    ? 'Daily goal reached: today counts. Nice work!'
+    : left < goal
+      ? `${left} more ${left === 1 ? 'minute' : 'minutes'} today to ${streak > 0 ? 'keep your streak' : 'start a streak'}`
+      : streak > 0
+        ? `Study ${goal} minutes today to keep your streak`
+        : `Study ${goal} minutes a day to start a streak`;
 
   return (
     <View className="rounded-3xl bg-surface p-4">
@@ -235,7 +251,48 @@ function Consistency({ activity }: { activity: Map<string, DayActivity> }) {
         <Icon name="chevron-forward" size={20} color={colors.muted} />
       </Pressable>
       <ActivityHeatmap activity={activity} today={today} />
+      {xp ? <LevelBar xp={xp} /> : null}
     </View>
+  );
+}
+
+/** Level and XP, opening where it came from (app/progress/achievements.tsx). */
+function LevelBar({ xp }: { xp: XpSummary }) {
+  const colors = useColors();
+  const nudge = todayNudge(xp);
+  const percent = Math.min(100, Math.max(0, ((xp.points - xp.from) / (xp.next - xp.from)) * 100));
+  return (
+    <Pressable
+      onPress={() => router.push('/progress/achievements')}
+      accessibilityRole="button"
+      accessibilityLabel={`Level ${xp.level}, ${xp.points} XP, ${xp.next - xp.points} to level ${xp.level + 1}. ${xp.today} XP today`}
+      className="mt-4 flex-row items-center gap-3 border-t border-line pt-4"
+    >
+      <View className="h-12 w-12 items-center justify-center rounded-2xl bg-calm-soft">
+        <Text className="text-lg font-extrabold text-primary">{xp.level}</Text>
+      </View>
+      <View className="flex-1 gap-1.5">
+        <View className="flex-row justify-between gap-2">
+          <Text className="text-base font-bold text-ink">Level {xp.level}</Text>
+          <Text className={`text-sm ${xp.today < 0 ? 'text-alert' : 'text-muted'}`}>
+            {xp.today > 0 ? `+${xp.today.toLocaleString()} XP today` : xp.today < 0 ? `−${Math.abs(xp.today).toLocaleString()} XP today` : 'Study to earn XP'}
+          </Text>
+        </View>
+        <View className="h-2 overflow-hidden rounded-full bg-line">
+          <View className="h-2 rounded-full bg-primary" style={{ width: `${percent}%` }} />
+        </View>
+        <Text className="text-xs text-muted">
+          {xp.points.toLocaleString()} XP · {(xp.next - xp.points).toLocaleString()} to level {xp.level + 1}
+        </Text>
+        <Text className={`text-xs font-bold ${nudge.warn ? 'text-alert' : 'text-primary'}`}>{nudge.text}</Text>
+        {xp.lostThisWeek < 0 ? (
+          <Text className="text-xs font-bold text-alert">
+            −{Math.abs(xp.lostThisWeek).toLocaleString()} XP lost this week for missed study.
+          </Text>
+        ) : null}
+      </View>
+      <Icon name="chevron-forward" size={20} color={colors.muted} />
+    </Pressable>
   );
 }
 

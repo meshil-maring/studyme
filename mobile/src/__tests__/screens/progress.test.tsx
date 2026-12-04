@@ -105,8 +105,9 @@ describe('progress screens', () => {
   it('gives an overview and links to each section', async () => {
     await render(<StatsOverview />);
 
-    expect(await screen.findByLabelText('Current Streak: 2 Days')).toBeOnTheScreen();
-    expect(screen.getByLabelText(/^Daily goal: 5 of 15 minutes$/)).toBeOnTheScreen();
+    // Yesterday reached the daily goal; today's 5 minutes don't count yet.
+    expect(await screen.findByLabelText(/^Current Streak: 1 Day$/i)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Daily goal: 5 of 30 minutes$/)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Study Statistics'));
     expect(mockRouter.router.push).toHaveBeenCalledWith('/progress/study');
     await fireEvent.press(screen.getByText('View Plan'));
@@ -173,7 +174,12 @@ describe('progress screens', () => {
     await render(<AchievementsScreen />);
 
     expect(await screen.findByLabelText(/^First study session: earned/)).toBeOnTheScreen();
-    expect(screen.getByLabelText('7-day streak: 2 of 7')).toBeOnTheScreen();
+    expect(screen.getByLabelText('7-day streak: 1 of 7')).toBeOnTheScreen();
+    // The long goals, a nudge for today, and the rules.
+    expect(screen.getByText(/^Unbreakable · 0 of 8/)).toBeOnTheScreen();
+    expect(screen.getByLabelText('Unbreakable: 365-day streak: 1 of 365')).toBeOnTheScreen();
+    expect(screen.getByText('Study 25 more minutes today to count for your streak: +6 XP streak bonus.')).toBeOnTheScreen();
+    expect(screen.getByText('How to earn XP')).toBeOnTheScreen();
   });
 
   it('switches between weekly and monthly reports', async () => {

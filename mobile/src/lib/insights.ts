@@ -5,8 +5,8 @@ import type { StudyData } from '@/data/analytics';
 
 import { cardStats } from './card-stats';
 import { addDays, dayKey, daysBetween, fromDayKey, WEEKDAY_NAMES } from './dates';
-import { dailyProgress, goalsOn, weeklyProgress } from './goals';
-import { streaks } from './streaks';
+import { dailyProgress, goalDays, goalsOn, weeklyProgress } from './goals';
+import { goalStreaks } from './streaks';
 import { sessions, timeOfDay } from './time-stats';
 
 export type Tip = {
@@ -95,12 +95,12 @@ export function weekPlan(data: StudyData, today: Date): PlanDay[] {
 export function habits(data: StudyData, today: Date): Tip[] {
   if (data.activity.size === 0) return [];
   const found: Tip[] = [];
-  const streak = streaks(new Set(data.activity.keys()), today);
-  if (streak.current > 0 && !data.activity.has(dayKey(today))) {
+  const streak = goalStreaks(data.activity, data.goals, today);
+  if (streak.current > 0 && !goalDays(data.activity, data.goals).includes(dayKey(today))) {
     found.push({
       id: 'streak',
       title: `Your ${streak.current}-day streak needs today`,
-      detail: streak.freezes > 0 ? 'A streak freeze will cover a miss, but studying keeps it for later.' : 'One card is enough to keep it.',
+      detail: streak.freezes > 0 ? 'A streak freeze will cover a miss, but studying keeps it for later.' : `Reach your daily goal (${goalsOn(data.goals, dayKey(today)).dailyMinutes} min) to keep it.`,
     });
   }
 

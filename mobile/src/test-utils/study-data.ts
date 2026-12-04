@@ -11,6 +11,8 @@ export function studyData(overrides: Partial<StudyData> = {}): StudyData {
     cards: [],
     decks: [],
     noteFolders: new Map(),
+    wins: [],
+    pathDecks: new Map(),
     ...overrides,
   };
 }
@@ -36,6 +38,7 @@ export const timeSpent = (id: string, day: string, seconds: number, overrides: P
   deckId: 'd1',
   noteId: null,
   seconds,
+  pathId: null,
   ...overrides,
 });
 

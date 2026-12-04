@@ -4,7 +4,9 @@ import { listActivity } from '@/data/activity';
 import { pathProgress } from '@/data/path-adapt';
 import { pathDeck } from '@/data/path-integration';
 import { saveLesson } from '@/data/path-lessons';
-import { addNodes, createPath } from '@/data/paths';
+import { loadStudyData } from '@/data/analytics';
+import { addNodes, addSessions, createPath, finishSession, markSession, setNodeState, setPathStatus } from '@/data/paths';
+import { pathXp } from '@/lib/achievements';
 import { pathTimeOutsideSessions, recordTime, studyTags } from '@/data/study-time';
 import { endPathSession, liveSeconds, resetStudyClock, setRunning, startPathSession } from '@/services/study-clock';
 import { createTestDb } from '@/test-utils/test-db';
@@ -57,5 +59,45 @@ describe('recording study time', () => {
     setRunning('screen', pathId, Date.now() - 20_000);
     setRunning('elsewhere', 'other', Date.now() - 50_000);
     expect(liveSeconds()).toBe(20);
+  });
+});
+
+describe("a path's XP", () => {
+  it('adds up its topics, sessions and time, less missed sessions, and leaves other paths out', async () => {
+    const other = await createPath(db, { title: 'Maths', goal: 'Maths' });
+    await setNodeState(db, 'a', 'completed');
+    // Finished on the day it was studied (below): a topic ticked off without study earns nothing.
+    await db.runAsync("UPDATE path_nodes SET completed_at = ? WHERE id = 'a'", NOON.toISOString());
+    const [done, missed] = await addSessions(db, pathId, [
+      { kind: 'learn', day: '2026-12-01', startMinute: 600, minutes: 30 },
+      { kind: 'learn', day: '2026-12-02', startMinute: 600, minutes: 30 },
+    ]);
+    await finishSession(db, done, 600);
+    await markSession(db, missed, 'missed');
+    await recordTime(db, 'v1', { kind: 'quiz', pathId, nodeId: 'a' }, { pathId, nodeId: 'a' }, 300, NOON);
+    await recordTime(db, 'v2', { kind: 'quiz', pathId: other }, { pathId: other, nodeId: null }, 600, NOON);
+
+    const xp = pathXp(await loadStudyData(db), pathId, new Date(2026, 11, 8));
+    expect(xp.parts).toMatchObject({ topics: 20, sessions: 10, missed: -5, time: 5 });
+    expect(xp.total).toBe(30);
+  });
+
+  it('gives a finished path XP only when most of its topics are done', async () => {
+    const kinds = async () => (await loadStudyData(db)).wins.map((w) => w.kind);
+    await setPathStatus(db, pathId, 'completed');
+    expect(await kinds()).not.toContain('path');
+    await setNodeState(db, 'a', 'completed');
+    await setNodeState(db, 'b', 'completed');
+    expect(await kinds()).toContain('path');
+  });
+
+  it('counts a past planned session as missed only while the path is active', async () => {
+    await addSessions(db, pathId, [{ kind: 'learn', day: '2026-01-05', startMinute: 600, minutes: 30 }]);
+    const missed = async () => (await loadStudyData(db)).wins.filter((w) => w.kind === 'missed').length;
+    expect(await missed()).toBe(0); // a draft path: nothing was expected of the student yet
+    await setPathStatus(db, pathId, 'active');
+    expect(await missed()).toBe(1);
+    await setPathStatus(db, pathId, 'paused');
+    expect(await missed()).toBe(0);
   });
 });
