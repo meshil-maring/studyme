@@ -415,11 +415,22 @@ export function TextbookView(props: TextbookReaderProps) {
     setSelBar(null);
   }, [props.clearSelection]);
 
-  // The app's menu asks for the reading settings (text size, theme, handwriting).
-  const openSettings = props.openSettings;
+  // The app's menu asks for the reading settings (text size, theme, handwriting). The request is
+  // a counter that only goes up: open the panel only when it moves on from the value this reader
+  // started with, so opening another tab (a fresh reader) does not reopen an old request.
+  const openSettings = props.openSettings ?? 0;
+  const seenSettings = useRef(openSettings);
   useEffect(() => {
+    if (openSettings === seenSettings.current) return;
+    seenSettings.current = openSettings;
     if (openSettings) setPanel(true);
   }, [openSettings]);
+
+  // A different tab or chapter starts with the settings panel and contents closed.
+  useEffect(() => {
+    setPanel(false);
+    setDrawer(false);
+  }, [chapter.id]);
 
   // Escape closes whatever is open.
   useEffect(() => {
