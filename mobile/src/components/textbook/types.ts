@@ -123,6 +123,10 @@ const READER_ACTIONS: { [K in keyof Required<TextbookReaderActions>]: true } = {
  * script, so the page found no props and stayed blank. This is that script (the web view's
  * injectedJavaScriptBeforeContentLoaded), and it sets the props itself too; when the handover
  * did work, its values are kept.
+ *
+ * It isn't sure to run before the page's bundle: react-native-webview runs it from onPageStarted.
+ * When it comes after, src/lib/dom-start.ts has already started the page without props, and
+ * they arrive once the page tells the app it is ready.
  */
 export function readerStartScript(props: { data: string }): string {
   const initial = JSON.stringify({ names: Object.keys(READER_ACTIONS), props });

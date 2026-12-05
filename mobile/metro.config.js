@@ -33,8 +33,16 @@ const path = require('path');
 const sameCase = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 const srcDir = sameCase(path.resolve(__dirname, 'src') + path.sep);
 const appFontModule = path.resolve(__dirname, 'src/lib/react-native-app-font.tsx');
+// The textbook reader (an Expo DOM component) on Android: the entry Expo generates for a DOM
+// component's page gets Expo's DOM runtime through src/lib/dom-runtime.ts, which first makes sure
+// the page can start even when react-native-webview's start script comes late (src/lib/dom-start.ts).
+const domComponentEntry = /[\\/]expo[\\/]dom[\\/]entry\.js$/;
+const domRuntimeModule = path.resolve(__dirname, 'src/lib/dom-runtime.ts');
 const uniwindResolve = uniwindConfig.resolver.resolveRequest;
 uniwindConfig.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === 'expo/dom/internal' && domComponentEntry.test(context.originModulePath)) {
+    return { type: 'sourceFile', filePath: domRuntimeModule };
+  }
   if (moduleName === 'react-native') {
     const origin = sameCase(context.originModulePath);
     if (origin.startsWith(srcDir) && origin !== sameCase(appFontModule)) {
