@@ -1,5 +1,6 @@
+import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { useSQLiteContext } from 'expo-sqlite';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Vibration } from 'react-native';
 
 import { getSetting, setSetting, SETTINGS } from '@/data/settings';
@@ -47,10 +48,8 @@ type PomodoroState = {
 
 const PomodoroContext = createContext<PomodoroState | null>(null);
 
-/** A buzz when a phase ends, so you know to take a break or get back to it. */
-function signalPhaseEnd() {
-  Vibration.vibrate([0, 400, 200, 400]);
-}
+// A short chime, bundled with the app so it plays without internet.
+const CHIME = require('../../assets/sounds/timer-chime.wav');
 
 /**
  * The Pomodoro timer, from the study sounds sheet. One for the whole app, so it keeps counting
@@ -67,6 +66,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
   const [pausedLeft, setPausedLeft] = useState(0); // while paused
   const [now, setNow] = useState(() => Date.now());
   const [custom, setCustomState] = useState<PomodoroLengths>(DEFAULT_CUSTOM);
+  const chime = useRef<AudioPlayer | null>(null);
   const preset = useMemo(
     () => (presetId === CUSTOM_PRESET_ID ? customPreset(custom) : (findPreset(presetId) ?? POMODORO_PRESETS[0])),
     [presetId, custom],
@@ -87,6 +87,27 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     };
   }, [db]);
 
+  // Let the chime's player go when the app closes.
+  useEffect(
+    () => () => {
+      chime.current?.remove();
+      chime.current = null;
+    },
+    [],
+  );
+
+  /** A chime and a buzz when a phase ends, so you know to take a break or get back to it. */
+  const signalPhaseEnd = useCallback(() => {
+    Vibration.vibrate([0, 400, 200, 400]);
+    try {
+      if (!chime.current) chime.current = createAudioPlayer(CHIME);
+      chime.current.seekTo(0);
+      chime.current.play();
+    } catch {
+      // No sound: the buzz still says time's up.
+    }
+  }, []);
+
   const tick = useCallback(() => {
     const t = Date.now();
     setNow(t);
@@ -96,7 +117,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     setDone(next.done);
     setEndsAt(next.endsAt);
     signalPhaseEnd();
-  }, [preset, phase, done, endsAt]);
+  }, [preset, phase, done, endsAt, signalPhaseEnd]);
 
   useEffect(() => {
     if (status !== 'running') return;

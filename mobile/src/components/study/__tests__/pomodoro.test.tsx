@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { createAudioPlayer } from 'expo-audio';
 import { Vibration } from 'react-native';
 
 import { FocusSoundButton } from '@/components/study/focus-sound';
@@ -76,6 +77,24 @@ describe('Pomodoro timer', () => {
     );
     await fireEvent.press(screen.getByRole('button', { name: 'Study sounds and timer' }));
   }
+
+  it('plays a chime when the time is up', async () => {
+    await openSheet();
+    await fireEvent.press(screen.getByText('Start 25 min focus'));
+    await act(() => jest.advanceTimersByTime(24 * MIN));
+    expect(createAudioPlayer).not.toHaveBeenCalled();
+
+    await act(() => jest.advanceTimersByTime(MIN));
+    expect(createAudioPlayer).toHaveBeenCalledTimes(1);
+    const chime = jest.mocked(createAudioPlayer).mock.results[0].value;
+    expect(chime.play).toHaveBeenCalledTimes(1);
+
+    // The break ends too: the same chime plays again from the start.
+    await act(() => jest.advanceTimersByTime(5 * MIN));
+    expect(createAudioPlayer).toHaveBeenCalledTimes(1);
+    expect(chime.seekTo).toHaveBeenLastCalledWith(0);
+    expect(chime.play).toHaveBeenCalledTimes(2);
+  });
 
   it('counts down, shows the time on the button, and buzzes into a break', async () => {
     await openSheet();
