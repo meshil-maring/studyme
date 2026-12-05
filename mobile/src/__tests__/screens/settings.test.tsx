@@ -3,6 +3,7 @@ import { Uniwind } from 'uniwind';
 
 import SettingsScreen from '@/app/settings';
 import * as settings from '@/data/settings';
+import { AppTextProvider } from '@/providers/app-text';
 import { ReadingSizeProvider } from '@/providers/reading-size';
 import { ThemeProvider } from '@/providers/theme';
 
@@ -19,14 +20,18 @@ beforeEach(() => {
   jest.mocked(settings.getReadingSize).mockResolvedValue('base');
   jest.mocked(settings.getReadingFont).mockResolvedValue('default');
   jest.mocked(settings.getNoteViewDefault).mockResolvedValue('auto');
+  jest.mocked(settings.getAppTextSize).mockResolvedValue('base');
+  jest.mocked(settings.getAppFont).mockResolvedValue('default');
 });
 
 async function renderSettings() {
   await render(
     <ThemeProvider>
-      <ReadingSizeProvider>
-        <SettingsScreen />
-      </ReadingSizeProvider>
+      <AppTextProvider>
+        <ReadingSizeProvider>
+          <SettingsScreen />
+        </ReadingSizeProvider>
+      </AppTextProvider>
     </ThemeProvider>,
   );
 }
@@ -85,5 +90,33 @@ describe('Settings', () => {
     expect(screen.getByRole('radio', { name: 'Textbook' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Automatic' })).not.toBeChecked();
     expect(settings.setNoteViewDefault).toHaveBeenCalledWith(expect.anything(), 'textbook');
+  });
+
+  it('applies the saved app text size and scales the whole app when another is picked', async () => {
+    jest.mocked(settings.getAppTextSize).mockResolvedValue('lg');
+    await renderSettings();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'App text: Large' })).toBeChecked());
+    // The mocked designed sizes are 12; Large is 1.15 times.
+    expect(Uniwind.updateCSSVariables).toHaveBeenCalledWith('light', expect.objectContaining({ '--text-base': 12 * 1.15 }));
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'App text: Small' }));
+
+    expect(screen.getByRole('radio', { name: 'App text: Small' })).toBeChecked();
+    expect(settings.setAppTextSize).toHaveBeenCalledWith(expect.anything(), 'sm');
+    expect(Uniwind.updateCSSVariables).toHaveBeenLastCalledWith('dark', expect.objectContaining({ '--text-xs': 12 * 0.9 }));
+    // The reading size is its own setting.
+    expect(screen.getByRole('radio', { name: 'Medium' })).toBeChecked();
+  });
+
+  it('saves a new app font and uses it for the screen text', async () => {
+    await renderSettings();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'App font: Default' })).toBeChecked());
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'App font: Mono' }));
+
+    expect(screen.getByRole('radio', { name: 'App font: Mono' })).toBeChecked();
+    expect(settings.setAppFont).toHaveBeenCalledWith(expect.anything(), 'mono');
+    // The reading font stays Default, which follows the app font.
+    expect(screen.getByRole('radio', { name: 'Default' })).toBeChecked();
   });
 });

@@ -33,7 +33,13 @@ jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 // Uniwind (Tailwind classes and light/dark themes) ships untranspiled; tests use the light theme.
 jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: 'light', hasAdaptiveThemes: true }),
-  Uniwind: { setTheme: jest.fn(), currentTheme: 'light' },
+  Uniwind: {
+    setTheme: jest.fn(),
+    currentTheme: 'light',
+    themes: ['light', 'dark'],
+    getCSSVariable: jest.fn((names: string[]) => names.map(() => 12)),
+    updateCSSVariables: jest.fn(),
+  },
   ScopedVariables: ({ children }: { children: React.ReactNode }) => children,
 }));
 jest.mock('expo-network',() => ({ addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })) }));

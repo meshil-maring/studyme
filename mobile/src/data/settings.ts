@@ -12,6 +12,10 @@ export const SETTINGS = {
   theme: 'theme',
   readingSize: 'reading_size',
   readingFont: 'reading_font',
+  /** Text size for the whole app: menus, lists, buttons, headers (lib/app-text.ts). */
+  appTextSize: 'app_text_size',
+  /** Font for the whole app (lib/react-native-app-font.tsx). */
+  appFont: 'app_font',
   lastReadNote: 'last_read_note',
   textbookPrefs: 'textbook_prefs',
   noteViewDefault: 'note_view_default',
@@ -196,6 +200,31 @@ export async function getReadingFont(db: SQLiteDatabase): Promise<ReadingFont> {
 
 export async function setReadingFont(db: SQLiteDatabase, font: ReadingFont): Promise<void> {
   await setSetting(db, SETTINGS.readingFont, font);
+}
+
+/** Text sizes for the whole app, smallest first ('base' = Default, as designed). */
+export const APP_TEXT_SIZES = ['sm', 'base', 'lg', 'xl'] as const;
+export type AppTextSize = (typeof APP_TEXT_SIZES)[number];
+
+export async function getAppTextSize(db: SQLiteDatabase): Promise<AppTextSize> {
+  const value = await getSetting(db, SETTINGS.appTextSize);
+  return APP_TEXT_SIZES.find((size) => size === value) ?? 'base';
+}
+
+export async function setAppTextSize(db: SQLiteDatabase, size: AppTextSize): Promise<void> {
+  await setSetting(db, SETTINGS.appTextSize, size);
+}
+
+/** The font for the whole app: the same choices as the reading font ('default' = the phone's own). */
+export type AppFont = ReadingFont;
+
+export async function getAppFont(db: SQLiteDatabase): Promise<AppFont> {
+  const value = await getSetting(db, SETTINGS.appFont);
+  return READING_FONTS.find((font) => font === value) ?? 'default';
+}
+
+export async function setAppFont(db: SQLiteDatabase, font: AppFont): Promise<void> {
+  await setSetting(db, SETTINGS.appFont, font);
 }
 
 /** standard = the app's note view; textbook = typeset like a textbook (maths, numbered sections…). */

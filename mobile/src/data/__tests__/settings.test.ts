@@ -2,6 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import {
   dismissTip,
+  getAppFont,
+  getAppTextSize,
   getAutoNext,
   getAutoNextPauseOnAnswer,
   getReadingSize,
@@ -11,6 +13,8 @@ import {
   isTipDismissed,
   markWelcomeSeen,
   resetTips,
+  setAppFont,
+  setAppTextSize,
   setAutoNext,
   setAutoNextPauseOnAnswer,
   setReadingSize,
@@ -97,5 +101,24 @@ describe('pause on answer', () => {
     expect(await getThemePreference(db)).toBe('dark');
     await setSetting(db, SETTINGS.theme, 'purple'); // unknown value
     expect(await getThemePreference(db)).toBe('system');
+  });
+
+  it('keeps the app text size and font, with the designed size and phone font by default', async () => {
+    expect(await getAppTextSize(db)).toBe('base');
+    expect(await getAppFont(db)).toBe('default');
+
+    await setAppTextSize(db, 'xl');
+    await setAppFont(db, 'serif');
+
+    expect(await getAppTextSize(db)).toBe('xl');
+    expect(await getAppFont(db)).toBe('serif');
+  });
+
+  it('ignores an unknown app text size or font', async () => {
+    await setSetting(db, SETTINGS.appTextSize, 'huge');
+    await setSetting(db, SETTINGS.appFont, 'comic');
+
+    expect(await getAppTextSize(db)).toBe('base');
+    expect(await getAppFont(db)).toBe('default');
   });
 });

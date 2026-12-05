@@ -21,7 +21,27 @@ config.server.enhanceMiddleware = (middleware) => {
 };
 
 // Uniwind (Tailwind for React Native) must be the outermost wrapper.
-module.exports = withUniwindConfig(config, {
+const uniwindConfig = withUniwindConfig(config, {
   cssEntryFile: './src/global.css',
   dtsFile: './src/uniwind-types.d.ts',
 });
+
+// Settings → App font: the app's own files (src/) get react-native through
+// src/lib/react-native-app-font.tsx, whose Text and TextInput use the chosen font. That file and
+// libraries get react-native as usual (through Uniwind, which the call below goes on to).
+const path = require('path');
+const sameCase = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+const srcDir = sameCase(path.resolve(__dirname, 'src') + path.sep);
+const appFontModule = path.resolve(__dirname, 'src/lib/react-native-app-font.tsx');
+const uniwindResolve = uniwindConfig.resolver.resolveRequest;
+uniwindConfig.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === 'react-native') {
+    const origin = sameCase(context.originModulePath);
+    if (origin.startsWith(srcDir) && origin !== sameCase(appFontModule)) {
+      return { type: 'sourceFile', filePath: appFontModule };
+    }
+  }
+  return uniwindResolve(context, moduleName, platform);
+};
+
+module.exports = uniwindConfig;

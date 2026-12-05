@@ -8,6 +8,7 @@ import { useDashboardColors } from '@/components/stats/dashboard-theme';
 import { StatsLook } from '@/components/stats/stats-look';
 import { Button, EmptyState, scaled, useColors } from '@/components/ui';
 import { headerOptions } from '@/lib/header-options';
+import { useAppText } from '@/providers/app-text';
 import type { StudyData } from '@/data/analytics';
 
 type ScreenProps = {
@@ -23,12 +24,13 @@ type ScreenProps = {
 export function StatsScreen(props: ScreenProps) {
   const base = useColors();
   const colors = useDashboardColors();
+  const appText = useAppText();
   return (
     <StatsLook>
       {/* The bar at the top matches the page. */}
       <Stack.Screen
         options={{
-          ...headerOptions({ ...base, page: colors.page, ink: colors.ink }),
+          ...headerOptions({ ...base, page: colors.page, ink: colors.ink }, appText),
           contentStyle: { backgroundColor: colors.page },
         }}
       />

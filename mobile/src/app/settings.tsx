@@ -7,11 +7,14 @@ import { RichText } from '@/components/ui/rich-text';
 import {
   getNoteViewDefault,
   setNoteViewDefault,
+  type AppTextSize,
   type NoteViewDefault,
   type ReadingFont,
   type ReadingSize,
   type ThemePreference,
 } from '@/data/settings';
+import { PHONE_FONT } from '@/lib/react-native-app-font';
+import { useAppTextSetting } from '@/providers/app-text';
 import { FONT_FAMILIES, useReadingSizeSetting } from '@/providers/reading-size';
 import { useThemePreference } from '@/providers/theme';
 
@@ -35,6 +38,14 @@ const TEXT_SIZES: { value: ReadingSize; label: string; glyph: string }[] = [
   { value: 'xl', label: 'Extra large', glyph: 'text-3xl' },
 ];
 
+/** The whole app's text size choices; "Default" is the size the app was designed at. */
+const APP_TEXT_SIZES: { value: AppTextSize; label: string; glyph: string }[] = [
+  { value: 'sm', label: 'Small', glyph: 'text-sm' },
+  { value: 'base', label: 'Default', glyph: 'text-lg' },
+  { value: 'lg', label: 'Large', glyph: 'text-2xl' },
+  { value: 'xl', label: 'Extra large', glyph: 'text-3xl' },
+];
+
 /** The font choices; each "Ag" is drawn in its own font. */
 const FONTS: { value: ReadingFont; label: string }[] = [
   { value: 'default', label: 'Default' },
@@ -50,6 +61,7 @@ export default function SettingsScreen() {
   return (
     <ScrollView className="flex-1 bg-page" contentContainerClassName="w-full max-w-xl self-center p-5 gap-6">
       <ThemeSection />
+      <AppTextSection />
       <TextSizeSection />
       <FontSection />
       <NoteViewSection />
@@ -140,6 +152,43 @@ function Choices<T extends string>({
   );
 }
 
+/** The whole app's text: its size (text grows, the layout stays) and its font. */
+function AppTextSection() {
+  const { size, setSize, font, setFont } = useAppTextSetting();
+  return (
+    <View className="gap-2">
+      <SectionTitle>App text</SectionTitle>
+      <View className="gap-4 rounded-3xl bg-surface p-4">
+        <Text className="text-sm text-muted">
+          For the whole app: menus, lists, buttons and titles. Notes and flashcards follow the reading settings below.
+        </Text>
+        <Text className="px-1 text-sm font-bold text-ink">Size</Text>
+        <Chips
+          label="App text size"
+          itemLabel="App text"
+          options={APP_TEXT_SIZES.map((o) => ({ ...o, sample: 'A' }))}
+          value={size}
+          onChange={(v) => void setSize(v)}
+        />
+        <Text className="px-1 text-sm font-bold text-ink">Font</Text>
+        <Chips
+          label="App font"
+          itemLabel="App font"
+          options={FONTS.map((o) => ({
+            ...o,
+            sample: 'Ag',
+            glyph: 'text-2xl',
+            // Default shows the phone's own font (unnamed, it would take the app font).
+            fontFamily: FONT_FAMILIES[o.value] ?? PHONE_FONT,
+          }))}
+          value={font}
+          onChange={(v) => void setFont(v)}
+        />
+      </View>
+    </View>
+  );
+}
+
 function FontSection() {
   const { font, setFont } = useReadingSizeSetting();
   return (
@@ -147,39 +196,15 @@ function FontSection() {
       <SectionTitle>Reading font</SectionTitle>
       <View className="gap-4 rounded-3xl bg-surface p-4">
         <Text className="text-sm text-muted">
-          For reading notes and flashcards; the preview above shows it. The textbook view keeps its own fonts, and Cornell
-          notes stay handwritten until you choose “Use normal font” in their ⋮ menu.
+          For reading notes and flashcards; the preview above shows it. Default follows the app font. The textbook view
+          keeps its own fonts, and Cornell notes stay handwritten until you choose “Use normal font” in their ⋮ menu.
         </Text>
-        <View className="flex-row gap-2" accessibilityRole="radiogroup" accessibilityLabel="Reading font">
-          {FONTS.map((option) => {
-            const selected = font === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                onPress={() => void setFont(option.value)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                accessibilityLabel={option.label}
-                className={`flex-1 items-center gap-1 rounded-2xl border px-1 py-3 ${
-                  selected ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-line'
-                }`}
-              >
-                <Text
-                  className={`text-2xl ${selected ? 'text-primary' : 'text-ink'}`}
-                  style={{ fontFamily: FONT_FAMILIES[option.value] }}
-                >
-                  Ag
-                </Text>
-                <Text
-                  className={`text-center text-xs font-semibold ${selected ? 'text-primary' : 'text-muted'}`}
-                  numberOfLines={1}
-                >
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Chips
+          label="Reading font"
+          options={FONTS.map((o) => ({ ...o, sample: 'Ag', glyph: 'text-2xl', fontFamily: FONT_FAMILIES[o.value] }))}
+          value={font}
+          onChange={(v) => void setFont(v)}
+        />
       </View>
     </View>
   );
@@ -189,39 +214,73 @@ function TextSizeSection() {
   const { size, setSize } = useReadingSizeSetting();
   return (
     <View className="gap-2">
-      <SectionTitle>Text size</SectionTitle>
+      <SectionTitle>Reading text size</SectionTitle>
       <View className="gap-4 rounded-3xl bg-surface p-4">
         <Text className="text-sm text-muted">For reading notes and flashcards. Focus mode has its own A− / A+ buttons.</Text>
-        <View className="flex-row gap-2" accessibilityRole="radiogroup" accessibilityLabel="Text size">
-          {TEXT_SIZES.map((option) => {
-            const selected = size === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                onPress={() => void setSize(option.value)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                accessibilityLabel={option.label}
-                className={`flex-1 items-center justify-end gap-1 rounded-2xl border px-1 py-3 ${
-                  selected ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-line'
-                }`}
-              >
-                <Text className={`${option.glyph} font-extrabold ${selected ? 'text-primary' : 'text-ink'}`}>A</Text>
-                <Text
-                  className={`text-center text-xs font-semibold ${selected ? 'text-primary' : 'text-muted'}`}
-                  numberOfLines={1}
-                >
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Chips
+          label="Text size"
+          options={TEXT_SIZES.map((o) => ({ ...o, sample: 'A' }))}
+          value={size}
+          onChange={(v) => void setSize(v)}
+        />
         {/* Uses the picked size, so the change shows straight away. */}
         <View className="rounded-2xl border border-line bg-card p-4" accessibilityLabel="Preview">
           <RichText text={PREVIEW} />
         </View>
       </View>
+    </View>
+  );
+}
+
+/**
+ * One choice from a row of tiles, each showing a sample ("A", "Ag") in its size or font.
+ * itemLabel, when given, goes before each choice's name for screen readers ("App font: Serif").
+ */
+function Chips<T extends string>({
+  label,
+  itemLabel,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  itemLabel?: string;
+  options: { value: T; label: string; sample: string; glyph: string; fontFamily?: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View className="flex-row gap-2" accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {options.map((option) => {
+        const selected = value === option.value;
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => onChange(option.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected }}
+            accessibilityLabel={itemLabel ? `${itemLabel}: ${option.label}` : option.label}
+            className={`flex-1 items-center justify-end gap-1 rounded-2xl border px-1 py-3 ${
+              selected ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-line'
+            }`}
+          >
+            <Text
+              className={`${option.glyph} ${option.sample === 'A' ? 'font-extrabold' : ''} ${
+                selected ? 'text-primary' : 'text-ink'
+              }`}
+              style={option.fontFamily ? { fontFamily: option.fontFamily } : undefined}
+            >
+              {option.sample}
+            </Text>
+            <Text
+              className={`text-center text-xs font-semibold ${selected ? 'text-primary' : 'text-muted'}`}
+              numberOfLines={1}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
