@@ -11,7 +11,7 @@ import { createNoteTab, listNoteTabs, updateNoteTab } from '@/data/note-tabs';
 import { createNote, getNote, updateNote } from '@/data/notes';
 import type { Note } from '@/data/types';
 import { AI_AUTHOR, CARD_COUNTS, ENHANCE_OPTIONS, noteForAi } from '@/lib/ai';
-import { defaultTabTitle, MAX_TABS_PER_NOTE, type NoteTab } from '@/lib/note-tabs';
+import { defaultTabTitle, MAX_TABS_PER_NOTE, parseQuestions, type NoteTab } from '@/lib/note-tabs';
 import { AiRequestError, runAi, type EnhanceMode } from '@/services/ai-api';
 
 type Job =
@@ -30,6 +30,38 @@ const REVISE_OPTIONS: { job: Job; label: string; hint: string; icon: IconName }[
 
 const sameJob = (a: Job | null, b: Job) =>
   a !== null && a.kind === b.kind && (a.kind !== 'enhance' || (b.kind === 'enhance' && a.mode === b.mode));
+
+/** The most the server takes as instructions. */
+const MAX_INSTRUCTIONS = 1000;
+
+/**
+ * What the student asked for, and what the tab already has (so the AI writes new ones, not the
+ * same again), within the server's limit.
+ */
+function withExisting(instructions: string, tab: NoteTab | null, job: Job): string | undefined {
+  const own = instructions.trim();
+  if (!tab || (job.kind !== 'questions' && job.kind !== 'key_points')) return own || undefined;
+  const have =
+    tab.kind === 'qa'
+      ? parseQuestions(tab.body).map((qa) => qa.question)
+      : tab.body
+          .split('\n')
+          .map((line) => line.replace(/^\s*[-*]\s+/, '').trim())
+          .filter(Boolean);
+  if (have.length === 0) return own || undefined;
+  const lead = `${own ? `${own}\n` : ''}Write new ones: the tab already has these, so don't repeat them:`;
+  let out = lead;
+  for (const item of have) {
+    const next = `${out}\n- ${item.length > 120 ? `${item.slice(0, 117)}…` : item}`;
+    if (next.length > MAX_INSTRUCTIONS) break;
+    out = next;
+  }
+  return out;
+}
+
+/** The job that adds more to a tab of this kind. */
+const jobForTab = (tab: NoteTab | undefined): Job | null =>
+  tab?.kind === 'qa' ? { kind: 'questions' } : tab?.kind === 'key_points' ? { kind: 'key_points' } : null;
 
 function jobLabel(job: Job): string {
   if (job.kind === 'enhance') return ENHANCE_OPTIONS.find((o) => o.mode === job.mode)?.label ?? 'Improve';
@@ -57,7 +89,8 @@ function NoteAi() {
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const updateUsage = useUpdateAiUsage();
-  const { noteId } = useLocalSearchParams<{ noteId: string }>();
+  // tabId: opened from a tab (the reader's AI button), so it starts on adding more to that tab.
+  const { noteId, tabId } = useLocalSearchParams<{ noteId: string; tabId?: string }>();
 
   const [note, setNote] = useState<Note | null | undefined>(undefined); // undefined = loading
   const [tabs, setTabs] = useState<NoteTab[]>([]);
@@ -75,11 +108,16 @@ function NoteAi() {
       if (!live) return;
       setNote(n);
       setTabs(t);
+      const start = jobForTab(t.find((tab) => tab.id === tabId));
+      if (start) {
+        setJob(start);
+        setCount(start.kind === 'questions' ? 10 : 15);
+      }
     });
     return () => {
       live = false;
     };
-  }, [db, noteId]);
+  }, [db, noteId, tabId]);
 
   if (note === undefined) return null;
   if (note === null) return <EmptyState icon="document-outline" title="Note not found" text="It may have been deleted." />;
@@ -106,6 +144,14 @@ function NoteAi() {
   }
   const current = note;
 
+  /** The tab a questions or key points job adds to: the one it was opened from, or the first of its kind. */
+  function addingTo(of: Job): NoteTab | null {
+    const kind = of.kind === 'questions' ? 'qa' : of.kind === 'key_points' ? 'key_points' : null;
+    if (!kind) return null;
+    const from = tabs.find((t) => t.id === tabId);
+    return from?.kind === kind ? from : (tabs.find((t) => t.kind === kind) ?? null);
+  }
+
   function choose(next: Job) {
     setJob(next);
     setError(null);
@@ -124,7 +170,7 @@ function NoteAi() {
     }
     setWorking(true);
     setError(null);
-    const base = { title: current.title, body: text, instructions: instructions.trim() || undefined };
+    const base = { title: current.title, body: text, instructions: withExisting(instructions, addingTo(job), job) };
     try {
       const answer =
         job.kind === 'enhance'
@@ -171,12 +217,21 @@ function NoteAi() {
     });
 
   const tabKind = result?.job.kind === 'questions' ? 'qa' : 'key_points';
-  const sameKindTab = tabs.find((t) => t.kind === tabKind) ?? null;
+  // The tab new questions or points go into: the one it was opened from, or else the first of the kind.
+  const sameKindTab = result ? addingTo(result.job) : null;
   const tabsFull = tabs.length >= MAX_TABS_PER_NOTE;
 
   const addTab = () =>
     saveWith(async () => {
       await createNoteTab(db, current.id, { kind: tabKind, title: defaultTabTitle(tabKind), body: result!.body, createdBy: AI_AUTHOR });
+      router.back();
+    });
+
+  // More of the same, after what the tab has.
+  const addToTab = () =>
+    saveWith(async () => {
+      const before = sameKindTab!.body.trim();
+      await updateNoteTab(db, sameKindTab!.id, { body: before ? `${before}\n\n${result!.body.trim()}` : result!.body });
       router.back();
     });
 
@@ -194,7 +249,16 @@ function NoteAi() {
         {isTab ? (
           <>
             {sameKindTab ? (
-              <Button label={`Replace "${sameKindTab.title}" tab`} icon="swap-horizontal" variant="cta" disabled={saving} onPress={replaceTab} />
+              <>
+                <Button label={`Add to "${sameKindTab.title}" tab`} icon="add-circle-outline" variant="cta" disabled={saving} onPress={addToTab} />
+                <Button
+                  label={`Replace "${sameKindTab.title}" tab`}
+                  icon="swap-horizontal"
+                  variant="secondary"
+                  disabled={saving}
+                  onPress={replaceTab}
+                />
+              </>
             ) : null}
             {!tabsFull ? (
               <Button

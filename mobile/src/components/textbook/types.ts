@@ -70,6 +70,10 @@ export type TextbookReaderProps = {
   onSelectionAction?: (action: SelectionAction, selection: ReaderSelectionInfo) => void | Promise<void>;
   /** Changing this number clears the selection (after an action has used it). */
   clearSelection?: number;
+  /** Changing this number opens the reading settings (text size, theme, handwriting). */
+  openSettings?: number;
+  /** The AI button in the reader's bar: the app opens its AI assistant. */
+  onOpenAi?: () => void | Promise<void>;
 };
 
 /** The reader's props that are functions (calls back into the app). */
@@ -103,6 +107,7 @@ const READER_ACTIONS: { [K in keyof Required<TextbookReaderActions>]: true } = {
   onFocusChange: true,
   onSelectionChange: true,
   onSelectionAction: true,
+  onOpenAi: true,
 };
 
 /**

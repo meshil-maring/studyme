@@ -47,6 +47,19 @@ const icon = (path: ReactNode) => (
   </svg>
 );
 
+/** On the bar itself (it has to fit a phone's width); the others are under More. */
+const SELBAR_MAIN: SelectionAction[] = ['highlight', 'flashcard', 'ai'];
+const SELBAR_MORE: SelectionAction[] = SELECTION_ACTIONS.map(({ action }) => action).filter(
+  (action) => !SELBAR_MAIN.includes(action),
+);
+const MORE_ICON = icon(
+  <>
+    <circle cx="5" cy="12" r="1" />
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="19" cy="12" r="1" />
+  </>,
+);
+
 /** The reader's own selection bar (on the web): a short label and an icon for each action. */
 const SELBAR: Record<SelectionAction, { short: string; name: string; icon: ReactNode }> = {
   highlight: {
@@ -379,12 +392,30 @@ export function TextbookView(props: TextbookReaderProps) {
     el.style.left = `${Math.min(Math.max(selBar.x, half + 8), Math.max(half + 8, width - half - 8))}px`;
   }, [selBar]);
 
+  // The bar keeps the main actions; the rest open from More. A new selection closes it. The list
+  // opens under the bar, or over it when there's no room left below.
+  const [more, setMore] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => setMore(false), [selBar]);
+  useLayoutEffect(() => {
+    const el = moreRef.current;
+    const box = shell.current?.getBoundingClientRect();
+    if (!el || !box) return;
+    el.dataset.up = String(el.getBoundingClientRect().bottom > box.bottom - 8);
+  }, [more]);
+
   // The app has used the selection: clear it.
   useEffect(() => {
     if (!props.clearSelection) return;
     window.getSelection()?.removeAllRanges();
     setSelBar(null);
   }, [props.clearSelection]);
+
+  // The app's menu asks for the reading settings (text size, theme, handwriting).
+  const openSettings = props.openSettings;
+  useEffect(() => {
+    if (openSettings) setPanel(true);
+  }, [openSettings]);
 
   // Escape closes whatever is open.
   useEffect(() => {
@@ -536,16 +567,31 @@ export function TextbookView(props: TextbookReaderProps) {
               {focus ? ICONS.exitFocus : ICONS.focus}
               <span className="tb-btn-label">{focus ? 'Exit focus' : 'Focus'}</span>
             </button>
-            <button
-              type="button"
-              className="tb-icon-btn tb-only-narrow"
-              onClick={() => setPanel((open) => !open)}
-              aria-label="Reading settings"
-              aria-expanded={panel}
-              style={{ fontFamily: 'var(--tb-font-serif, serif)', fontSize: 17 }}
-            >
-              Aa
-            </button>
+            {/* Reading settings are in the app's ⋮ menu; focus mode hides that menu, so they're here. */}
+            {focus ? (
+              <button
+                type="button"
+                className="tb-icon-btn"
+                onClick={() => setPanel((open) => !open)}
+                aria-label="Reading settings"
+                aria-expanded={panel}
+                style={{ fontFamily: 'var(--tb-font-serif, serif)', fontSize: 17 }}
+              >
+                Aa
+              </button>
+            ) : null}
+            {props.onOpenAi ? (
+              <button
+                type="button"
+                className="tb-icon-btn tb-ai-btn"
+                onClick={() => call(props.onOpenAi)}
+                aria-label="AI assistant"
+                title="AI assistant: more questions, examples, key points"
+              >
+                {SELBAR.ai.icon}
+                <span className="tb-btn-label">AI</span>
+              </button>
+            ) : null}
           </div>
           <div
             className="tb-progress"
@@ -599,7 +645,7 @@ export function TextbookView(props: TextbookReaderProps) {
       {panel ? (
         <>
           <div className="tb-drawer-backdrop" style={{ background: 'transparent' }} onClick={() => setPanel(false)} aria-hidden="true" />
-          <div className="tb-panel tb-only-narrow" role="dialog" aria-label="Reading settings">
+          <div className="tb-panel" role="dialog" aria-label="Reading settings">
             {controls}
           </div>
         </>
@@ -616,25 +662,51 @@ export function TextbookView(props: TextbookReaderProps) {
           // Pressing a button mustn't take the selection away before it is used.
           onMouseDown={(e) => e.preventDefault()}
         >
-          {SELECTION_ACTIONS.filter(
-            ({ action }) => action !== 'write' || (selBar.info.page && props.onOpenPage),
-          ).map(({ action }) => (
+          {SELBAR_MAIN.map((action) => (
             <button
               key={action}
               type="button"
-              aria-label={action === 'copy' && copied ? 'Copied' : SELBAR[action].name}
-              onClick={() => {
-                if (action === 'copy') {
-                  void navigator.clipboard?.writeText(selBar.info.text).then(() => setCopied(true));
-                  return;
-                }
-                call(props.onSelectionAction, action, selBar.info);
-              }}
+              aria-label={SELBAR[action].name}
+              onClick={() => call(props.onSelectionAction, action, selBar.info)}
             >
               {SELBAR[action].icon}
-              <span>{action === 'copy' && copied ? 'Copied' : SELBAR[action].short}</span>
+              <span>{SELBAR[action].short}</span>
             </button>
           ))}
+          <button
+            type="button"
+            aria-label="More actions"
+            aria-haspopup="menu"
+            aria-expanded={more}
+            onClick={() => setMore((m) => !m)}
+          >
+            {MORE_ICON}
+            <span>More</span>
+          </button>
+          {more ? (
+            <div ref={moreRef} className="tb-selmore" role="menu" aria-label="More actions">
+              {SELBAR_MORE.filter((action) => action !== 'write' || (selBar.info.page && props.onOpenPage)).map(
+                (action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      if (action === 'copy') {
+                        void navigator.clipboard?.writeText(selBar.info.text).then(() => setCopied(true));
+                        return;
+                      }
+                      setMore(false);
+                      call(props.onSelectionAction, action, selBar.info);
+                    }}
+                  >
+                    {SELBAR[action].icon}
+                    <span>{action === 'copy' && copied ? 'Copied' : SELBAR[action].name}</span>
+                  </button>
+                ),
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

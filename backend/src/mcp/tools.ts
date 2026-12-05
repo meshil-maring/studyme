@@ -25,7 +25,7 @@ export type McpImageOptions = ImageDeps & { baseURL: string; secret: string; fet
 export type McpOptions = McpImageOptions & PathToolOptions;
 
 export { FORMATTING, NOTE_EXTRAS } from './formatting.ts';
-import { FORMATTING, NOTE_EXTRAS } from './formatting.ts';
+import { FORMATTING, MATHS, NOTE_EXTRAS } from './formatting.ts';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const card = z.object({
@@ -377,7 +377,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
     .array(
       z.object({
         question: text(1000).describe('One question, on one line.'),
-        answer: text(5000).describe(`Its answer. ${FORMATTING}`),
+        answer: text(5000).describe(`Its answer, worked out. ${FORMATTING} Maths in LaTeX, fractions as \\frac{a}{b} (see the tool description).`),
       }),
     )
     .min(1)
@@ -394,7 +394,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'flashcards; titled "Questions & answers" unless you give a title), or kind "custom" with your own `title` ' +
         '(e.g. "Formulas", "Past exam questions"). "key_points" and "custom" use `content`; "qa" uses `questions`. ' +
         `A note can have up to ${tabs.MAX_TABS_PER_NOTE} tabs; get_note lists them, so add a tab only when the note ` +
-        `does not have one like it yet (else update it). ${FORMATTING}`,
+        `does not have one like it yet (else update it). ${FORMATTING} ${MATHS}`,
       inputSchema: {
         note_id: z.string().min(1).describe('From list_notes.'),
         kind: z.enum(['key_points', 'qa', 'custom']),
@@ -421,7 +421,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
       title: "Edit a note's tab",
       description:
         'Changes a tab from get_note: its title, and its text (`content`, or for a "qa" tab all of its `questions`, ' +
-        `which replace the old ones). Pass only what should change. ${FORMATTING}`,
+        `which replace the old ones). Pass only what should change. ${FORMATTING} ${MATHS}`,
       inputSchema: {
         tab_id: z.string().min(1).describe('From get_note.'),
         title: z.string().trim().max(60).optional(),

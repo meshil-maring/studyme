@@ -4,6 +4,17 @@
 export const FORMATTING =
   'Text can use light formatting: "# Heading", "## Subheading", "### Heading 3", "#### Heading 4", "- bullet", "1. numbered", tables ("| A | B |" rows, with a "|---|---|" line under the header row), **bold**, *italic*, __underline__, ==highlight==.';
 
+/**
+ * Maths as LaTeX, so the app typesets it (stacked fractions, symbols, subscripts). For notes, and
+ * for tabs and their questions and answers.
+ */
+export const MATHS =
+  'Write every formula and every calculation in LaTeX, never as plain text: inline as $x^2+y^2=z^2$ and ' +
+  'displayed on their own lines as $$…$$ (or \\[ … \\], or \\begin{align}…\\end{align}). Write fractions with ' +
+  '\\frac{a}{b}, never a/b: e.g. $\\bar{x} = \\frac{5 + 10 + 15}{3} = \\frac{30}{3} = 10$ and $\\bar{x} = \\frac{\\sum x}{n}$. ' +
+  'Use \\sum, \\sqrt{}, x_{i}, x^{2}, \\times, \\le, \\ge, and \\text{…} for words inside a formula. Chemistry with ' +
+  '\\ce{2H2 + O2 -> 2H2O}. Write a dollar sign in text as \\$.';
+
 /** Boxes and diagrams, for notes only (they'd crowd a flashcard). */
 export const NOTE_EXTRAS =
   'Notes can also have boxes, each on its own lines and closed by a line with only ":::": ' +
@@ -19,9 +30,8 @@ export const NOTE_EXTRAS =
   '(#7c5cd6) arrows for movement or flow (use <marker> for arrowheads), round corners (rx). Plain SVG only: ' +
   'shapes, paths, text, markers, gradients. Scripts, event handlers, <foreignObject>, images, links, CSS and ' +
   'filters are removed or not drawn. Keep each diagram under 60,000 characters. ' +
-  'MATHS AND TEXTBOOK NOTES (maths, physics, chemistry, engineering, computer science): write formulas in LaTeX, ' +
-  'inline as $x^2+y^2=z^2$ and displayed on their own lines as $$…$$ (or \\[ … \\], or \\begin{align}…\\end{align}); ' +
-  'chemistry with \\ce{2H2 + O2 -> 2H2O}; write a dollar sign in text as \\$. Code goes in ``` fences with the language. ' +
+  `MATHS AND TEXTBOOK NOTES (maths, physics, chemistry, engineering, computer science): ${MATHS} ` +
+  'Code goes in ``` fences with the language. ' +
   'The app then shows the note like a textbook chapter: numbered sections (use "## " for sections, "### " for ' +
   'subsections), numbered equations, and these blocks, each closed by a line with only ":::": ' +
   '":::definition Name", ":::theorem Name" (also lemma, proposition, corollary, remark), ":::proof", ' +

@@ -192,6 +192,38 @@ describe('AI assistant for a note', () => {
     );
   });
 
+  it('from a questions tab, writes new questions and adds them to that tab', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n1', tabId: 'qa-1' });
+    const tab = {
+      id: 'qa-1',
+      noteId: 'n1',
+      kind: 'qa',
+      title: 'Practice',
+      body: 'Q: What do plants make?\nA: Glucose',
+      position: 0,
+      createdBy: null,
+      createdAt: '',
+      updatedAt: '',
+    };
+    jest.mocked(noteTabs.listNoteTabs).mockResolvedValueOnce([tab] as never);
+    jest.mocked(runAi).mockResolvedValue({ body: 'Q: What do they need?\nA: Light', usage } as never);
+    await render(wrap(<NoteAiScreen />));
+    // Practice questions is already picked.
+    await waitFor(() => expect(screen.getByText('Ask AI')).toBeTruthy());
+    await fireEvent.press(screen.getByText('Ask AI'));
+    expect(runAi).toHaveBeenCalledWith(
+      'questions',
+      expect.objectContaining({ count: 10, instructions: expect.stringContaining('- What do plants make?') }),
+    );
+
+    await fireEvent.press(await screen.findByText('Add to "Practice" tab'));
+    await waitFor(() =>
+      expect(noteTabs.updateNoteTab).toHaveBeenCalledWith(expect.anything(), 'qa-1', {
+        body: 'Q: What do plants make?\nA: Glucose\n\nQ: What do they need?\nA: Light',
+      }),
+    );
+  });
+
   it('sends flashcards to the review screen with the chosen count', async () => {
     await render(wrap(<NoteAiScreen />));
     await fireEvent.press(await screen.findByLabelText('Make flashcards: Check them, then add to a deck'));

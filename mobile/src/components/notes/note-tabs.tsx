@@ -69,6 +69,40 @@ export function NoteTabBar({
   );
 }
 
+/**
+ * A tab's Edit (and, for questions, Make flashcards) above the textbook reader, which shows the
+ * tab's title and text itself.
+ */
+export function NoteTabActions({ tab, onEdit, onMakeCards }: { tab: NoteTab; onEdit: () => void; onMakeCards: () => void }) {
+  const colors = useColors();
+  const questions = tab.kind === 'qa' ? parseQuestions(tab.body).length : 0;
+  return (
+    <View className="border-b border-line bg-page">
+      <View className="w-full max-w-3xl flex-row flex-wrap items-center justify-end gap-2 self-center px-4 py-2">
+        {questions > 0 ? (
+          <Pressable
+            onPress={onMakeCards}
+            accessibilityRole="button"
+            className="flex-row items-center gap-1.5 rounded-full bg-cta px-3 py-1.5 active:bg-cta-dark"
+          >
+            <Icon name="copy-outline" size={15} color={colors.white} />
+            <Text className="text-sm font-semibold text-white">Make {plural(questions, 'flashcard')}</Text>
+          </Pressable>
+        ) : null}
+        <Pressable
+          onPress={onEdit}
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${tab.title}`}
+          className="flex-row items-center gap-1.5 rounded-full bg-card px-3 py-1.5 active:bg-primary-soft"
+        >
+          <Icon name="create-outline" size={15} color={colors.primary} />
+          <Text className="text-sm font-semibold text-primary">Edit</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 /** A tab's page, with Edit (and, for questions, Make flashcards). */
 export function NoteTabView({
   tab,

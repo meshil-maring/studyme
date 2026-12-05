@@ -2,6 +2,8 @@
 // tab's text is "Q: …" then "A: …" (an answer may run over several lines), a blank line between
 // pairs; the server writes it the same way for AI apps (backend/src/mcp/tabs.ts).
 
+import { typesetPlainMath } from '@/lib/plain-math';
+
 export type TabKind = 'key_points' | 'qa' | 'custom';
 
 export type NoteTab = {
@@ -58,4 +60,56 @@ export function parseQuestions(body: string): QuestionAnswer[] {
   }
   if (current) out.push(current);
   return out.map((qa) => ({ question: qa.question.trim(), answer: qa.answer.trim() })).filter((qa) => qa.question);
+}
+
+/** "7. " at the start of a question: the reader numbers its exercises itself. */
+const QUESTION_NUMBER = /^\s*(?:\*\*)?(?:Q\s*)?\d+[.)](?:\*\*)?\s+/i;
+
+/**
+ * A tab's text for the textbook reader. A Q&A tab's questions become numbered exercises (without
+ * a number of their own in front), each answer folded inside until opened. Maths written as plain
+ * text ("Mean = Σfx / Σf") is typeset, the way it is in notes.
+ */
+export function tabTextbookBody(tab: Pick<NoteTab, 'kind' | 'body'>): string {
+  if (tab.kind !== 'qa') return typesetPlainMath(tab.body);
+  return parseQuestions(tab.body)
+    .map((qa) => {
+      const question = typesetPlainMath(qa.question.replace(QUESTION_NUMBER, ''));
+      const answer = typesetPlainMath(qa.answer);
+      return `:::exercise\n${question}\n${answer ? `\n:::answer\n${answer}\n:::\n` : ''}:::`;
+    })
+    .join('\n\n');
+}
+
+export function tabBodyFromTextbook(tab: Pick<NoteTab, 'kind' | 'body'>, text: string): string | null {
+  if (tab.kind !== 'qa') return text;
+  // The questions' own numbers, put back in front of them.
+  const numbers = parseQuestions(tab.body).map((qa) => QUESTION_NUMBER.exec(qa.question)?.[0] ?? '');
+  const items: QuestionAnswer[] = [];
+  const lines = text.split('\n');
+  let i = 0;
+  const until = (stop: (line: string) => boolean) => {
+    const out: string[] = [];
+    while (i < lines.length && !stop(lines[i])) out.push(lines[i++]);
+    return out.join('\n').trim();
+  };
+  while (i < lines.length) {
+    if (!lines[i].trim()) {
+      i++;
+      continue;
+    }
+    if (lines[i].trim() !== ':::exercise') return null;
+    i++;
+    const question = until((line) => /^:::\s*(answer)?\s*$/.test(line.trim()));
+    let answer = '';
+    if (lines[i]?.trim() === ':::answer') {
+      i++;
+      answer = until((line) => line.trim() === ':::');
+      i++;
+    }
+    if (lines[i]?.trim() !== ':::') return null;
+    i++;
+    items.push({ question: (numbers[items.length] ?? '') + question, answer });
+  }
+  return formatQuestions(items);
 }

@@ -37,16 +37,31 @@ export const TEXTBOOK_CSS = `
   transform:translate(-50%,-100%);background:#1E2228;border:1px solid rgba(255,255,255,.08);
   box-shadow:0 10px 28px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.18);font:600 12.5px/1 ${FONTS.heading}}
 .tb-selbar[data-below=true]{transform:translate(-50%,0)}
-.tb-selbar button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+.tb-selbar>button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
   flex:none;min-width:56px;padding:8px 7px 7px;border-radius:10px;color:#E8EAED;white-space:nowrap}
-.tb-selbar button+button{position:relative}
-.tb-selbar button+button::before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:1px;background:rgba(255,255,255,.1)}
-.tb-selbar button svg{width:18px;height:18px;color:#9DB8E0}
-.tb-selbar button:hover,.tb-selbar button:active{background:rgba(255,255,255,.08)}
-.tb-selbar button:focus-visible{outline:2px solid #9DB8E0;outline-offset:-2px}
+.tb-selbar>button+button{position:relative}
+.tb-selbar>button+button::before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:1px;background:rgba(255,255,255,.1)}
+.tb-selbar>button svg{width:18px;height:18px;color:#9DB8E0}
+.tb-selbar>button:hover,.tb-selbar>button:active{background:rgba(255,255,255,.08)}
+.tb-selbar>button:focus-visible{outline:2px solid #9DB8E0;outline-offset:-2px}
+/* Never wider than the page (it's kept 8px in from each side in textbook-view). */
+.tb-selbar{max-width:calc(100% - 16px)}
+.tb-selbar>button{flex:1 1 auto;min-width:0}
+/* The actions under More: a list under the bar's right end (over it when there's no room below). */
+.tb-selmore{position:absolute;right:0;top:calc(100% + 6px);min-width:180px;padding:4px;border-radius:12px;background:#1E2228;
+  border:1px solid rgba(255,255,255,.08);box-shadow:0 10px 28px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.18)}
+.tb-selmore[data-up=true]{top:auto;bottom:calc(100% + 6px)}
+.tb-selmore button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;width:100%;
+  padding:12px 12px;border-radius:8px;color:#E8EAED;font:500 14px/1.2 ${FONTS.heading};white-space:nowrap}
+.tb-selmore button svg{width:18px;height:18px;flex:none;color:#9DB8E0}
+.tb-selmore button:hover,.tb-selmore button:active{background:rgba(255,255,255,.08)}
+.tb-selmore button:focus-visible{outline:2px solid #9DB8E0;outline-offset:-2px}
 .tb-icon-btn:focus-visible,.tb-shell button:focus-visible,.tb-shell summary:focus-visible,.tb-shell a:focus-visible{outline:2px solid var(--tb-example);outline-offset:2px}
 .tb-icon-btn[aria-pressed=true]{color:var(--tb-example)}
 .tb-icon-btn svg{width:20px;height:20px;flex:none}
+/* The AI button: always labelled, in the accent colour. */
+.tb-ai-btn{color:var(--tb-example);gap:4px}
+.tb-ai-btn .tb-btn-label{display:inline !important;font-weight:700}
 
 /* Focus mode: just the text (the app hides its own header). */
 .tb-btn-label{font-size:13px}

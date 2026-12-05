@@ -33,6 +33,7 @@ import type { Handwriting } from '@/lib/ink';
 import { bodyWithoutTitle, convertNote } from '@/lib/notes';
 import { cardFromSelection, selectionWords, toggleSelectionHighlight } from '@/lib/selection';
 import { isAnchorPage } from '@/lib/ink-anchors';
+import { tabTextbookBody, type NoteTab } from '@/lib/note-tabs';
 import { tagColor } from '@/lib/tags';
 
 /** Images bigger than this aren't copied into the reader on a phone (they show as "can't load"). */
@@ -55,6 +56,8 @@ const readerTheme = (prefs: TextbookPrefs, app: string | undefined): TextbookThe
 
 /** The reader's selection actions, as items of the system's selection menu. */
 const MENU_ITEMS = SELECTION_ACTIONS.map(({ action, label }) => ({ key: action, label }));
+// A tab has no handwriting pages of its own, so no Write by hand.
+const TAB_MENU_ITEMS = MENU_ITEMS.filter((item) => item.key !== 'write');
 
 /** A short message: a toast on Android, an alert elsewhere. */
 function notify(message: string) {
@@ -62,6 +65,8 @@ function notify(message: string) {
   else if (Platform.OS === 'web') window.alert(message);
   else Alert.alert(message);
 }
+
+const NO_HANDWRITING: Handwriting[] = [];
 
 const SIZE_FROM_READING: Record<string, number> = { sm: 0, base: 1, lg: 2, xl: 3 };
 /**
@@ -123,6 +128,9 @@ export function TextbookNote({
   handwriting,
   showHandwriting,
   onHighlight,
+  tab = null,
+  openSettings = 0,
+  onOpenAi,
 }: {
   note: Note;
   path: FolderCrumb[];
@@ -142,29 +150,49 @@ export function TextbookNote({
   showHandwriting: boolean;
   /** The note with a highlight added or taken off from selected text, to save. */
   onHighlight: (next: Note) => void;
+  /**
+   * A tab of the note to show in place of its text (Q&A as exercises with folded answers). The
+   * note given to onHighlight then has the tab's text as its body, in the reader's form
+   * (tabBodyFromTextbook turns it back).
+   */
+  tab?: NoteTab | null;
+  /** Changing this number opens the reader's reading settings (from the app's ⋮ menu). */
+  openSettings?: number;
+  /** The reader's AI button. */
+  onOpenAi?: () => void;
 }) {
   const db = useSQLiteContext();
   const colors = useColors();
+  // What the reader shows: the note, or one of its tabs as a plain note of its own.
+  const shown = useMemo<Note>(
+    () => (tab ? { ...note, style: 'plain', title: tab.title, body: tabTextbookBody(tab), createdBy: tab.createdBy } : note),
+    [note, tab],
+  );
+  // The reader's own id: bookmarks and the page it opened are kept apart for each tab.
+  const readerId = tab ? `${note.id}/${tab.id}` : note.id;
   const { theme } = useUniwind();
   const readingSize = useReadingSize();
   const readerImages = useReaderImages(images);
   const [saved, setSaved] = useState<{ prefs: TextbookPrefs; bookmarks: string[] } | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const viewable = useMemo(() => images.filter((i) => i.uri !== ''), [images]);
-  const writtenPages = useMemo(() => handwriting.map((h) => h.page), [handwriting]);
+  // Handwriting pages belong to the note's own text, not to its tabs.
+  const pages = tab ? NO_HANDWRITING : handwriting;
+  const writtenPages = useMemo(() => pages.map((h) => h.page), [pages]);
   const anchors = useMemo(
-    () => handwriting.filter((h) => isAnchorPage(h.page)).map(({ page, title }) => ({ page, title })),
-    [handwriting],
+    () => pages.filter((h) => isAnchorPage(h.page)).map(({ page, title }) => ({ page, title })),
+    [pages],
   );
-  const shownHandwriting = useMemo(() => (showHandwriting ? handwriting : []), [handwriting, showHandwriting]);
-  const onOpenPage = useCallback(
+  const shownHandwriting = useMemo(() => (showHandwriting ? pages : NO_HANDWRITING), [pages, showHandwriting]);
+  const openPage = useCallback(
     (page: string, title: string) => router.push({ pathname: '/note-page', params: { noteId: note.id, page, title } }),
     [note.id],
   );
+  const onOpenPage = tab ? undefined : openPage;
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getTextbookPrefs(db), getNoteBookmarks(db, note.id)])
+    Promise.all([getTextbookPrefs(db), getNoteBookmarks(db, readerId)])
       .then(([prefs, bookmarks]) => {
         if (cancelled) return;
         setSaved({
@@ -177,22 +205,22 @@ export function TextbookNote({
     return () => {
       cancelled = true;
     };
-  }, [db, note.id, readingSize]);
+  }, [db, readerId, readingSize]);
 
   const chapter = useMemo(
     () => ({
-      id: note.id,
-      title: note.title,
-      body: textbookBody(note),
+      id: readerId,
+      title: shown.title,
+      body: textbookBody(shown),
       path: path.map((p) => p.name),
       tags: tags.map((t) => ({ id: t.id, name: t.name, color: tagColor(t.color) })),
-      createdBy: note.createdBy,
+      createdBy: shown.createdBy,
     }),
-    [note, path, tags],
+    [readerId, shown, path, tags],
   );
 
   const onPrefsChange = useCallback((prefs: TextbookPrefs) => void setTextbookPrefs(db, prefs), [db]);
-  const onBookmarksChange = useCallback((ids: string[]) => void setNoteBookmarks(db, note.id, ids), [db, note.id]);
+  const onBookmarksChange = useCallback((ids: string[]) => void setNoteBookmarks(db, readerId, ids), [db, readerId]);
   const onOpenTag = useCallback((id: string) => router.push({ pathname: '/tag/[id]', params: { id } }), []);
   const onOpenImage = useCallback(
     (ref: string) => {
@@ -221,22 +249,22 @@ export function TextbookNote({
         // Android 13 and later show their own "copied" notice.
         if (Platform.OS === 'android' && Number(Platform.Version) < 33) notify('Copied');
       } else if (action === 'highlight') {
-        const next = toggleSelectionHighlight(note, picked);
+        const next = toggleSelectionHighlight(shown, picked);
         if (next) onHighlight(next);
         else notify("That part can't be highlighted");
       } else if (action === 'write') {
-        if (picked.page) onOpenPage(picked.page.key, picked.page.title);
+        if (picked.page && onOpenPage) onOpenPage(picked.page.key, picked.page.title);
         else notify('Pick text under a heading or question to write about it by hand');
       } else if (action === 'ai') {
         setAsking(picked);
       } else if (action === 'edit') {
         setEditing(picked);
       } else {
-        const card = cardFromSelection(picked, note);
+        const card = cardFromSelection(picked, shown);
         router.push({ pathname: '/note-cards', params: { noteId: note.id, front: card.front, back: card.back } });
       }
     },
-    [note, onHighlight, onOpenPage],
+    [note.id, shown, onHighlight, onOpenPage],
   );
   const onCustomMenuSelection = useCallback(
     (event: { nativeEvent: { key: string; selectedText: string } }) => {
@@ -272,9 +300,24 @@ export function TextbookNote({
             focus,
             selectionMenu: Platform.OS === 'web' ? 'page' : 'native',
             clearSelection,
+            openSettings,
           }
         : null,
-    [chapter, readerImages, extraImageIds, theme, saved, previous, next, writtenPages, anchors, shownHandwriting, focus, clearSelection],
+    [
+      chapter,
+      readerImages,
+      extraImageIds,
+      theme,
+      saved,
+      previous,
+      next,
+      writtenPages,
+      anchors,
+      shownHandwriting,
+      focus,
+      clearSelection,
+      openSettings,
+    ],
   );
   // In the Android web view the data goes as one encoded string (see encodeReaderData).
   const readerInput = useMemo(
@@ -284,8 +327,8 @@ export function TextbookNote({
   // The page's first props on Android, set by the web view's own start script (see
   // readerStartScript). Kept from when the note's reader opened: later changes go as updates.
   const [startScript, setStartScript] = useState<{ id: string; script: string } | null>(null);
-  if (Platform.OS === 'android' && readerInput && 'data' in readerInput && startScript?.id !== note.id) {
-    setStartScript({ id: note.id, script: readerStartScript(readerInput) });
+  if (Platform.OS === 'android' && readerInput && 'data' in readerInput && startScript?.id !== readerId) {
+    setStartScript({ id: readerId, script: readerStartScript(readerInput) });
   }
 
   if (!readerInput || !saved) {
@@ -299,7 +342,7 @@ export function TextbookNote({
   return (
     <View className="flex-1" testID="textbook-note">
       <TextbookReader
-        key={note.id}
+        key={readerId}
         {...readerInput}
         onPrefsChange={onPrefsChange}
         onBookmarksChange={onBookmarksChange}
@@ -311,13 +354,14 @@ export function TextbookNote({
         onFocusChange={onFocusChange}
         onSelectionChange={onSelectionChange}
         onSelectionAction={onSelectionAction}
+        onOpenAi={onOpenAi}
         dom={{
           // react-native-webview, not Expo's own web view: only it can put the reader's actions
           // in the system's selection menu (in place of Copy / Select all / Web search).
           useExpoDOMWebView: false,
-          menuItems: MENU_ITEMS,
+          menuItems: tab ? TAB_MENU_ITEMS : MENU_ITEMS,
           onCustomMenuSelection,
-          ...(Platform.OS === 'android' && startScript?.id === note.id
+          ...(Platform.OS === 'android' && startScript?.id === readerId
             ? { injectedJavaScriptBeforeContentLoaded: startScript.script }
             : null),
           // The page scrolls inside the reader (its own scroll box), so the web view itself never does.
@@ -325,8 +369,8 @@ export function TextbookNote({
           containerStyle: { flex: 1 },
         }}
       />
-      <SelectionAiSheet note={note} selection={asking} onClose={() => setAsking(null)} onChange={onHighlight} />
-      <SelectionEditSheet note={note} selection={editing} onClose={() => setEditing(null)} onChange={onHighlight} />
+      <SelectionAiSheet note={shown} selection={asking} onClose={() => setAsking(null)} onChange={onHighlight} />
+      <SelectionEditSheet note={shown} selection={editing} onClose={() => setEditing(null)} onChange={onHighlight} />
       <ImageViewer
         images={viewable.map((v) => ({ key: v.id, uri: v.uri, name: v.name, caption: v.caption, altText: v.altText }))}
         index={viewing}

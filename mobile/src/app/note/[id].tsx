@@ -13,7 +13,7 @@ import { NoteHighlighter } from '@/components/notes/highlighter';
 import { HandwritingList } from '@/components/notes/inline-handwriting';
 import { ArticleHeader, ArticleNote, CornellPaper } from '@/components/notes/note-layouts';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
-import { NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
+import { NoteTabActions, NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
 import { TextbookNote } from '@/components/notes/textbook-note';
 import { ReadAloudButton, ReadAloudPlayer, useReadAloud } from '@/components/notes/read-aloud';
 import { FocusSoundButton } from '@/components/study/focus-sound';
@@ -45,13 +45,13 @@ import {
   type NoteViewDefault,
 } from '@/data/settings';
 import { listNotePages } from '@/data/note-pages';
-import { listNoteTabs } from '@/data/note-tabs';
+import { listNoteTabs, updateNoteTab } from '@/data/note-tabs';
 import { listTagsForNotes } from '@/data/tags';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import { useReadingTime } from '@/hooks/use-reading-time';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
-import type { NoteTab } from '@/lib/note-tabs';
+import { tabBodyFromTextbook, type NoteTab } from '@/lib/note-tabs';
 import { useOptionalAccount } from '@/providers/account-context';
 import { bodyWithoutTitle, isGoodToKnow, suggestCards } from '@/lib/notes';
 import { looksLikeTextbook } from '@/lib/textbook';
@@ -81,6 +81,8 @@ export default function NoteScreen() {
   const writtenPages = useMemo(() => new Set(pageWriting.map((w) => w.page)), [pageWriting]);
   // The note's tabs (Key points, Questions & answers…), and the one shown; null = the note itself.
   const [tabs, setTabs] = useState<NoteTab[]>([]);
+  // Counts up to open the textbook reader's reading settings (from the ⋮ menu).
+  const [openSettings, setOpenSettings] = useState(0);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   // How many flashcards were made from this note (Make flashcards); they open from the header.
   const [cardCount, setCardCount] = useState(0);
@@ -256,7 +258,21 @@ export default function NoteScreen() {
   const openCards = () => router.push({ pathname: '/note-flashcards', params: { noteId: current.id } });
   const addTab = () => router.push({ pathname: '/note-tab', params: { noteId: current.id } });
   // A tab that was deleted (here or on another device) leaves the note showing.
-  const shownTab = focus ? null : (tabs.find((t) => t.id === activeTab) ?? null);
+  const openTab = tabs.find((t) => t.id === activeTab) ?? null;
+  // The AI assistant from the reader's AI button: on a tab it starts on more of the same.
+  const openAi = () =>
+    router.push({ pathname: '/note-ai', params: openTab ? { noteId: current.id, tabId: openTab.id } : { noteId: current.id } });
+  const shownTab = focus ? null : openTab;
+  const editTab = (tab: NoteTab) => router.push({ pathname: '/note-tab', params: { noteId: current.id, tabId: tab.id } });
+  const makeTabCards = (tab: NoteTab) => router.push({ pathname: '/note-cards', params: { noteId: current.id, tabId: tab.id } });
+
+  // A highlight or edit made in a tab shown in the textbook reader: saved to the tab.
+  async function saveTab(tab: NoteTab, next: Note) {
+    const body = tabBodyFromTextbook(tab, next.body);
+    if (body === null || body === tab.body) return;
+    setTabs((all) => all.map((t) => (t.id === tab.id ? { ...t, body } : t)));
+    await updateNoteTab(db, tab.id, { body });
+  }
   const tabBar =
     tabs.length > 0 && !focus ? <NoteTabBar tabs={tabs} active={shownTab?.id ?? null} onSelect={setActiveTab} onAdd={addTab} /> : null;
 
@@ -327,6 +343,17 @@ export default function NoteScreen() {
         .concat(
           // This note
           [
+            ...(textbook
+              ? [
+                  {
+                    icon: 'text-outline' as const,
+                    label: 'Text size, theme and handwriting',
+                    tint: 'primary' as const,
+                    // After this sheet has closed, so the reader's panel isn't under it.
+                    onPress: () => setTimeout(() => setOpenSettings((n) => n + 1), Platform.OS === 'ios' ? 350 : 0),
+                  },
+                ]
+              : []),
             current.favoritedAt
               ? { icon: 'star', label: 'Remove from favourites', tint: 'warning', onPress: toggleFavorite }
               : { icon: 'star-outline', label: 'Add to favourites', tint: 'warning', onPress: toggleFavorite },
@@ -402,8 +429,9 @@ export default function NoteScreen() {
     );
   }
 
-  // A tab of the note: Key points, Questions & answers or another page.
-  if (shownTab) {
+  // A tab of the note: Key points, Questions & answers or another page. In the textbook view it
+  // opens in the reader too (below); questions become exercises with their answers folded.
+  if (shownTab && !textbook) {
     return (
       <View className="flex-1 bg-page">
         {header}
@@ -411,8 +439,8 @@ export default function NoteScreen() {
         <NoteTabView
           tab={shownTab}
           bottomInset={insets.bottom}
-          onEdit={() => router.push({ pathname: '/note-tab', params: { noteId: current.id, tabId: shownTab.id } })}
-          onMakeCards={() => router.push({ pathname: '/note-cards', params: { noteId: current.id, tabId: shownTab.id } })}
+          onEdit={() => editTab(shownTab)}
+          onMakeCards={() => makeTabCards(shownTab)}
         />
         {menu}
       </View>
@@ -433,21 +461,27 @@ export default function NoteScreen() {
           header
         )}
         {tabBar}
+        {openTab && !focus ? (
+          <NoteTabActions tab={openTab} onEdit={() => editTab(openTab)} onMakeCards={() => makeTabCards(openTab)} />
+        ) : null}
         <TextbookNote
           focus={focus}
           onFocusChange={setFocus}
           note={current}
+          tab={openTab}
           path={path}
           tags={tags}
           images={images}
-          extraImageIds={otherImages.map((i) => i.id)}
-          previous={previous}
-          next={next}
+          extraImageIds={openTab ? [] : otherImages.map((i) => i.id)}
+          previous={openTab ? null : previous}
+          next={openTab ? null : next}
           onNavigate={openSibling}
           onUseStandard={() => void chooseView('standard')}
           handwriting={pageWriting}
           showHandwriting={showPages}
-          onHighlight={(next) => void saveHighlights(next)}
+          onHighlight={(next) => void (openTab ? saveTab(openTab, next) : saveHighlights(next))}
+          openSettings={openSettings}
+          onOpenAi={openAi}
         />
         {readAloud.open || (files.length > 0 && !focus) ? (
           <View className="gap-3 border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
