@@ -347,6 +347,28 @@ export function TextbookView(props: TextbookReaderProps) {
     };
   }, [toc, blocks, onSelectionChange, pageMenu]);
 
+  // Android Chrome opens its own Copy / Select all / Web search bar for selected text through the
+  // contextmenu event, on top of the reader's bar. Cancelling it (touch only, so a mouse's right
+  // click still works) hides that bar; the text stays selected. iOS is handled in the stylesheet.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!pageMenu || !el) return;
+    let touch = false;
+    const onDown = (e: PointerEvent) => {
+      touch = e.pointerType !== 'mouse';
+    };
+    const onMenu = (e: Event) => {
+      const type = (e as PointerEvent).pointerType;
+      if (type ? type !== 'mouse' : touch) e.preventDefault();
+    };
+    el.addEventListener('pointerdown', onDown, { capture: true, passive: true });
+    el.addEventListener('contextmenu', onMenu, { capture: true });
+    return () => {
+      el.removeEventListener('pointerdown', onDown, { capture: true });
+      el.removeEventListener('contextmenu', onMenu, { capture: true });
+    };
+  }, [pageMenu]);
+
   // The bar is centred over the selection but never runs off either side of the page.
   const selBarRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
