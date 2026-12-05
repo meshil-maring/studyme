@@ -29,7 +29,10 @@ export type QuizSource =
   | { kind: 'notes'; ids: string[]; title: string }
   // A learning-path topic's quiz: its results count towards the topic's mastery (lib/path-mastery.ts).
   // `noteId` is the topic's lesson, when it has one.
-  | { kind: 'path_topic'; pathId: string; nodeId: string; noteId: string | null; title: string };
+  | { kind: 'path_topic'; pathId: string; nodeId: string; noteId: string | null; title: string }
+  // A note's Quiz tab (lib/tab-quiz.ts), with Quizzes turned on: the student's own questions.
+  // Never a row in quizzes: data/quizzes.ts makes it from the tab. `title` is the note's.
+  | { kind: 'tab'; noteId: string; tabId: string; title: string };
 
 export type Mark = 'correct' | 'partial' | 'wrong';
 
@@ -145,3 +148,12 @@ export function troubleQuestions(questions: QuizQuestion[], attempts: QuizAttemp
 
 /** A quiz's title from what it was made from, e.g. "Speedup quiz". */
 export const quizTitle = (sourceTitle: string) => `${sourceTitle.trim() || 'Untitled'} quiz`;
+
+/**
+ * A note's Quiz tab as a quiz: its id (its attempts are kept under it, like any quiz's) and its
+ * title, "Speedup quiz", or "Speedup · Exam check" for a tab with a title of its own.
+ */
+export const tabQuizId = (tabId: string) => `tab-${tabId}`;
+export const tabIdOfQuiz = (quizId: string): string | null => (quizId.startsWith('tab-') ? quizId.slice(4) : null);
+export const tabQuizTitle = (noteTitle: string, tabTitle: string) =>
+  tabTitle.trim().toLowerCase() === 'quiz' || !tabTitle.trim() ? quizTitle(noteTitle) : `${noteTitle.trim() || 'Untitled'} · ${tabTitle.trim()}`;

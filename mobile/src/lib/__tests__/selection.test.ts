@@ -3,6 +3,7 @@ import {
   cardFromSelection,
   formatPickedText,
   locateSelection,
+  questionFromSelection,
   replaceSelection,
   selectionSource,
   toggleSelectionHighlight,
@@ -257,5 +258,36 @@ describe('cardFromSelection keeps the note formatting', () => {
   it('makes one bold term with its meaning into question and answer', () => {
     const terms = note('- **Speed**: distance over time\n- **Velocity**: speed with a direction');
     expect(cardFromSelection(pick('Speed: distance over time'), terms)).toEqual({ front: 'Speed', back: 'distance over time' });
+  });
+});
+
+describe('questionFromSelection', () => {
+  it('blanks the picked words in their sentence, without the note’s formatting', () => {
+    const n = note('## The heart\nIt has four chambers. The heart pumps **blood** around the body. Valves stop backflow.');
+    expect(questionFromSelection(pick('blood'), n, 'q1')).toEqual({
+      id: 'q1',
+      type: 'fill_blank',
+      question: 'The heart pumps ____ around the body.',
+      answer: 'blood',
+      accept: [],
+      explanation: '',
+    });
+  });
+
+  it('keeps to the line, without its bullet', () => {
+    const n = note('- Mitochondria release ==energy== from food\n- Ribosomes make proteins');
+    expect(questionFromSelection(pick('energy'), n, 'q1')).toMatchObject({ question: 'Mitochondria release ____ from food', answer: 'energy' });
+  });
+
+  it('makes a written question from a longer passage, the way a flashcard would be', () => {
+    const n = note('## Speedup\nSpeedup is how many times faster the parallel program runs than the serial one.');
+    expect(questionFromSelection(pick('Speedup is how many times faster the parallel program runs than the serial one.'), n, 'q2')).toMatchObject({
+      type: 'short_answer',
+      answer: 'Speedup is how many times faster the parallel program runs than the serial one.',
+    });
+  });
+
+  it('leaves the sentence to write when the words are not in the note', () => {
+    expect(questionFromSelection(pick('Σfx'), note('Mean = sum / n.'), 'q3')).toMatchObject({ type: 'fill_blank', question: '', answer: 'Σfx' });
   });
 });

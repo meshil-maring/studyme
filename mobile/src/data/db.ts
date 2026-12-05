@@ -293,7 +293,7 @@ const MIGRATIONS: string[] = [
   CREATE TABLE IF NOT EXISTS note_tabs (
     id          TEXT PRIMARY KEY NOT NULL,
     note_id     TEXT NOT NULL REFERENCES notes(id),
-    kind        TEXT NOT NULL DEFAULT 'custom', -- 'key_points' | 'qa' | 'custom'
+    kind        TEXT NOT NULL DEFAULT 'custom', -- 'key_points' | 'qa' | 'quiz' | 'custom'
     title       TEXT NOT NULL DEFAULT '',
     body        TEXT NOT NULL DEFAULT '',
     position    INTEGER NOT NULL DEFAULT 0,

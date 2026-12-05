@@ -4,6 +4,8 @@
 import type { Note } from '@/data/types';
 import { highlightLines, highlightRange, removeHighlight, type HighlightWord } from '@/lib/highlight';
 import { bodyWithoutTitle } from '@/lib/notes';
+import type { QuizQuestion } from '@/lib/quiz';
+import { BLANK } from '@/lib/tab-quiz';
 
 /** The body, the summary, a Cornell row's notes (its index), or a Cornell row's cue. */
 export type PartKey = 'body' | 'summary' | number | { cue: number };
@@ -394,4 +396,64 @@ export function cardFromSelection(selection: ReaderSelection, note?: Note): { fr
     if (answer.length >= 2 && balanced(split[1]) && term.length >= 2) return { front: term, back: answer };
   }
   return { front: selection.section ?? '', back: single ? first.text : back(lines) };
+}
+
+/** The most words picked that make a blank to fill in; more is something to explain in words. */
+const MAX_BLANK_WORDS = 6;
+
+/** Text as a question shows it: without formatting marks, links' addresses or a line's own start ("- ", "2. ", "## "). */
+function plainSentence(text: string): string {
+  return text
+    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\(?\d{1,2}[.)]\s+)/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*|__|==|~~/g, '')
+    .replace(/(^|[\s(])([*_])(\S(?:[^*_\n]*\S)?)\2(?=[\s.,;:!?)]|$)/g, '$1$3')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Where the sentence around [start, end) begins and ends: at a line's edge, or after ". " "! " "? ". */
+function sentenceAround(text: string, start: number, end: number): { from: number; to: number } {
+  let from = 0;
+  for (let i = start - 1; i >= 0; i--) {
+    if (text[i] === '\n' || (/[.!?]/.test(text[i]) && /\s/.test(text[i + 1] ?? ''))) {
+      from = i + 1;
+      break;
+    }
+  }
+  let to = text.length;
+  for (let i = end; i < text.length; i++) {
+    if (text[i] === '\n') {
+      to = i;
+      break;
+    }
+    if (/[.!?]/.test(text[i]) && (i + 1 === text.length || /\s/.test(text[i + 1]))) {
+      to = i + 1;
+      break;
+    }
+  }
+  return { from, to };
+}
+
+/**
+ * A question made from text picked in the reader: a few words become the blank in their sentence
+ * ("The heart pumps ____ around the body", answer "blood"); more than that becomes a written
+ * question, the way a flashcard would be made from it (cardFromSelection). When the words can't be
+ * found in the note, the blank's answer is filled in and the sentence is left to write.
+ */
+export function questionFromSelection(selection: ReaderSelection, note: Note, id: string): QuizQuestion {
+  const picked = plainSentence(selection.text);
+  const many = picked.split(/\s+/).filter(Boolean).length > MAX_BLANK_WORDS || /\n\s*\S/.test(selection.text.trim());
+  if (many) {
+    const card = cardFromSelection(selection, note);
+    return { id, type: 'short_answer', question: card.front, answer: card.back, keyPoints: [], explanation: '' };
+  }
+  const span = selectionSpan(note, selection);
+  if (!span) return { id, type: 'fill_blank', question: '', answer: picked, accept: [], explanation: '' };
+  const { shown, start, end } = span;
+  const { from, to } = sentenceAround(shown, start, end);
+  const before = plainSentence(shown.slice(from, start));
+  const after = plainSentence(shown.slice(end, to));
+  const question = `${before} ${BLANK} ${after}`.replace(/\s+([.,;:!?)])/g, '$1').replace(/\(\s+/g, '(').trim();
+  return { id, type: 'fill_blank', question, answer: plainSentence(shown.slice(start, end)) || picked, accept: [], explanation: '' };
 }

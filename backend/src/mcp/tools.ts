@@ -362,7 +362,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
     {
       title: 'Read a note',
       description: "A note's full text, e.g. to make flashcards from it (then pass its id as `note_id` to create_deck or " +
-        'add_cards, so the cards link back to it), and its tabs (Key points, Questions & answers…).',
+        'add_cards, so the cards link back to it), and its tabs (Key points, Questions & answers, Quiz…).',
       inputSchema: { note_id: z.string().min(1).describe('From list_notes.') },
       annotations: READ_ONLY,
     },
@@ -383,6 +383,76 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
     .min(1)
     .max(200);
 
+  // A Quiz tab's questions: one shape for every type, with the fields that type needs.
+  const quizQuestions = z
+    .array(
+      z.object({
+        id: z
+          .string()
+          .trim()
+          .max(40)
+          .optional()
+          .describe(
+            "When changing a tab's questions: the question's id from get_note, so the student's scores and review " +
+              'schedule stay with it. Leave out for a new question.',
+          ),
+        type: z
+          .enum(['fill_blank', 'mcq', 'true_false', 'short_answer'])
+          .describe(
+            '"fill_blank": a sentence with a gap the student types the missing words into; "mcq": multiple choice; ' +
+              '"true_false": a statement that is true or false; "short_answer": a question answered in writing, which ' +
+              'the student marks against your answer.',
+          ),
+        question: text(2000).describe(
+          '"fill_blank": the sentence with ____ where the missing words go (or the whole sentence: the `answer` words ' +
+            'in it become the gap). "true_false": the statement. Otherwise the question.',
+        ),
+        answer: z
+          .string()
+          .trim()
+          .max(5000)
+          .optional()
+          .describe(`"fill_blank": the missing words, a few at most. "short_answer": the model answer. ${FORMATTING}`),
+        accept: z
+          .array(z.string().trim().max(200))
+          .max(10)
+          .optional()
+          .describe('"fill_blank": other answers that also count as right, e.g. another spelling.'),
+        options: z
+          .array(z.string().trim().max(500))
+          .max(tabs.MAX_QUIZ_OPTIONS)
+          .optional()
+          .describe(`"mcq": 2 to ${tabs.MAX_QUIZ_OPTIONS} different options, usually 4. The app shows them in a random order.`),
+        correct: z
+          .number()
+          .int()
+          .min(0)
+          .max(tabs.MAX_QUIZ_OPTIONS - 1)
+          .optional()
+          .describe('"mcq": the index (from 0) of the right option.'),
+        is_true: z.boolean().optional().describe('"true_false": whether the statement is true.'),
+        explanation: z.string().trim().max(3000).optional().describe('Why the answer is right, shown after answering.'),
+      }),
+    )
+    .min(1)
+    .max(tabs.MAX_QUIZ_QUESTIONS);
+  const QUIZ_PLAIN =
+    'In a "quiz" tab, questions, options and explanations are plain text, so write maths there plainly (x², √2, 3/4), ' +
+    'not in LaTeX.';
+  const showIn = {
+    in_quizzes: z
+      .boolean()
+      .optional()
+      .describe('"quiz": also list the questions in the app\'s Quizzes, to take as a quiz with scores. Default true.'),
+    in_memories: z
+      .boolean()
+      .optional()
+      .describe(
+        '"quiz": also put the questions in the app\'s Memories (spaced repetition: each comes back just before it would ' +
+          'be forgotten). Default true.',
+      ),
+  };
+
   server.registerTool(
     'add_note_tab',
     {
@@ -391,25 +461,39 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'Adds a tab next to a note\'s text in the app, for revising it: kind "key_points" (the note\'s most important ' +
         'points as short "- " bullets; titled "Key points" unless you give a title), kind "qa" (questions with their ' +
         'answers, about what the note teaches: the app hides each answer until tapped and can turn them into ' +
-        'flashcards; titled "Questions & answers" unless you give a title), or kind "custom" with your own `title` ' +
-        '(e.g. "Formulas", "Past exam questions"). "key_points" and "custom" use `content`; "qa" uses `questions`. ' +
+        'flashcards; titled "Questions & answers" unless you give a title), kind "quiz" (questions the student ' +
+        'answers in the app and gets checked: fill in the blank, multiple choice, true or false and written answers; ' +
+        'they also show in the app\'s Quizzes and Memories unless `in_quizzes` / `in_memories` is false; titled "Quiz" ' +
+        'unless you give a title), or kind "custom" with your own `title` (e.g. "Formulas", "Past exam questions"). ' +
+        '"key_points" and "custom" use `content`; "qa" uses `questions`; "quiz" uses `quiz_questions`. ' +
         `A note can have up to ${tabs.MAX_TABS_PER_NOTE} tabs; get_note lists them, so add a tab only when the note ` +
-        `does not have one like it yet (else update it). ${FORMATTING} ${MATHS}`,
+        `does not have one like it yet (else update it). ${FORMATTING} ${MATHS} ${QUIZ_PLAIN}`,
       inputSchema: {
         note_id: z.string().min(1).describe('From list_notes.'),
-        kind: z.enum(['key_points', 'qa', 'custom']),
+        kind: z.enum(['key_points', 'qa', 'quiz', 'custom']),
         title: z.string().trim().max(60).optional().describe('The tab\'s name. Needed for "custom".'),
         content: z.string().trim().max(50000).optional().describe('The tab\'s text, for "key_points" and "custom".'),
         questions: questionAnswers.optional().describe('For "qa": the questions and their answers, in order.'),
+        quiz_questions: quizQuestions.optional().describe('For "quiz": its questions, in order.'),
+        ...showIn,
       },
       annotations: ADDS,
     },
-    ({ note_id, kind, title, content, questions }) =>
+    ({ note_id, kind, title, content, questions, quiz_questions, in_quizzes, in_memories }) =>
       run(() =>
         tabs.addTab(
           db,
           userId,
-          { noteId: note_id, kind, title, content: cleanDiagrams(content, 'content'), questions },
+          {
+            noteId: note_id,
+            kind,
+            title,
+            content: cleanDiagrams(content, 'content'),
+            questions,
+            quizQuestions: quiz_questions,
+            inQuizzes: in_quizzes,
+            inMemories: in_memories,
+          },
           caller.appName,
         ),
       ),
@@ -420,18 +504,32 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
     {
       title: "Edit a note's tab",
       description:
-        'Changes a tab from get_note: its title, and its text (`content`, or for a "qa" tab all of its `questions`, ' +
-        `which replace the old ones). Pass only what should change. ${FORMATTING} ${MATHS}`,
+        'Changes a tab from get_note: its title, and its text (`content`; for a "qa" tab all of its `questions`, and ' +
+        'for a "quiz" tab all of its `quiz_questions`, which replace the old ones: pass the ones to keep too, each ' +
+        'with its `id` from get_note, so the student\'s scores and review schedule stay with it), and for a "quiz" ' +
+        `tab where its questions also show (\`in_quizzes\`, \`in_memories\`). Pass only what should change. ${FORMATTING} ` +
+        `${MATHS} ${QUIZ_PLAIN}`,
       inputSchema: {
         tab_id: z.string().min(1).describe('From get_note.'),
         title: z.string().trim().max(60).optional(),
         content: z.string().trim().max(50000).optional(),
         questions: questionAnswers.optional(),
+        quiz_questions: quizQuestions.optional(),
+        ...showIn,
       },
       annotations: CHANGES,
     },
-    ({ tab_id, title, content, questions }) =>
-      run(() => tabs.updateTab(db, userId, tab_id, { title, content: cleanDiagrams(content, 'content'), questions })),
+    ({ tab_id, title, content, questions, quiz_questions, in_quizzes, in_memories }) =>
+      run(() =>
+        tabs.updateTab(db, userId, tab_id, {
+          title,
+          content: cleanDiagrams(content, 'content'),
+          questions,
+          quizQuestions: quiz_questions,
+          inQuizzes: in_quizzes,
+          inMemories: in_memories,
+        }),
+      ),
   );
 
   server.registerTool(

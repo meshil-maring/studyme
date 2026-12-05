@@ -5,7 +5,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, EmptyState, Icon, useColors } from '@/components/ui';
-import { deleteQuiz, getQuiz, listAttempts, type Quiz } from '@/data/quizzes';
+import { deleteQuiz, getQuiz, hideTabQuiz, listAttempts, type Quiz } from '@/data/quizzes';
 import { confirm } from '@/lib/confirm';
 import { syncedAgo } from '@/lib/dates';
 import { DIFFICULTIES, percentOf, questionsToRetry, troubleQuestions, type QuizAttempt } from '@/lib/quiz';
@@ -47,7 +47,21 @@ export default function QuizScreen() {
   const full = attempts.filter((a) => a.mode === 'all');
   const best = full.length ? Math.max(...full.map(percentOf)) : null;
 
+  // A note's Quiz tab is the student's own: it can only be taken out of Quizzes here.
+  const fromTab = current.source?.kind === 'tab' ? current.source : null;
+
   async function remove() {
+    if (fromTab) {
+      const ok = await confirm(
+        'Take out of Quizzes?',
+        `The questions stay in the Quiz tab of “${fromTab.title}”, with your scores. Turn Quizzes back on there to bring it back.`,
+        'Take out',
+      );
+      if (!ok) return;
+      await hideTabQuiz(db, current.id);
+      router.back();
+      return;
+    }
     if (!(await confirm('Delete this quiz?', `“${current.title}” and its scores will be deleted from all your devices.`))) return;
     await deleteQuiz(db, current.id);
     router.back();
@@ -55,7 +69,8 @@ export default function QuizScreen() {
 
   function openSource() {
     const source = current.source;
-    if (source?.kind === 'note') router.push({ pathname: '/note/[id]', params: { id: source.id } });
+    if (source?.kind === 'tab') router.push({ pathname: '/note/[id]', params: { id: source.noteId, tab: source.tabId } });
+    else if (source?.kind === 'note') router.push({ pathname: '/note/[id]', params: { id: source.id } });
     else if (source?.kind === 'folder') router.push({ pathname: '/folder/[id]', params: { id: source.id } });
     else if (source?.kind === 'path_topic' && source.noteId) router.push({ pathname: '/note/[id]', params: { id: source.noteId } });
   }
@@ -67,10 +82,12 @@ export default function QuizScreen() {
         <View className="gap-3 rounded-3xl border border-line bg-card p-4">
           <Text className="text-xl font-extrabold text-ink">{quiz.title}</Text>
           <Text className="text-sm text-muted">
-            {quiz.questions.length} questions · {DIFFICULTIES.find((d) => d.value === quiz.difficulty)?.label}
+            {quiz.questions.length} questions ·{' '}
+            {fromTab ? (quiz.createdBy ? `Written with ${quiz.createdBy}` : 'Your own questions') : DIFFICULTIES.find((d) => d.value === quiz.difficulty)?.label}
             {best !== null ? ` · Best ${best}%` : ''}
           </Text>
-          {quiz.source && (quiz.source.kind === 'note' || quiz.source.kind === 'folder' || (quiz.source.kind === 'path_topic' && quiz.source.noteId)) ? (
+          {quiz.source &&
+          (quiz.source.kind === 'note' || quiz.source.kind === 'folder' || quiz.source.kind === 'tab' || (quiz.source.kind === 'path_topic' && quiz.source.noteId)) ? (
             <Pressable onPress={openSource} accessibilityRole="link" className="flex-row items-center gap-1.5 self-start">
               <Icon name={quiz.source.kind === 'folder' ? 'folder-outline' : 'document-text-outline'} size={16} color={colors.primary} />
               <Text className="text-sm font-semibold text-primary">From {quiz.source.title}</Text>
@@ -128,7 +145,20 @@ export default function QuizScreen() {
           )}
         </View>
 
-        <Button label="Delete quiz" icon="trash-outline" variant="secondary" onPress={() => void remove()} />
+        {fromTab ? (
+          <Button
+            label="Edit the questions"
+            icon="create-outline"
+            variant="secondary"
+            onPress={() => router.push({ pathname: '/note-tab', params: { noteId: fromTab.noteId, tabId: fromTab.tabId } })}
+          />
+        ) : null}
+        <Button
+          label={fromTab ? 'Take out of Quizzes' : 'Delete quiz'}
+          icon={fromTab ? 'eye-off-outline' : 'trash-outline'}
+          variant="secondary"
+          onPress={() => void remove()}
+        />
       </ScrollView>
     </View>
   );

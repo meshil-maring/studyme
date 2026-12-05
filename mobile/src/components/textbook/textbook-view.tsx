@@ -48,7 +48,7 @@ const icon = (path: ReactNode) => (
 );
 
 /** On the bar itself (it has to fit a phone's width); the others are under More. */
-const SELBAR_MAIN: SelectionAction[] = ['highlight', 'flashcard', 'ai'];
+const SELBAR_MAIN: SelectionAction[] = ['highlight', 'flashcard', 'question', 'ai'];
 const SELBAR_MORE: SelectionAction[] = SELECTION_ACTIONS.map(({ action }) => action).filter(
   (action) => !SELBAR_MAIN.includes(action),
 );
@@ -79,6 +79,17 @@ const SELBAR: Record<SelectionAction, { short: string; name: string; icon: React
       <>
         <rect x="3" y="7" width="14" height="12" rx="2" />
         <path d="M7 3h12a2 2 0 0 1 2 2v10" />
+      </>,
+    ),
+  },
+  question: {
+    short: 'Question',
+    name: 'Make question',
+    icon: icon(
+      <>
+        <circle cx="12" cy="12" r="10" />
+        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+        <path d="M12 17h.01" />
       </>,
     ),
   },

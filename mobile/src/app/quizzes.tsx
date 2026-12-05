@@ -29,7 +29,7 @@ export default function QuizzesScreen() {
         <EmptyState
           icon="help-circle-outline"
           title="Test yourself with a quiz"
-          text="AI makes questions from your notes: multiple choice, true or false, fill in the blanks and written answers, with explanations."
+          text="AI makes questions from your notes: multiple choice, true or false, fill in the blanks and written answers, with explanations. Questions you write in a note's Quiz tab show here too."
           action={<Button label="Make a quiz" icon="sparkles" onPress={make} />}
         />
       ) : (
@@ -43,13 +43,14 @@ export default function QuizzesScreen() {
                 accessibilityRole="button"
                 className={`flex-row items-center gap-3 px-4 py-3 active:bg-surface ${i > 0 ? 'border-t border-line' : ''}`}
               >
-                <Icon name="help-circle-outline" size={22} color={colors.primary} />
+                <Icon name={quiz.source?.kind === 'tab' ? 'checkbox-outline' : 'help-circle-outline'} size={22} color={colors.primary} />
                 <View className="flex-1">
                   <Text className="text-base font-semibold text-ink" numberOfLines={1}>
                     {quiz.title}
                   </Text>
                   <Text className="text-xs text-muted">
                     {quiz.questions.length} questions
+                    {quiz.source?.kind === 'tab' ? ' · from a Quiz tab' : ''}
                     {quiz.attempts === 0 ? ' · not taken yet' : ` · last ${quiz.last ?? '–'}% · best ${quiz.best ?? '–'}%`}
                   </Text>
                 </View>

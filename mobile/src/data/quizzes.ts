@@ -1,9 +1,24 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { percentOf, type AttemptMode, type Difficulty, type QuizAttempt, type QuizQuestion, type QuizResponse, type QuizSource } from '@/lib/quiz';
+import { updateNoteTab } from '@/data/note-tabs';
+import {
+  percentOf,
+  tabIdOfQuiz,
+  tabQuizId,
+  tabQuizTitle,
+  type AttemptMode,
+  type Difficulty,
+  type QuizAttempt,
+  type QuizQuestion,
+  type QuizResponse,
+  type QuizSource,
+} from '@/lib/quiz';
+import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
 
 // Quizzes and attempts (tables quizzes and quiz_attempts, db.ts v22), on the device and synced.
+// A note's Quiz tab with Quizzes turned on is a quiz too, made from the tab whenever it is read
+// (so it is never out of step with it); its attempts are kept under its id, tab-<tab id>.
 
 export type Quiz = {
   id: string;
@@ -105,21 +120,65 @@ export async function createQuiz(
   return id;
 }
 
+type TabQuizRow = {
+  id: string;
+  note_id: string;
+  title: string;
+  body: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  note_title: string;
+};
+
+const TAB_QUIZ_SELECT = `SELECT t.id, t.note_id, t.title, t.body, t.created_by, t.created_at, t.updated_at, n.title AS note_title
+  FROM note_tabs t JOIN notes n ON n.id = t.note_id
+  WHERE t.kind = 'quiz' AND t.deleted_at IS NULL AND n.deleted_at IS NULL`;
+
+function toTabQuiz(row: TabQuizRow): { quiz: Quiz; shown: boolean } {
+  const tab = parseTabQuiz(row.body);
+  return {
+    quiz: {
+      id: tabQuizId(row.id),
+      title: tabQuizTitle(row.note_title, row.title),
+      source: { kind: 'tab', noteId: row.note_id, tabId: row.id, title: row.note_title || 'Untitled' },
+      difficulty: 'medium',
+      questions: tab.questions,
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    },
+    shown: tab.inQuizzes && tab.questions.length > 0,
+  };
+}
+
+/** The notes' Quiz tabs that show in Quizzes, as quizzes. */
+async function listTabQuizzes(db: SQLiteDatabase): Promise<Quiz[]> {
+  const rows = await db.getAllAsync<TabQuizRow>(`${TAB_QUIZ_SELECT} ORDER BY t.created_at`);
+  return rows.map(toTabQuiz).filter((t) => t.shown).map((t) => t.quiz);
+}
+
+/** A quiz, or a note's Quiz tab as one (even with Quizzes turned off, so the tab can open it). */
 export async function getQuiz(db: SQLiteDatabase, id: string): Promise<Quiz | null> {
+  const tabId = tabIdOfQuiz(id);
+  if (tabId) {
+    const row = await db.getFirstAsync<TabQuizRow>(`${TAB_QUIZ_SELECT} AND t.id = ?`, tabId);
+    return row ? toTabQuiz(row).quiz : null;
+  }
   const row = await db.getFirstAsync<QuizRow>('SELECT * FROM quizzes WHERE id = ? AND deleted_at IS NULL', id);
   return row ? toQuiz(row) : null;
 }
 
 /** All quizzes with their scores, most recently made or taken first. */
 export async function listQuizzes(db: SQLiteDatabase): Promise<QuizSummary[]> {
-  const [rows, attempts] = await Promise.all([
+  const [rows, tabQuizzes, attempts] = await Promise.all([
     db.getAllAsync<QuizRow>('SELECT * FROM quizzes WHERE deleted_at IS NULL'),
+    listTabQuizzes(db),
     listAllAttempts(db),
   ]);
   const byQuiz = new Map<string, QuizAttempt[]>();
   for (const a of attempts) byQuiz.set(a.quizId, [...(byQuiz.get(a.quizId) ?? []), a]);
-  return rows
-    .map(toQuiz)
+  return [...rows.map(toQuiz), ...tabQuizzes]
     .map((quiz) => {
       const taken = byQuiz.get(quiz.id) ?? [];
       const full = taken.filter((a) => a.mode === 'all');
@@ -139,6 +198,18 @@ export async function listQuizzes(db: SQLiteDatabase): Promise<QuizSummary[]> {
 export async function deleteQuiz(db: SQLiteDatabase, id: string): Promise<void> {
   const now = new Date().toISOString();
   await db.runAsync('UPDATE quizzes SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
+}
+
+/**
+ * Takes a note's Quiz tab out of Quizzes (its Quizzes switch off). The questions stay in the tab,
+ * and its scores stay too, for when it is turned back on.
+ */
+export async function hideTabQuiz(db: SQLiteDatabase, quizId: string): Promise<void> {
+  const tabId = tabIdOfQuiz(quizId);
+  if (!tabId) return;
+  const row = await db.getFirstAsync<{ body: string }>('SELECT body FROM note_tabs WHERE id = ? AND deleted_at IS NULL', tabId);
+  if (!row) return;
+  await updateNoteTab(db, tabId, { body: formatTabQuiz({ ...parseTabQuiz(row.body), inQuizzes: false }) });
 }
 
 export async function saveAttempt(
@@ -173,20 +244,29 @@ export async function listAttempts(db: SQLiteDatabase, quizId: string): Promise<
   return rows.map(toAttempt);
 }
 
-/** Every attempt at every quiz still kept, newest first (for statistics). */
+/** Every attempt at every quiz still kept (a note's Quiz tab too, while it is there), newest first (for statistics). */
 export async function listAllAttempts(db: SQLiteDatabase): Promise<QuizAttempt[]> {
   const rows = await db.getAllAsync<AttemptRow>(
-    `SELECT a.* FROM quiz_attempts a JOIN quizzes q ON q.id = a.quiz_id
-      WHERE a.deleted_at IS NULL AND q.deleted_at IS NULL ORDER BY a.finished_at DESC`,
+    `SELECT a.* FROM quiz_attempts a
+      WHERE a.deleted_at IS NULL AND (
+        EXISTS (SELECT 1 FROM quizzes q WHERE q.id = a.quiz_id AND q.deleted_at IS NULL)
+        OR (a.quiz_id LIKE 'tab-%' AND EXISTS (
+          SELECT 1 FROM note_tabs t JOIN notes n ON n.id = t.note_id
+           WHERE t.id = substr(a.quiz_id, 5) AND t.deleted_at IS NULL AND n.deleted_at IS NULL)))
+      ORDER BY a.finished_at DESC`,
   );
   return rows.map(toAttempt);
 }
 
 /** Every quiz and attempt, for the statistics (lib/quiz-stats.ts). */
 export async function loadQuizData(db: SQLiteDatabase): Promise<{ quizzes: Quiz[]; attempts: QuizAttempt[] }> {
-  const [rows, attempts] = await Promise.all([
+  const [rows, tabQuizzes, attempts] = await Promise.all([
     db.getAllAsync<QuizRow>('SELECT * FROM quizzes WHERE deleted_at IS NULL ORDER BY created_at'),
+    listTabQuizzes(db),
     listAllAttempts(db),
   ]);
-  return { quizzes: rows.map(toQuiz), attempts };
+  const quizzes = [...rows.map(toQuiz), ...tabQuizzes];
+  // A Quiz tab taken out of Quizzes keeps its scores, but they don't count until it is back.
+  const listed = new Set(quizzes.map((q) => q.id));
+  return { quizzes, attempts: attempts.filter((a) => listed.has(a.quizId)) };
 }

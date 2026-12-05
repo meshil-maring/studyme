@@ -18,6 +18,7 @@ describe('More', () => {
     ['Help', '/help-menu'],
     ['Settings', '/settings'],
     ['Test your knowledge', '/quizzes'],
+    ['Questions that come back in time', '/memories'],
     ['Assistant, summaries, quizzes', '/ai'],
   ])('opens %s', async (title, href) => {
     await render(<MoreScreen />);
@@ -37,7 +38,6 @@ describe('More', () => {
 
   it.each([
     ['Create cards quickly', 'quick-flashcards'],
-    ['Spaced repetition', 'memories'],
     ['Connect and share', 'social-link'],
     ['Turn text into study notes', 'ai-note-maker'],
     ['Plan your revision days', 'calendar-reminders'],

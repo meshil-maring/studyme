@@ -132,12 +132,14 @@ export function readerStartScript(props: { data: string }): string {
   );
 }
 
-export type SelectionAction = 'highlight' | 'flashcard' | 'write' | 'edit' | 'ai' | 'copy';
+export type SelectionAction = 'highlight' | 'flashcard' | 'question' | 'write' | 'edit' | 'ai' | 'copy';
 
 /** The actions on selected text, in order (the app's selection menu lists the same). */
 export const SELECTION_ACTIONS: { action: SelectionAction; label: string }[] = [
   { action: 'highlight', label: 'Highlight' },
   { action: 'flashcard', label: 'Make flashcard' },
+  // A question for the note's Quiz tab: the selected words become the blank (lib/selection.ts).
+  { action: 'question', label: 'Make question' },
   { action: 'write', label: 'Write by hand' },
   { action: 'edit', label: 'Edit text' },
   { action: 'ai', label: 'Ask AI' },

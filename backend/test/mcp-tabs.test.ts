@@ -88,6 +88,153 @@ describe('note tabs', () => {
   });
 });
 
+describe('quiz tabs', () => {
+  type Question = { id: string; type: string; question: string };
+  async function quizNote(token: string) {
+    return (await callTool(token, 'create_note', { title: 'The heart', body: 'The heart pumps blood around the body.' })).data.noteId as string;
+  }
+  async function quizTab(token: string, noteId: string) {
+    const tab = (await callTool(token, 'get_note', { note_id: noteId })).data.tabs.find((t: { kind: string }) => t.kind === 'quiz');
+    return tab as { id: string; title: string; questions: Question[]; inQuizzes: boolean; inMemories: boolean };
+  }
+
+  it('adds a quiz of every kind of question, stored the way the app reads it', async () => {
+    const { token, cookie } = await signIn();
+    const noteId = await quizNote(token);
+    const added = await callTool(token, 'add_note_tab', {
+      note_id: noteId,
+      kind: 'quiz',
+      in_memories: false,
+      quiz_questions: [
+        // The sentence in full: the answer's words become the blank.
+        { type: 'fill_blank', question: 'The heart pumps blood around the body.', answer: 'blood', accept: ['Blood', 'blood cells'] },
+        { type: 'mcq', question: 'How many chambers has the heart?', options: ['Two', 'Four', '', 'Six'], correct: 1, explanation: 'Two atria, two ventricles.' },
+        { type: 'true_false', question: 'Veins carry blood to the heart.', is_true: true },
+        { type: 'short_answer', question: 'Why does the heart have valves?', answer: 'To stop blood flowing **backwards**.' },
+        // The right option by its words, and true or false as a word.
+        { type: 'mcq', question: 'Which side pumps blood to the lungs?', options: ['Left', 'Right'], answer: 'right' },
+        { type: 'true_false', question: 'The heart is a bone.', answer: 'false' },
+      ],
+    });
+    expect(added.data).toMatchObject({ note: 'The heart', title: 'Quiz' });
+
+    const tab = await quizTab(token, noteId);
+    expect(tab).toMatchObject({ kind: 'quiz', title: 'Quiz', inQuizzes: true, inMemories: false, createdBy: 'Claude' });
+    expect(tab.questions).toEqual([
+      { id: expect.any(String), type: 'fill_blank', question: 'The heart pumps ____ around the body.', answer: 'blood', accept: ['blood cells'] },
+      {
+        id: expect.any(String),
+        type: 'mcq',
+        question: 'How many chambers has the heart?',
+        options: ['Two', 'Four', 'Six'],
+        correct: 1,
+        explanation: 'Two atria, two ventricles.',
+      },
+      { id: expect.any(String), type: 'true_false', question: 'Veins carry blood to the heart.', is_true: true },
+      { id: expect.any(String), type: 'short_answer', question: 'Why does the heart have valves?', answer: 'To stop blood flowing **backwards**.' },
+      { id: expect.any(String), type: 'mcq', question: 'Which side pumps blood to the lungs?', options: ['Left', 'Right'], correct: 1 },
+      { id: expect.any(String), type: 'true_false', question: 'The heart is a bone.', is_true: false },
+    ]);
+    expect(new Set(tab.questions.map((q) => q.id)).size).toBe(6);
+
+    // What the student's device receives (lib/tab-quiz.ts in the app reads it).
+    const res = await server.request('/api/sync', { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify({ cursor: 0, changes: [] }) });
+    const { changes } = (await res.json()) as { changes: { table: string; data: { kind: string; body: string } }[] };
+    const row = changes.find((c) => c.table === 'note_tabs')!.data;
+    expect(row.kind).toBe('quiz');
+    const stored = JSON.parse(row.body);
+    expect(stored).toMatchObject({ quizzes: true, memories: false });
+    expect(stored.questions.slice(0, 4)).toEqual([
+      { id: tab.questions[0].id, type: 'fill_blank', question: 'The heart pumps ____ around the body.', answer: 'blood', accept: ['blood cells'], explanation: '' },
+      { id: tab.questions[1].id, type: 'mcq', question: 'How many chambers has the heart?', options: ['Two', 'Four', 'Six'], answer: 1, explanation: 'Two atria, two ventricles.' },
+      { id: tab.questions[2].id, type: 'true_false', question: 'Veins carry blood to the heart.', answer: true, explanation: '' },
+      { id: tab.questions[3].id, type: 'short_answer', question: 'Why does the heart have valves?', answer: 'To stop blood flowing **backwards**.', keyPoints: [], explanation: '' },
+    ]);
+  });
+
+  it('says what a question still needs, and adds nothing until it has it', async () => {
+    const { token } = await signIn();
+    const noteId = await quizNote(token);
+    const add = async (question: object) =>
+      (
+        await callTool(token, 'add_note_tab', {
+          note_id: noteId,
+          kind: 'quiz',
+          quiz_questions: [{ type: 'true_false', question: 'Fine.', is_true: false }, question],
+        })
+      ).text;
+    expect(await add({ type: 'fill_blank', question: 'No gap here.', answer: 'blood' })).toBe(
+      'Question 2 of `quiz_questions`: put ____ in `question` where the missing words go.',
+    );
+    expect(await add({ type: 'fill_blank', question: 'A ____ and a ____.', answer: 'x' })).toContain('use one blank (____)');
+    expect(await add({ type: 'fill_blank', question: 'The ____ beats.' })).toContain('needs the missing words as `answer`');
+    expect(await add({ type: 'mcq', question: 'Q?', options: ['One', ' '], correct: 0 })).toContain('needs 2 to 6 `options`');
+    expect(await add({ type: 'mcq', question: 'Q?', options: ['One', 'one!'], correct: 0 })).toContain('say the same');
+    expect(await add({ type: 'mcq', question: 'Q?', options: ['One', 'Two'] })).toContain('`correct` must be the index');
+    expect(await add({ type: 'mcq', question: 'Q?', options: ['One', '', 'Two'], correct: 1 })).toContain('`correct` must be the index');
+    expect(await add({ type: 'true_false', question: 'S.' })).toContain('needs `is_true`');
+    expect(await add({ type: 'short_answer', question: 'Why?' })).toContain('needs its model `answer`');
+
+    expect((await callTool(token, 'add_note_tab', { note_id: noteId, kind: 'quiz' })).text).toContain('needs `quiz_questions`');
+    expect(
+      (await callTool(token, 'add_note_tab', { note_id: noteId, kind: 'quiz', questions: [{ question: 'Q?', answer: 'A.' }] })).text,
+    ).toContain('takes its questions as `quiz_questions`');
+    expect(
+      (await callTool(token, 'add_note_tab', { note_id: noteId, kind: 'key_points', content: '- x', in_quizzes: false })).text,
+    ).toContain('are for a "quiz" tab');
+    expect((await callTool(token, 'get_note', { note_id: noteId })).data.tabs).toEqual([]);
+  });
+
+  it("keeps each question's id when the questions change, so its scores and review schedule stay with it", async () => {
+    const { token } = await signIn();
+    const noteId = await quizNote(token);
+    const { tabId } = (
+      await callTool(token, 'add_note_tab', {
+        note_id: noteId,
+        kind: 'quiz',
+        title: 'Heart check',
+        quiz_questions: [
+          { type: 'true_false', question: 'Veins carry blood to the heart.', is_true: true },
+          { type: 'mcq', question: 'How many chambers has the heart?', options: ['Two', 'Four'], correct: 1 },
+          { type: 'fill_blank', question: 'The heart pumps ____.', answer: 'blood' },
+        ],
+      })
+    ).data;
+    const before = (await quizTab(token, noteId)).questions;
+    const [a, b, c] = before.map((q) => q.id);
+
+    await callTool(token, 'update_note_tab', {
+      tab_id: tabId,
+      in_quizzes: false,
+      quiz_questions: [
+        // Passed back as get_note gave it.
+        before[2],
+        // Reworded, its id passed back.
+        { id: b, type: 'mcq', question: 'How many chambers does the heart have?', options: ['Two', 'Four', 'Three'], correct: 1 },
+        // No id, but the same question as one already there.
+        { type: 'true_false', question: 'veins carry blood to the heart', is_true: true },
+        // New: an id it never had is not kept.
+        { id: 'made-up', type: 'true_false', question: 'Arteries carry blood away from the heart.', is_true: true },
+      ],
+    });
+    let tab = await quizTab(token, noteId);
+    expect(tab).toMatchObject({ title: 'Heart check', inQuizzes: false, inMemories: true });
+    expect(tab.questions.map((q) => q.id).slice(0, 3)).toEqual([c, b, a]);
+    expect(tab.questions[1].question).toBe('How many chambers does the heart have?');
+    expect([a, b, c, 'made-up']).not.toContain(tab.questions[3].id);
+
+    // Only where they show: the questions stay as they are.
+    await callTool(token, 'update_note_tab', { tab_id: tabId, in_memories: false });
+    const after = await quizTab(token, noteId);
+    expect(after).toMatchObject({ inQuizzes: false, inMemories: false });
+    expect(after.questions).toEqual(tab.questions);
+
+    expect((await callTool(token, 'update_note_tab', { tab_id: tabId, content: 'x' })).text).toContain('`quiz_questions`');
+    tab = await quizTab(token, noteId);
+    expect(tab.questions).toHaveLength(4);
+  });
+});
+
 describe('questions and answers as text', () => {
   it('reads back what it writes, with answers over several lines', () => {
     const items = [

@@ -1,9 +1,11 @@
 // A note's tabs (lib/note-tabs.ts): the bar along the top (Notes, then each tab, then +), and a
-// tab's page: text for "Key points" and other tabs, or questions with their answers hidden until
-// tapped for "Questions & answers", which can also be made into flashcards in one go.
+// tab's page: text for "Key points" and other tabs, questions with their answers hidden until
+// tapped for "Questions & answers" (which can also be made into flashcards in one go), or
+// questions to answer and check for a "Quiz" (components/notes/quiz-tab.tsx).
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { QuizTabPage } from '@/components/notes/quiz-tab';
 import { Icon, plural, useColors, type IconName } from '@/components/ui';
 import { RichText } from '@/components/ui/rich-text';
 import { MAX_TABS_PER_NOTE, parseQuestions, type NoteTab, type TabKind } from '@/lib/note-tabs';
@@ -12,6 +14,7 @@ import { useQuestionJob } from '@/services/question-writer';
 const TAB_ICONS: Record<TabKind, IconName> = {
   key_points: 'key-outline',
   qa: 'help-circle-outline',
+  quiz: 'checkbox-outline',
   custom: 'document-text-outline',
 };
 
@@ -169,6 +172,7 @@ export function NoteTabView({
   onEdit,
   onMakeCards,
   onOpenQuestions,
+  onAddQuestion,
   bottomInset,
 }: {
   tab: NoteTab;
@@ -176,11 +180,19 @@ export function NoteTabView({
   onMakeCards: () => void;
   /** Opens the questions being written for the tab (see QuestionJobBanner). */
   onOpenQuestions?: () => void;
+  /** A Quiz tab: a new question at the end, in the tab's editor. */
+  onAddQuestion?: () => void;
   bottomInset: number;
 }) {
   const colors = useColors();
   return (
-    <ScrollView className="flex-1 bg-page" contentContainerStyle={{ paddingBottom: Math.max(bottomInset, 16) + 24 }}>
+    <ScrollView
+      className="flex-1 bg-page"
+      contentContainerStyle={{ paddingBottom: Math.max(bottomInset, 16) + 24 }}
+      // A Quiz tab has boxes to type in: Check works with the keyboard up, which doesn't cover them.
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
       <View className="w-full max-w-3xl gap-4 self-center px-5 pt-4">
         <View className="flex-row items-center gap-3">
           <Text accessibilityRole="header" className="flex-1 text-2xl font-extrabold text-ink">
@@ -200,6 +212,8 @@ export function NoteTabView({
         {onOpenQuestions ? <QuestionJobBanner tab={tab} onOpen={onOpenQuestions} /> : null}
         {tab.kind === 'qa' ? (
           <QuestionList body={tab.body} onMakeCards={onMakeCards} />
+        ) : tab.kind === 'quiz' ? (
+          <QuizTabPage tab={tab} onAddQuestion={onAddQuestion ?? onEdit} />
         ) : tab.body.trim() ? (
           <RichText text={tab.body} />
         ) : (

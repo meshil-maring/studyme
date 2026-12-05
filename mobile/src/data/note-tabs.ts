@@ -17,7 +17,7 @@ type TabRow = {
   updated_at: string;
 };
 
-const KINDS: TabKind[] = ['key_points', 'qa', 'custom'];
+const KINDS: TabKind[] = ['key_points', 'qa', 'quiz', 'custom'];
 
 function toTab(row: TabRow): NoteTab {
   return {
@@ -76,6 +76,12 @@ export async function updateNoteTab(db: SQLiteDatabase, id: string, change: { ti
   if (change.body !== undefined) {
     await db.runAsync('UPDATE note_tabs SET body = ?, updated_at = ? WHERE id = ?', change.body, now, id);
   }
+}
+
+/** One tab, if it is still there. */
+export async function getNoteTab(db: SQLiteDatabase, id: string): Promise<NoteTab | null> {
+  const row = await db.getFirstAsync<TabRow>('SELECT * FROM note_tabs WHERE id = ? AND deleted_at IS NULL', id);
+  return row ? toTab(row) : null;
 }
 
 export async function deleteNoteTab(db: SQLiteDatabase, id: string): Promise<void> {

@@ -2,7 +2,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AttachmentList } from '@/components/cards/attachments';
@@ -51,7 +51,8 @@ import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import { useReadingTime } from '@/hooks/use-reading-time';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
-import { tabBodyFromTextbook, type NoteTab } from '@/lib/note-tabs';
+import { MAX_TABS_PER_NOTE, tabBodyFromTextbook, type NoteTab } from '@/lib/note-tabs';
+import type { QuizQuestion } from '@/lib/quiz';
 import { useOptionalAccount } from '@/providers/account-context';
 import { bodyWithoutTitle, isGoodToKnow, suggestCards } from '@/lib/notes';
 import { looksLikeTextbook } from '@/lib/textbook';
@@ -64,8 +65,8 @@ import { sortNotes } from '@/lib/sort';
  * maths or textbook blocks open as a textbook unless the ⋮ menu says otherwise for that note.
  */
 export default function NoteScreen() {
-  // focus=1: opened with Previous / Next from focus mode, so stay in focus mode.
-  const { id, focus: startInFocus } = useLocalSearchParams<{ id: string; focus?: string }>();
+  // focus=1: opened with Previous / Next from focus mode, so stay in focus mode. tab=<id>: open on that tab.
+  const { id, focus: startInFocus, tab: startTab } = useLocalSearchParams<{ id: string; focus?: string; tab?: string }>();
   // The music button is in the header here, so the floating pill isn't needed.
   useHideStudyPill();
   const db = useSQLiteContext();
@@ -83,7 +84,9 @@ export default function NoteScreen() {
   const [tabs, setTabs] = useState<NoteTab[]>([]);
   // Counts up to open the textbook reader's reading settings (from the ⋮ menu).
   const [openSettings, setOpenSettings] = useState(0);
-  const [activeTab, setActiveTab] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<string | null>(startTab ?? null);
+  // A question made from selected text, waiting for the student to pick which Quiz tab it goes in.
+  const [newQuestion, setNewQuestion] = useState<QuizQuestion | null>(null);
   // How many flashcards were made from this note (Make flashcards); they open from the header.
   const [cardCount, setCardCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -271,6 +274,26 @@ export default function NoteScreen() {
       params: { noteId: current.id, tabId: tab.id, ...(how === 'own' ? { add: '1' } : { only: 'questions' }) },
     });
   const makeTabCards = (tab: NoteTab) => router.push({ pathname: '/note-cards', params: { noteId: current.id, tabId: tab.id } });
+  // A Quiz tab: a new question at the end, in the tab's editor.
+  const addQuizQuestion = (tab: NoteTab) => router.push({ pathname: '/note-tab', params: { noteId: current.id, tabId: tab.id, add: '1' } });
+  // Make question on selected text: into the note's Quiz tab (a new one if it has none), to check
+  // and save there. With several Quiz tabs, the student picks one.
+  const quizTabs = tabs.filter((t) => t.kind === 'quiz');
+  const openQuestion = (question: QuizQuestion, tab: NoteTab | null) =>
+    router.push({
+      pathname: '/note-tab',
+      params: { noteId: current.id, ...(tab ? { tabId: tab.id } : { kind: 'quiz' }), question: JSON.stringify(question) },
+    });
+  function makeQuestion(question: QuizQuestion) {
+    if (quizTabs.length > 1) setNewQuestion(question);
+    else if (quizTabs.length === 1) openQuestion(question, quizTabs[0]);
+    else if (tabs.length < MAX_TABS_PER_NOTE) openQuestion(question, null);
+    else {
+      const message = `This note has ${MAX_TABS_PER_NOTE} tabs already. Delete one to add a Quiz tab.`;
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert('No room for a Quiz tab', message);
+    }
+  }
 
   // A highlight or edit made in a tab shown in the textbook reader: saved to the tab.
   async function saveTab(tab: NoteTab, next: Note) {
@@ -289,6 +312,22 @@ export default function NoteScreen() {
 
   const menu = (
     <>
+    <ActionSheet
+      visible={newQuestion !== null}
+      title="Add the question to"
+      onClose={() => setNewQuestion(null)}
+      actions={[
+        ...quizTabs.map((tab) => ({
+          icon: 'checkbox-outline' as const,
+          label: tab.title,
+          tint: 'primary' as const,
+          onPress: () => newQuestion && openQuestion(newQuestion, tab),
+        })),
+        ...(tabs.length < MAX_TABS_PER_NOTE
+          ? [{ icon: 'add' as const, label: 'A new Quiz tab', onPress: () => newQuestion && openQuestion(newQuestion, null) }]
+          : []),
+      ]}
+    />
     <ActionSheet
       visible={aiMenuOpen}
       title="AI tools"
@@ -382,7 +421,7 @@ export default function NoteScreen() {
                 ]
               : []),
             ...(tabs.length === 0
-              ? [{ icon: 'albums-outline' as const, label: 'Add a tab (Key points, Q&A…)', tint: 'calm' as const, onPress: addTab }]
+              ? [{ icon: 'albums-outline' as const, label: 'Add a tab (Key points, Q&A, Quiz…)', tint: 'calm' as const, onPress: addTab }]
               : []),
             { icon: 'information-circle-outline', label: 'Details', onPress: () => setDetailsOpen(true) },
             { icon: 'create-outline', label: 'Edit note', onPress: edit },
@@ -435,9 +474,10 @@ export default function NoteScreen() {
     );
   }
 
-  // A tab of the note: Key points, Questions & answers or another page. In the textbook view it
-  // opens in the reader too (below); questions become exercises with their answers folded.
-  if (shownTab && !textbook) {
+  // A tab of the note: Key points, Questions & answers, a Quiz or another page. In the textbook view
+  // it opens in the reader too (below), questions as exercises with their answers folded; a Quiz is
+  // always its own page, to answer.
+  if (shownTab && (!textbook || shownTab.kind === 'quiz')) {
     return (
       <View className="flex-1 bg-page">
         {header}
@@ -448,6 +488,7 @@ export default function NoteScreen() {
           onEdit={() => editTab(shownTab)}
           onMakeCards={() => makeTabCards(shownTab)}
           onOpenQuestions={() => addQuestions(shownTab, 'ai')}
+          onAddQuestion={() => addQuizQuestion(shownTab)}
         />
         {menu}
       </View>
@@ -495,6 +536,7 @@ export default function NoteScreen() {
           openSettings={openSettings}
           onOpenAi={openAi}
           onAddQuestions={(how) => openTab && addQuestions(openTab, how)}
+          onMakeQuestion={makeQuestion}
         />
         {readAloud.open || (files.length > 0 && !focus) ? (
           <View className="gap-3 border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>

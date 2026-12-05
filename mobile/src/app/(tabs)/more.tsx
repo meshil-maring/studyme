@@ -40,8 +40,8 @@ const ACTIONS: ActionTile[] = [
     icon: 'brain',
     tint: '#db2777',
     title: 'Memories',
-    subtitle: 'Spaced repetition',
-    href: comingSoonHref('memories'),
+    subtitle: 'Questions that come back in time',
+    href: '/memories',
   },
   {
     icon: 'link-variant',

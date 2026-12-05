@@ -382,6 +382,29 @@ The name of the deck appears above each card, so you know which subject it is fr
 ==Try this:== turn on only **Hard** and **New** for a quick session on what you do not know yet.`,
   },
   {
+    id: 'quiz-tabs',
+    section: 'Studying',
+    icon: 'checkbox-outline',
+    title: 'Quiz tabs and Memories',
+    summary: 'Write your own questions in a note, answer them, and let them come back in time.',
+    body: `A **Quiz** tab keeps your own questions next to a note: **fill in the blank** (you type the missing words), **multiple choice**, **true or false** and **written answers**.
+
+## Make one
+1. Open a note, tap **⋮** and choose **Add a tab**, then **Quiz**.
+2. Pick the kind of each question and write it. For a blank, write the whole sentence, select the missing words and tap **Make blank** (or type a line of underscores where they go).
+3. Tap **Add tab**.
+
+In the **textbook view**, select a few words and tap **Make question**: they become the blank in their sentence. A longer selection becomes a written question.
+
+## Answer them
+Open the tab and answer each question: it is checked straight away, with your score at the top. **Take as a quiz** plays them as a quiz, listed in **Quizzes** with your scores.
+
+## Memories
+**More → Memories** asks your quiz questions again just before you would forget them. Get one right and it comes back in a few days, then later each time. Miss one and it comes back tomorrow, and once more before you finish. Up to 20 new questions start each day.
+
+In the tab's editor, the **Quizzes** and **Memories** switches choose where its questions also show.`,
+  },
+  {
     id: 'summary',
     section: 'Studying',
     icon: 'stats-chart-outline',
@@ -499,6 +522,7 @@ Everything the AI makes is shown to you first. You can change it, remove parts, 
 ## What it can do
 - See your decks, notes, folders and tags
 - Make new decks, add cards to a deck, and write notes (plain or Cornell) in any folder
+- Add tabs to a note: **Key points**, **Questions & answers**, or a **Quiz** of questions to answer in the app
 - It **can't** change or delete what you already have. The one exception is each folder's **Good to know** note.
 
 Notes an AI writes show its name, like **ChatGPT**, so you can tell them apart.

@@ -1,10 +1,13 @@
-// A note's extra tabs, next to its text: "Key points", "Questions & answers" or any title. A Q&A
-// tab's text is "Q: …" then "A: …" (an answer may run over several lines), a blank line between
-// pairs; the server writes it the same way for AI apps (backend/src/mcp/tabs.ts).
+// A note's extra tabs, next to its text: "Key points", "Questions & answers", "Quiz" or any title. A
+// Q&A tab's text is "Q: …" then "A: …" (an answer may run over several lines), a blank line between
+// pairs; a Quiz tab's is JSON (lib/tab-quiz.ts). The server writes them the same way for AI apps
+// (backend/src/mcp/tabs.ts).
 
 import { typesetPlainMath } from '@/lib/plain-math';
+import { rightAnswer } from '@/lib/quiz';
+import { parseTabQuiz } from '@/lib/tab-quiz';
 
-export type TabKind = 'key_points' | 'qa' | 'custom';
+export type TabKind = 'key_points' | 'qa' | 'quiz' | 'custom';
 
 export type NoteTab = {
   id: string;
@@ -26,6 +29,7 @@ export const MAX_TABS_PER_NOTE = 10;
 export const TAB_KINDS: { kind: TabKind; title: string; hint: string }[] = [
   { kind: 'key_points', title: 'Key points', hint: 'The most important points, short' },
   { kind: 'qa', title: 'Questions & answers', hint: 'Test yourself: answers stay hidden until tapped' },
+  { kind: 'quiz', title: 'Quiz', hint: 'Fill in the blank, multiple choice and more: answer, then check' },
   { kind: 'custom', title: '', hint: 'Any page, e.g. Formulas or Past exam questions' },
 ];
 
@@ -71,6 +75,16 @@ const QUESTION_NUMBER = /^\s*(?:\*\*)?(?:Q\s*)?\d+[.)](?:\*\*)?\s+/i;
  * text ("Mean = Σfx / Σf") is typeset, the way it is in notes.
  */
 export function tabTextbookBody(tab: Pick<NoteTab, 'kind' | 'body'>): string {
+  if (tab.kind === 'quiz') {
+    // The app shows a Quiz tab to answer (components/notes/note-tabs.tsx); as text, each question
+    // with its right answer folded.
+    return parseTabQuiz(tab.body)
+      .questions.map((q) => {
+        const options = q.type === 'mcq' ? `\n\n${q.options.map((o) => `- ${o}`).join('\n')}` : '';
+        return `:::exercise\n${typesetPlainMath(q.question)}${options}\n\n:::answer\n${typesetPlainMath(rightAnswer(q))}\n:::\n:::`;
+      })
+      .join('\n\n');
+  }
   if (tab.kind !== 'qa') return typesetPlainMath(tab.body);
   return parseQuestions(tab.body)
     .map((qa) => {
@@ -82,6 +96,8 @@ export function tabTextbookBody(tab: Pick<NoteTab, 'kind' | 'body'>): string {
 }
 
 export function tabBodyFromTextbook(tab: Pick<NoteTab, 'kind' | 'body'>, text: string): string | null {
+  // A Quiz tab is changed in its own editor, never as text.
+  if (tab.kind === 'quiz') return null;
   if (tab.kind !== 'qa') return text;
   // The questions' own numbers, put back in front of them.
   const numbers = parseQuestions(tab.body).map((qa) => QUESTION_NUMBER.exec(qa.question)?.[0] ?? '');

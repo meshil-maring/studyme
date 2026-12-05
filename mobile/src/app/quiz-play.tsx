@@ -1,29 +1,17 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AnswerQuestion, canCheck, type Given } from '@/components/quiz/answer-question';
 import { QuestionWithAnswer } from '@/components/quiz/question-card';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
-import { RichText } from '@/components/ui/rich-text';
 import { getQuiz, listAttempts, saveAttempt, type Quiz } from '@/data/quizzes';
 import { useStudyTime } from '@/hooks/use-study-time';
 import { quizXp } from '@/lib/achievements';
-import {
-  isAutoMarked,
-  markAnswer,
-  questionsToRetry,
-  rightAnswer,
-  scoreOf,
-  typeLabel,
-  type AttemptMode,
-  type Mark,
-  type QuizQuestion,
-  type QuizResponse,
-} from '@/lib/quiz';
-
-const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
+import { isAutoMarked, markAnswer, questionsToRetry, scoreOf, type AttemptMode, type Mark, type QuizQuestion, type QuizResponse } from '@/lib/quiz';
+import { shuffleChoices } from '@/lib/tab-quiz';
 
 /**
  * Taking a quiz, one question at a time: answer, check (with the explanation), next. At the end,
@@ -41,7 +29,9 @@ export default function QuizPlayScreen() {
     void (async () => {
       const quiz = await getQuiz(db, quizId);
       if (!quiz) return null;
-      const questions = mode === 'wrong' ? questionsToRetry(quiz.questions, await listAttempts(db, quiz.id)) : quiz.questions;
+      const chosen = mode === 'wrong' ? questionsToRetry(quiz.questions, await listAttempts(db, quiz.id)) : quiz.questions;
+      // A student's own multiple choice may have the right option first: mixed up each time.
+      const questions = quiz.source?.kind === 'tab' ? chosen.map((q) => shuffleChoices(q)) : chosen;
       return { quiz, questions };
     })().then((found) => {
       if (live) setState(found);
@@ -66,14 +56,13 @@ export default function QuizPlayScreen() {
 }
 
 function Play({ quiz, questions, mode }: { quiz: Quiz; questions: QuizQuestion[]; mode: AttemptMode }) {
-  const colors = useColors();
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const [startedAt] = useState(() => new Date().toISOString());
   const [index, setIndex] = useState(0);
   const [responses, setResponses] = useState<QuizResponse[]>([]);
   // The current question: what is picked or written, and whether it has been checked.
-  const [given, setGiven] = useState<number | boolean | string | null>(null);
+  const [given, setGiven] = useState<Given>(null);
   const [checked, setChecked] = useState<Mark | null>(null);
   const [revealed, setRevealed] = useState(false); // written answers: model answer shown
   const [finished, setFinished] = useState(false);
@@ -82,7 +71,6 @@ function Play({ quiz, questions, mode }: { quiz: Quiz; questions: QuizQuestion[]
   useStudyTime(db, finished ? null : source?.kind === 'path_topic' ? { kind: 'quiz', pathId: source.pathId, nodeId: source.nodeId } : { kind: 'quiz' });
 
   const question = questions[index];
-  const written = question.type === 'short_answer' || question.type === 'long_answer' || question.type === 'conceptual' ? question : null;
   const last = index === questions.length - 1;
 
   function record(mark: Mark) {
@@ -111,8 +99,6 @@ function Play({ quiz, questions, mode }: { quiz: Quiz; questions: QuizQuestion[]
 
   if (finished) return <Results quiz={quiz} questions={questions} responses={responses} />;
 
-  const canCheck = given !== null && !(typeof given === 'string' && !given.trim());
-
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
       <ScrollView className="flex-1" contentContainerClassName="w-full max-w-2xl self-center gap-4 p-4" keyboardShouldPersistTaps="handled">
@@ -125,96 +111,17 @@ function Play({ quiz, questions, mode }: { quiz: Quiz; questions: QuizQuestion[]
           </View>
         </View>
 
-        <View className="gap-1">
-          <Text className="text-xs font-bold uppercase text-muted">{typeLabel(question.type)}</Text>
-          <Text className="text-xl font-bold leading-7 text-ink">{question.question}</Text>
-        </View>
-
-        {question.type === 'mcq' ? (
-          <View className="gap-2">
-            {question.options.map((option, i) => (
-              <Choice
-                key={i}
-                label={option}
-                picked={given === i}
-                state={checked ? (i === question.answer ? 'right' : given === i ? 'wrong' : 'none') : 'none'}
-                disabled={checked !== null}
-                onPress={() => setGiven(i)}
-              />
-            ))}
-          </View>
-        ) : question.type === 'true_false' ? (
-          <View className="flex-row gap-2">
-            {[true, false].map((value) => (
-              <View key={String(value)} className="flex-1">
-                <Choice
-                  label={value ? 'True' : 'False'}
-                  picked={given === value}
-                  state={checked ? (value === question.answer ? 'right' : given === value ? 'wrong' : 'none') : 'none'}
-                  disabled={checked !== null}
-                  onPress={() => setGiven(value)}
-                />
-              </View>
-            ))}
-          </View>
-        ) : (
-          <TextInput
-            value={typeof given === 'string' ? given : ''}
-            onChangeText={setGiven}
-            editable={checked === null && !revealed}
-            placeholder={question.type === 'fill_blank' ? 'The missing word' : 'Write your answer (optional), then show the model answer'}
-            placeholderTextColor={colors.faint}
-            accessibilityLabel="Your answer"
-            multiline={question.type !== 'fill_blank'}
-            autoCapitalize="none"
-            textAlignVertical="top"
-            style={NO_WEB_FOCUS_RING}
-            className={`rounded-2xl border border-line bg-card px-3 py-2.5 text-base text-ink ${question.type === 'fill_blank' ? '' : 'min-h-28'}`}
-          />
-        )}
-
-        {/* After checking: right or wrong, the answer and why. */}
-        {checked && isAutoMarked(question) ? (
-          <View className={`gap-2 rounded-2xl p-4 ${checked === 'correct' ? 'bg-calm-soft' : 'bg-alert/10'}`}>
-            <View className="flex-row items-center gap-2">
-              <Icon name={checked === 'correct' ? 'checkmark-circle' : 'close-circle'} size={22} color={checked === 'correct' ? colors.calm : colors.alert} />
-              <Text className="text-base font-bold text-ink">{checked === 'correct' ? 'Correct' : `Not quite. The answer is: ${rightAnswer(question)}`}</Text>
-            </View>
-            {question.explanation ? <Text className="text-sm leading-5 text-ink">{question.explanation}</Text> : null}
-          </View>
-        ) : null}
-
-        {revealed && written ? (
-          <View className="gap-2 rounded-2xl bg-calm-soft p-4">
-            <Text className="text-xs font-bold uppercase text-calm">Model answer</Text>
-            <RichText text={written.answer} size="sm" />
-            {written.keyPoints.length ? (
-              <View className="gap-0.5">
-                <Text className="pt-1 text-xs font-bold uppercase text-calm">A good answer mentions</Text>
-                {written.keyPoints.map((point, i) => (
-                  <Text key={i} className="text-sm leading-5 text-ink">
-                    • {point}
-                  </Text>
-                ))}
-              </View>
-            ) : null}
-            {written.explanation ? <Text className="text-sm leading-5 text-muted">{written.explanation}</Text> : null}
-            {checked ? (
-              <Text className="text-sm font-semibold text-ink">
-                You marked it: {checked === 'correct' ? 'got it' : checked === 'partial' ? 'partly right' : 'missed it'}
-              </Text>
-            ) : (
-              <View className="gap-2 pt-1">
-                <Text className="text-sm font-semibold text-ink">How did you do?</Text>
-                <View className="flex-row gap-2">
-                  <MarkButton label="Got it" icon="checkmark" onPress={() => record('correct')} />
-                  <MarkButton label="Partly" icon="remove" onPress={() => record('partial')} />
-                  <MarkButton label="Missed it" icon="close" onPress={() => record('wrong')} />
-                </View>
-              </View>
-            )}
-          </View>
-        ) : null}
+        <AnswerQuestion
+          question={question}
+          given={given}
+          onGive={setGiven}
+          checked={checked}
+          revealed={revealed}
+          onMark={record}
+          onSubmit={() => {
+            if (!checked && canCheck(given)) check();
+          }}
+        />
       </ScrollView>
 
       <View className="border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
@@ -224,7 +131,7 @@ function Play({ quiz, questions, mode }: { quiz: Quiz; questions: QuizQuestion[]
             {checked ? (
               <Button label={last ? 'See results' : 'Next question'} icon={last ? 'flag-outline' : 'arrow-forward'} variant="cta" onPress={() => void next()} />
             ) : isAutoMarked(question) ? (
-              <Button label="Check" icon="checkmark" variant="cta" disabled={!canCheck} onPress={check} />
+              <Button label="Check" icon="checkmark" variant="cta" disabled={!canCheck(given)} onPress={check} />
             ) : revealed ? (
               <Text className="text-center text-sm text-muted">Mark your answer to go on</Text>
             ) : (
@@ -234,55 +141,6 @@ function Play({ quiz, questions, mode }: { quiz: Quiz; questions: QuizQuestion[]
         </View>
       </View>
     </KeyboardAvoidingView>
-  );
-}
-
-function Choice({
-  label,
-  picked,
-  state,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  picked: boolean;
-  state: 'right' | 'wrong' | 'none';
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const colors = useColors();
-  const look =
-    state === 'right'
-      ? 'border-calm bg-calm-soft'
-      : state === 'wrong'
-        ? 'border-alert bg-alert/10'
-        : picked
-          ? 'border-primary bg-primary-soft'
-          : 'border-line bg-card active:bg-surface';
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: picked, disabled }}
-      accessibilityLabel={label}
-      className={`flex-row items-center gap-3 rounded-2xl border-2 px-4 py-3 ${look}`}
-    >
-      <Icon
-        name={state === 'right' ? 'checkmark-circle' : state === 'wrong' ? 'close-circle' : picked ? 'radio-button-on' : 'radio-button-off'}
-        size={20}
-        color={state === 'right' ? colors.calm : state === 'wrong' ? colors.alert : picked ? colors.primary : colors.faint}
-      />
-      <Text className="flex-1 text-base leading-6 text-ink">{label}</Text>
-    </Pressable>
-  );
-}
-
-function MarkButton({ label, icon, onPress }: { label: string; icon: 'checkmark' | 'remove' | 'close'; onPress: () => void }) {
-  return (
-    <View className="flex-1">
-      <Button label={label} icon={icon} variant="secondary" onPress={onPress} />
-    </View>
   );
 }
 

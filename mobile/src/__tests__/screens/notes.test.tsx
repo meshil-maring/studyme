@@ -21,6 +21,8 @@ import * as settings from '@/data/settings';
 import * as tags from '@/data/tags';
 import type { FolderWithCounts, Note, Tag } from '@/data/types';
 import type { NoteTab } from '@/lib/note-tabs';
+import type { QuizQuestion } from '@/lib/quiz';
+import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
 import { mockRouter } from '@/test-utils/mock-router';
 
 // The header's right-hand buttons are drawn, so the note screen's Textbook switch can be pressed.
@@ -104,6 +106,9 @@ jest.mock('@/data/settings', () => ({
   getNoteBookmarks: jest.fn(() => Promise.resolve([])),
   setNoteBookmarks: jest.fn(() => Promise.resolve()),
 }));
+// What the stand-in reader below was last given to call back with, so a test can act as the
+// reader does (an action picked on selected text).
+const mockReader: { onSelectionAction?: (action: string, selection: { text: string; position: number | null; section: string | null }) => void } = {};
 // The textbook reader runs in a web view on phones; here it is a stand-in that shows what it was given.
 jest.mock('@/components/textbook/textbook-reader', () => {
   const { Pressable, Text, View } = jest.requireActual('react-native');
@@ -115,8 +120,10 @@ jest.mock('@/components/textbook/textbook-reader', () => {
       onUseStandard: () => void;
       onNavigate: (to: 'previous' | 'next') => void;
       onFocusChange: (on: boolean) => void;
+      onSelectionAction?: typeof mockReader.onSelectionAction;
     }) => {
       const props = { ...given, ...jest.requireActual('@/components/textbook/types').decodeReaderData(given.data) };
+      mockReader.onSelectionAction = given.onSelectionAction;
       return (
       <View testID="textbook-reader">
         <Pressable onPress={() => props.onFocusChange(!props.focus)} accessibilityRole="button">
@@ -1739,7 +1746,7 @@ describe('Tabs of a note', () => {
     await screen.findByText('Some text.');
     expect(screen.queryByRole('tablist')).toBeNull();
     await fireEvent.press(screen.getByLabelText('More options'));
-    await fireEvent.press(screen.getByText('Add a tab (Key points, Q&A…)'));
+    await fireEvent.press(screen.getByText('Add a tab (Key points, Q&A, Quiz…)'));
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-tab', params: { noteId: 'n-1' } });
   });
 
@@ -1798,5 +1805,208 @@ describe('Tabs of a note', () => {
     expect(await screen.findByText(/Each question in "Quiz" is a card/)).toBeOnTheScreen();
     expect(screen.getByLabelText('Question 2').props.value).toBe('Two?');
     expect(screen.getByLabelText('Answer 2').props.value).toBe('Second.');
+  });
+});
+
+describe('Quiz tabs', () => {
+  const HEART = 'The heart pumps blood around the body.';
+  const QUESTIONS: QuizQuestion[] = [
+    { id: 'a', type: 'fill_blank', question: 'The heart pumps ____ around the body.', answer: 'blood', accept: [], explanation: 'It carries oxygen.' },
+    { id: 'b', type: 'mcq', question: 'How many chambers has the heart?', options: ['Two', 'Four'], answer: 1, explanation: '' },
+  ];
+  const quizTab = (overrides: Partial<NoteTab> = {}, show = { inQuizzes: true, inMemories: true }): NoteTab => ({
+    id: 't-3',
+    noteId: 'n-1',
+    kind: 'quiz',
+    title: 'Quiz',
+    body: formatTabQuiz({ questions: QUESTIONS, ...show }),
+    position: 0,
+    createdBy: null,
+    createdAt: '2026-11-30T10:00:00.000Z',
+    updatedAt: '2026-11-30T10:00:00.000Z',
+    ...overrides,
+  });
+  // The last screen opened, with the question it was given (Make question).
+  const lastPush = () => {
+    const to = jest.mocked(mockRouter.router.push).mock.calls.at(-1)?.[0] as { pathname: string; params: Record<string, string> };
+    return { ...to, question: to.params.question ? (JSON.parse(to.params.question) as QuizQuestion) : null };
+  };
+
+  beforeEach(() => {
+    jest.mocked(settings.getNoteView).mockResolvedValue('standard');
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'The heart', body: HEART }));
+    jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([]);
+  });
+
+  describe('in a note', () => {
+    it('opens at its tab, checks each answer as it is given, and keeps a score', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1', tab: 't-3' });
+      jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([quizTab()]);
+      await render(<NoteScreen />);
+
+      expect(await screen.findByText('2 questions: answer each one to check it.')).toBeOnTheScreen();
+      expect(screen.queryByText(HEART)).toBeNull();
+
+      await fireEvent.changeText(screen.getByLabelText('Your answer'), 'Blood');
+      await fireEvent.press(screen.getByText('Check'));
+      expect(screen.getByText('Correct')).toBeOnTheScreen();
+      expect(screen.getByText('It carries oxygen.')).toBeOnTheScreen();
+      expect(screen.getByText('1 of 1 right · 1 to go')).toBeOnTheScreen();
+
+      // A choice is checked as soon as it is picked.
+      await fireEvent.press(screen.getByLabelText('Two'));
+      expect(screen.getByText('Not quite. The answer is: Four')).toBeOnTheScreen();
+      expect(screen.getByText('1 of 2 right · 0 to go')).toBeOnTheScreen();
+      await fireEvent.press(screen.getAllByText('Try again')[1]);
+      expect(screen.getByText('1 of 1 right · 1 to go')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Start again'));
+      expect(screen.getByText('2 questions: answer each one to check it.')).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByText('Take as a quiz'));
+      expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/quiz-play', params: { quizId: 'tab-t-3' } });
+      await fireEvent.press(screen.getByText('In Memories'));
+      expect(mockRouter.router.push).toHaveBeenCalledWith('/memories');
+      await fireEvent.press(screen.getByText('Add a question'));
+      expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-tab', params: { noteId: 'n-1', tabId: 't-3', add: '1' } });
+    });
+
+    it('says so when its questions are in neither Quizzes nor Memories', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1', tab: 't-3' });
+      jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([quizTab({}, { inQuizzes: false, inMemories: false })]);
+      await render(<NoteScreen />);
+      expect(await screen.findByText(/Not shown in Quizzes or Memories/)).toBeOnTheScreen();
+      expect(screen.queryByText('Take as a quiz')).toBeNull();
+      expect(screen.queryByText('In Memories')).toBeNull();
+    });
+
+    it('is its own page to answer in the textbook view too', async () => {
+      jest.mocked(settings.getNoteView).mockResolvedValue('textbook');
+      mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1', tab: 't-3' });
+      jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([quizTab()]);
+      await render(<NoteScreen />);
+      expect(await screen.findByText('2 questions: answer each one to check it.')).toBeOnTheScreen();
+      expect(screen.queryByTestId('textbook-reader')).toBeNull();
+
+      await fireEvent.press(screen.getByRole('tab', { name: /Notes/ }));
+      expect(await screen.findByTestId('textbook-reader')).toBeOnTheScreen();
+    });
+  });
+
+  describe('Make question on text selected in the reader', () => {
+    const makeQuestion = async (text: string) => {
+      await screen.findByTestId('textbook-reader');
+      await act(async () => mockReader.onSelectionAction?.('question', { text, position: null, section: null }));
+    };
+
+    beforeEach(() => {
+      jest.mocked(settings.getNoteView).mockResolvedValue('textbook');
+      mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    });
+
+    it('blanks the words out of their sentence, for a new Quiz tab when the note has none', async () => {
+      await render(<NoteScreen />);
+      await makeQuestion('blood');
+      const to = lastPush();
+      expect(to).toMatchObject({ pathname: '/note-tab', params: { noteId: 'n-1', kind: 'quiz' } });
+      expect(to.question).toMatchObject({ type: 'fill_blank', question: 'The heart pumps ____ around the body.', answer: 'blood' });
+    });
+
+    it('goes into the Quiz tab the note has', async () => {
+      jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([quizTab()]);
+      await render(<NoteScreen />);
+      await screen.findByRole('tab', { name: /Quiz/ });
+      await makeQuestion('blood');
+      expect(lastPush()).toMatchObject({ pathname: '/note-tab', params: { noteId: 'n-1', tabId: 't-3' } });
+    });
+
+    it('asks which Quiz tab when the note has more than one', async () => {
+      jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([quizTab(), quizTab({ id: 't-4', title: 'Exam check', position: 1 })]);
+      await render(<NoteScreen />);
+      await screen.findByRole('tab', { name: /Exam check/ });
+      await makeQuestion('heart pumps');
+      expect(await screen.findByText('Add the question to')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'A new Quiz tab' })).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('button', { name: 'Exam check' }));
+      const to = lastPush();
+      expect(to).toMatchObject({ pathname: '/note-tab', params: { noteId: 'n-1', tabId: 't-4' } });
+      expect(to.question).toMatchObject({ question: 'The ____ blood around the body.', answer: 'heart pumps' });
+    });
+  });
+
+  describe('the tab editor', () => {
+    it('writes a new Quiz tab: a sentence with words made the blank, a multiple choice, and where they show', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1' });
+      await render(<NoteTabScreen />);
+      await fireEvent.press(screen.getByText('Quiz'));
+      expect(screen.getByLabelText('Tab title').props.value).toBe('Quiz');
+
+      const sentence = screen.getByLabelText('Sentence 1');
+      await fireEvent.changeText(sentence, HEART);
+      await fireEvent(sentence, 'selectionChange', { nativeEvent: { selection: { start: 16, end: 22 } } }); // "blood "
+      await fireEvent.press(screen.getByLabelText('Make blank, question 1'));
+      expect(screen.getByLabelText('Sentence 1').props.value).toBe('The heart pumps ____ around the body.');
+      expect(screen.getByLabelText('Answer 1').props.value).toBe('blood');
+      await fireEvent.changeText(screen.getByLabelText('Also accept 1'), 'Blood, blood cells');
+
+      // A new question starts as the kind of the one before.
+      await fireEvent.press(screen.getByText('Add question'));
+      expect(screen.getByLabelText('Sentence 2')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByLabelText('Multiple choice, question 2'));
+      await fireEvent.changeText(screen.getByLabelText('Question 2'), 'How many chambers has the heart?');
+      await fireEvent.changeText(screen.getByLabelText('Option 1, question 2'), 'Two');
+      await fireEvent.changeText(screen.getByLabelText('Option 2, question 2'), 'Four');
+      await fireEvent.press(screen.getByLabelText('Option 2 is right, question 2'));
+      // An empty question at the end is left out.
+      await fireEvent.press(screen.getByText('Add question'));
+
+      await fireEvent(screen.getByLabelText('Show in Memories'), 'valueChange', false);
+      await fireEvent.press(screen.getByText('Add tab'));
+
+      expect(noteTabs.createNoteTab).toHaveBeenCalledWith(expect.anything(), 'n-1', { kind: 'quiz', title: 'Quiz', body: expect.any(String) });
+      const saved = parseTabQuiz(jest.mocked(noteTabs.createNoteTab).mock.calls[0][2].body);
+      expect(saved).toEqual({
+        questions: [
+          { ...QUESTIONS[0], id: expect.any(String), accept: ['blood cells'], explanation: '' },
+          { ...QUESTIONS[1], id: expect.any(String) },
+        ],
+        inQuizzes: true,
+        inMemories: false,
+      });
+      expect(mockRouter.router.back).toHaveBeenCalled();
+    });
+
+    it('says what a question still needs, and saves nothing until it has it', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1', kind: 'quiz' });
+      await render(<NoteTabScreen />);
+      await fireEvent.changeText(screen.getByLabelText('Sentence 1'), 'The heart pumps blood.');
+      await fireEvent.press(screen.getByText('Add tab'));
+      expect(screen.getByText('Question 1: Put ____ where the missing words go, and write them as the answer.')).toBeOnTheScreen();
+      expect(noteTabs.createNoteTab).not.toHaveBeenCalled();
+
+      // The answer written in full in the sentence is blanked out of it on saving.
+      await fireEvent.changeText(screen.getByLabelText('Answer 1'), 'blood');
+      expect(screen.queryByText(/^Question 1:/)).toBeNull();
+      await fireEvent.press(screen.getByText('Add tab'));
+      const saved = parseTabQuiz(jest.mocked(noteTabs.createNoteTab).mock.calls[0][2].body);
+      expect(saved.questions).toEqual([expect.objectContaining({ question: 'The heart pumps ____.', answer: 'blood' })]);
+    });
+
+    it('adds a question made from selected text to the end of a Quiz tab, keeping the others as they are', async () => {
+      const made: QuizQuestion = { id: 'x', type: 'fill_blank', question: 'The ____ pumps blood.', answer: 'heart', accept: [], explanation: '' };
+      mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1', tabId: 't-3', question: JSON.stringify(made) });
+      jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([quizTab({}, { inQuizzes: false, inMemories: true })]);
+      await render(<NoteTabScreen />);
+
+      expect((await screen.findByLabelText('Sentence 3')).props.value).toBe('The ____ pumps blood.');
+      expect(screen.getByLabelText('Answer 3').props.value).toBe('heart');
+      expect(screen.getByLabelText('Show in Quizzes').props.value).toBe(false);
+      await fireEvent.press(screen.getByText('Save'));
+
+      expect(noteTabs.updateNoteTab).toHaveBeenCalledWith(expect.anything(), 't-3', { title: 'Quiz', body: expect.any(String) });
+      const saved = parseTabQuiz(jest.mocked(noteTabs.updateNoteTab).mock.calls[0][2].body ?? '');
+      expect(saved.questions.map((q) => q.id).slice(0, 2)).toEqual(['a', 'b']);
+      expect(saved.questions[2]).toMatchObject({ type: 'fill_blank', question: 'The ____ pumps blood.', answer: 'heart' });
+      expect(saved).toMatchObject({ inQuizzes: false, inMemories: true });
+    });
   });
 });

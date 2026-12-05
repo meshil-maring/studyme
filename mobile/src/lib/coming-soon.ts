@@ -19,11 +19,6 @@ export const COMING_SOON = {
     icon: 'calendar-outline',
     text: 'Soon you can plan revision days and get reminded on them.',
   },
-  memories: {
-    title: 'Memories',
-    icon: 'repeat-outline',
-    text: 'Soon cards will come back just before you would forget them (spaced repetition).',
-  },
   'social-link': {
     title: 'Social Link',
     icon: 'link-outline',

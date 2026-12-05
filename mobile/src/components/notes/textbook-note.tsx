@@ -31,7 +31,9 @@ import { getNoteBookmarks, getTextbookPrefs, setNoteBookmarks, setTextbookPrefs 
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import type { Handwriting } from '@/lib/ink';
 import { bodyWithoutTitle, convertNote } from '@/lib/notes';
-import { cardFromSelection, selectionWords, toggleSelectionHighlight } from '@/lib/selection';
+import type { QuizQuestion } from '@/lib/quiz';
+import { cardFromSelection, questionFromSelection, selectionWords, toggleSelectionHighlight } from '@/lib/selection';
+import { newQuestionId } from '@/lib/tab-quiz';
 import { isAnchorPage } from '@/lib/ink-anchors';
 import { tabTextbookBody, type NoteTab } from '@/lib/note-tabs';
 import { tagColor } from '@/lib/tags';
@@ -133,6 +135,7 @@ export function TextbookNote({
   openSettings = 0,
   onOpenAi,
   onAddQuestions,
+  onMakeQuestion,
 }: {
   note: Note;
   path: FolderCrumb[];
@@ -164,6 +167,8 @@ export function TextbookNote({
   onOpenAi?: () => void;
   /** After a Q&A tab's last question: write more yourself, or have AI write them. */
   onAddQuestions?: (how: 'own' | 'ai') => void;
+  /** Make question on selected text: a question for the note's Quiz tab, to check and save. */
+  onMakeQuestion?: (question: QuizQuestion) => void;
 }) {
   const db = useSQLiteContext();
   const colors = useColors();
@@ -263,12 +268,14 @@ export function TextbookNote({
         setAsking(picked);
       } else if (action === 'edit') {
         setEditing(picked);
+      } else if (action === 'question') {
+        onMakeQuestion?.(questionFromSelection(picked, shown, newQuestionId()));
       } else {
         const card = cardFromSelection(picked, shown);
         router.push({ pathname: '/note-cards', params: { noteId: note.id, front: card.front, back: card.back } });
       }
     },
-    [note.id, shown, onHighlight, onOpenPage],
+    [note.id, shown, onHighlight, onOpenPage, onMakeQuestion],
   );
   const onCustomMenuSelection = useCallback(
     (event: { nativeEvent: { key: string; selectedText: string } }) => {
