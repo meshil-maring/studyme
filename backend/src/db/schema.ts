@@ -1,4 +1,17 @@
-import { bigint, bigserial, doublePrecision, index, integer, jsonb, pgSequence, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  bigserial,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgSequence,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 
 import { user } from './auth-schema.ts';
 
@@ -178,3 +191,22 @@ export const mcpUserSettings = pgTable('mcp_user_settings', {
   language: text('language'),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
 });
+
+/**
+ * Notes shared by link (src/share): anyone with the link's token can read the note, as it is now in
+ * the owner's account, with its tabs, and save a copy. One link per note. Stopping sharing deletes
+ * the row, so the link stops working for good; sharing again makes a new link.
+ */
+export const noteShares = pgTable(
+  'note_shares',
+  {
+    token: text('token').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** The note's id in the app (a notes row in synced_rows). */
+    noteId: text('note_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('note_shares_user_note_idx').on(t.userId, t.noteId)],
+);

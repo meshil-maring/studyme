@@ -17,6 +17,7 @@ import { connectionRoutes } from './mcp/connections.ts';
 import { oauthPages } from './mcp/pages.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 import { MCP_TOOL_NAMES } from './mcp/tools.ts';
+import { SHARE_PAGE_PATH, sharedNoteRoutes, sharePageRoutes, shareRoutes } from './share/routes.ts';
 import { syncRoutes } from './sync/routes.ts';
 
 /**
@@ -138,6 +139,11 @@ export function createApp({
     }),
   );
   app.route(UPLOAD_PAGE_PATH, uploadPageRoutes(imageDeps, env.secret));
+  // Links to notes: sharing one (signed in), the shared note for the app, and its page for anyone.
+  const shareDeps = { db, storage: files.storage, baseURL: env.baseURL, links: { appURL: env.mcp.appURL, appScheme: env.appScheme } };
+  app.route('/api/shares', shareRoutes(shareDeps, auth));
+  app.route('/api/shared', sharedNoteRoutes(shareDeps));
+  app.route(SHARE_PAGE_PATH, sharePageRoutes(shareDeps));
   app.route('/oauth', oauthPages(db, auth, env));
   app.route('/account', accountPages());
 

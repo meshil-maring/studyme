@@ -8,17 +8,9 @@ import katex from 'katex';
 import 'katex/contrib/mhchem'; // \ce{H2O} and \pu{…} for chemistry
 import { memo } from 'react';
 
-/** Shorthands common in course notes. Copied for every formula, so a \def can't leak between them. */
-const MACROS: Record<string, string> = {
-  '\\R': '\\mathbb{R}',
-  '\\N': '\\mathbb{N}',
-  '\\Z': '\\mathbb{Z}',
-  '\\Q': '\\mathbb{Q}',
-  '\\C': '\\mathbb{C}',
-  '\\dd': '\\mathrm{d}',
-  '\\abs': '\\left\\lvert #1 \\right\\rvert',
-  '\\norm': '\\left\\lVert #1 \\right\\rVert',
-};
+// Shorthands common in course notes, the same ones a note's PDF uses. Copied for every formula,
+// so a \def can't leak between them.
+import { MATH_MACROS as MACROS } from '@/lib/math-html';
 
 export type MathResult = { html: string } | { error: string };
 

@@ -2,7 +2,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AttachmentList } from '@/components/cards/attachments';
@@ -14,6 +14,7 @@ import { HandwritingList } from '@/components/notes/inline-handwriting';
 import { ArticleHeader, ArticleNote, CornellPaper } from '@/components/notes/note-layouts';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
 import { NoteTabActions, NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
+import { ShareSheet } from '@/components/notes/share-sheet';
 import { TextbookNote } from '@/components/notes/textbook-note';
 import { ReadAloudButton, ReadAloudPlayer, useReadAloud } from '@/components/notes/read-aloud';
 import { FocusSoundButton } from '@/components/study/focus-sound';
@@ -28,7 +29,7 @@ import {
   type NoteLook,
 } from '@/components/ui/rich-text';
 import { TagChip } from '@/components/tags/tag-chip';
-import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
+import { Button, EmptyState, Icon, IconButton, scaled, useColors } from '@/components/ui';
 import { countCardsFromNote } from '@/data/cards';
 import { getFolderPath } from '@/data/folders';
 import { deleteNote, getNote, listNoteAttachments, listNotes, markNoteRead, setNoteFavorite, updateNote } from '@/data/notes';
@@ -91,6 +92,9 @@ export default function NoteScreen() {
   const [cardCount, setCardCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
+  // Share: a link, a PDF, a StudyMe file or text (components/notes/share-sheet.tsx).
+  const [shareOpen, setShareOpen] = useState(false);
+  const { width: windowWidth } = useWindowDimensions();
   const [detailsOpen, setDetailsOpen] = useState(false);
   // The page scrolls to a section when one is picked from a plain note's contents.
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -388,6 +392,13 @@ export default function NoteScreen() {
         .concat(
           // This note
           [
+            {
+              icon: Platform.OS === 'ios' ? ('share-outline' as const) : ('share-social-outline' as const),
+              label: 'Share or export',
+              tint: 'primary' as const,
+              // After this sheet has closed: two sheets opening at once can fail on iOS.
+              onPress: () => setTimeout(() => setShareOpen(true), Platform.OS === 'ios' ? 350 : 0),
+            },
             ...(textbook
               ? [
                   {
@@ -442,8 +453,25 @@ export default function NoteScreen() {
       item={{ kind: 'note', id: current.id }}
       onClose={() => setDetailsOpen(false)}
     />
+    {shareOpen ? (
+      <ShareSheet
+        visible
+        target={{ kind: 'note', noteId: current.id, title: current.title, handwriting: showPages }}
+        onClose={() => setShareOpen(false)}
+      />
+    ) : null}
     </>
   );
+
+  // The header's buttons, all the same height and centred in one row: first how to read the note
+  // (Textbook, Read aloud, study sounds), then the note itself (its flashcards, Share, ⋮).
+  //
+  // Share goes in the header where everything fits: the back button and the header's edges (80dp),
+  // then, in design sizes (see scaled), Textbook with its margin (123), Read aloud (48), sounds
+  // with its timer running (103), the flashcards and their count (70), Share and ⋮ (48 each).
+  // Where it doesn't fit, Share is first in the ⋮ menu instead.
+  const textButtons = !(isEmpty || handwritten);
+  const shareInHeader = 80 + scaled((textButtons ? 123 + 48 : 0) + 103 + (cardCount > 0 ? 70 : 0) + 48 * 2) <= windowWidth;
 
   const header = (
     <Stack.Screen
@@ -451,13 +479,20 @@ export default function NoteScreen() {
         title: '',
         headerShown: true,
         headerRight: () => (
-          <View className="flex-row">
-            {isEmpty || handwritten ? null : (
+          <View className="flex-row items-center">
+            {textButtons ? (
               <TextbookSwitch on={view === 'textbook'} onPress={() => void chooseView(view === 'textbook' ? 'standard' : 'textbook')} />
-            )}
-            {isEmpty || handwritten ? null : <ReadAloudButton speaking={readAloud.open} onPress={readAloud.toggle} />}
-            {cardCount > 0 ? <NoteCardsButton count={cardCount} onPress={openCards} /> : null}
+            ) : null}
+            {textButtons ? <ReadAloudButton speaking={readAloud.open} onPress={readAloud.toggle} /> : null}
             <FocusSoundButton />
+            {cardCount > 0 ? <NoteCardsButton count={cardCount} onPress={openCards} /> : null}
+            {shareInHeader ? (
+              <IconButton
+                icon={Platform.OS === 'ios' ? 'share-outline' : 'share-social-outline'}
+                label="Share or export this note"
+                onPress={() => setShareOpen(true)}
+              />
+            ) : null}
             <IconButton icon="ellipsis-vertical" label="More options" onPress={() => setMenuOpen(true)} />
           </View>
         ),
@@ -752,7 +787,7 @@ function TextbookSwitch({ on, onPress }: { on: boolean; onPress: () => void }) {
       aria-checked={on}
       accessibilityLabel="Textbook view"
       accessibilityHint={on ? 'Shows the note in the standard view' : 'Shows the note like a textbook, with typeset maths'}
-      className={`mr-1 h-9 flex-row items-center gap-1.5 self-center rounded-full border px-3 ${
+      className={`mr-2 h-9 flex-row items-center gap-1.5 rounded-full border px-3 ${
         on ? 'border-primary bg-primary' : 'border-line bg-card active:bg-surface'
       }`}
     >
@@ -779,21 +814,24 @@ function NoteTitle({ title }: { title: string }) {
   );
 }
 
-/** The header button to the flashcards made from this note, with how many there are. */
+/**
+ * The header button to the flashcards made from this note, with how many there are beside the
+ * icon (like the sounds button's timer), the same size and colour as the buttons around it.
+ */
 function NoteCardsButton({ count, onPress }: { count: number; onPress: () => void }) {
   const colors = useColors();
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={6}
+      hitSlop={10}
       accessibilityRole="button"
       accessibilityLabel={`See the ${count === 1 ? 'flashcard' : `${count} flashcards`} made from this note`}
-      className="h-10 w-10 items-center justify-center rounded-full active:bg-surface"
+      className="h-12 flex-row items-center justify-center gap-1 rounded-full px-2.5 active:bg-surface"
     >
-      <Icon name="albums-outline" size={24} color={colors.ink} />
-      <View className="absolute right-0.5 top-0.5 min-w-4 items-center rounded-full bg-primary px-1">
-        <Text className="text-xs font-bold text-white">{count > 99 ? '99+' : count}</Text>
-      </View>
+      <Icon name="albums-outline" size={26} color={colors.muted} />
+      <Text className="text-base font-bold text-muted" style={{ fontVariant: ['tabular-nums'] }}>
+        {count > 99 ? '99+' : count}
+      </Text>
     </Pressable>
   );
 }

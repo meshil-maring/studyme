@@ -2,9 +2,10 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, BackHandler, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 
 import { FolderPicker } from '@/components/notes/folder-picker';
+import { ShareSheet, type ShareTarget } from '@/components/notes/share-sheet';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
 import { DetailsSheet, historyDetails } from '@/components/ui/details-sheet';
@@ -36,6 +37,10 @@ import { confirm } from '@/lib/confirm';
 import { setClip, useClip, type ClipMode } from '@/lib/clipboard';
 import { GOOD_TO_KNOW_TITLE, isGoodToKnow, notePreview } from '@/lib/notes';
 import { SORT_OPTIONS, sortFolders, sortLabel, sortNotes, type SortOrder } from '@/lib/sort';
+import { readImportFile, type NotesFile } from '@/lib/studyme-file';
+import { importedMessage, importIntoFolder } from '@/services/note-import';
+import { pickImportFile } from '@/services/note-share';
+import { shareTokenFrom } from '@/services/shares-api';
 
 /** A tile fills its cell, so the tiles in a row are the same height. */
 const GRID_TILE = { flexGrow: 1 } as const;
@@ -45,6 +50,11 @@ const FOLDER_FIELDS: FormField[] = [
 ];
 
 const NOTE_FIELDS: FormField[] = [{ key: 'name', label: 'Title', placeholder: 'Note title', required: true }];
+
+const LINK_FIELDS: FormField[] = [{ key: 'link', label: 'Link', placeholder: 'Paste the link to a shared note', required: true, url: true }];
+
+/** Runs after a sheet has closed: on iOS another sheet or the file picker can't open while one is closing. */
+const afterSheet = (run: () => void) => setTimeout(run, Platform.OS === 'ios' ? 350 : 0);
 
 /** Shows a short message. Uses window.alert on web, where Alert doesn't show. */
 function tell(title: string, message: string) {
@@ -72,7 +82,8 @@ type FormState =
   | { mode: 'create' }
   | { mode: 'group' } // a new folder for the selected items
   | { mode: 'rename'; folder: FolderWithCounts }
-  | { mode: 'renameNote'; note: Note };
+  | { mode: 'renameNote'; note: Note }
+  | { mode: 'importLink' }; // a shared note's link, to save a copy here
 
 /** "2 folders · 5 notes", or "Empty". */
 export function folderSummary(folder: { folderCount: number; noteCount: number }): string {
@@ -167,6 +178,10 @@ export function FolderBrowser({
   const [pickedFolders, setPickedFolders] = useState<Set<string>>(new Set());
   const [pickedNotes, setPickedNotes] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
+  // Sharing or exporting what is picked (components/notes/share-sheet.tsx).
+  const [sharing, setSharing] = useState<ShareTarget | null>(null);
+  // Notes from a file are being brought in.
+  const [importing, setImporting] = useState(false);
   // Sections folded away by tapping their heading.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [view, setView] = useViewLayout('notes');
@@ -321,6 +336,57 @@ export function FolderBrowser({
     else if (note) setForm({ mode: 'renameNote', note });
   }
 
+  /** Shares or exports what is picked: one note every way (a link too), else as a PDF or a StudyMe file. */
+  function sharePicked() {
+    const folder = (folders ?? []).find((f) => pickedFolders.has(f.id));
+    const note = notes.find((n) => pickedNotes.has(n.id));
+    const target: ShareTarget =
+      pickedCount === 1 && note
+        ? { kind: 'note', noteId: note.id, title: note.title }
+        : {
+            kind: 'items',
+            pick: { folderIds: [...pickedFolders], noteIds: [...pickedNotes] },
+            title: pickedCount === 1 && folder ? folder.name : listWhat(pickedFolders.size, pickedNotes.size),
+          };
+    afterSheet(() => setSharing(target));
+  }
+
+  /** Picks a StudyMe, Markdown or text file and brings its notes in here. */
+  async function importFromFile() {
+    let picked: { name: string; text: string } | null;
+    try {
+      picked = await pickImportFile();
+    } catch (error) {
+      tell("Couldn't open the file", error instanceof Error ? error.message : 'Try again.');
+      return;
+    }
+    if (!picked) return;
+    let file: NotesFile;
+    try {
+      file = readImportFile(picked.name, picked.text);
+    } catch (error) {
+      tell("Can't import this file", error instanceof Error ? error.message : 'Try another file.');
+      return;
+    }
+    setImporting(true);
+    try {
+      const result = await importIntoFolder(db, file, folderId);
+      showTab(null);
+      await refresh();
+      // One note: open it. More: say what came in.
+      if (result.noteIds.length === 1 && result.folderIds.length === 0 && result.skippedFiles === 0) {
+        router.push({ pathname: '/note/[id]', params: { id: result.noteIds[0] } });
+      } else {
+        tell('Notes imported', importedMessage(file, result));
+      }
+    } catch (error) {
+      tell("Couldn't import the notes", error instanceof Error ? error.message : 'Try again.');
+      await refresh();
+    } finally {
+      setImporting(false);
+    }
+  }
+
   async function paste() {
     if (clip?.type !== 'notes') return;
     try {
@@ -339,6 +405,14 @@ export function FolderBrowser({
   }
 
   async function handleSave(values: Record<string, string>) {
+    if (form.mode === 'importLink') {
+      const token = shareTokenFrom(values.link ?? '');
+      // Keep the form open so the link can be fixed.
+      if (!token) return tell("That isn't a link to a note", 'Paste the whole link someone shared with you from StudyMeAI.');
+      setForm({ mode: 'closed' });
+      router.push({ pathname: '/shared/[token]', params: folderId ? { token, folderId } : { token } });
+      return;
+    }
     try {
       if (form.mode === 'create') await createFolder(db, { parentId: folderId, name: values.name });
       else if (form.mode === 'group') {
@@ -546,6 +620,13 @@ export function FolderBrowser({
           </View>
         ) : null}
 
+        {importing ? (
+          <View accessibilityLiveRegion="polite" className="flex-row items-center gap-3 rounded-2xl bg-primary-soft px-4 py-3">
+            <ActivityIndicator color={colors.primary} />
+            <Text className="flex-1 text-base font-semibold text-ink">Importing notes…</Text>
+          </View>
+        ) : null}
+
         {clip?.type === 'notes' && !selecting ? (
           <PasteBar
             what={plural(clip.folderIds.length + clip.noteIds.length, 'item')}
@@ -702,6 +783,19 @@ export function FolderBrowser({
             divider: true,
             onPress: () => router.push({ pathname: '/ai-note', params: folderId ? { folderId } : {} }),
           },
+          {
+            icon: 'download-outline',
+            label: 'Import a file',
+            tint: 'calm',
+            heading: 'Import notes',
+            onPress: () => afterSheet(() => void importFromFile()),
+          },
+          {
+            icon: 'link-outline',
+            label: 'Open a shared link',
+            tint: 'calm',
+            onPress: () => afterSheet(() => setForm({ mode: 'importLink' })),
+          },
         ]}
       />
 
@@ -742,6 +836,12 @@ export function FolderBrowser({
         actions={[
           { icon: 'cut-outline', label: 'Cut', onPress: () => clipPicked('cut') },
           { icon: 'arrow-redo-outline', label: 'Move', tint: 'primary', onPress: () => setMoving(true) },
+          {
+            icon: Platform.OS === 'ios' ? 'share-outline' : 'share-social-outline',
+            label: pickedCount === 1 && pickedNotes.size === 1 ? 'Share or export' : 'Export',
+            tint: 'calm',
+            onPress: sharePicked,
+          },
           {
             icon: pickedAreFavorites ? 'star' : 'star-outline',
             label: pickedAreFavorites ? 'Unfavourite' : 'Favourite',
@@ -789,14 +889,17 @@ export function FolderBrowser({
             ? 'Rename folder'
             : form.mode === 'group'
               ? `New folder for ${listWhat(pickedFolders.size, pickedNotes.size)}`
-              : 'New folder'
+              : form.mode === 'importLink'
+                ? 'Open a shared link'
+                : 'New folder'
         }
-        fields={form.mode === 'renameNote' ? NOTE_FIELDS : FOLDER_FIELDS}
+        fields={form.mode === 'renameNote' ? NOTE_FIELDS : form.mode === 'importLink' ? LINK_FIELDS : FOLDER_FIELDS}
         initialValues={
           form.mode === 'rename' ? { name: form.folder.name } : form.mode === 'renameNote' ? { name: form.note.title } : {}
         }
         onCancel={() => setForm({ mode: 'closed' })}
         onSave={handleSave}
+        saveLabel={form.mode === 'importLink' ? 'Open' : 'Save'}
       />
 
       <DetailsSheet
@@ -818,6 +921,8 @@ export function FolderBrowser({
         }
         onClose={() => setDetailsFor(null)}
       />
+
+      {sharing ? <ShareSheet visible target={sharing} onClose={() => setSharing(null)} /> : null}
     </View>
   );
 }

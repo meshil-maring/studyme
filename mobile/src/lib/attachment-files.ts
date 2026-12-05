@@ -148,6 +148,35 @@ export async function downloadToDevice(url: string, file: { id: string; name: st
   return saved.uri;
 }
 
+/** A kept file's contents as base64, for putting it in an exported StudyMe file. */
+export async function readFileBase64(uri: string): Promise<string> {
+  const dataUrl = uri.startsWith('data:') ? uri : Platform.OS === 'web' ? await toDataUrl(uri) : null;
+  if (dataUrl !== null) return dataUrl.slice(dataUrl.indexOf(',') + 1);
+  return new File(uri).base64();
+}
+
+/** Keeps a file that came in an imported StudyMe file (its contents in base64); returns its uri. */
+export async function keepBase64File(file: { id: string; name: string; mimeType: string | null; data: string }): Promise<string> {
+  const data = file.data.replace(/\s+/g, '');
+  if (Platform.OS === 'web') return `data:${file.mimeType || 'application/octet-stream'};base64,${data}`;
+  const folder = new Directory(Paths.document, 'attachments');
+  folder.create({ idempotent: true, intermediates: true });
+  const target = new File(folder, `${file.id}.${extensionFor({ name: file.name, uri: '', mimeType: file.mimeType })}`);
+  target.create({ overwrite: true });
+  await target.write(data, { encoding: 'base64' });
+  return target.uri;
+}
+
+/** A kept image as a data: URL, for a page made from its note (a PDF); '' when it is too big. */
+export async function imageDataUrl(uri: string, mimeType: string | null, maxBytes = 8 * 1024 * 1024): Promise<string> {
+  if (!uri) return '';
+  if (uri.startsWith('data:')) return uri;
+  if (Platform.OS === 'web') return toDataUrl(uri);
+  const file = new File(uri);
+  if (!file.exists || file.size > maxBytes) return '';
+  return `data:${mimeType || 'image/jpeg'};base64,${await file.base64()}`;
+}
+
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

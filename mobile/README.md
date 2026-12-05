@@ -87,7 +87,7 @@ src/
     ui/         the shared kit: buttons, icons, colours (index.tsx), sheets, forms, rich text, tips
     cards/      flashcard pieces: flip card, attachments, audio recorder
     study/      study session, auto-next picker, activity grid
-    notes/      folder browser
+    notes/      folder browser, share sheet
     tags/       tag chip, form and picker
     help/       the in-app guide
   data/         everything stored on the device (SQLite): one file per table, db.ts = migrations,
@@ -237,3 +237,27 @@ plan), with the requests left today and the latest chats. It opens from Home's "
 Each tool also has its shortcut where it's used: a note's ⋮ → AI tools (one sheet: ask, summarize, quiz,
 improve), Notes → select → More, a deck's Flashcard coach, and Stats → Learning Insights. Help → "AI tools in
 the app" explains them (`lib/guide.ts`).
+
+## Sharing and exporting notes
+
+A note's **Share** button (in the header where it fits, else first in its ⋮ menu) and Notes → select → More →
+**Export** open `components/notes/share-sheet.tsx`:
+
+- **Share a link** (signed in, once the note has synced): a read-only web page of the note and its tabs that
+  stays up to date until **Stop sharing** (see "Shared notes" in backend/README.md). A link opens in the app at
+  `app/shared/[token].tsx` (from the page's Save a copy, `studyme://shared/<token>`, or Notes → Create → Open a
+  shared link), which shows what's in the note and saves a copy.
+- **PDF** (the web: **Print or save as PDF**): the note, then each tab on a new page with the answers written out
+  (`lib/note-html.ts`; maths as MathML from `lib/math-html.ts`). Phones make it with expo-print and share it; the
+  web prints a hidden frame, and the browser's print dialog saves it as a PDF.
+- **StudyMe file** (`.studyme`, JSON: `lib/studyme-file.ts`, `data/note-export.ts`): notes with their tabs,
+  handwriting, pictures and files, tags and folders. Notes → Create → **Import a file** brings it back into the
+  open folder (`.md` and `.txt` files too); a name already used there gets a number, "Physics (2)".
+- **Text**: the note and its tabs as plain text, quiz answers at the end, for a message or an email. A browser
+  that can't share copies it.
+
+Several picked notes or folders export as one PDF or one StudyMe file.
+
+**Releasing:** deploy the server first (the share routes and the `note_shares` table), then the app. PDFs and
+files from a phone need a build with expo-print and expo-sharing; an older build says to update the app, while
+links and text still work after an update over the air.

@@ -479,6 +479,24 @@ export function toPlainText(text: string): string {
   return blocksToPlainText(parseRichText(text));
 }
 
+/**
+ * The note's text without a first heading that only repeats the title. AI apps often
+ * start a note with "# <title>", and the screen already shows the title above it.
+ * Only for showing and reading the note; the saved text is left as it is.
+ */
+export function bodyWithoutTitle(body: string, title: string): string {
+  const lines = body.split('\n');
+  const first = lines.findIndex((line) => line.trim() !== '');
+  if (first === -1) return body;
+  const heading = /^#{1,4} (.*)$/.exec(lines[first].trim());
+  if (!heading || simplify(toPlainText(heading[1])) !== simplify(title)) return body;
+  const rest = lines.slice(first + 1);
+  while (rest.length > 0 && rest[0].trim() === '') rest.shift();
+  return rest.join('\n');
+}
+
+const simplify = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
 function blocksToPlainText(blocks: Block[]): string {
   return blocks
     .map((block) => {

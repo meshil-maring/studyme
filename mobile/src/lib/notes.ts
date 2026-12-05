@@ -144,23 +144,8 @@ export function notePreview(note: Pick<Note, 'style' | 'body' | 'rows' | 'summar
   return snippet(text, '', 90);
 }
 
-/**
- * The note's text without a first heading that only repeats the title. AI apps often
- * start a note with "# <title>", and the screen already shows the title above it.
- * Only for showing and reading the note; the saved text is left as it is.
- */
-export function bodyWithoutTitle(body: string, title: string): string {
-  const lines = body.split('\n');
-  const first = lines.findIndex((line) => line.trim() !== '');
-  if (first === -1) return body;
-  const heading = /^#{1,4} (.*)$/.exec(lines[first].trim());
-  if (!heading || simplify(toPlainText(heading[1])) !== simplify(title)) return body;
-  const rest = lines.slice(first + 1);
-  while (rest.length > 0 && rest[0].trim() === '') rest.shift();
-  return rest.join('\n');
-}
-
-const simplify = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+// In rich-text.ts, so a note's PDF and shared page (lib/note-html.ts) leave the title out the same way.
+export { bodyWithoutTitle } from '@/lib/rich-text';
 
 /** A part of a plain note: from one "# " or "## " heading to the next (the first may have none). */
 export type NoteSection = { heading: string | null; text: string };

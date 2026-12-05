@@ -22,6 +22,8 @@ export type FormField = {
   placeholder?: string;
   multiline?: boolean;
   required?: boolean;
+  /** A web address: the phone's keyboard for links, without capitals or corrections. */
+  url?: boolean;
 };
 
 type Values = Record<string, string>;
@@ -33,10 +35,12 @@ type Props = {
   initialValues?: Values;
   onCancel: () => void;
   onSave: (values: Values) => void;
+  /** The button that sends the form (Save unless it does something else, such as Open). */
+  saveLabel?: string;
 };
 
 /** A popup form with text fields, used for creating and editing decks and cards. */
-export function FormModal({ visible, title, fields, initialValues = {}, onCancel, onSave }: Props) {
+export function FormModal({ visible, title, fields, initialValues = {}, onCancel, onSave, saveLabel = 'Save' }: Props) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <KeyboardAvoidingView
@@ -51,6 +55,7 @@ export function FormModal({ visible, title, fields, initialValues = {}, onCancel
             initialValues={initialValues}
             onCancel={onCancel}
             onSave={onSave}
+            saveLabel={saveLabel}
           />
         ) : null}
       </KeyboardAvoidingView>
@@ -64,7 +69,8 @@ function Form({
   initialValues,
   onCancel,
   onSave,
-}: Omit<Props, 'visible' | 'initialValues'> & { initialValues: Values }) {
+  saveLabel,
+}: Omit<Props, 'visible' | 'initialValues' | 'saveLabel'> & { initialValues: Values; saveLabel: string }) {
   const colors = useColors();
   const [values, setValues] = useState<Values>(() =>
     Object.fromEntries(fields.map((f) => [f.key, initialValues[f.key] ?? ''])),
@@ -88,6 +94,7 @@ function Form({
             placeholder={field.placeholder}
             multiline={field.multiline}
             autoFocus={index === 0}
+            {...(field.url ? { keyboardType: 'url' as const, autoCapitalize: 'none' as const, autoCorrect: false } : null)}
             textAlignVertical={field.multiline ? 'top' : 'center'}
             placeholderTextColor={colors.faint}
             onFocus={() => setFocused(field.key)}
@@ -120,7 +127,7 @@ function Form({
             canSave ? 'bg-cta active:bg-cta-dark' : 'bg-cta/40'
           }`}
         >
-          <Text className="text-base font-semibold text-white">Save</Text>
+          <Text className="text-base font-semibold text-white">{saveLabel}</Text>
         </Pressable>
       </View>
     </View>

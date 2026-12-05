@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import * as Speech from 'expo-speech';
-import { Alert } from 'react-native';
+import type { ReactElement } from 'react';
+import { Alert, Share } from 'react-native';
 
 import NoteScreen from '@/app/note/[id]';
 import NotesScreen from '@/app/(tabs)/notes';
@@ -23,6 +25,8 @@ import type { FolderWithCounts, Note, Tag } from '@/data/types';
 import type { NoteTab } from '@/lib/note-tabs';
 import type { QuizQuestion } from '@/lib/quiz';
 import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
+import * as noteImport from '@/services/note-import';
+import * as noteShare from '@/services/note-share';
 import { mockRouter } from '@/test-utils/mock-router';
 
 // The header's right-hand buttons are drawn, so the note screen's Textbook switch can be pressed.
@@ -2008,5 +2012,89 @@ describe('Quiz tabs', () => {
       expect(saved.questions[2]).toMatchObject({ type: 'fill_blank', question: 'The ____ pumps blood.', answer: 'heart' });
       expect(saved).toMatchObject({ inQuizzes: false, inMemories: true });
     });
+  });
+});
+
+describe('Sharing and importing', () => {
+  // The share sheet asks the server about the note's link (react-query).
+  const withQueries = (element: ReactElement) => (
+    // No cache clean-up timers, so Jest can exit when the tests end.
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })}>{element}</QueryClientProvider>
+  );
+
+  it('shares a note from its header: as a PDF, a StudyMe file or text, and by link once signed in', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'Speed', body: 'Distance over **time**.' }));
+    jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([]);
+    const shared = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+
+    await render(withQueries(<NoteScreen />));
+    await fireEvent.press(await screen.findByLabelText('Share or export this note'));
+
+    expect(screen.getByText('Send a copy')).toBeOnTheScreen();
+    expect(screen.getByText('PDF')).toBeOnTheScreen();
+    expect(screen.getByText('StudyMe file')).toBeOnTheScreen();
+    // A guest is asked to sign in: a link needs the note in their account.
+    expect(screen.getByText('Sign in to share links to your notes')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('Text'));
+    await waitFor(() => expect(shared).toHaveBeenCalled());
+    expect(shared.mock.calls[0][0]).toMatchObject({ message: 'Speed\n\nDistance over time.\n\nShared from StudyMeAI' });
+    shared.mockRestore();
+  });
+
+  it('shares from the ⋮ menu too (where Share is on a narrow phone)', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'Speed', body: 'Distance over time.' }));
+
+    await render(withQueries(<NoteScreen />));
+    await fireEvent.press(await screen.findByLabelText('More options'));
+    await fireEvent.press(screen.getByText('Share or export'));
+
+    expect(await screen.findByText('Send a copy')).toBeOnTheScreen();
+    expect(screen.getByText('StudyMe file')).toBeOnTheScreen();
+  });
+
+  it('imports a StudyMe, Markdown or text file from the Create menu, and opens a single note', async () => {
+    jest.spyOn(noteShare, 'pickImportFile').mockResolvedValue({ name: 'cells.md', text: '# Cells\nSmall.' });
+    const imported = jest.spyOn(noteImport, 'importIntoFolder').mockResolvedValue({ noteIds: ['n-new'], folderIds: [], skippedFiles: 0 });
+
+    await render(<NotesScreen />);
+    await fireEvent.press(await screen.findByLabelText('Create'));
+    await fireEvent.press(screen.getByText('Import a file'));
+
+    await waitFor(() => expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note/[id]', params: { id: 'n-new' } }));
+    expect(imported.mock.calls[0][1].notes[0]).toMatchObject({ title: 'Cells', body: '# Cells\nSmall.' });
+    expect(imported.mock.calls[0][2]).toBeNull(); // into the top of Notes
+    imported.mockRestore();
+  });
+
+  it('says why a file can’t be imported', async () => {
+    jest.spyOn(noteShare, 'pickImportFile').mockResolvedValue({ name: 'photo.jpg', text: 'xx' });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+
+    await render(<NotesScreen />);
+    await fireEvent.press(await screen.findByLabelText('Create'));
+    await fireEvent.press(screen.getByText('Import a file'));
+
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Can't import this file", expect.stringContaining('.studyme')));
+    alert.mockRestore();
+  });
+
+  it('opens a shared link pasted in the Create menu, and says when it isn’t one', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+
+    await render(<NotesScreen />);
+    await fireEvent.press(await screen.findByLabelText('Create'));
+    await fireEvent.press(screen.getByText('Open a shared link'));
+    await fireEvent.changeText(await screen.findByPlaceholderText('Paste the link to a shared note'), 'https://example.com/x');
+    await fireEvent.press(screen.getByText('Open'));
+    expect(alert).toHaveBeenCalledWith("That isn't a link to a note", expect.any(String));
+    expect(mockRouter.router.push).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(screen.getByPlaceholderText('Paste the link to a shared note'), 'https://api.studymeai.com/s/aB3_dE5-fG7hI9jK1lM2nO4p');
+    await fireEvent.press(screen.getByText('Open'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/shared/[token]', params: { token: 'aB3_dE5-fG7hI9jK1lM2nO4p' } });
+    alert.mockRestore();
   });
 });
