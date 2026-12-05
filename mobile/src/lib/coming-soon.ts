@@ -29,11 +29,6 @@ export const COMING_SOON = {
     icon: 'color-wand-outline',
     text: 'Soon you can paste text and get study notes made from it.',
   },
-  notifications: {
-    title: 'Notifications',
-    icon: 'notifications-outline',
-    text: 'Soon you’ll get reminders when it’s time to revise.',
-  },
   settings: {
     title: 'Settings',
     icon: 'settings-outline',

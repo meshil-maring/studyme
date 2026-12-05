@@ -6,6 +6,7 @@ import { useUniwind } from 'uniwind';
 
 import { DatabaseGate } from '@/components/database-gate';
 import { LevelUpWatcher } from '@/components/stats/level-up';
+import { NotificationKeeper } from '@/components/notifications/notification-keeper';
 import { PathCalendarKeeper } from '@/components/paths/calendar-keeper';
 import { StudyPill } from '@/components/study/study-pill';
 import { HeaderHomeButton } from '@/components/ui/header-home-button';
@@ -52,6 +53,8 @@ export default function RootLayout() {
               <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
               {/* Learning-path calendars: missed sessions and reminders, on open (components/paths/calendar-keeper.tsx). */}
               <PathCalendarKeeper />
+              {/* Phone notifications: opening what's tapped, planning the streak saver and the rest (components/notifications/notification-keeper.tsx). */}
+              <NotificationKeeper />
               {/* Celebrates reaching a new XP level, wherever the student is (components/stats/level-up.tsx). */}
               <LevelUpWatcher />
               <Stack
@@ -71,6 +74,8 @@ export default function RootLayout() {
                 />
                 <Stack.Screen name="help-menu" options={{ title: 'Help' }} />
                 <Stack.Screen name="more-tools" options={{ title: 'More tools' }} />
+                <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
+                <Stack.Screen name="notifications/settings" options={{ title: 'Notification settings' }} />
                 <Stack.Screen name="help" options={{ title: 'Help & guide' }} />
                 <Stack.Screen name="help/[topic]" options={{ title: 'Help' }} />
                 <Stack.Screen name="favorites" options={{ title: 'Favourites' }} />

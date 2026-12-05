@@ -7,6 +7,8 @@ import { useSyncExternalStore } from 'react';
 import { AiRequestError, runAi, type AiUsage } from '@/services/ai-api';
 
 export type QuestionJob = {
+  /** Each run has its own, so "ready" is news once per run (lib/inbox.ts). */
+  id: number;
   tabId: string;
   status: 'writing' | 'ready' | 'failed';
   /** How many were asked for. */
@@ -19,6 +21,8 @@ export type QuestionJob = {
 };
 
 let jobs: Record<string, QuestionJob> = {};
+/** The same jobs as a list, made again only when they change (useSyncExternalStore needs that). */
+let list: QuestionJob[] = [];
 const runs = new Map<string, number>();
 let runId = 0;
 const listeners = new Set<() => void>();
@@ -28,18 +32,26 @@ function set(tabId: string, job: QuestionJob | null) {
   if (job) next[tabId] = job;
   else delete next[tabId];
   jobs = next;
+  list = Object.values(next);
   for (const l of listeners) l();
 }
 
-const subscribe = (l: () => void) => {
-  listeners.add(l);
+/** Calls `listener` on every change to any tab's job; returns the way to stop. */
+export function subscribeQuestionJobs(listener: () => void): () => void {
+  listeners.add(listener);
   return () => {
-    listeners.delete(l);
+    listeners.delete(listener);
   };
-};
+}
+const subscribe = subscribeQuestionJobs;
 
 export function getQuestionJob(tabId: string): QuestionJob | null {
   return jobs[tabId] ?? null;
+}
+
+/** Every tab's job, writing or done. The same list until one changes. */
+export function getQuestionJobs(): QuestionJob[] {
+  return list;
 }
 
 /** The tab's job, kept up to date as it runs. */
@@ -61,7 +73,7 @@ export function startWritingQuestions(
   // Asking again for the same: new questions, not the saved answer.
   const fresh = jobs[tabId] !== undefined;
   runs.set(tabId, id);
-  set(tabId, { tabId, status: 'writing', count: request.count, instructions: shownInstructions, body: null, error: null });
+  set(tabId, { id, tabId, status: 'writing', count: request.count, instructions: shownInstructions, body: null, error: null });
   void (async () => {
     try {
       const result = await runAi('questions', request, { fresh });

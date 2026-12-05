@@ -1,16 +1,14 @@
 import { ScrollView } from 'react-native';
 
 import { MenuList, type MenuItem } from '@/components/ui/menu-list';
-import { comingSoonHref } from '@/lib/coming-soon';
 
 // Tools that don't have a tile on the More tab. When one is built, point it at its screen and drop `soon`.
 const ITEMS: MenuItem[] = [
   {
     icon: 'notifications-outline',
     title: 'Notifications',
-    subtitle: 'Reminders to keep your streak',
-    href: comingSoonHref('notifications'),
-    soon: true,
+    subtitle: 'Reminders, reviews due and what’s new',
+    href: '/notifications',
   },
 ];
 

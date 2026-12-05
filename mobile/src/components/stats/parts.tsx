@@ -187,14 +187,35 @@ function PagerButton({ icon, label, onPress }: { icon: DashboardIcon; label: str
   );
 }
 
-/** A number changed with − and +. */
-export function Stepper({ label, value, text, step, min, max, onChange }: { label: string; value: number; text: string; step: number; min: number; max: number; onChange: (value: number) => void }) {
+/**
+ * A number changed with − and +. `name` is what screen readers call it when `label` alone could be
+ * mistaken for another on the screen (several "Hour"s).
+ */
+export function Stepper({
+  label,
+  name = label,
+  value,
+  text,
+  step,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  name?: string;
+  value: number;
+  text: string;
+  step: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+}) {
   return (
     <View className="flex-row items-center justify-between gap-3">
       <Text className="flex-1 text-sm font-semibold text-ink">{label}</Text>
-      <PagerLike sign="−" label={`Less: ${label}`} disabled={value <= min} onPress={() => onChange(Math.max(min, value - step))} />
+      <PagerLike sign="−" label={`Less: ${name}`} disabled={value <= min} onPress={() => onChange(Math.max(min, value - step))} />
       <Text className="w-20 text-center text-sm text-ink">{text}</Text>
-      <PagerLike sign="+" label={`More: ${label}`} disabled={value >= max} onPress={() => onChange(Math.min(max, value + step))} />
+      <PagerLike sign="+" label={`More: ${name}`} disabled={value >= max} onPress={() => onChange(Math.min(max, value + step))} />
     </View>
   );
 }

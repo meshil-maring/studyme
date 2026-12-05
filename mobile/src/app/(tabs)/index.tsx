@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,16 +9,18 @@ import { ScreenTip } from '@/components/ui/screen-tip';
 import { DeckBadge, Icon, plural, scaled, SectionHeader, SubjectIcon, useColors } from '@/components/ui';
 import { ActivityHeatmap } from '@/components/study/activity-heatmap';
 import { listActivity, type DayActivity } from '@/data/activity';
-import { loadStudyData } from '@/data/analytics';
+import { loadStudyData, type StudyData } from '@/data/analytics';
 import { listDecks, pickContinueDeck } from '@/data/decks';
 import { listGoals } from '@/data/goals';
 import { getLastReadNote, type LastReadNote as LastNote } from '@/data/notes';
+import { getSeen, loadInbox } from '@/data/notifications';
 import type { DeckWithCount } from '@/data/types';
+import { useBackgroundJobs } from '@/hooks/use-background-jobs';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { achievements, lossLines, todayNudge, type XpSummary } from '@/lib/achievements';
-import { comingSoonHref } from '@/lib/coming-soon';
 import { dayKey } from '@/lib/dates';
 import { goalDays, goalsOn, type GoalChange } from '@/lib/goals';
+import { unseen } from '@/lib/inbox';
 import { goalStreaks } from '@/lib/streaks';
 
 const NEW_DECK: Href = { pathname: '/flashcards', params: { new: 'deck' } };
@@ -37,6 +39,9 @@ export default function HomeScreen() {
   const [lastNote, setLastNote] = useState<LastNote | null>(null);
   const [xp, setXp] = useState<XpSummary | null>(null);
   const [goals, setGoals] = useState<GoalChange[]>([]);
+  const [study, setStudy] = useState<StudyData | null>(null);
+  const [news, setNews] = useState(0);
+  const jobs = useBackgroundJobs();
 
   // Reload when Home comes back into view (e.g. after a study session).
   const load = useCallback(() => {
@@ -45,12 +50,27 @@ export default function HomeScreen() {
     listActivity(db).then((rows) => setActivity(new Map(rows.map((r) => [r.day, r]))));
     listGoals(db).then(setGoals);
     loadStudyData(db).then(
-      (data) => setXp(achievements(data, new Date()).level),
+      (data) => {
+        setXp(achievements(data, new Date()).level);
+        setStudy(data);
+      },
       (error: unknown) => console.error('Could not work out XP:', error),
     );
   }, [db]);
   useFocusEffect(load);
   useReloadAfterSync(load);
+
+  // The bell's dot: something on the Notifications screen not seen yet (app/notifications.tsx).
+  useEffect(() => {
+    if (!study) return;
+    let live = true;
+    Promise.all([loadInbox(db, { jobs, data: study }), getSeen(db)])
+      .then(([items, seen]) => live && setNews(unseen(items, seen).length))
+      .catch((error: unknown) => console.error('Could not load notifications:', error));
+    return () => {
+      live = false;
+    };
+  }, [db, jobs, study]);
 
   // Continue with whichever was opened last: a deck studied or a note read.
   const deck = pickContinueDeck(decks);
@@ -71,14 +91,14 @@ export default function HomeScreen() {
           <Text className="text-base text-ink">with FlashCard</Text>
         </View>
         <Pressable
-          onPress={() => router.push(comingSoonHref('notifications'))}
+          onPress={() => router.push('/notifications')}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Notifications"
+          accessibilityLabel={news > 0 ? `Notifications, ${news} new` : 'Notifications'}
           className="mr-4"
         >
           <Icon name="notifications-outline" size={30} color={colors.ink} />
-          <View className="absolute right-0.5 top-0 h-3 w-3 rounded-full border-2 border-page bg-alert" />
+          {news > 0 ? <View testID="bell-dot" className="absolute right-0.5 top-0 h-3 w-3 rounded-full border-2 border-page bg-alert" /> : null}
         </Pressable>
         <Pressable
           onPress={() => router.push('/account')}

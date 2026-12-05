@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import HomeScreen from '@/app/(tabs)/index';
 import { dayTitle } from '@/components/study/activity-heatmap';
@@ -7,6 +7,7 @@ import * as activity from '@/data/activity';
 import * as analytics from '@/data/analytics';
 import * as decks from '@/data/decks';
 import * as notes from '@/data/notes';
+import * as notifications from '@/data/notifications';
 import { addDays, dayKey } from '@/lib/dates';
 import type { DeckWithCount } from '@/data/types';
 import { mockRouter } from '@/test-utils/mock-router';
@@ -32,11 +33,13 @@ jest.mock('@/data/goals', () => ({ listGoals: jest.fn(async () => []) }));
 jest.mock('@/data/analytics', () => ({
   loadStudyData: jest.fn(async () => jest.requireActual('@/test-utils/study-data').studyData()),
 }));
+jest.mock('@/data/notifications', () => ({ loadInbox: jest.fn(async () => []), getSeen: jest.fn(async () => new Set()) }));
 
 const mockedDecks = jest.mocked(decks);
 const mockedActivity = jest.mocked(activity);
 const mockedAnalytics = jest.mocked(analytics);
 const mockedNotes = jest.mocked(notes);
+const mockedNotifications = jest.mocked(notifications);
 
 function deck(overrides: Partial<DeckWithCount>): DeckWithCount {
   return {
@@ -58,9 +61,30 @@ beforeEach(() => {
   mockedActivity.listActivity.mockResolvedValue([]);
   mockedAnalytics.loadStudyData.mockResolvedValue(studyData());
   mockedNotes.getLastReadNote.mockResolvedValue(null);
+  mockedNotifications.loadInbox.mockResolvedValue([]);
+  mockedNotifications.getSeen.mockResolvedValue(new Set());
 });
 
 describe('Home screen', () => {
+  it('shows a dot on the bell only while something on the Notifications screen is new', async () => {
+    mockedDecks.listDecks.mockResolvedValue([]);
+    const item = (id: string) => ({ id, group: 'today' as const, day: '2026-12-09', icon: 'flame' as const, tone: 'cta' as const, title: id, detail: '', href: '/' });
+    mockedNotifications.loadInbox.mockResolvedValue([item('streak'), item('due')]);
+    mockedNotifications.getSeen.mockResolvedValue(new Set(['streak']));
+    await render(<HomeScreen />);
+    expect(await screen.findByTestId('bell-dot')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Notifications, 1 new'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/notifications');
+  });
+
+  it('has no dot on the bell when everything was seen', async () => {
+    mockedDecks.listDecks.mockResolvedValue([]);
+    await render(<HomeScreen />);
+    await waitFor(() => expect(mockedNotifications.loadInbox).toHaveBeenCalled());
+    expect(screen.queryByTestId('bell-dot')).toBeNull();
+    expect(screen.getByLabelText('Notifications')).toBeOnTheScreen();
+  });
+
   it('shows the level and links to where the XP came from', async () => {
     mockedDecks.listDecks.mockResolvedValue([]);
     await render(<HomeScreen />);

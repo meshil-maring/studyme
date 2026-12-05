@@ -53,11 +53,9 @@ describe('More', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith('/more-tools');
   });
 
-  it.each([
-    ['Notifications', 'notifications'],
-  ])('shows %s as coming soon', async (title, feature) => {
+  it('opens Notifications from the other tools', async () => {
     await render(<MoreToolsScreen />);
-    await fireEvent.press(screen.getByText(title));
-    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/coming-soon', params: { feature } });
+    await fireEvent.press(screen.getByText('Notifications'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/notifications');
   });
 });

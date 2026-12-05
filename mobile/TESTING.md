@@ -72,7 +72,7 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Consistency: after studying a few cards, today's square fills in and the streak shows 1-day
 - [ ] Next day without studying: streak still shows, with "Study today to keep your streak going"
 - [ ] The grid fits the screen width with month labels on top and Mon/Wed/Fri on the left
-- [ ] Ask AI, bell, profile avatar, Notes, and Profile/AI Study/Notifications/Settings in More show "Coming soon"; Create revision in More opens it
+- [ ] Ask AI, profile avatar, Notes, and Profile/AI Study/Settings in More show "Coming soon"; Create revision in More opens it
 - [ ] Nothing is hidden under the status bar or the phone's bottom bar
 - [ ] Fresh install: the welcome tour opens by itself; Next/Back/dots move between the 4 steps
 - [ ] Skip or Get started closes it, and it doesn't come back after restarting the app
@@ -100,6 +100,20 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Hints and solutions in exercises open and close; diagrams enlarge; attached images open full screen
 - [ ] Previous / Next at the end of a chapter opens the next note in the folder
 - [ ] Android: the first textbook note opens within a second or two (it runs in a web view)
+
+**Notifications** (on a phone; set the alert times a few minutes ahead to see them)
+- [ ] The bell on Home and More → More tools → Notifications open Notifications; the bell's dot shows only when something is new, and goes once it's been opened
+- [ ] "Needs you today" lists the streak, due cards and Memories, and today's path sessions; each opens its screen
+- [ ] "Recent" lists badges, levels and XP lost, under day headings
+- [ ] Fresh install: nothing asks for permission until "Turn on notifications" or a switch in the settings (the gear) is turned on
+- [ ] With the app closed: the streak saver comes at its time while today's goal isn't met, and not once it is
+- [ ] Due reviews come in the morning when cards are due; the weekly summary on Sunday
+- [ ] A path session reminder comes 10 minutes before; turning the path off in the settings stops them
+- [ ] Start a roadmap or "More questions" with AI, leave the app: a notification says when it's ready
+- [ ] Tapping a notification, with the app open or closed, opens its screen (once)
+- [ ] With the app open, only path session reminders drop down
+- [ ] Android: Settings → Apps → StudyMeAI → Notifications lists each kind, and muting one stops it
+- [ ] Notifications turned off in the phone's settings: the gear shows "Open phone settings"
 
 **Data and device**
 - [ ] Close the app completely and reopen it: decks and cards are still there

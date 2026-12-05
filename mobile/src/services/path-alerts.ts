@@ -1,46 +1,16 @@
 // Local notifications before learning-path sessions (lib/path-alerts.ts says which). Like the study
 // reminder, nothing is sent from a server, and not on the web or in builds without the module.
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { Platform } from 'react-native';
 
 import { listActiveSessions, listNodes, listPaths } from '@/data/paths';
 import { addDays, dayKey } from '@/lib/dates';
-import { ALERT_DAYS, ALERT_PREFIX, sessionAlerts, type Alert } from '@/lib/path-alerts';
+import { ALERT_DAYS, sessionAlerts, type Alert } from '@/lib/path-alerts';
 
-import { loadNotifications } from './notifications-module';
-import { remindersSupported } from './reminders';
-
-const CHANNEL = 'path-sessions';
+import { replaceKind, type Applied } from './notifications';
 
 /** Makes the scheduled session notifications match `alerts`: new ones added, old ones cancelled. */
-export async function applySessionAlerts(alerts: Alert[], { ask = false } = {}): Promise<'ok' | 'denied' | 'unsupported'> {
-  if (!remindersSupported()) return 'unsupported';
-  const Notifications = await loadNotifications();
-
-  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-  const wanted = new Set(alerts.map((a) => a.id));
-  for (const n of scheduled) {
-    if (n.identifier.startsWith(ALERT_PREFIX) && !wanted.has(n.identifier)) {
-      await Notifications.cancelScheduledNotificationAsync(n.identifier);
-    }
-  }
-  if (alerts.length === 0) return 'ok';
-
-  let permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted && ask) permission = await Notifications.requestPermissionsAsync();
-  if (!permission.granted) return 'denied';
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Learning path sessions', importance: Notifications.AndroidImportance.DEFAULT });
-  }
-  // Scheduling with the same identifier replaces the old one, so a moved session moves its alert.
-  for (const alert of alerts) {
-    await Notifications.scheduleNotificationAsync({
-      identifier: alert.id,
-      content: { title: alert.title, body: alert.body },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: alert.at, channelId: CHANNEL },
-    });
-  }
-  return 'ok';
+export function applySessionAlerts(alerts: Alert[], { ask = false } = {}): Promise<Applied> {
+  return replaceKind('pathSession', alerts, { ask });
 }
 
 /** Reads the coming sessions of every active path and schedules their notifications. */

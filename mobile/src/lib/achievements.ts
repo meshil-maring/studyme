@@ -341,23 +341,30 @@ export function achievements(data: StudyData, today: Date) {
   let points = 0;
   let todayXp = 0;
   let week = 0;
-  let lostThisWeek = 0;
-  const lossesThisWeek: XpLoss[] = [];
+  const losses: XpLoss[] = [];
+  // Each level the first day it stood at the end of a day (a level lost and regained is listed once).
+  const levels: LevelReached[] = [];
+  let highest = 1;
+  let day: string | null = null;
+  const endOfDay = () => {
+    const level = levelFor(points).level;
+    for (; highest < level; highest += 1) levels.push({ level: highest + 1, day: day! });
+  };
   // Oldest first, so XP never goes below 0 on the way (a loss can't be saved up against).
   for (const e of earnings.sort((a, b) => a.day.localeCompare(b.day) || b.xp - a.xp)) {
     if (e.day > todayKey) continue;
+    if (day !== null && e.day !== day) endOfDay();
+    day = e.day;
     const xp = Math.max(e.xp, -points);
     points += xp;
     bySource[e.source] += xp;
     if (e.day === todayKey) todayXp += xp;
-    if (e.day >= weekKey) {
-      week += xp;
-      if (xp < 0) {
-        lostThisWeek += xp;
-        lossesThisWeek.push({ day: e.day, source: e.source, xp, ...(e.streak ? { streak: e.streak } : {}) });
-      }
-    }
+    if (e.day >= weekKey) week += xp;
+    if (xp < 0) losses.push({ day: e.day, source: e.source, xp, ...(e.streak ? { streak: e.streak } : {}) });
   }
+  if (day !== null) endOfDay();
+  const lossesThisWeek = losses.filter((l) => l.day >= weekKey);
+  const lostThisWeek = lossesThisWeek.reduce((sum, l) => sum + l.xp, 0);
   const goalMinutes = goalsOn(data.goals, todayKey).dailyMinutes;
   const goalMet = met.includes(todayKey);
   // Today's place in the streak: the streak so far (which includes today once the goal is met), plus today.
@@ -387,8 +394,11 @@ export function achievements(data: StudyData, today: Date) {
     challenges: challenges.length,
   };
 
-  return { list, earned, challenges, level, totals };
+  return { list, earned, challenges, level, totals, losses, levels };
 }
+
+/** A level first reached (at the end of `day`), for the Notifications list. */
+export type LevelReached = { level: number; day: string };
 
 export type PathXpPart = 'topics' | 'sessions' | 'finished' | 'practice' | 'quizzes' | 'time' | 'cards' | 'missed';
 

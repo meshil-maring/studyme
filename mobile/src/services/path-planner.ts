@@ -30,6 +30,8 @@ export type PlanDraft = {
 };
 
 export type PlanJob = {
+  /** Each planning run has its own, so "ready" is news once per run (lib/inbox.ts). */
+  id: number;
   draft: PlanDraft;
   status: 'planning' | 'ready' | 'failed';
   label: string;
@@ -51,15 +53,16 @@ export function getPlanJob(): PlanJob | null {
   return job;
 }
 
+/** Calls `listener` on every change to the job; returns the way to stop. */
+export function subscribePlanJob(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function usePlanJob(): PlanJob | null {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    getPlanJob,
-    getPlanJob,
-  );
+  return useSyncExternalStore(subscribePlanJob, getPlanJob, getPlanJob);
 }
 
 /** Starts planning (or planning again); the result lands in the job whichever screen is open. */
@@ -70,7 +73,7 @@ export function startPlanning(
 ) {
   const id = ++runId;
   const plan = job?.plan ?? null;
-  set({ draft, status: 'planning', label: fresh && plan ? 'Planning it again…' : 'Planning your roadmap…', plan, error: null });
+  set({ id, draft, status: 'planning', label: fresh && plan ? 'Planning it again…' : 'Planning your roadmap…', plan, error: null });
   void (async () => {
     try {
       const result = await runAi('path_plan', request, { fresh });

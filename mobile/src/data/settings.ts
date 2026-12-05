@@ -32,6 +32,10 @@ export const SETTINGS = {
   noteSections: 'note_sections',
   /** The study reminder on this device, as JSON (data/reminders.ts). */
   studyReminder: 'study_reminder',
+  /** The other phone notifications wanted on this device, as JSON (data/notifications.ts). */
+  notifications: 'notifications',
+  /** The Notifications list's items already seen, as a JSON list of ids (data/notifications.ts). */
+  inboxSeen: 'inbox_seen',
   /** The highest level seen on this device, so reaching a new one is celebrated once (components/stats/level-up.tsx). */
   xpLevelSeen: 'xp_level_seen',
 } as const;

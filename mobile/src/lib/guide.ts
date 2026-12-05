@@ -469,6 +469,29 @@ A card counts once per session when you rate it. When you are signed in, your st
 ==Tip:== ten minutes a day beats two hours the night before a test.`,
   },
   {
+    id: 'notifications',
+    section: 'Good to know',
+    icon: 'notifications-outline',
+    title: 'Notifications',
+    summary: 'What needs you today, and what your phone can remind you of.',
+    body: `Tap the **bell** on **Home** (or **More → More tools → Notifications**). A dot on the bell means something is new.
+- **Needs you today**: your streak, cards and Memories questions that are due, today's learning path sessions, and AI work that is ready.
+- **Recent**: badges, new levels, finished challenges and XP lost in the last two weeks.
+
+Tap one to open it.
+
+## On your phone
+Tap the **gear** on **Notifications** to choose what your phone tells you, and when:
+- **Study reminder** on the days you pick
+- **Streak saver** in the evening, while today's goal isn't met
+- **Due reviews** in the morning, when cards or Memories questions are due
+- **Learning path sessions**, 10 minutes before each one
+- **AI results**, when a roadmap or new questions are ready while you're away from the app
+- **Weekly summary** on Sunday, about the week before
+
+Your phone asks once whether StudyMeAI may send notifications. If you said no, the gear shows how to turn them on in your phone's settings. They come on the app, not the website.`,
+  },
+  {
     id: 'your-data',
     section: 'Good to know',
     icon: 'phone-portrait-outline',

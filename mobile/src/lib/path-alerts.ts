@@ -1,12 +1,17 @@
 // Notifications before learning-path sessions (services/path-alerts.ts schedules them). Each has
-// its own id, "path-session-<session id>", so the study reminder and these never cancel each other.
+// its own id, "path-session-<session id>", so the other kinds (lib/notifications.ts) and these never
+// cancel each other.
 import { fromDayKey } from './dates';
+import { KINDS, type PhoneAlert } from './notifications';
 import type { PathSession, SessionKind } from './paths';
 
-export const ALERT_PREFIX = 'path-session-';
+export const ALERT_PREFIX = KINDS.pathSession.prefix;
 /** Minutes before a session that its notification comes. */
 export const ALERT_LEAD = 10;
-/** Most session notifications at once (iOS keeps at most 64 for an app; the study reminder uses up to 7). */
+/**
+ * Most session notifications at once. iOS keeps at most 64 for an app; the other kinds use up to 17
+ * (study reminder 7, due reviews 7, streak saver 2, weekly summary 1).
+ */
 export const MAX_ALERTS = 40;
 /** How far ahead notifications are scheduled; the rest come as the app is opened again. */
 export const ALERT_DAYS = 14;
@@ -19,7 +24,7 @@ const KIND_WORDS: Record<SessionKind, string> = {
   project: 'Project',
 };
 
-export type Alert = { id: string; at: Date; title: string; body: string };
+export type Alert = PhoneAlert;
 
 /** When a session starts, as a local date and time. */
 export function sessionStart(s: Pick<PathSession, 'day' | 'startMinute'>): Date {
@@ -51,6 +56,12 @@ export function sessionAlerts(
         at,
         title: `${KIND_WORDS[s.kind]}${topic ? `: ${topic}` : ''} in ${ALERT_LEAD} minutes`,
         body: `${names.pathTitle(s.pathId)} · ${s.minutes} minutes`,
+        url: sessionUrl(s),
       };
     });
+}
+
+/** The screen a session opens: its topic, or the path's schedule for one without a topic. */
+export function sessionUrl(s: Pick<PathSession, 'id' | 'pathId' | 'nodeId'>): string {
+  return s.nodeId ? `/paths/${s.pathId}/topic/${s.nodeId}?sessionId=${s.id}` : `/paths/${s.pathId}/schedule`;
 }

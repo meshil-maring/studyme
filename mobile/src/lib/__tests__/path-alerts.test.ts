@@ -34,7 +34,13 @@ describe('session alerts', () => {
   it('alerts before each planned session to come, soonest first, naming the topic and path', () => {
     const alerts = sessionAlerts([session('b', '2026-12-09', 1080), session('a', '2026-12-07', 1080)], names, NOW);
     expect(alerts).toEqual([
-      { id: `${ALERT_PREFIX}a`, at: new Date(2026, 11, 7, 18, 0 - ALERT_LEAD), title: `Practise: Loops in ${ALERT_LEAD} minutes`, body: 'Python · 30 minutes' },
+      {
+        id: `${ALERT_PREFIX}a`,
+        at: new Date(2026, 11, 7, 18, 0 - ALERT_LEAD),
+        title: `Practise: Loops in ${ALERT_LEAD} minutes`,
+        body: 'Python · 30 minutes',
+        url: '/paths/p1/topic/n1?sessionId=a',
+      },
       expect.objectContaining({ id: `${ALERT_PREFIX}b` }),
     ]);
   });
@@ -52,6 +58,8 @@ describe('session alerts', () => {
       NOW,
     );
     expect(alerts.map((a) => [a.id, a.title])).toEqual([[`${ALERT_PREFIX}ok`, `Revise in ${ALERT_LEAD} minutes`]]);
+    // A session without a topic opens the path's schedule.
+    expect(alerts[0].url).toBe('/paths/p1/schedule');
   });
 
   it('keeps to the most the phone allows', () => {

@@ -117,8 +117,9 @@ Everything is worked out on the device, so it works for guests and offline.
   `components/stats/dashboard-theme.ts`), `app/consistency.tsx` and `app/progress/`. A "subject" is a deck.
 - **AI apps** read the numbers with the MCP tool `get_study_stats`; the server repeats the streak and
   spaced-repetition rules (`backend/src/mcp/stats.ts`), so change both together.
-- **Reminders** are local notifications (`expo-notifications`, a native module): they need a new build, and older
-  builds show a message instead. Not available on the web.
+- **Reminders** and the other phone notifications are local (`expo-notifications`, a native module): they need a
+  build with it, and older builds show a message instead. Not available on the web. See
+  [Notifications](#notifications).
 - **Quizzes:** `app/progress/quizzes.tsx` (`lib/quiz-stats.ts`) shows scores by topic (what a quiz was made from),
   improvement and attempts by week. Only full attempts count; retries of missed questions don't.
 - **Learning insights** (`app/progress/insights.tsx`, `lib/learning.ts`): overview, strong and weak topics (subjects
@@ -261,3 +262,31 @@ Several picked notes or folders export as one PDF or one StudyMe file.
 **Releasing:** deploy the server first (the share routes and the `note_shares` table), then the app. PDFs and
 files from a phone need a build with expo-print and expo-sharing; an older build says to update the app, while
 links and text still work after an update over the air.
+
+## Notifications
+
+The bell on Home (and More → More tools → Notifications) opens `app/notifications.tsx`; its gear opens
+`app/notifications/settings.tsx`, also reached from Study settings.
+
+- **The list** (`lib/inbox.ts`, loaded by `data/notifications.ts`) is worked out from the study history each
+  time, like the stats. "Needs you today": AI work that is ready (or failed), the streak (or the daily goal when
+  there's no streak), today's path sessions, due cards and Memories, a path that paused itself. "Recent": the
+  last 14 days' levels, badges, challenges and XP lost. Each item opens its screen. Only the ids already seen
+  are stored (`settings.inbox_seen`, per device); the bell's dot shows while something is new.
+- **Phone notifications** are local, planned on the device, nothing sent from a server. Each kind has its own id
+  prefix and Android channel (`KINDS` in `lib/notifications.ts`), so planning one replaces only its own: the
+  study reminder (weekly, `services/reminders.ts`), path sessions (`services/path-alerts.ts`), and the streak
+  saver, due reviews and weekly summary (`services/notifications.ts`). Those three are worked out as if nothing
+  more is studied, and planned again when the app opens, comes back and goes to the background
+  (`components/notifications/notification-keeper.tsx`). "AI result ready" goes off at once, only while the app
+  isn't in front. iOS keeps at most 64; together the kinds use up to 57.
+- **Choices** (`settings.notifications`, per device, not synced): each kind on or off, and its time. All are on
+  by default, but nothing is scheduled until the phone allows notifications, and the app only asks when the
+  student turns one on or taps Allow. A path's session reminders are its own `preferences.notify`.
+- **Tapping** a notification opens its `data.url` (in the keeper; a tap that starts the app waits for the
+  navigator). With the app in front only session reminders show, as the rest are in the list.
+- **Timing** is approximate on Android, which needs a permission the app doesn't ask for to be exact. An alert
+  due in the next 5 seconds isn't scheduled, as iOS refuses a time that has passed.
+
+**Releasing:** the app only. A build that has expo-notifications (the study reminder's) gets all of this in an
+update over the air; an older build shows the list, and says to update for phone notifications.
