@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
@@ -7,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiErrorBox, AiField, AiGate, AiOption, AiUsageLine, AiWorking, Chips, useUpdateAiUsage } from '@/components/ai/ai-parts';
 import { Button, EmptyState, Icon, type IconName, useColors } from '@/components/ui';
 import { RichText } from '@/components/ui/rich-text';
+import { getFolderPath } from '@/data/folders';
 import { createNoteTab, listNoteTabs, updateNoteTab } from '@/data/note-tabs';
 import { createNote, getNote, updateNote } from '@/data/notes';
 import type { Note } from '@/data/types';
@@ -60,6 +62,75 @@ function withExisting(instructions: string, tab: NoteTab | null, job: Job): stri
   return out;
 }
 
+/**
+ * A prompt to paste into an AI app connected to StudyMeAI (MCP), so it writes the questions
+ * instead: it names the folder, the note and the tab so the AI finds the right ones.
+ */
+function mcpQuestionsPrompt(opts: {
+  folders: string[];
+  noteTitle: string;
+  tab: NoteTab | null;
+  count: number;
+  instructions: string;
+}): string {
+  const where = opts.folders.length > 0 ? `in the folder "${opts.folders.join(' / ')}"` : 'not in a folder';
+  const lines = [
+    `In StudyMeAI, find my note "${opts.noteTitle}" (${where}) with list_folders and list_notes, then open it with get_note.`,
+  ];
+  if (opts.tab) {
+    lines.push(
+      `Write ${opts.count} new practice questions with worked answers on what the note teaches, for its "${opts.tab.title}" tab. ` +
+        `Read the questions already in that tab first and don't repeat them.`,
+      `Save them with update_note_tab on the "${opts.tab.title}" tab: pass all of its existing questions first, unchanged and ` +
+        `in the same order, then the new ones after them, so none are lost.`,
+    );
+  } else {
+    lines.push(
+      `Write ${opts.count} practice questions with worked answers on what the note teaches, and add them to the note ` +
+        `with add_note_tab (kind "qa").`,
+    );
+  }
+  const own = opts.instructions.trim();
+  if (own) lines.push(`Also: ${own}`);
+  return lines.join('\n\n');
+}
+
+/** The MCP prompt with a copy button, for students who use their own AI app. */
+function McpPromptBox({ prompt }: { prompt: string }) {
+  const colors = useColors();
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    await Clipboard.setStringAsync(prompt);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+  return (
+    <View className="gap-2.5 rounded-3xl border border-line bg-surface p-3">
+      <View className="flex-row items-center gap-2 px-1">
+        <Icon name="link-outline" size={18} color={colors.primary} />
+        <Text className="flex-1 text-sm font-bold text-ink">Or use your own AI app</Text>
+      </View>
+      <Text className="px-1 text-xs leading-4 text-muted">
+        Connected ChatGPT, Claude or Gemini to StudyMeAI? Paste this prompt there. It names the folder, note and tab, and
+        the questions show up in the tab on your next sync. It doesn&apos;t use your AI tokens here.
+      </Text>
+      <View className="rounded-2xl border border-line bg-card p-3">
+        <Text selectable className="text-xs leading-5 text-ink">
+          {prompt}
+        </Text>
+      </View>
+      <View className="flex-row items-center gap-3">
+        <View className="flex-1">
+          <Button label={copied ? 'Copied' : 'Copy prompt'} icon={copied ? 'checkmark' : 'copy-outline'} variant="secondary" onPress={copy} />
+        </View>
+        <Pressable onPress={() => router.push('/connect-ai')} accessibilityRole="link" className="px-2 py-2">
+          <Text className="text-sm font-semibold text-primary">How to connect</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 /** The job that adds more to a tab of this kind. */
 const jobForTab = (tab: NoteTab | undefined): Job | null =>
   tab?.kind === 'qa' ? { kind: 'questions' } : tab?.kind === 'key_points' ? { kind: 'key_points' } : null;
@@ -99,6 +170,7 @@ function NoteAi() {
 
   const [note, setNote] = useState<Note | null | undefined>(undefined); // undefined = loading
   const [tabs, setTabs] = useState<NoteTab[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
   const [job, setJob] = useState<Job | null>(null);
   const [instructions, setInstructions] = useState('');
   const [count, setCount] = useState(10);
@@ -126,6 +198,11 @@ function NoteAi() {
       if (!live) return;
       setNote(n);
       setTabs(t);
+      if (n && questionsOnly) {
+        void getFolderPath(db, n.folderId).then((path) => {
+          if (live) setFolders(path.map((f) => f.name));
+        });
+      }
       const start = questionsOnly ? ({ kind: 'questions' } as const) : jobForTab(t.find((tab) => tab.id === tabId));
       if (start) {
         setJob(start);
@@ -419,6 +496,15 @@ function NoteAi() {
               </Text>
             </View>
             {jobPanel}
+            <McpPromptBox
+              prompt={mcpQuestionsPrompt({
+                folders,
+                noteTitle: current.title,
+                tab: addingTo({ kind: 'questions' }),
+                count,
+                instructions,
+              })}
+            />
           </>
         ) : (
           <>
