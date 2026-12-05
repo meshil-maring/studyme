@@ -288,9 +288,13 @@ export function TextbookView(props: TextbookReaderProps) {
       if (progress.current) progress.current.style.width = `${(ratio * 100).toFixed(2)}%`;
       bar.current?.setAttribute('data-scrolled', String(el.scrollTop > 160));
       let current: string | null = null;
-      for (const h of el.querySelectorAll<HTMLElement>('[data-section]')) {
+      // Sections are marked in the page; a chapter without them lists its questions instead.
+      const marks = book.toc[0]?.question
+        ? book.toc.flatMap((entry) => el.querySelector<HTMLElement>(`#${CSS.escape(entry.id)}`) ?? [])
+        : [...el.querySelectorAll<HTMLElement>('[data-section]')];
+      for (const h of marks) {
         if (h.getBoundingClientRect().top - el.getBoundingClientRect().top > 96) break;
-        current = h.dataset.section ?? null;
+        current = h.dataset.section ?? h.id;
       }
       setActive(current);
     };
@@ -478,7 +482,7 @@ export function TextbookView(props: TextbookReaderProps) {
     return (props.handwriting ?? []).filter((entry) => !placed.has(entry.page));
   }, [book, anchoring, props.handwriting]);
 
-  const sections = book.toc.filter((entry) => entry.level === 1).length;
+  const sections = book.toc.filter((entry) => entry.level === 1 && !entry.question).length;
   const article = useMemo(
     () => (
       <ContentContext.Provider value={content}>
@@ -608,6 +612,39 @@ export function TextbookView(props: TextbookReaderProps) {
           <aside className="tb-side">{contents}</aside>
           <main className="tb-main">
             {article}
+            {props.addQuestions ? (
+              <section className="tb-add-questions" aria-label="Add more questions" aria-live="polite">
+                <h2>Add more questions</h2>
+                {props.questionsStatus === 'writing' ? (
+                  <p className="tb-add-status">
+                    <span className="tb-spinner" aria-hidden="true" />
+                    AI is writing more questions…
+                  </p>
+                ) : props.questionsStatus === 'ready' ? (
+                  <p className="tb-add-status">New questions are ready to check.</p>
+                ) : props.questionsStatus === 'failed' ? (
+                  <p className="tb-add-status">The new questions couldn&apos;t be written.</p>
+                ) : (
+                  <p>Write your own, or let AI write new ones on this note.</p>
+                )}
+                <div>
+                  <button type="button" onClick={() => call(props.onAddQuestions, 'own')}>
+                    {SELBAR.write.icon}
+                    Write my own
+                  </button>
+                  <button type="button" className="tb-add-ai" onClick={() => call(props.onAddQuestions, 'ai')}>
+                    {SELBAR.ai.icon}
+                    {props.questionsStatus === 'writing'
+                      ? 'See progress'
+                      : props.questionsStatus === 'ready'
+                        ? 'Check new questions'
+                        : props.questionsStatus === 'failed'
+                          ? 'Try again'
+                          : 'More with AI'}
+                  </button>
+                </div>
+              </section>
+            ) : null}
             {previous || next ? (
               <nav className="tb-pager" aria-label="Chapters">
                 <button type="button" disabled={!previous} onClick={() => call(props.onNavigate, 'previous')}>

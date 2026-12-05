@@ -186,6 +186,22 @@ describe('textbook structure', () => {
     expect(html).toContain('<nav class="tb-pager" aria-label="Chapters">');
     expect(html).toContain('<span>Chapter 3: Integrals</span>');
   });
+
+  it('offers adding more questions after the last one, only on a Q&A tab', () => {
+    const qa = ':::exercise\nFind the mode.\n:::';
+    const html = page(qa, { addQuestions: true });
+    expect(html).toContain('<section class="tb-add-questions" aria-label="Add more questions"');
+    expect(html).toContain('Write my own');
+    expect(html).toContain('More with AI');
+    expect(html.indexOf('Find the mode.')).toBeLessThan(html.indexOf('tb-add-questions'));
+    expect(page(qa)).not.toContain('tb-add-questions');
+  });
+
+  it('shows when AI is still writing more questions, and when they are ready', () => {
+    const qa = ':::exercise\nFind the mode.\n:::';
+    expect(page(qa, { addQuestions: true, questionsStatus: 'writing' })).toContain('AI is writing more questions…');
+    expect(page(qa, { addQuestions: true, questionsStatus: 'ready' })).toContain('Check new questions');
+  });
 });
 
 describe('tables, code, diagrams and images (as in standard notes)', () => {
@@ -252,7 +268,8 @@ describe('themes and layout', () => {
     expect(TEXTBOOK_CSS).toContain('.tb-figure img{display:block;max-width:100%');
     // Everything is under .tb- so it can't change the rest of the web app.
     const selectors = TEXTBOOK_CSS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, '').replace(/@media[^{]*\{/g, '').split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
-    expect(selectors.filter((s) => s !== '}' && !s.includes('.tb'))).toEqual([]);
+    // Animations are named tb-… too.
+    expect(selectors.filter((s) => s !== '}' && !s.includes('.tb') && !/^@keyframes tb-/.test(s))).toEqual([]);
   });
 
   it('writes theme tokens as CSS variables', () => {

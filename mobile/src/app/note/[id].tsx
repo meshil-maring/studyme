@@ -264,6 +264,12 @@ export default function NoteScreen() {
     router.push({ pathname: '/note-ai', params: openTab ? { noteId: current.id, tabId: openTab.id } : { noteId: current.id } });
   const shownTab = focus ? null : openTab;
   const editTab = (tab: NoteTab) => router.push({ pathname: '/note-tab', params: { noteId: current.id, tabId: tab.id } });
+  // After a Q&A tab's last question: a new blank question in the tab editor, or the AI assistant.
+  const addQuestions = (tab: NoteTab, how: 'own' | 'ai') =>
+    router.push({
+      pathname: how === 'ai' ? '/note-ai' : '/note-tab',
+      params: { noteId: current.id, tabId: tab.id, ...(how === 'own' ? { add: '1' } : { only: 'questions' }) },
+    });
   const makeTabCards = (tab: NoteTab) => router.push({ pathname: '/note-cards', params: { noteId: current.id, tabId: tab.id } });
 
   // A highlight or edit made in a tab shown in the textbook reader: saved to the tab.
@@ -441,6 +447,7 @@ export default function NoteScreen() {
           bottomInset={insets.bottom}
           onEdit={() => editTab(shownTab)}
           onMakeCards={() => makeTabCards(shownTab)}
+          onOpenQuestions={() => addQuestions(shownTab, 'ai')}
         />
         {menu}
       </View>
@@ -462,7 +469,12 @@ export default function NoteScreen() {
         )}
         {tabBar}
         {openTab && !focus ? (
-          <NoteTabActions tab={openTab} onEdit={() => editTab(openTab)} onMakeCards={() => makeTabCards(openTab)} />
+          <NoteTabActions
+            tab={openTab}
+            onEdit={() => editTab(openTab)}
+            onMakeCards={() => makeTabCards(openTab)}
+            onOpenQuestions={() => addQuestions(openTab, 'ai')}
+          />
         ) : null}
         <TextbookNote
           focus={focus}
@@ -482,6 +494,7 @@ export default function NoteScreen() {
           onHighlight={(next) => void (openTab ? saveTab(openTab, next) : saveHighlights(next))}
           openSettings={openSettings}
           onOpenAi={openAi}
+          onAddQuestions={(how) => openTab && addQuestions(openTab, how)}
         />
         {readAloud.open || (files.length > 0 && !focus) ? (
           <View className="gap-3 border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>

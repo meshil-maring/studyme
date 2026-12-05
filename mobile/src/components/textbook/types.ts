@@ -74,6 +74,11 @@ export type TextbookReaderProps = {
   openSettings?: number;
   /** The AI button in the reader's bar: the app opens its AI assistant. */
   onOpenAi?: () => void | Promise<void>;
+  /** A Q&A tab: after its last question, ways to add more (write them, or have AI write them). */
+  addQuestions?: boolean;
+  /** More questions being written by AI for it, or written and waiting to be checked. */
+  questionsStatus?: 'writing' | 'ready' | 'failed' | null;
+  onAddQuestions?: (how: 'own' | 'ai') => void | Promise<void>;
 };
 
 /** The reader's props that are functions (calls back into the app). */
@@ -108,6 +113,7 @@ const READER_ACTIONS: { [K in keyof Required<TextbookReaderActions>]: true } = {
   onSelectionChange: true,
   onSelectionAction: true,
   onOpenAi: true,
+  onAddQuestions: true,
 };
 
 /**

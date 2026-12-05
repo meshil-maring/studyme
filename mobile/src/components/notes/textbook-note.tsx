@@ -35,6 +35,7 @@ import { cardFromSelection, selectionWords, toggleSelectionHighlight } from '@/l
 import { isAnchorPage } from '@/lib/ink-anchors';
 import { tabTextbookBody, type NoteTab } from '@/lib/note-tabs';
 import { tagColor } from '@/lib/tags';
+import { useQuestionJob } from '@/services/question-writer';
 
 /** Images bigger than this aren't copied into the reader on a phone (they show as "can't load"). */
 const MAX_INLINE_IMAGE_BYTES = 6 * 1024 * 1024;
@@ -131,6 +132,7 @@ export function TextbookNote({
   tab = null,
   openSettings = 0,
   onOpenAi,
+  onAddQuestions,
 }: {
   note: Note;
   path: FolderCrumb[];
@@ -160,6 +162,8 @@ export function TextbookNote({
   openSettings?: number;
   /** The reader's AI button. */
   onOpenAi?: () => void;
+  /** After a Q&A tab's last question: write more yourself, or have AI write them. */
+  onAddQuestions?: (how: 'own' | 'ai') => void;
 }) {
   const db = useSQLiteContext();
   const colors = useColors();
@@ -282,6 +286,8 @@ export function TextbookNote({
     [onSelectionAction],
   );
 
+  const addQuestions = tab?.kind === 'qa' && onAddQuestions !== undefined;
+  const questionsStatus = useQuestionJob(addQuestions ? tab?.id : null)?.status ?? null;
   const readerData: TextbookReaderData | null = useMemo(
     () =>
       readerImages && saved
@@ -301,6 +307,8 @@ export function TextbookNote({
             selectionMenu: Platform.OS === 'web' ? 'page' : 'native',
             clearSelection,
             openSettings,
+            addQuestions,
+            questionsStatus,
           }
         : null,
     [
@@ -317,6 +325,8 @@ export function TextbookNote({
       focus,
       clearSelection,
       openSettings,
+      addQuestions,
+      questionsStatus,
     ],
   );
   // In the Android web view the data goes as one encoded string (see encodeReaderData).
@@ -355,6 +365,7 @@ export function TextbookNote({
         onSelectionChange={onSelectionChange}
         onSelectionAction={onSelectionAction}
         onOpenAi={onOpenAi}
+        onAddQuestions={onAddQuestions}
         dom={{
           // react-native-webview, not Expo's own web view: only it can put the reader's actions
           // in the system's selection menu (in place of Copy / Select all / Web search).

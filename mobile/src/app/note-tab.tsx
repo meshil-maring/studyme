@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, IconButton, useColors } from '@/components/ui';
@@ -26,13 +26,17 @@ type Draft = QuestionAnswer & { key: string };
 
 /**
  * Adds a tab to a note, or edits one: its kind (Key points, Questions & answers or any title), its
- * title and its text, or its questions with their answers. URL: /note-tab?noteId=…[&tabId=…]
+ * title and its text, or its questions with their answers. URL: /note-tab?noteId=…[&tabId=…][&add=1]
+ * (add=1: a Q&A tab opens with a new, empty question at the end, ready to write).
  */
 export default function NoteTabScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const db = useSQLiteContext();
-  const { noteId, tabId } = useLocalSearchParams<{ noteId: string; tabId?: string }>();
+  const { noteId, tabId, add } = useLocalSearchParams<{ noteId: string; tabId?: string; add?: string }>();
+  const scroll = useRef<ScrollViewInstance>(null);
+  // The question added on opening (add=1): focused, and kept in view while the page lays out.
+  const [newQuestion, setNewQuestion] = useState<string | null>(null);
   const [tab, setTab] = useState<NoteTab | null>(null);
   const [loaded, setLoaded] = useState(!tabId);
   const [kind, setKind] = useState<TabKind>('key_points');
@@ -53,14 +57,18 @@ export default function NoteTabScreen() {
         setTitle(found.title);
         setBody(found.kind === 'qa' ? '' : found.body);
         const qa = parseQuestions(found.body).map((q) => ({ ...q, key: newKey() }));
-        if (found.kind === 'qa') setQuestions(qa.length > 0 ? qa : [{ key: newKey(), question: '', answer: '' }]);
+        if (found.kind === 'qa') {
+          const blank = { key: newKey(), question: '', answer: '' };
+          setQuestions(add === '1' ? [...qa, blank] : qa.length > 0 ? qa : [blank]);
+          if (add === '1') setNewQuestion(blank.key);
+        }
       }
       setLoaded(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [db, noteId, tabId]);
+  }, [db, noteId, tabId, add]);
 
   function chooseKind(next: TabKind) {
     // The title follows the kind until the student writes their own.
@@ -68,8 +76,11 @@ export default function NoteTabScreen() {
     setKind(next);
   }
 
-  const updateQuestion = (key: string, change: Partial<QuestionAnswer>) =>
+  const updateQuestion = (key: string, change: Partial<QuestionAnswer>) => {
+    // Once writing starts, the page stops following the end.
+    setNewQuestion(null);
     setQuestions((prev) => prev.map((q) => (q.key === key ? { ...q, ...change } : q)));
+  };
 
   const text = kind === 'qa' ? formatQuestions(questions) : body;
   const canSave = title.trim().length > 0 && !saving;
@@ -109,6 +120,10 @@ export default function NoteTabScreen() {
         }}
       />
       <ScrollView
+        ref={scroll}
+        onContentSizeChange={() => {
+          if (newQuestion) scroll.current?.scrollToEnd({ animated: false });
+        }}
         className="flex-1"
         contentContainerClassName="w-full max-w-2xl self-center gap-4 px-4 pb-8 pt-3"
         keyboardShouldPersistTaps="handled"
@@ -171,6 +186,7 @@ export default function NoteTabScreen() {
                   placeholder="Question"
                   placeholderTextColor={colors.faint}
                   accessibilityLabel={`Question ${i + 1}`}
+                  autoFocus={q.key === newQuestion}
                   multiline
                   style={NO_WEB_FOCUS_RING}
                   className="rounded-xl bg-primary-soft/60 px-3 py-2.5 text-base font-semibold text-ink"

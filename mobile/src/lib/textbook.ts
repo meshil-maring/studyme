@@ -50,7 +50,8 @@ export type TextbookNode =
 /** A part of a worked example: an introduction (no role), the question, a step, or the answer. */
 export type ExamplePart = { role: StepRole | null; label: string | null; nodes: TextbookNode[] };
 
-export type TocEntry = { id: string; level: 1 | 2; number: string | null; title: string };
+/** A section, or (in a chapter without sections, such as a Q&A tab) a question. */
+export type TocEntry = { id: string; level: 1 | 2; number: string | null; title: string; question?: true };
 
 export type Textbook = {
   nodes: TextbookNode[];
@@ -123,6 +124,8 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
   let words = 0;
   let equations = 0;
   const toc: TocEntry[] = [];
+  // The exercises in the running text: the contents when there are no sections.
+  const exercises: TocEntry[] = [];
   const usedIds = new Set<string>();
   const pages = new PageKeys();
 
@@ -236,6 +239,10 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
               : null;
           const children = convert(block.children ?? [], env);
           const id = uniqueId(`${env}-${number ? number.replace(/\./g, '-') : slug(spansText(block.spans)) || 'block'}`);
+          if (env === 'exercise' && inside === null) {
+            const preview = plainWords(block.spans) || plainWords((block.children ?? []).find((c) => plainWords(c.spans))?.spans ?? []);
+            exercises.push({ id, level: 1, number: `Q${exercises.length + 1}`, title: preview || `Exercise ${number ?? ''}`.trim(), question: true });
+          }
           nodes.push({
             kind: 'env',
             env,
@@ -259,7 +266,29 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
   };
 
   const nodes = convert(blocks, null);
-  return { nodes, toc, minutes: Math.max(1, Math.round(words / 200 + equations * 0.25)) };
+  return {
+    nodes,
+    toc: toc.length > 0 ? toc : exercises,
+    minutes: Math.max(1, Math.round(words / 200 + equations * 0.25)),
+  };
+}
+
+/** A line of text for the contents: formulas as plain symbols, cut at about 70 characters. */
+function plainWords(spans: Span[]): string {
+  const text = spans
+    .map((s) =>
+      s.math === undefined
+        ? s.text
+        : s.math
+            .replace(/\\(?:left|right|displaystyle|,|;|!|quad|qquad)/g, ' ')
+            .replace(/\\(?:times|cdot)/g, '×')
+            .replace(/\\([a-zA-Z]+)/g, '$1')
+            .replace(/[{}]/g, ''),
+    )
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > 70 ? `${text.slice(0, 68).trimEnd()}…` : text;
 }
 
 // --- Handwriting pages ------------------------------------------------------------------

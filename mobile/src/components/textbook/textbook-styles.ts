@@ -272,6 +272,19 @@ button.tb-ink:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
 .tb-lightbox{position:absolute;inset:0;z-index:20;background:rgba(10,12,14,.88);display:flex;align-items:center;justify-content:center;padding:16px;cursor:zoom-out}
 .tb-lightbox img{max-width:100%;max-height:100%;background:var(--tb-plate);border-radius:6px;padding:12px}
 
+/* After a Q&A tab's last question: add more. */
+.tb-add-questions{margin-top:40px;padding:20px;border:1px dashed var(--tb-border);border-radius:14px;text-align:center;font-family:${FONTS.heading}}
+.tb-add-questions h2{font:700 17px/1.3 ${FONTS.heading};color:var(--tb-heading);margin:0 0 4px}
+.tb-add-questions p{font-size:14px;color:var(--tb-secondary);margin:0 0 16px}
+.tb-add-questions div{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.tb-add-questions button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:10px 16px;min-height:44px;border:1px solid var(--tb-border);border-radius:999px;font:600 14px/1 ${FONTS.heading};color:var(--tb-heading)}
+.tb-add-questions button:hover{border-color:var(--tb-example)}
+.tb-add-questions button.tb-add-ai{background:var(--tb-example);border-color:var(--tb-example);color:var(--tb-page)}
+.tb-add-questions svg{width:17px;height:17px}
+.tb-add-questions .tb-add-status{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--tb-heading)}
+.tb-spinner{width:14px;height:14px;border-radius:50%;border:2px solid var(--tb-border);border-top-color:var(--tb-example);animation:tb-spin .8s linear infinite}
+@keyframes tb-spin{to{transform:rotate(360deg)}}
+
 /* End of chapter: previous / next. */
 .tb-pager{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:48px;padding-top:24px;border-top:1px solid var(--tb-border)}
 .tb-pager button{all:unset;box-sizing:border-box;cursor:pointer;padding:14px 16px;border:1px solid var(--tb-border);border-radius:10px;min-height:44px;font-family:${FONTS.heading};min-width:0}

@@ -13,6 +13,7 @@ import type { Note } from '@/data/types';
 import { AI_AUTHOR, CARD_COUNTS, ENHANCE_OPTIONS, noteForAi } from '@/lib/ai';
 import { defaultTabTitle, MAX_TABS_PER_NOTE, parseQuestions, type NoteTab } from '@/lib/note-tabs';
 import { AiRequestError, runAi, type EnhanceMode } from '@/services/ai-api';
+import { clearQuestionJob, getQuestionJob, startWritingQuestions, useQuestionJob } from '@/services/question-writer';
 
 type Job =
   | { kind: 'enhance'; mode: EnhanceMode }
@@ -71,12 +72,14 @@ function jobLabel(job: Job): string {
 /**
  * The AI assistant for one note: improve or rewrite it, add Key points or practice-question tabs,
  * or make flashcards from it. Every result is shown to check before it is saved.
- * URL: /note-ai?noteId=…
+ * URL: /note-ai?noteId=…[&tabId=…][&only=questions]
+ * (only=questions: just more practice questions for the Q&A tab, from the end of the tab).
  */
 export default function NoteAiScreen() {
+  const { only } = useLocalSearchParams<{ only?: string }>();
   return (
     <View className="flex-1 bg-page">
-      <Stack.Screen options={{ title: 'AI assistant' }} />
+      <Stack.Screen options={{ title: only === 'questions' ? 'More questions' : 'AI assistant' }} />
       <AiGate>
         <NoteAi />
       </AiGate>
@@ -90,17 +93,32 @@ function NoteAi() {
   const insets = useSafeAreaInsets();
   const updateUsage = useUpdateAiUsage();
   // tabId: opened from a tab (the reader's AI button), so it starts on adding more to that tab.
-  const { noteId, tabId } = useLocalSearchParams<{ noteId: string; tabId?: string }>();
+  const { noteId, tabId, only } = useLocalSearchParams<{ noteId: string; tabId?: string; only?: string }>();
+  // Only more practice questions: no other jobs to pick, and they can only go into the tab.
+  const questionsOnly = only === 'questions';
 
   const [note, setNote] = useState<Note | null | undefined>(undefined); // undefined = loading
   const [tabs, setTabs] = useState<NoteTab[]>([]);
   const [job, setJob] = useState<Job | null>(null);
   const [instructions, setInstructions] = useState('');
   const [count, setCount] = useState(10);
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
+  const [localWorking, setWorking] = useState(false);
+  const [localError, setError] = useState<string | null>(null);
+  const [localResult, setResult] = useState<Result | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // More questions for a tab are written in the background (services/question-writer.ts), so the
+  // student can go back to the tab while they are written; it shows them as being written.
+  const background = questionsOnly && !!tabId;
+  const written = useQuestionJob(background ? tabId : null);
+  const working = background ? written?.status === 'writing' : localWorking;
+  const error = (background && written?.status === 'failed' ? written.error : null) ?? localError;
+  const result: Result | null = background
+    ? written?.status === 'ready' && written.body
+      ? { job: { kind: 'questions' }, body: written.body }
+      : null
+    : localResult;
+  const clearResult = () => (background ? clearQuestionJob(tabId!) : setResult(null));
 
   useEffect(() => {
     let live = true;
@@ -108,16 +126,22 @@ function NoteAi() {
       if (!live) return;
       setNote(n);
       setTabs(t);
-      const start = jobForTab(t.find((tab) => tab.id === tabId));
+      const start = questionsOnly ? ({ kind: 'questions' } as const) : jobForTab(t.find((tab) => tab.id === tabId));
       if (start) {
         setJob(start);
         setCount(start.kind === 'questions' ? 10 : 15);
+      }
+      // Back on the screen while (or after) questions are written: what was asked for.
+      const running = questionsOnly && tabId ? getQuestionJob(tabId) : null;
+      if (running) {
+        setCount(running.count);
+        setInstructions(running.instructions);
       }
     });
     return () => {
       live = false;
     };
-  }, [db, noteId, tabId]);
+  }, [db, noteId, tabId, questionsOnly]);
 
   if (note === undefined) return null;
   if (note === null) return <EmptyState icon="document-outline" title="Note not found" text="It may have been deleted." />;
@@ -168,9 +192,13 @@ function NoteAi() {
       });
       return;
     }
-    setWorking(true);
     setError(null);
     const base = { title: current.title, body: text, instructions: withExisting(instructions, addingTo(job), job) };
+    if (background && job.kind === 'questions') {
+      startWritingQuestions(tabId!, { ...base, count }, { shownInstructions: instructions, onUsage: updateUsage });
+      return;
+    }
+    setWorking(true);
     try {
       const answer =
         job.kind === 'enhance'
@@ -224,14 +252,18 @@ function NoteAi() {
   const addTab = () =>
     saveWith(async () => {
       await createNoteTab(db, current.id, { kind: tabKind, title: defaultTabTitle(tabKind), body: result!.body, createdBy: AI_AUTHOR });
+      if (background) clearQuestionJob(tabId!);
       router.back();
     });
 
   // More of the same, after what the tab has.
   const addToTab = () =>
     saveWith(async () => {
-      const before = sameKindTab!.body.trim();
-      await updateNoteTab(db, sameKindTab!.id, { body: before ? `${before}\n\n${result!.body.trim()}` : result!.body });
+      // The tab as it is now: it may have changed while the questions were written.
+      const now = (await listNoteTabs(db, current.id)).find((t) => t.id === sameKindTab!.id) ?? sameKindTab!;
+      const before = now.body.trim();
+      await updateNoteTab(db, now.id, { body: before ? `${before}\n\n${result!.body.trim()}` : result!.body });
+      if (background) clearQuestionJob(tabId!);
       router.back();
     });
 
@@ -240,6 +272,37 @@ function NoteAi() {
       await updateNoteTab(db, sameKindTab!.id, { body: result!.body });
       router.back();
     });
+
+  // How many, and anything else to ask for.
+  const jobPanel = job ? (
+    <View className="mt-2 gap-3 rounded-3xl border border-line bg-surface p-3">
+      {job.kind === 'flashcards' || job.kind === 'questions' ? (
+        <View className="gap-1.5">
+          <Text className="px-1 text-sm font-bold text-ink">How many?</Text>
+          <Chips
+            label="How many"
+            options={CARD_COUNTS.filter((n) => job.kind === 'flashcards' || n <= 20).map((n) => ({ value: n, label: String(n) }))}
+            value={count}
+            onChange={setCount}
+          />
+        </View>
+      ) : null}
+      <AiField
+        label={job.kind === 'enhance' && job.mode === 'custom' ? 'What should change?' : 'Anything else? (optional)'}
+        value={instructions}
+        onChange={setInstructions}
+        placeholder={
+          job.kind === 'enhance' && job.mode === 'custom'
+            ? 'e.g. Turn it into a table, add a summary box at the end'
+            : questionsOnly
+              ? 'e.g. Harder ones, or only on the median'
+              : 'e.g. Focus on definitions'
+        }
+        multiline
+        maxLength={1000}
+      />
+    </View>
+  ) : null;
 
   let footer;
   if (result && !working) {
@@ -251,16 +314,18 @@ function NoteAi() {
             {sameKindTab ? (
               <>
                 <Button label={`Add to "${sameKindTab.title}" tab`} icon="add-circle-outline" variant="cta" disabled={saving} onPress={addToTab} />
-                <Button
-                  label={`Replace "${sameKindTab.title}" tab`}
-                  icon="swap-horizontal"
-                  variant="secondary"
-                  disabled={saving}
-                  onPress={replaceTab}
-                />
+                {questionsOnly ? null : (
+                  <Button
+                    label={`Replace "${sameKindTab.title}" tab`}
+                    icon="swap-horizontal"
+                    variant="secondary"
+                    disabled={saving}
+                    onPress={replaceTab}
+                  />
+                )}
               </>
             ) : null}
-            {!tabsFull ? (
+            {!tabsFull && !(questionsOnly && sameKindTab) ? (
               <Button
                 label={sameKindTab ? 'Add as another tab' : 'Add tab to note'}
                 icon="add"
@@ -315,7 +380,14 @@ function NoteAi() {
         </View>
 
         {working ? (
-          <AiWorking label={`${job ? jobLabel(job) : 'Working'}…`} />
+          <>
+            <AiWorking label={questionsOnly ? 'Writing questions…' : `${job ? jobLabel(job) : 'Working'}…`} />
+            {background ? (
+              <Text className="px-2 text-center text-sm leading-5 text-muted">
+                You can go back to the tab: it keeps writing, and the tab shows when they are ready.
+              </Text>
+            ) : null}
+          </>
         ) : result ? (
           <>
             <View className="flex-row items-start gap-3 rounded-2xl bg-calm-soft p-4">
@@ -325,16 +397,28 @@ function NoteAi() {
                   ? current.style === 'plain'
                     ? 'Check the new version. "Replace my note" swaps your note\'s text for it; "Save as a new note" keeps both.'
                     : 'Check the new version. It is saved as a new note, so your Cornell note stays as it is.'
-                  : 'Check it, then add it to your note as a tab.'}{' '}
+                  : questionsOnly
+                    ? 'Check the questions, then add them after the ones in the tab.'
+                    : 'Check it, then add it to your note as a tab.'}{' '}
                 AI can make mistakes.
               </Text>
             </View>
             <View className="rounded-3xl border border-line bg-card p-4">
               <RichText text={result.body} />
             </View>
-            <Pressable onPress={() => setResult(null)} accessibilityRole="button" className="items-center py-2">
-              <Text className="text-sm font-semibold text-primary">Do something else</Text>
+            <Pressable onPress={clearResult} accessibilityRole="button" className="items-center py-2">
+              <Text className="text-sm font-semibold text-primary">{questionsOnly ? 'Change how many, or what to ask' : 'Do something else'}</Text>
             </Pressable>
+          </>
+        ) : questionsOnly ? (
+          <>
+            <View className="mt-2 gap-1 px-1">
+              <Text className="text-lg font-extrabold text-ink">More practice questions</Text>
+              <Text className="text-sm leading-5 text-muted">
+                New questions with answers on this note, added after the ones you have. It won&apos;t repeat those.
+              </Text>
+            </View>
+            {jobPanel}
           </>
         ) : (
           <>
@@ -364,33 +448,7 @@ function NoteAi() {
               />
             ))}
 
-            {job ? (
-              <View className="mt-2 gap-3 rounded-3xl border border-line bg-surface p-3">
-                {job.kind === 'flashcards' || job.kind === 'questions' ? (
-                  <View className="gap-1.5">
-                    <Text className="px-1 text-sm font-bold text-ink">How many?</Text>
-                    <Chips
-                      label="How many"
-                      options={CARD_COUNTS.filter((n) => job.kind === 'flashcards' || n <= 20).map((n) => ({ value: n, label: String(n) }))}
-                      value={count}
-                      onChange={setCount}
-                    />
-                  </View>
-                ) : null}
-                <AiField
-                  label={job.kind === 'enhance' && job.mode === 'custom' ? 'What should change?' : 'Anything else? (optional)'}
-                  value={instructions}
-                  onChange={setInstructions}
-                  placeholder={
-                    job.kind === 'enhance' && job.mode === 'custom'
-                      ? 'e.g. Turn it into a table, add a summary box at the end'
-                      : 'e.g. Focus on definitions'
-                  }
-                  multiline
-                  maxLength={1000}
-                />
-              </View>
-            ) : null}
+            {jobPanel}
           </>
         )}
         {error ? <AiErrorBox message={error} /> : null}

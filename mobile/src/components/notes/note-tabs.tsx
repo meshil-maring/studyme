@@ -2,11 +2,12 @@
 // tab's page: text for "Key points" and other tabs, or questions with their answers hidden until
 // tapped for "Questions & answers", which can also be made into flashcards in one go.
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Icon, plural, useColors, type IconName } from '@/components/ui';
 import { RichText } from '@/components/ui/rich-text';
 import { MAX_TABS_PER_NOTE, parseQuestions, type NoteTab, type TabKind } from '@/lib/note-tabs';
+import { useQuestionJob } from '@/services/question-writer';
 
 const TAB_ICONS: Record<TabKind, IconName> = {
   key_points: 'key-outline',
@@ -70,14 +71,73 @@ export function NoteTabBar({
 }
 
 /**
+ * More questions being written for this tab by AI (services/question-writer.ts), or written and
+ * waiting to be checked: tapping it opens them.
+ */
+export function QuestionJobBanner({ tab, onOpen, className }: { tab: NoteTab; onOpen: () => void; className?: string }) {
+  const colors = useColors();
+  const job = useQuestionJob(tab.kind === 'qa' ? tab.id : null);
+  if (!job) return null;
+  const writing = job.status === 'writing';
+  const failed = job.status === 'failed';
+  return (
+    <View className={className}>
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        accessibilityLiveRegion="polite"
+        className={`flex-row items-center gap-3 rounded-2xl border px-3 py-2.5 ${failed ? 'border-alert/40 bg-alert/10' : 'border-primary/30 bg-primary-soft'} active:opacity-80`}
+      >
+        {writing ? (
+          <ActivityIndicator size="small" color={colors.primary} />
+        ) : (
+          <Icon name={failed ? 'alert-circle-outline' : 'sparkles'} size={20} color={failed ? colors.alert : colors.primary} />
+        )}
+        <View className="flex-1">
+          <Text className="text-sm font-semibold text-ink">
+            {writing
+              ? `Writing ${plural(job.count, 'more question')}…`
+              : failed
+                ? "The new questions couldn't be written"
+                : 'New questions are ready'}
+          </Text>
+          <Text className="text-xs text-muted">
+            {writing
+              ? 'AI is still working on them. You can keep reading.'
+              : failed
+                ? 'Tap to try again'
+                : 'Tap to check them and add them here'}
+          </Text>
+        </View>
+        {writing ? null : <Icon name="chevron-forward" size={18} color={colors.muted} />}
+      </Pressable>
+    </View>
+  );
+}
+
+/**
  * A tab's Edit (and, for questions, Make flashcards) above the textbook reader, which shows the
  * tab's title and text itself.
  */
-export function NoteTabActions({ tab, onEdit, onMakeCards }: { tab: NoteTab; onEdit: () => void; onMakeCards: () => void }) {
+export function NoteTabActions({
+  tab,
+  onEdit,
+  onMakeCards,
+  onOpenQuestions,
+}: {
+  tab: NoteTab;
+  onEdit: () => void;
+  onMakeCards: () => void;
+  /** Opens the questions being written for the tab (see QuestionJobBanner). */
+  onOpenQuestions?: () => void;
+}) {
   const colors = useColors();
   const questions = tab.kind === 'qa' ? parseQuestions(tab.body).length : 0;
   return (
     <View className="border-b border-line bg-page">
+      {onOpenQuestions ? (
+        <QuestionJobBanner tab={tab} onOpen={onOpenQuestions} className="w-full max-w-3xl self-center px-4 pt-2" />
+      ) : null}
       <View className="w-full max-w-3xl flex-row flex-wrap items-center justify-end gap-2 self-center px-4 py-2">
         {questions > 0 ? (
           <Pressable
@@ -108,11 +168,14 @@ export function NoteTabView({
   tab,
   onEdit,
   onMakeCards,
+  onOpenQuestions,
   bottomInset,
 }: {
   tab: NoteTab;
   onEdit: () => void;
   onMakeCards: () => void;
+  /** Opens the questions being written for the tab (see QuestionJobBanner). */
+  onOpenQuestions?: () => void;
   bottomInset: number;
 }) {
   const colors = useColors();
@@ -134,6 +197,7 @@ export function NoteTabView({
           </Pressable>
         </View>
         {tab.createdBy ? <Text className="-mt-2 text-xs text-muted">Written with {tab.createdBy}</Text> : null}
+        {onOpenQuestions ? <QuestionJobBanner tab={tab} onOpen={onOpenQuestions} /> : null}
         {tab.kind === 'qa' ? (
           <QuestionList body={tab.body} onMakeCards={onMakeCards} />
         ) : tab.body.trim() ? (

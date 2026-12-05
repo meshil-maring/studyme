@@ -20,6 +20,21 @@ describe('a Q&A tab in the textbook reader', () => {
     expect(last.children.some((c) => c.kind === 'env' && c.env === 'answer')).toBe(false);
   });
 
+  it('lists its questions as the contents, Q1, Q2…', () => {
+    const book = buildTextbook(tabTextbookBody(qa));
+    expect(book.toc.map((e) => `${e.number} ${e.title}`)).toEqual([
+      'Q1 Find the mean of 5, 10 and 15.',
+      'Q2 Find the median of 2, 4, 6.',
+      'Q3 No answer yet?',
+    ]);
+    expect(book.toc.every((e) => e.question)).toBe(true);
+  });
+
+  it('keeps sections as the contents when there are any', () => {
+    const book = buildTextbook('## Averages\n\n:::exercise\nFind the mean.\n:::');
+    expect(book.toc.map((e) => e.title)).toEqual(['Averages']);
+  });
+
   it('turns back into the same questions and answers, numbers and all', () => {
     const plain = {
       kind: 'qa' as const,
