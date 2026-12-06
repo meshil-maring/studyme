@@ -189,14 +189,30 @@ function anchorFor(article: Element, range: Range, start: Element, blocks: TextB
   return key ? { key, title: anchorTitle(quote) } : null;
 }
 
-function readSelection(root: HTMLElement | null, toc: TocEntry[], blocks: TextBlock[]): ReaderSelectionInfo | null {
+/** The selection, if it is text in the chapter itself (not in the toolbar, the contents or the rest of the app). */
+function chapterSelection(root: HTMLElement | null): { article: Element; range: Range; text: string } | null {
   const selection = window.getSelection();
   const article = root?.querySelector('.tb-article');
   if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !article) return null;
   const range = selection.getRangeAt(0);
-  if (!article.contains(range.commonAncestorContainer)) return null;
   const text = selection.toString().trim();
-  if (!text) return null;
+  return article.contains(range.commonAncestorContainer) && text ? { article, range, text } : null;
+}
+
+/**
+ * iPhone and iPad, where every browser is Safari underneath. Their Copy / Look Up / Translate menu
+ * for selected text can't be turned off. (iPadOS asks for sites as a Mac, but no Mac has a touch screen.)
+ */
+function onIPhoneOrIPad(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent;
+  return /iPhone|iPad|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
+}
+
+function readSelection(root: HTMLElement | null, toc: TocEntry[], blocks: TextBlock[]): ReaderSelectionInfo | null {
+  const picked = chapterSelection(root);
+  if (!picked) return null;
+  const { article, range, text } = picked;
 
   let before = 0;
   let total = 0;
@@ -321,12 +337,15 @@ export function TextbookView(props: TextbookReaderProps) {
   }, [book]);
 
   // Selected text: told to the app (debounced, a drag changes it many times), and on the web shown
-  // with the reader's own bar of actions over it.
-  const [selBar, setSelBar] = useState<{ x: number; y: number; below: boolean; info: ReaderSelectionInfo } | null>(
-    null,
-  );
+  // with the reader's own bar of actions: over the text, or docked at the foot of the page.
+  const [selBar, setSelBar] = useState<
+    (({ docked: false; x: number; y: number; below: boolean } | { docked: true }) & { info: ReaderSelectionInfo }) | null
+  >(null);
   const [copied, setCopied] = useState(false);
   const shell = useRef<HTMLDivElement>(null);
+  // Whether the last press on the page was a finger or a pen rather than a mouse. The system's own
+  // menu for selected text comes with those, and not all of its events say what they came from.
+  const touched = useRef(false);
   const toc = book.toc;
   const onSelectionChange = props.onSelectionChange;
   const pageMenu = props.selectionMenu === 'page';
@@ -349,14 +368,20 @@ export function TextbookView(props: TextbookReaderProps) {
         return;
       }
       setCopied(false);
+      // iPhone and iPad put their own menu by the selection, where the bar would go, and it can't be
+      // turned off. So when a finger or pen picked the text there, the bar is docked at the foot of the page.
+      if (touched.current && onIPhoneOrIPad()) {
+        setSelBar({ docked: true, info });
+        return;
+      }
       // Centred over the selection (kept inside the page once its width is known, below); under it
       // when there's no room above, so it never covers the toolbar or the text just picked.
       const x = rect.left + rect.width / 2 - box.left;
       const room = rect.top - box.top;
       setSelBar(
         room > SELBAR_ROOM
-          ? { x, y: room - 10, below: false, info }
-          : { x, y: rect.bottom - box.top + 10, below: true, info },
+          ? { docked: false, x, y: room - 10, below: false, info }
+          : { docked: false, x, y: rect.bottom - box.top + 10, below: true, info },
       );
     };
     const onChange = () => {
@@ -364,9 +389,10 @@ export function TextbookView(props: TextbookReaderProps) {
       timer = setTimeout(report, 150);
     };
     document.addEventListener('selectionchange', onChange);
-    // The bar is placed for where the text was; scrolling moves the text, so the bar goes.
+    // A bar over the text is placed for where the text was; scrolling moves the text, so that bar
+    // goes. A docked bar stays put.
     const el = scroller.current;
-    const onScroll = () => pageMenu && setSelBar(null);
+    const onScroll = () => pageMenu && setSelBar((shown) => (shown?.docked ? shown : null));
     el?.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       clearTimeout(timer);
@@ -375,34 +401,36 @@ export function TextbookView(props: TextbookReaderProps) {
     };
   }, [toc, blocks, onSelectionChange, pageMenu]);
 
-  // Android Chrome opens its own Copy / Select all / Web search bar for selected text through the
-  // contextmenu event, on top of the reader's bar. Cancelling it (touch only, so a mouse's right
-  // click still works) hides that bar; the text stays selected. iOS is handled in the stylesheet.
+  // Chrome on Android opens its own Copy / Share / Select all / Web search menu for selected text
+  // through contextmenu events, over the reader's bar: one after the long press that picks a word,
+  // and another each time a selection handle is let go. That second one can say it came from a
+  // mouse, and it goes to whatever has focus, even outside the reader. So the whole page is watched,
+  // and the last press decides: after a finger or pen, while the chapter's text is selected, the
+  // menu is cancelled and the text stays selected. A mouse's right click keeps its menu.
   useEffect(() => {
-    const el = scroller.current;
-    if (!pageMenu || !el) return;
-    let touch = false;
+    if (!pageMenu) return;
     const onDown = (e: PointerEvent) => {
-      touch = e.pointerType !== 'mouse';
+      touched.current = e.pointerType !== 'mouse';
     };
-    const onMenu = (e: Event) => {
+    const onMenu = (e: MouseEvent) => {
       const type = (e as PointerEvent).pointerType;
-      if (type ? type !== 'mouse' : touch) e.preventDefault();
+      const byTouch = touched.current || type === 'touch' || type === 'pen';
+      if (byTouch && chapterSelection(scroller.current)) e.preventDefault();
     };
-    el.addEventListener('pointerdown', onDown, { capture: true, passive: true });
-    el.addEventListener('contextmenu', onMenu, { capture: true });
+    document.addEventListener('pointerdown', onDown, { capture: true, passive: true });
+    document.addEventListener('contextmenu', onMenu, { capture: true });
     return () => {
-      el.removeEventListener('pointerdown', onDown, { capture: true });
-      el.removeEventListener('contextmenu', onMenu, { capture: true });
+      document.removeEventListener('pointerdown', onDown, { capture: true });
+      document.removeEventListener('contextmenu', onMenu, { capture: true });
     };
   }, [pageMenu]);
 
-  // The bar is centred over the selection but never runs off either side of the page.
+  // A bar over the text is centred over the selection but never runs off either side of the page.
   const selBarRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = selBarRef.current;
     const width = shell.current?.clientWidth;
-    if (!el || !selBar || !width) return;
+    if (!el || !selBar || selBar.docked || !width) return;
     const half = el.offsetWidth / 2;
     el.style.left = `${Math.min(Math.max(selBar.x, half + 8), Math.max(half + 8, width - half - 8))}px`;
   }, [selBar]);
@@ -549,7 +577,6 @@ export function TextbookView(props: TextbookReaderProps) {
       data-theme={theme}
       data-width={prefs.width}
       data-focus={focus}
-      data-page-menu={pageMenu}
       style={themeStyle(theme, TEXT_SCALES[prefs.size] ?? 1)}
     >
       <div className="tb-scroll" ref={scroller} data-testid="textbook-scroll">
@@ -716,8 +743,9 @@ export function TextbookView(props: TextbookReaderProps) {
           className="tb-selbar"
           role="toolbar"
           aria-label="Selected text"
-          data-below={selBar.below}
-          style={{ left: selBar.x, top: selBar.y }}
+          data-below={!selBar.docked && selBar.below}
+          data-docked={selBar.docked}
+          style={selBar.docked ? undefined : { left: selBar.x, top: selBar.y }}
           // Pressing a button mustn't take the selection away before it is used.
           onMouseDown={(e) => e.preventDefault()}
         >

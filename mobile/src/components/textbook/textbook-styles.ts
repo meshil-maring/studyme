@@ -10,9 +10,6 @@ export const TEXTBOOK_CSS = `
 .tb-shell{position:absolute;inset:0;overflow:hidden;background:var(--tb-page);color:var(--tb-text);
   -webkit-text-size-adjust:100%;text-size-adjust:100%;--tb-body:17px;--tb-measure:${COLUMN_WIDTHS.normal}px}
 .tb-shell *,.tb-shell *::before,.tb-shell *::after{box-sizing:border-box}
-/* The page shows its own bar for selected text (web), so iPhone and iPad Safari's Copy / Translate /
-   Share menu, which would sit on top of it, is turned off. Text can still be selected. */
-.tb-shell[data-page-menu=true] .tb-scroll{-webkit-touch-callout:none}
 .tb-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;scroll-behavior:smooth;overscroll-behavior:contain}
 @media (prefers-reduced-motion:reduce){.tb-scroll{scroll-behavior:auto}}
 .tb-shell[data-width=narrow]{--tb-measure:${COLUMN_WIDTHS.narrow}px}
@@ -47,6 +44,8 @@ export const TEXTBOOK_CSS = `
 /* Never wider than the page (it's kept 8px in from each side in textbook-view). */
 .tb-selbar{max-width:calc(100% - 16px)}
 .tb-selbar>button{flex:1 1 auto;min-width:0}
+/* iPhone and iPad: docked at the foot of the page, clear of Safari's own menu by the selection. */
+.tb-selbar[data-docked=true]{top:auto;left:50%;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translate(-50%,0)}
 /* The actions under More: a list under the bar's right end (over it when there's no room below). */
 .tb-selmore{position:absolute;right:0;top:calc(100% + 6px);min-width:180px;padding:4px;border-radius:12px;background:#1E2228;
   border:1px solid rgba(255,255,255,.08);box-shadow:0 10px 28px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.18)}

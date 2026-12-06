@@ -54,7 +54,9 @@ export function NoteTabBar({
         horizontal
         showsHorizontalScrollIndicator={false}
         accessibilityRole="tablist"
-        contentContainerClassName="w-full max-w-3xl self-center gap-2 px-4 py-2"
+        // As wide as its tabs, never held to the screen's width (w-full, max-w-…): Android scrolls
+        // only as far as this box goes, so tabs past the edge couldn't be reached.
+        contentContainerClassName="gap-2 px-4 py-2"
       >
         {item(null, 'Notes', 'reader-outline')}
         {tabs.map((tab) => item(tab.id, tab.title, TAB_ICONS[tab.kind]))}
