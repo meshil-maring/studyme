@@ -42,9 +42,11 @@ type ButtonProps = {
   variant?: 'primary' | 'cta' | 'secondary';
   disabled?: boolean;
   className?: string;
+  /** What a screen reader says, when it should differ from the label. */
+  accessibilityLabel?: string;
 };
 
-export function Button({ label, onPress, icon, variant = 'primary', disabled, className = '' }: ButtonProps) {
+export function Button({ label, onPress, icon, variant = 'primary', disabled, className = '', accessibilityLabel }: ButtonProps) {
   const colors = useColors();
   const filled = variant !== 'secondary';
   const color = disabled ? colors.faint : filled ? colors.white : colors.ink;
@@ -53,6 +55,7 @@ export function Button({ label, onPress, icon, variant = 'primary', disabled, cl
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       className={`flex-row items-center justify-center gap-2 rounded-2xl px-5 py-4 ${
         disabled
           ? 'bg-line'

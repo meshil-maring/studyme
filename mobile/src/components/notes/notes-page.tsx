@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -91,6 +91,17 @@ export function NotesPage({
           </>
         )}
         <NoteFilterButton filters={filters} onChange={setFilters} />
+        {searchOpen ? null : (
+          <Pressable
+            onPress={() => router.push({ pathname: '/help/[topic]', params: { topic: 'notes' } })}
+            accessibilityRole="button"
+            accessibilityLabel="Help with notes"
+            hitSlop={4}
+            className="h-[38px] w-[38px] items-center justify-center rounded-full active:bg-surface"
+          >
+            <Icon name="help-circle-outline" size={NAV_ICON} color={colors.ink} />
+          </Pressable>
+        )}
       </TopBar>
       {searching ? (
         <NoteSearchResults

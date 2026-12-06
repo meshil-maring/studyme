@@ -7,6 +7,7 @@ import NoteCardsScreen from '@/app/note-cards';
 import { SelectionAiSheet } from '@/components/ai/selection-ai';
 import * as cards from '@/data/cards';
 import * as decks from '@/data/decks';
+import * as folders from '@/data/folders';
 import * as noteTabs from '@/data/note-tabs';
 import * as notes from '@/data/notes';
 import type { Note } from '@/data/types';
@@ -55,6 +56,9 @@ jest.mock('@/data/folders', () => ({
   ...jest.requireActual('@/data/folders'),
   getFolderPath: jest.fn(async () => []),
   listAllFolders: jest.fn(async () => []),
+}));
+jest.mock('@/services/connections-api', () => ({
+  useConnections: jest.fn(() => ({ data: { connections: [{ clientId: 'c1', name: 'Claude' }] } })),
 }));
 jest.mock('@/data/decks', () => ({ listDecks: jest.fn(async () => []), createDeck: jest.fn(async () => 'deck-1') }));
 jest.mock('@/data/cards', () => ({ createCard: jest.fn(async () => 'card-1') }));
@@ -109,13 +113,48 @@ describe('AI assistant gate', () => {
 });
 
 describe('Make a note with AI', () => {
+  it('has a ChatGPT or Claude tab that builds a prompt for the folder, to copy or open in the app', async () => {
+    const { Linking } = jest.requireActual('react-native');
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const Clipboard = jest.requireMock('expo-clipboard');
+    jest.mocked(folders.getFolderPath).mockResolvedValue([{ name: 'Class 10' }, { name: 'Biology' }] as never);
+    await render(wrap(<AiNoteScreen />));
+
+    await fireEvent.press(screen.getByText('ChatGPT or Claude'));
+    expect(screen.getByText('Connected: Claude')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Topic'), 'Cell structure');
+    await fireEvent.changeText(screen.getByLabelText('Level (optional)'), 'Class 10');
+
+    const prompt =
+      'Using StudyMeAI, write a clear study note on Cell structure for Class 10, with headings, key terms and a short summary, and save it in my "Class 10 / Biology" folder.';
+    expect(await screen.findByText(prompt)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Copy prompt'));
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith(prompt);
+    await fireEvent.press(screen.getByText('Open Claude'));
+    expect(open).toHaveBeenCalledWith(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
+    expect(runAi).not.toHaveBeenCalled();
+  });
+
+  it('fills in a whole example prompt from a chip, and hides the chips once there is a topic', async () => {
+    await render(wrap(<AiNoteScreen />));
+    await fireEvent.press(await screen.findByLabelText('Use example: Photosynthesis'));
+
+    expect(screen.getByLabelText('Topic').props.value).toBe('Photosynthesis');
+    expect(screen.getByLabelText('Level').props.value).toBe('Class 10');
+    expect(screen.getByLabelText('Anything else?').props.value).toMatch(/light and dark reactions/);
+    expect(screen.queryByLabelText(/^Use example/)).toBeNull();
+  });
+
   it('writes a note, shows it to check, and saves it', async () => {
     jest.mocked(runAi).mockResolvedValue({ title: 'The Water Cycle', body: '## Evaporation\nWater turns to vapour.', usage } as never);
     await render(wrap(<AiNoteScreen />));
     expect(await screen.findByText('30 of 30 AI tokens left today')).toBeTruthy();
 
     await fireEvent.changeText(screen.getByLabelText('Topic'), 'water cycle');
-    await fireEvent.changeText(screen.getByLabelText('Level (optional)'), 'Class 7');
+    // Level and length are folded away under More options.
+    expect(screen.queryByLabelText('Level')).toBeNull();
+    await fireEvent.press(screen.getByText('More options'));
+    await fireEvent.changeText(screen.getByLabelText('Level'), 'Class 7');
     await fireEvent.press(screen.getByText('Short'));
     await fireEvent.press(screen.getByText('Write my note'));
 

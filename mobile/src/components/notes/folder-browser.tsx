@@ -12,7 +12,7 @@ import { DetailsSheet, historyDetails } from '@/components/ui/details-sheet';
 import { FileIcon } from '@/components/ui/file-icon';
 import { PasteBar } from '@/components/ui/paste-bar';
 import { FormModal, type FormField } from '@/components/ui/form-modal';
-import { EmptyState, Icon, plural, scaled, subjectIcon, useColors, type IconName } from '@/components/ui';
+import { Button, EmptyState, Icon, plural, scaled, subjectIcon, useColors, type IconName } from '@/components/ui';
 import {
   countFolderContents,
   createFolder,
@@ -598,7 +598,10 @@ export function FolderBrowser({
 
   return (
     <View className="flex-1">
-      <ScrollView ref={scrollRef} contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-5 pb-10 pt-4`}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerClassName={`w-full ${pageWidth} self-center gap-3 px-5 pb-10 pt-4 ${empty && shown === null ? 'grow' : ''}`}
+      >
         {header}
 
         {selecting ? (
@@ -684,15 +687,18 @@ export function FolderBrowser({
                 <Icon name="chevron-down" size={14} color={colors.muted} />
               </Pressable>
             ) : null}
-            <Pressable
-              onPress={() => setCreating(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Create"
-              className="h-9 flex-row items-center gap-1 rounded-full bg-cta pl-2.5 pr-3.5 active:bg-cta-dark"
-            >
-              <Icon name="add" size={20} color={colors.white} />
-              <Text className="text-sm font-bold text-white">New</Text>
-            </Pressable>
+            {/* An empty folder has its own Create button in the middle of the screen. */}
+            {empty && shown === null ? null : (
+              <Pressable
+                onPress={() => setCreating(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Create"
+                className="h-9 flex-row items-center gap-1 rounded-full bg-cta pl-2.5 pr-3.5 active:bg-cta-dark"
+              >
+                <Icon name="add" size={20} color={colors.white} />
+                <Text className="text-sm font-bold text-white">New</Text>
+              </Pressable>
+            )}
           </View>
         ) : null}
 
@@ -735,7 +741,21 @@ export function FolderBrowser({
 
         {empty ? (
           shown === null ? (
-            <EmptyState icon="folder-open-outline" title="Nothing here yet" text={emptyText} />
+            // Nothing in the folder at all: the way to start sits in the middle of the screen.
+            <View className="flex-1 justify-center">
+              <EmptyState
+                icon="folder-open-outline"
+                title="Nothing here yet"
+                text={emptyText}
+                action={
+                  <Button label="Create" icon="add" variant="cta"
+                    accessibilityLabel="Create"
+                    onPress={() => setCreating(true)}
+                    className="min-w-[200px]"
+                  />
+                }
+              />
+            </View>
           ) : (
             <EmptyState {...EMPTY[shown]} />
           )
