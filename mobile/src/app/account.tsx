@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useRef, useState, type Ref } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -86,65 +86,114 @@ function SignedIn() {
           ? `Synced ${syncedAgo(lastSyncedAt)}`
           : "Not synced yet";
 
+  const failed = syncStatus === "error";
+  const syncing = syncStatus === "syncing";
+  const tone = failed ? colors.alert : syncing ? colors.primary : colors.calm;
+
   return (
     <ScrollView
       className="flex-1 bg-page"
-      contentContainerClassName="w-full max-w-xl self-center p-5 gap-5"
+      contentContainerClassName="w-full max-w-xl self-center p-5 gap-6"
     >
-      <View className="items-center gap-2 rounded-3xl bg-surface p-6">
+      {/* Who is signed in, and whether their work is backed up. */}
+      <View className="flex-row items-center gap-4 rounded-3xl bg-surface p-5">
         <View className="h-16 w-16 items-center justify-center rounded-full bg-primary">
           <Text className="text-2xl font-extrabold text-white">
             {(user.name || user.email).charAt(0).toUpperCase()}
           </Text>
         </View>
-        <Text className="text-xl font-extrabold text-ink">{user.name}</Text>
-        <Text className="text-base text-muted">{user.email}</Text>
-      </View>
-
-      <ProfileSummary />
-
-      <View className="gap-3 rounded-3xl bg-surface p-5">
-        <View className="flex-row items-center gap-3">
-          <Icon
-            name={
-              syncStatus === "error"
-                ? "cloud-offline-outline"
-                : "cloud-done-outline"
-            }
-            size={26}
-            color={syncStatus === "error" ? colors.alert : colors.calm}
-          />
-          <View className="flex-1">
-            <Text className="text-base font-bold text-ink">Backup & sync</Text>
-            <Text
-              accessibilityLiveRegion="polite"
-              className={`text-sm ${syncStatus === "error" ? "text-alert" : "text-muted"}`}
-            >
-              {status}
+        <View className="flex-1 gap-1">
+          <Text className="text-xl font-extrabold text-ink" numberOfLines={1}>
+            {user.name || user.email}
+          </Text>
+          <Text className="text-sm text-muted" numberOfLines={1}>
+            {user.email}
+          </Text>
+          <View className="mt-1 flex-row items-center gap-1.5 self-start rounded-full bg-card px-2.5 py-1">
+            <View
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: tone }}
+            />
+            <Text className="text-xs font-semibold text-ink">
+              {failed ? "Not backed up" : syncing ? "Backing up…" : "Backed up"}
             </Text>
           </View>
         </View>
-        <Text className="text-sm text-muted">
-          Your decks, cards, notes, tags and attached files are saved to your
-          account and kept the same on every device you sign in on.
-        </Text>
-        <Button
-          label="Sync now"
-          icon="sync-outline"
-          variant="secondary"
-          onPress={() => void syncNow()}
-          disabled={syncStatus === "syncing"}
-        />
       </View>
 
-      <Button
-        label={signingOut ? "Signing out…" : "Sign out"}
-        icon="log-out-outline"
-        variant="secondary"
-        onPress={onSignOut}
-        disabled={signingOut}
-      />
+      <Section title="Your progress">
+        <ProfileSummary />
+      </Section>
+
+      <Section title="Backup & sync">
+        <View className="gap-4 rounded-3xl bg-surface p-5">
+          <View className="flex-row items-center gap-3">
+            <View
+              className={`h-11 w-11 items-center justify-center rounded-full ${failed ? "bg-card" : "bg-calm-soft"}`}
+            >
+              <Icon
+                name={failed ? "cloud-offline-outline" : "cloud-done-outline"}
+                size={22}
+                color={tone}
+              />
+            </View>
+            <View className="flex-1">
+              <Text
+                accessibilityLiveRegion="polite"
+                className={`text-base font-bold ${failed ? "text-alert" : "text-ink"}`}
+              >
+                {status}
+              </Text>
+              <Text className="text-sm text-muted">
+                {failed
+                  ? "Your changes are safe on this device and will be sent next time."
+                  : "Decks, cards, notes, tags and files stay the same on every device."}
+              </Text>
+            </View>
+          </View>
+          <Button
+            label={syncing ? "Syncing…" : failed ? "Try again" : "Sync now"}
+            icon="sync-outline"
+            variant="secondary"
+            onPress={() => void syncNow()}
+            disabled={syncing}
+          />
+        </View>
+      </Section>
+
+      <Section title="Account">
+        <Pressable
+          onPress={onSignOut}
+          disabled={signingOut}
+          accessibilityRole="button"
+          className="flex-row items-center gap-3 rounded-3xl bg-surface px-5 py-4 active:bg-line"
+        >
+          <Icon name="log-out-outline" size={22} color={colors.alert} />
+          <View className="flex-1">
+            <Text className="text-base font-semibold text-alert">
+              {signingOut ? "Signing out…" : "Sign out"}
+            </Text>
+            <Text className="text-xs text-muted">
+              Your work stays in your account.
+            </Text>
+          </View>
+        </Pressable>
+      </Section>
     </ScrollView>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View className="gap-2">
+      <Text
+        accessibilityRole="header"
+        className="px-1 text-xs font-bold uppercase tracking-wider text-muted"
+      >
+        {title}
+      </Text>
+      {children}
+    </View>
   );
 }
 
