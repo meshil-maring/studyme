@@ -459,7 +459,7 @@ describe('Notes tab', () => {
     await waitFor(() => expect(folders.deleteFolder).toHaveBeenCalledWith(expect.anything(), 'f-1'));
     expect(confirm).toHaveBeenCalledWith(
       'Delete selected?',
-      '1 folder will be deleted, with everything inside (4 folders and 9 notes).',
+      '1 folder will be moved to the recycle bin, with everything inside (4 folders and 9 notes). You can restore it from there for 30 days.',
     );
   });
 
@@ -487,7 +487,7 @@ describe('Notes tab', () => {
       await waitFor(() => expect(notes.deleteNote).toHaveBeenCalledWith(expect.anything(), 'n-2'));
       expect(confirm).toHaveBeenCalledWith(
         'Delete selected?',
-        '1 folder and 1 note will be deleted, with everything inside (3 notes).',
+        '1 folder and 1 note will be moved to the recycle bin, with everything inside (3 notes). You can restore them from there for 30 days.',
       );
       expect(folders.deleteFolder).toHaveBeenCalledWith(expect.anything(), 'f-1');
       expect(folders.deleteFolder).toHaveBeenCalledTimes(1);

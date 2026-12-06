@@ -219,6 +219,7 @@ Under **Sort by** in the same menu, order folders and notes by name, **Newest**,
 
 ## Rename, delete and search
 - Press and hold a folder to **Delete** it, or tap **More** to **Rename** it. ==Deleting a folder also deletes everything in it.==
+- Deleted notes and folders go to the **Recycle bin**: tap **Bin** (the bin icon) next to **Favourite** at the top of the Notes tab. Tap the **restore** arrow to put one back where it was, or **Delete forever**. ==Anything left in the bin for 30 days is deleted for good.==
 - In **Options**, turn off **Separate folders and notes** to show them in one list without headings.
 - To work on many at once, tap **Options** then **Select** (or press and hold a note or folder). Tick the ones you want, then **Group** them together in a new folder, **Copy** or **Delete** them, or tap **More** to **Cut**, **Move** or **Favourite** them (with one ticked, also **Rename** it or see its **Details**: dates, tags and size). After Copy or Cut, open a folder and tap **Paste here**.
 - Tap the **search** button at the top of the Notes tab to find any note, folder or tag. Tap **Cancel** to close the search.
@@ -587,7 +588,10 @@ Go to **More → Help → App tour**.
 Each screen shows a short tip until you tap **Got it**. To see them all again, go to **More → Help → Help & guide** and tap **Show tips again**.
 
 ## I deleted a deck by mistake
-Deleting cannot be undone yet, which is why StudyMeAI always asks first.`,
+Deleting a deck cannot be undone yet, which is why StudyMeAI always asks first.
+
+## I deleted a note or folder by mistake
+Open the Notes tab, tap **Bin** (the bin icon) next to **Favourite** at the top, and tap the **restore** arrow next to it. Notes and folders stay in the bin for 30 days.`,
   },
 ];
 

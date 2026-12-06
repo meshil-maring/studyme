@@ -32,6 +32,7 @@ import { TagChip } from '@/components/tags/tag-chip';
 import { Button, EmptyState, Icon, IconButton, scaled, useColors } from '@/components/ui';
 import { countCardsFromNote } from '@/data/cards';
 import { getFolderPath } from '@/data/folders';
+import { TRASH_DAYS } from '@/data/trash';
 import { deleteNote, getNote, listNoteAttachments, listNotes, markNoteRead, setNoteFavorite, updateNote } from '@/data/notes';
 import {
   getNoteHandwriting,
@@ -256,7 +257,10 @@ export default function NoteScreen() {
   }
 
   async function handleDelete() {
-    const ok = await confirm('Delete note?', `"${current.title}" will be deleted.`);
+    const ok = await confirm(
+      'Delete note?',
+      `"${current.title}" will be moved to the recycle bin. You can restore it from there for ${TRASH_DAYS} days.`,
+    );
     if (!ok) return;
     await deleteNote(db, current.id);
     router.back();

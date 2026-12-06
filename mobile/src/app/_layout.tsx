@@ -99,6 +99,7 @@ function RootStack() {
         <Stack.Screen name="help" options={{ title: 'Help & guide' }} />
         <Stack.Screen name="help/[topic]" options={{ title: 'Help' }} />
         <Stack.Screen name="favorites" options={{ title: 'Favourites' }} />
+        <Stack.Screen name="bin" options={{ title: 'Recycle bin' }} />
         <Stack.Screen name="consistency" options={{ title: 'Consistency' }} />
         {/* Has its own header (app/stats.tsx). */}
         <Stack.Screen name="stats" options={{ headerShown: false }} />
