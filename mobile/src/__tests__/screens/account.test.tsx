@@ -139,7 +139,7 @@ describe('Account screen, signed out', () => {
   it("says when the sign-in options couldn't be loaded, and retries", async () => {
     jest.mocked(fetchServerConfig).mockRejectedValueOnce(new Error('Network request failed'));
     await renderAccount();
-    expect(await screen.findByText(/Couldn't reach the server for Google/)).toBeOnTheScreen();
+    expect(await screen.findByText(/Google sign-in is unavailable right now/)).toBeOnTheScreen();
 
     jest.mocked(fetchServerConfig).mockResolvedValueOnce({ providers: ['google'] });
     await fireEvent.press(screen.getByText('Retry'));

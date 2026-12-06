@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useState } from "react";
+import { useRef, useState, type Ref } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
   type TextStyle,
 } from "react-native";
 
@@ -151,7 +152,10 @@ function SignedIn() {
 
 type Mode = "sign-in" | "sign-up" | "forgot";
 
-function Field(props: {
+function Field({
+  inputRef,
+  ...props
+}: {
   label: string;
   value: string;
   onChangeText: (text: string) => void;
@@ -159,6 +163,11 @@ function Field(props: {
   secure?: boolean;
   keyboard?: "email-address" | "default";
   autoComplete?: "email" | "password" | "new-password" | "name";
+  placeholder?: string;
+  /** "next" moves on to the following field; "go" submits the form. */
+  returnKeyType?: "next" | "go";
+  onSubmitEditing?: () => void;
+  inputRef?: Ref<TextInputInstance>;
 }) {
   const colors = useColors();
   const [focused, setFocused] = useState(false);
@@ -168,7 +177,12 @@ function Field(props: {
       <Text className="text-sm font-semibold text-ink">{props.label}</Text>
       <View className="justify-center">
         <TextInput
+          ref={inputRef}
           accessibilityLabel={props.label}
+          placeholder={props.placeholder}
+          returnKeyType={props.returnKeyType}
+          onSubmitEditing={props.onSubmitEditing}
+          submitBehavior={props.returnKeyType === "next" ? "submit" : undefined}
           value={props.value}
           onChangeText={props.onChangeText}
           secureTextEntry={props.secure && !shown}
@@ -222,6 +236,8 @@ function SignInForm() {
   const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
   /** Forgot password: the email the reset link was sent to. */
   const [resetSentTo, setResetSentTo] = useState<string | null>(null);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
 
   // Until the server answers, only email sign-in is shown. If it can't be reached, say so
   // (with a retry) rather than quietly leaving out Google and the others.
@@ -322,8 +338,6 @@ function SignInForm() {
       contentContainerClassName="w-full max-w-xl self-center p-5 gap-4"
       keyboardShouldPersistTaps="handled"
     >
-      {/* A guest's progress is on this device; signing in keeps it. */}
-      {mode === "sign-in" ? <ProfileSummary /> : null}
       <View className="gap-1">
         <Text className="text-2xl font-extrabold text-ink">
           {mode === "sign-in"
@@ -335,7 +349,9 @@ function SignInForm() {
         <Text className="text-base text-muted">
           {mode === "forgot"
             ? "Enter the email you signed up with. We'll send you a link to choose a new password."
-            : "Back up your decks and notes, use them on every device, and connect AI apps to StudyMeAI. Everything you made as a guest moves into your account."}
+            : mode === "sign-in"
+              ? "Sign in to back up your decks and notes and use them on every device."
+              : "Free. Back up your decks and notes, use them on every device, and connect AI apps to StudyMeAI."}
         </Text>
       </View>
 
@@ -367,13 +383,15 @@ function SignInForm() {
         <Pressable
           onPress={() => void serverConfig.refetch()}
           accessibilityRole="button"
-          className="flex-row items-center gap-2 rounded-xl bg-surface px-3 py-2.5 active:bg-line"
+          accessibilityLabel="Google sign-in is unavailable right now. Retry"
+          className="flex-row items-center gap-2 rounded-xl px-1 py-1 active:opacity-60"
         >
-          <Icon name="cloud-offline-outline" size={18} color={colors.muted} />
-          <Text className="flex-1 text-sm text-muted">
-            {"Couldn't reach the server for Google and other sign-in options."}
+          <Icon name="cloud-offline-outline" size={16} color={colors.muted} />
+          <Text className="flex-1 text-xs text-muted" numberOfLines={1}>
+            Google sign-in is unavailable right now
           </Text>
-          <Text className="text-sm font-semibold text-primary">Retry</Text>
+          <Icon name="refresh" size={14} color={colors.primary} />
+          <Text className="text-xs font-semibold text-primary">Retry</Text>
         </Pressable>
       ) : null}
 
@@ -406,6 +424,9 @@ function SignInForm() {
           value={name}
           onChangeText={setName}
           autoComplete="name"
+          placeholder="Your name"
+          returnKeyType="next"
+          onSubmitEditing={() => emailRef.current?.focus()}
         />
       ) : null}
       <Field
@@ -414,6 +435,12 @@ function SignInForm() {
         onChangeText={setEmail}
         keyboard="email-address"
         autoComplete="email"
+        placeholder="you@example.com"
+        inputRef={emailRef}
+        returnKeyType={mode === "forgot" ? "go" : "next"}
+        onSubmitEditing={() =>
+          mode === "forgot" ? void submit() : passwordRef.current?.focus()
+        }
       />
       {mode === "forgot" ? null : (
         <Field
@@ -422,6 +449,10 @@ function SignInForm() {
           onChangeText={setPassword}
           secure
           autoComplete={mode === "sign-up" ? "new-password" : "password"}
+          placeholder={mode === "sign-up" ? "At least 8 characters" : undefined}
+          inputRef={passwordRef}
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
         />
       )}
       {mode === "sign-in" ? (
@@ -450,9 +481,13 @@ function SignInForm() {
       ) : null}
 
       {error ? (
-        <Text accessibilityRole="alert" className="text-sm text-alert">
-          {error}
-        </Text>
+        <View
+          accessibilityRole="alert"
+          className="flex-row items-start gap-2 rounded-xl bg-surface px-3 py-2.5"
+        >
+          <Icon name="alert-circle-outline" size={18} color={colors.alert} />
+          <Text className="flex-1 text-sm text-alert">{error}</Text>
+        </View>
       ) : null}
 
       <Button
@@ -481,6 +516,23 @@ function SignInForm() {
           </Text>
         </Pressable>
       ) : null}
+
+      {/* A guest's progress is on this device; signing in or signing up keeps it. */}
+      {mode === "forgot" ? null : (
+        <View className="mt-4 gap-3">
+          <View className="gap-0.5">
+            <Text className="text-base font-bold text-ink">
+              Your progress on this device
+            </Text>
+            <Text className="text-sm text-muted">
+              {mode === "sign-in"
+                ? "It moves into your account when you sign in."
+                : "It moves into your new account."}
+            </Text>
+          </View>
+          <ProfileSummary compact />
+        </View>
+      )}
     </ScrollView>
   );
 }

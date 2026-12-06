@@ -19,8 +19,11 @@ const hours = (seconds: number) => {
 /**
  * The student's profile: level and XP, what they have done in total (study hours, streaks, cards,
  * topics, exercises, quizzes) and their badges, opening the full list.
+ *
+ * `compact`: a short card for the sign-in screen — the guest's progress on this device (level and
+ * four headline numbers), which moves into the account when they sign in.
  */
-export function ProfileSummary() {
+export function ProfileSummary({ compact = false }: { compact?: boolean } = {}) {
   const db = useSQLiteContext();
   const colors = useColors();
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -55,6 +58,61 @@ export function ProfileSummary() {
     ['help-circle-outline', totals.quizzes.toLocaleString(), 'quizzes taken'],
     ['flag-outline', totals.challenges.toLocaleString(), 'challenges done'],
   ];
+
+  if (compact) {
+    const fresh = level.points === 0 && earned.length === 0;
+    const headline: [icon: Parameters<typeof Glyph>[0]['name'], value: string, label: string][] = [
+      ['clock-outline', hours(totals.studySeconds), 'studied'],
+      ['fire', totals.currentStreak.toLocaleString(), 'day streak'],
+      ['layers-outline', totals.cards.toLocaleString(), 'cards'],
+      ['medal-outline', earned.length.toLocaleString(), earned.length === 1 ? 'badge' : 'badges'],
+    ];
+    return (
+      <Pressable
+        onPress={() => router.push('/progress/achievements')}
+        accessibilityRole="button"
+        accessibilityLabel={`Your progress on this device: level ${level.level}, ${level.points} XP. See all achievements`}
+        className="gap-4 rounded-3xl bg-surface p-4 active:opacity-80"
+      >
+        <View className="flex-row items-center gap-3">
+          <View className="h-11 w-11 items-center justify-center rounded-xl bg-primary">
+            <Text className="text-lg font-extrabold text-white">{level.level}</Text>
+          </View>
+          <View className="flex-1 gap-1">
+            <View className="flex-row items-baseline justify-between gap-2">
+              <Text className="text-base font-extrabold text-ink">Level {level.level}</Text>
+              <Text className="text-xs text-muted">
+                {(level.next - level.points).toLocaleString()} XP to level {level.level + 1}
+              </Text>
+            </View>
+            <View className="h-1.5 overflow-hidden rounded-full bg-line">
+              <View className="h-1.5 rounded-full bg-primary" style={{ width: `${percent}%` }} />
+            </View>
+          </View>
+          <Icon name="chevron-forward" size={18} color={colors.muted} />
+        </View>
+        {fresh ? (
+          <Text className="text-sm text-muted">
+            Nothing studied yet. Your XP, streaks and badges will show up here as you go.
+          </Text>
+        ) : (
+          <View className="flex-row">
+            {headline.map(([icon, value, label]) => (
+              <View key={label} accessible accessibilityLabel={`${value} ${label}`} className="flex-1 items-center gap-0.5">
+                <Glyph name={icon} size={20} color={colors.primary} />
+                <Text className="text-base font-extrabold text-ink" numberOfLines={1}>
+                  {value}
+                </Text>
+                <Text className="text-xs text-muted" numberOfLines={1}>
+                  {label}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+      </Pressable>
+    );
+  }
 
   return (
     <View className="gap-4 rounded-3xl bg-surface p-5">
