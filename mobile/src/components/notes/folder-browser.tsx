@@ -26,6 +26,7 @@ import {
 } from '@/data/folders';
 import { createNote, deleteNote, listFavorites, listNotes, moveNotes, renameNote, setNoteFavorite } from '@/data/notes';
 import { copyItems } from '@/data/copy';
+import { TRASH_DAYS } from '@/data/trash';
 import { VIEW_LAYOUTS, type ViewLayout } from '@/data/settings';
 import type { FolderWithCounts, Note } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
@@ -259,8 +260,9 @@ export function FolderBrowser({
     const inside = listWhat(insideFolders, insideNotes);
     const ok = await confirm(
       'Delete selected?',
-      `${listWhat(folderList.length, pickedNotes.size)} will be deleted` +
-        (inside ? `, with everything inside (${inside}).` : '.'),
+      `${listWhat(folderList.length, pickedNotes.size)} will be moved to the recycle bin` +
+        (inside ? `, with everything inside (${inside}).` : '.') +
+        ` You can restore ${folderList.length + pickedNotes.size === 1 ? 'it' : 'them'} from there for ${TRASH_DAYS} days.`,
     );
     if (!ok) return;
     for (const folder of folderList) await deleteFolder(db, folder.id);
@@ -671,6 +673,19 @@ export function FolderBrowser({
                     </Pressable>
                   );
                 })}
+                {/* Not a filter: opens the recycle bin, with deleted folders and notes. */}
+                <Pressable
+                  onPress={() => router.push('/bin')}
+                  hitSlop={{ top: 6, bottom: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open the recycle bin"
+                  className={`h-8 flex-row items-center justify-center gap-1.5 rounded-full ${
+                    rowWide ? 'px-3' : 'w-9'
+                  } active:bg-line`}
+                >
+                  <Icon name="trash-outline" size={16} color={colors.muted} />
+                  {rowWide ? <Text className="text-sm font-semibold text-muted">Bin</Text> : null}
+                </Pressable>
               </View>
             </ScrollView>
             {selectable > 0 ? (
@@ -1140,7 +1155,7 @@ export function FolderPath({ path, prefix }: { path: { id: string; name: string 
 }
 
 /**
- * The way to where you are, "Notes › History › Chapter 1": tap a name to go straight there.
+ * The way to where you are, "Home › Notes › History › Chapter 1": tap a name to go straight there.
  * `current` is the folder being shown, at the end and not tappable.
  */
 export function FolderTrail({ path, current }: { path: { id: string; name: string }[]; current?: string }) {
@@ -1148,6 +1163,7 @@ export function FolderTrail({ path, current }: { path: { id: string; name: strin
   // dismissTo goes back to the screen if it's already open, else shows it in place of this one
   // (folder screens are told apart by their id, see app/_layout.tsx).
   const crumbs = [
+    { key: 'home', name: 'Home', open: () => router.dismissTo('/') },
     { key: 'notes', name: 'Notes', open: () => router.dismissTo('/notes') },
     ...path.map((folder) => ({
       key: folder.id,

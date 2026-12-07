@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { purgeOldTrash } from './trash';
+
 export const DATABASE_NAME = 'flashcards.db';
 
 // Each entry upgrades the schema by one version. Never edit an entry that has
@@ -529,6 +531,32 @@ const MIGRATIONS: string[] = [
      WHERE node_id = NEW.id AND deleted_at IS NULL AND status = 'planned';
   END;
   `,
+  // v24: the recycle bin (data/trash.ts). A deleted note or folder stays in the bin, and can be
+  // restored, until purged_at is set: emptied from the bin, or 30 days after it was deleted.
+  // So a note's attachments are now deleted (and their files removed from the account) when it
+  // is purged, not when it goes in the bin. Notes and folders deleted before the bin existed
+  // already lost their attachments, so they count as purged.
+  `
+  ALTER TABLE notes ADD COLUMN purged_at TEXT;
+  ALTER TABLE folders ADD COLUMN purged_at TEXT;
+  DROP TRIGGER IF EXISTS notes_delete_attachments;
+  CREATE TRIGGER IF NOT EXISTS notes_purge_attachments AFTER UPDATE OF purged_at ON notes
+  WHEN NEW.purged_at IS NOT NULL AND OLD.purged_at IS NULL
+  BEGIN
+    UPDATE note_attachments SET deleted_at = NEW.purged_at WHERE note_id = NEW.id AND deleted_at IS NULL;
+  END;
+  UPDATE notes SET purged_at = deleted_at WHERE deleted_at IS NOT NULL;
+  UPDATE folders SET purged_at = deleted_at WHERE deleted_at IS NOT NULL;
+  `,
+  // v25: where a note's image came from (an https link), shown under it as its source. Set by
+  // AI apps that add an image from a link (MCP upload_image). The update trigger is made again
+  // so a change to it syncs too.
+  `
+  ALTER TABLE note_attachments ADD COLUMN source_url TEXT;
+  DROP TRIGGER IF EXISTS sync_note_attachments_insert;
+  DROP TRIGGER IF EXISTS sync_note_attachments_update;
+  ${syncTriggers('note_attachments', 'NEW.id', ['note_id', 'kind', 'name', 'mime_type', 'deleted_at', 'remote_key', 'caption', 'alt_text', 'source_url', 'position'])}
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the
@@ -568,4 +596,7 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase): Promise<void> {
     version += 1;
     await db.execAsync(`PRAGMA user_version = ${version}`);
   }
+
+  // Empty what has been in the recycle bin too long. Never stops the app from opening.
+  await purgeOldTrash(db).catch(() => {});
 }

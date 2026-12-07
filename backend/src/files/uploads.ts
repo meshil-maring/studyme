@@ -45,7 +45,7 @@ async function checkRate({ db, config }: ImageDeps, userId: string): Promise<voi
 export async function storeImage(
   deps: ImageDeps,
   userId: string,
-  input: { id?: string; bytes: Uint8Array; fileName?: string | null; declaredType?: string | null },
+  input: { id?: string; bytes: Uint8Array; fileName?: string | null; declaredType?: string | null; sourceUrl?: string | null },
 ): Promise<StoredImage> {
   const { db, storage, config } = deps;
   const image = checkImage(input.bytes, config.maxImageBytes, input.declaredType);
@@ -75,13 +75,14 @@ export async function storeImage(
 
   const expiresAt = hoursFromNow(UNATTACHED_HOURS);
   const now = new Date().toISOString();
+  const sourceUrl = input.sourceUrl ?? null;
   try {
     await db
       .insert(files)
-      .values({ key, userId, size: image.size, mimeType: image.type, name: fileName, uploadedAt: now, expiresAt })
+      .values({ key, userId, size: image.size, mimeType: image.type, name: fileName, uploadedAt: now, expiresAt, sourceUrl })
       .onConflictDoUpdate({
         target: files.key,
-        set: { size: image.size, mimeType: image.type, name: fileName, uploadedAt: now, expiresAt },
+        set: { size: image.size, mimeType: image.type, name: fileName, uploadedAt: now, expiresAt, sourceUrl },
       });
   } catch (error) {
     // Without its record the file would never be found or cleaned up, so take it back out.

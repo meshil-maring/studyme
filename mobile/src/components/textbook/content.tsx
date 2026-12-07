@@ -9,6 +9,7 @@ import { Spans } from '@/components/textbook/spans';
 import type { TextbookImage } from '@/components/textbook/types';
 import { blockText, sliceSpans, type PlacedAnchor } from '@/lib/ink-anchors';
 import type { Span, TableRow } from '@/lib/rich-text';
+import { imageSourceSite } from '@/lib/note-html';
 import { svgDataUri } from '@/lib/svg';
 import type { TextbookNode } from '@/lib/textbook';
 
@@ -17,6 +18,8 @@ export type ContentContextValue = {
   images: Record<string, TextbookImage>;
   /** An attached image was tapped (shown full screen by the app). */
   onOpenImage: (ref: string) => void;
+  /** A web link was tapped (opened by the app). */
+  onOpenLink: (url: string) => void;
   /** A diagram was tapped (shown full screen inside the reader). */
   onZoom: (src: string, alt: string) => void;
   bookmarks: ReadonlySet<string>;
@@ -25,6 +28,7 @@ export type ContentContextValue = {
 export const ContentContext = createContext<ContentContextValue>({
   images: {},
   onOpenImage: () => {},
+  onOpenLink: () => {},
   onZoom: () => {},
   bookmarks: new Set(),
 });
@@ -345,7 +349,7 @@ export function CodeBlock({ code, lang }: { code: string; lang: string | null })
 
 /** A diagram (SVG from the note) or an attached image, numbered "Figure 2.1". */
 export function FigureBlock({ node }: { node: Extract<TextbookNode, { kind: 'figure' }> }) {
-  const { images, onOpenImage, onZoom } = useContext(ContentContext);
+  const { images, onOpenImage, onOpenLink, onZoom } = useContext(ContentContext);
   const label = node.number ? `Figure ${node.number}` : null;
 
   if (node.svg !== null) {
@@ -374,6 +378,7 @@ export function FigureBlock({ node }: { node: Extract<TextbookNode, { kind: 'fig
   if (!image) return null;
   const caption = image.caption ?? '';
   const alt = image.alt || caption || image.name || label || 'Image';
+  const site = imageSourceSite(image.sourceUrl);
   return (
     <figure className="tb-figure">
       {image.uri ? (
@@ -386,6 +391,20 @@ export function FigureBlock({ node }: { node: Extract<TextbookNode, { kind: 'fig
       <figcaption>
         {label ? <b>{label}</b> : null}
         {caption}
+        {site ? (
+          <span className="tb-figure-source">
+            Source:{' '}
+            <a
+              href={image.sourceUrl ?? ''}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenLink(image.sourceUrl ?? '');
+              }}
+            >
+              {site}
+            </a>
+          </span>
+        ) : null}
       </figcaption>
     </figure>
   );

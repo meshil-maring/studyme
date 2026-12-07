@@ -118,6 +118,24 @@ describe('Deck screen', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/card-coach', params: { deckId: 'deck-1' } });
   });
 
+  it('adds a card yourself, with StudyMe AI, or with ChatGPT or Claude', async () => {
+    await render(<DeckScreen />);
+    await fireEvent.press(await screen.findByLabelText('Add card'));
+    await fireEvent.press(screen.getByLabelText('Write a card yourself'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/card-editor', params: { deckId: 'deck-1' } });
+
+    await fireEvent.press(screen.getByLabelText('Add card'));
+    await fireEvent.press(screen.getByLabelText('Make cards with StudyMe AI'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/ai-cards', params: { mode: 'topic', deckId: 'deck-1' } });
+
+    await fireEvent.press(screen.getByLabelText('Add card'));
+    await fireEvent.press(screen.getByLabelText('Make cards with ChatGPT or Claude'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({
+      pathname: '/ai-cards',
+      params: { mode: 'topic', deckId: 'deck-1', via: 'external' },
+    });
+  });
+
   it('shows cards under their groups, folds a group, and studies one group', async () => {
     const group = (id: string, name: string, position: number) => ({
       id,

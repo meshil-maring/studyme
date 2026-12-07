@@ -45,6 +45,10 @@ describe('study activity', () => {
       -- Columns later versions add, which version 16 didn't have yet.
       DROP INDEX idx_cards_note_id;
       ALTER TABLE cards DROP COLUMN note_id;
+      DROP TRIGGER notes_purge_attachments;
+      ALTER TABLE notes DROP COLUMN purged_at;
+      ALTER TABLE folders DROP COLUMN purged_at;
+      ALTER TABLE note_attachments DROP COLUMN source_url;
       PRAGMA user_version = 16;
     `);
 

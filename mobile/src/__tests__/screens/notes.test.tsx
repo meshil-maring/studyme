@@ -459,7 +459,7 @@ describe('Notes tab', () => {
     await waitFor(() => expect(folders.deleteFolder).toHaveBeenCalledWith(expect.anything(), 'f-1'));
     expect(confirm).toHaveBeenCalledWith(
       'Delete selected?',
-      '1 folder will be deleted, with everything inside (4 folders and 9 notes).',
+      '1 folder will be moved to the recycle bin, with everything inside (4 folders and 9 notes). You can restore it from there for 30 days.',
     );
   });
 
@@ -487,7 +487,7 @@ describe('Notes tab', () => {
       await waitFor(() => expect(notes.deleteNote).toHaveBeenCalledWith(expect.anything(), 'n-2'));
       expect(confirm).toHaveBeenCalledWith(
         'Delete selected?',
-        '1 folder and 1 note will be deleted, with everything inside (3 notes).',
+        '1 folder and 1 note will be moved to the recycle bin, with everything inside (3 notes). You can restore them from there for 30 days.',
       );
       expect(folders.deleteFolder).toHaveBeenCalledWith(expect.anything(), 'f-1');
       expect(folders.deleteFolder).toHaveBeenCalledTimes(1);
@@ -811,6 +811,7 @@ describe('Note screen', () => {
       createdAt: '2026-11-27T10:00:00.000Z',
       caption: null,
       altText: null,
+      sourceUrl: null,
       remoteKey: 'u/user-1/x',
     };
     jest.mocked(notes.listNoteAttachments).mockResolvedValue([
@@ -867,7 +868,7 @@ describe('Note screen', () => {
         summary: 'Where roads meet.',
       }),
     );
-    const attachment = { noteId: 'n-1', kind: 'image' as const, mimeType: 'image/png', createdAt: '2026-11-27T10:00:00.000Z', altText: null };
+    const attachment = { noteId: 'n-1', kind: 'image' as const, mimeType: 'image/png', createdAt: '2026-11-27T10:00:00.000Z', altText: null, sourceUrl: null };
     jest.mocked(notes.listNoteAttachments).mockResolvedValue([
       { ...attachment, id: 'row-1', uri: 'file:///a.png', name: 'a.png', position: 0, caption: 'Figure 1: Layout', remoteKey: 'u/user-1/upload-1' },
       { ...attachment, id: 'row-2', uri: 'file:///b.png', name: 'b.png', position: 1, caption: 'Figure 2: Extra', remoteKey: 'u/user-1/b' },

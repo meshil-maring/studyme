@@ -99,6 +99,8 @@ export default function DeckScreen() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [pickedSheet, setPickedSheet] = useState<'group' | 'move' | 'more' | null>(null);
   const [otherDecks, setOtherDecks] = useState<DeckWithCount[]>([]);
+  // The "Add card" menu: write it yourself, or make cards with StudyMe AI, ChatGPT or Claude.
+  const [adding, setAdding] = useState(false);
 
   const refresh = useCallback(async () => {
     const [d, c, g, a, recent, pause] = await Promise.all([
@@ -601,7 +603,8 @@ export default function DeckScreen() {
             <EmptyState
               icon="copy-outline"
               title="No cards yet"
-              text="Add a card with a question on the front and the answer on the back."
+              text="Add a card with a question on the front and the answer on the back, or let AI make some."
+              action={<Button label="Add cards" icon="add" onPress={() => setAdding(true)} />}
             />
           )
         }
@@ -786,9 +789,30 @@ export default function DeckScreen() {
           />
         </View>
       ) : (
-        <Fab label="Add card" onPress={() => openEditor()} />
+        <Fab label="Add card" onPress={() => setAdding(true)} />
       )}
 
+      <ActionSheet
+        visible={adding}
+        title="Add cards"
+        onClose={() => setAdding(false)}
+        actions={[
+          { icon: 'create-outline', label: 'Write a card yourself', tint: 'cta', onPress: () => openEditor() },
+          {
+            icon: 'sparkles-outline',
+            label: 'Make cards with StudyMe AI',
+            tint: 'primary',
+            heading: 'Make cards with AI',
+            onPress: () => router.push({ pathname: '/ai-cards', params: { mode: 'topic', deckId: id } }),
+          },
+          {
+            icon: 'chatbubble-ellipses-outline',
+            label: 'Make cards with ChatGPT or Claude',
+            tint: 'calm',
+            onPress: () => router.push({ pathname: '/ai-cards', params: { mode: 'topic', deckId: id, via: 'external' } }),
+          },
+        ]}
+      />
       <FormModal
         visible={groupForm !== null}
         title={groupForm === 'new' || groupForm === 'new-picked' ? 'New group' : 'Rename group'}

@@ -38,6 +38,8 @@ export type FileAttachment = {
   mimeType: string | null;
   caption?: string | null;
   altText?: string | null;
+  /** Where an image came from (an https link), credited under it. */
+  sourceUrl?: string | null;
   position?: number;
   /** The file's contents, base64. */
   data?: string;
@@ -115,6 +117,8 @@ function readAttachment(value: unknown): FileAttachment | null {
     mimeType: optStr(value.mimeType, 200),
     caption: optStr(value.caption),
     altText: optStr(value.altText),
+    // Kept only as a web link: the page shows it as one.
+    ...(typeof value.sourceUrl === 'string' && /^https:\/\/\S{1,1990}$/i.test(value.sourceUrl) ? { sourceUrl: value.sourceUrl } : {}),
     position: typeof value.position === 'number' && Number.isFinite(value.position) ? value.position : 0,
     ...(data ? { data } : { url }),
   };

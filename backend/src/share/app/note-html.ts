@@ -32,7 +32,18 @@ export type HtmlImage = {
   src: string;
   caption?: string | null;
   alt?: string | null;
+  /** Where the image came from (an https link), credited under it. */
+  sourceUrl?: string | null;
 };
+
+/**
+ * The site a picture's source link names, to credit it ("Source: commons.wikimedia.org"), or
+ * null when it isn't a web link. Read with a pattern: React Native's URL has no hostname.
+ */
+export function imageSourceSite(url: string | null | undefined): string | null {
+  const host = /^https?:\/\/(?:[^/?#@]*@)?([^/?#:]+)/i.exec(url?.trim() ?? '')?.[1];
+  return host ? host.toLowerCase().replace(/^www\./, '') : null;
+}
 
 export type HtmlQuestion = { question: string; answer: string };
 
@@ -232,7 +243,13 @@ const textHtml = (text: string, ctx: Context) => blocksHtml(parseRichText(text),
 function imageHtml(image: HtmlImage): string {
   if (!image.src) return '';
   const caption = image.caption?.trim() ?? '';
-  return figureHtml(image.src, image.alt?.trim() || caption || 'Image', escapeHtml(caption));
+  const site = imageSourceSite(image.sourceUrl);
+  const source = site
+    ? `<span class="sm-source">Source: <a href="${escapeHtml(image.sourceUrl!.trim())}" rel="noopener noreferrer nofollow">` +
+      `${escapeHtml(site)}</a></span>`
+    : '';
+  const text = [escapeHtml(caption), source].filter(Boolean).join('<br>');
+  return figureHtml(image.src, image.alt?.trim() || caption || 'Image', text);
 }
 
 // --- Tabs --------------------------------------------------------------------------
@@ -538,6 +555,8 @@ export const NOTE_CSS = `
 .sm-figure img { max-width: 100%; height: auto; border-radius: 10px; }
 .sm-figure img[src^="data:image/svg"] { width: 100%; max-width: 560px; }
 .sm-note figcaption { margin-top: 6px; color: var(--muted); font-size: 13px; }
+.sm-source { font-size: 12px; }
+.sm-source a { color: inherit; }
 .sm-math { margin: 8px 0 12px; overflow-x: auto; overflow-y: hidden; }
 .sm-note math { font-size: 1.06em; }
 .sm-note menclose[notation~="box"] { padding: 2px 4px; border: 1.5px solid currentColor; }

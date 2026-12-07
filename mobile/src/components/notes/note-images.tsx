@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 
 import { Icon, useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
 import { NoteImageProvider } from '@/components/ui/rich-text';
 import type { Note, NoteAttachment } from '@/data/types';
+import { imageSourceSite } from '@/lib/note-html';
 import { imageRefs } from '@/lib/rich-text';
 
 /** How this device's account sync is doing, for an image's loading and upload states. */
@@ -16,6 +17,11 @@ export type ImageSyncState = {
   error: string | null;
   onSyncNow?: () => void;
 };
+
+/** Opens where an image came from in the browser: web links only, whatever a synced row holds. */
+export function openImageSource(url: string) {
+  if (imageSourceSite(url)) void Linking.openURL(url.trim()).catch(() => {});
+}
 
 /**
  * The image a ":::image <id>" line names: by the attachment's own id, or by the stored file's
@@ -100,6 +106,7 @@ function Figure({ image, sync, onOpen }: { image: NoteAttachment; sync: ImageSyn
   const [ratio, setRatio] = useState(4 / 3);
   const [failed, setFailed] = useState(false);
   const description = image.altText || image.caption || image.name || 'Image';
+  const site = imageSourceSite(image.sourceUrl);
 
   return (
     <View className="gap-2" testID="note-image">
@@ -126,6 +133,20 @@ function Figure({ image, sync, onOpen }: { image: NoteAttachment; sync: ImageSyn
         </Pressable>
       )}
       {image.caption ? <Text className="px-1 text-center text-sm italic text-muted">{image.caption}</Text> : null}
+      {site ? (
+        <Pressable
+          onPress={() => openImageSource(image.sourceUrl!)}
+          accessibilityRole="link"
+          accessibilityLabel={`Image source: ${site}. Opens in your browser`}
+          hitSlop={8}
+          className="flex-row items-center justify-center gap-1 self-center px-1"
+        >
+          <Icon name="link-outline" size={13} color={colors.muted} />
+          <Text className="text-xs text-muted">
+            Source: <Text className="underline">{site}</Text>
+          </Text>
+        </Pressable>
+      ) : null}
       {sync.signedIn && image.remoteKey === null ? <NotUploaded error={sync.error} /> : null}
     </View>
   );

@@ -22,6 +22,7 @@ type AttachmentRow = {
   remote_key: string | null;
   caption?: string | null;
   alt_text?: string | null;
+  source_url?: string | null;
   position?: number | null;
   created_at: string;
 };
@@ -39,6 +40,8 @@ export type SharedImage = {
   key: string;
   caption: string | null;
   altText: string | null;
+  /** Where the picture came from (an https link), credited under it. */
+  sourceUrl: string | null;
   position: number;
 };
 
@@ -105,6 +108,7 @@ export async function loadSharedNote(db: Db, userId: string, noteId: string): Pr
       key: file.key,
       caption: picture.caption ?? null,
       altText: picture.alt_text ?? null,
+      sourceUrl: picture.source_url ?? null,
       position: picture.position ?? 0,
     });
   }
@@ -143,6 +147,7 @@ export function sharedNotePage(shared: SharedNote, imageUrl: (image: SharedImage
       src: imageUrl(image),
       caption: image.caption,
       alt: image.altText,
+      sourceUrl: image.sourceUrl,
     })),
     handwriting: shared.pages
       .map((page) => ({ title: page.title, sheets: inkPreviews(parseSheets(page.ink)).map((sheet) => sheet.uri) }))
@@ -168,6 +173,7 @@ export async function sharedNoteFile(shared: SharedNote, downloadUrl: (image: Sh
       mimeType: image.mimeType,
       caption: image.caption,
       altText: image.altText,
+      sourceUrl: image.sourceUrl,
       position: image.position,
       url: await downloadUrl(image),
     });

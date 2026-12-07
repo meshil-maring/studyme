@@ -10,6 +10,7 @@ import { ActivityIndicator, Alert, Platform, ToastAndroid, View } from 'react-na
 import { useUniwind } from 'uniwind';
 
 import { SelectionAiSheet } from '@/components/ai/selection-ai';
+import { openImageSource } from '@/components/notes/note-images';
 import { SelectionEditSheet } from '@/components/notes/selection-edit';
 import TextbookReader from '@/components/textbook/textbook-reader';
 import { COLUMN_WIDTHS, TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/textbook/textbook-theme';
@@ -101,7 +102,13 @@ function useReaderImages(images: NoteAttachment[]): Record<string, TextbookImage
             uri = '';
           }
         }
-        const entry: TextbookImage = { uri, caption: image.caption, alt: image.altText, name: image.name };
+        const entry: TextbookImage = {
+          uri,
+          caption: image.caption,
+          alt: image.altText,
+          name: image.name,
+          sourceUrl: image.sourceUrl,
+        };
         // ":::image" lines name an image by its attachment id or by its stored file's id.
         out[image.id] = entry;
         const fileId = image.remoteKey?.split('/').pop();
@@ -365,6 +372,7 @@ export function TextbookNote({
         onBookmarksChange={onBookmarksChange}
         onNavigate={onNavigate}
         onOpenImage={onOpenImage}
+        onOpenLink={openImageSource}
         onOpenTag={onOpenTag}
         onUseStandard={onUseStandard}
         onOpenPage={onOpenPage}

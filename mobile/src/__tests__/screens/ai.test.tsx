@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import AiNoteScreen from '@/app/ai-note';
 import NoteAiScreen from '@/app/note-ai';
 import NoteCardsScreen from '@/app/note-cards';
+import { cardsPrompt } from '@/components/ai/external-ai-cards';
+import { notePrompt } from '@/components/ai/external-ai-note';
 import { SelectionAiSheet } from '@/components/ai/selection-ai';
 import * as cards from '@/data/cards';
 import * as decks from '@/data/decks';
@@ -126,7 +128,12 @@ describe('Make a note with AI', () => {
     await fireEvent.changeText(screen.getByLabelText('Level (optional)'), 'Class 10');
 
     const prompt =
-      'Using StudyMeAI, write a clear study note on Cell structure for Class 10, with headings, key terms and a short summary, and save it in my "Class 10 / Biology" folder.';
+      'Using StudyMeAI, write a clear study note on Cell structure for Class 10. ' +
+      'Use tabs: one for the key points and one for questions & answers. ' +
+      'If a diagram would help, add one. For the diagram, in this order: 1) if there is a good image ' +
+      'online (or I share one), upload it to StudyMeAI from its link, with its source and licence; 2) if not, ask me if you may ' +
+      "generate one with AI, then upload it; 3) if you can't do either, draw it as an SVG diagram. " +
+      'Show it in the note where it belongs. End with a short summary, and save it in my "Class 10 / Biology" folder.';
     expect(await screen.findByText(prompt)).toBeTruthy();
     await fireEvent.press(screen.getByText('Copy prompt'));
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(prompt);
@@ -434,5 +441,69 @@ describe('noteForAi', () => {
 
   it('has nothing to read in a handwritten note', () => {
     expect(noteForAi({ style: 'handwritten', body: '{"strokes":[]}', rows: [], summary: '' })).toBe('');
+  });
+});
+
+describe('cardsPrompt', () => {
+  it('asks for the cards in this deck, with the level and extra wishes', () => {
+    const prompt = cardsPrompt("Ohm's law", 'Class 9', 15, 'Physics', 'Include the formula.');
+    expect(prompt).toContain("make 15 flashcards on Ohm's law for Class 9.");
+    expect(prompt).toContain('Include the formula.');
+    expect(prompt).toContain('Add them to my "Physics" deck');
+  });
+
+  it('asks for a new deck when there is none', () => {
+    expect(cardsPrompt('', '', 10, null)).toContain('[your topic]');
+    expect(cardsPrompt('Cells', '', 10, null)).toContain('new deck named after the topic');
+  });
+});
+
+describe('notePrompt', () => {
+  it('asks each example topic for its own set of note features', () => {
+    const photo = notePrompt('Photosynthesis', '', null);
+    expect(photo).toContain('labelled diagram');
+    expect(photo).toContain('quiz tab');
+    expect(photo).toContain('Good to know');
+
+    const revolution = notePrompt('French Revolution', '', 'History');
+    expect(revolution).toContain('timeline of the key events as a table');
+    expect(revolution).toContain('good and limitations boxes');
+    expect(revolution).toContain('flashcard deck');
+    expect(revolution).toContain('save it in my "History" folder.');
+
+    const ohm = notePrompt("Ohm's law", 'Class 10', null);
+    expect(ohm).toContain("study note on Ohm's law for Class 10.");
+    expect(ohm).toContain('worked example');
+    expect(ohm).toContain('exercises with hints and solutions');
+    expect(ohm).toContain('"Formulas" tab');
+    expect(ohm).toContain('Add a circuit diagram.');
+  });
+
+  it('matches example topics whatever the case, spacing or apostrophe', () => {
+    expect(notePrompt('  ohm\u2019s LAW ', '', null)).toContain('"Formulas" tab');
+  });
+
+  it('asks for a diagram from a link first, then an AI image with permission, then SVG', () => {
+    for (const topic of ['Photosynthesis', "Ohm's law", 'Cell structure']) {
+      const prompt = notePrompt(topic, '', null);
+      const link = prompt.indexOf('upload it to StudyMeAI from its link, with its source and licence');
+      const ai = prompt.indexOf('ask me if you may generate one with AI');
+      const svg = prompt.indexOf('draw it as an SVG diagram');
+      expect(link).toBeGreaterThan(-1);
+      expect(ai).toBeGreaterThan(link);
+      expect(svg).toBeGreaterThan(ai);
+    }
+    expect(notePrompt('French Revolution', '', null)).not.toContain('SVG');
+  });
+
+  it('asks other topics for key points and questions & answers tabs', () => {
+    expect(notePrompt('Cell structure', '', null)).toBe(
+      'Using StudyMeAI, write a clear study note on Cell structure. ' +
+        'Use tabs: one for the key points and one for questions & answers. ' +
+        'If a diagram would help, add one. For the diagram, in this order: 1) if there is a good image ' +
+        'online (or I share one), upload it to StudyMeAI from its link, with its source and licence; 2) if not, ask me if you may ' +
+        "generate one with AI, then upload it; 3) if you can't do either, draw it as an SVG diagram. " +
+        'Show it in the note where it belongs. End with a short summary, and save it in my notes.',
+    );
   });
 });

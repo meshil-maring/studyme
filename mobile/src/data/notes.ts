@@ -391,6 +391,7 @@ type NoteAttachmentRow = {
   created_at: string;
   caption: string | null;
   alt_text: string | null;
+  source_url: string | null;
   position: number | null;
   remote_key: string | null;
 };
@@ -416,6 +417,7 @@ export async function listNoteAttachments(db: SQLiteDatabase, noteId: string): P
     createdAt: row.created_at,
     caption: row.caption || null,
     altText: row.alt_text || null,
+    sourceUrl: row.source_url || null,
     position: row.position ?? 0,
     remoteKey: row.remote_key,
   }));

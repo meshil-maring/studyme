@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips, useUpdateAiUsage } from '@/components/ai/ai-parts';
+import { CARD_PROMPT_EXAMPLES, ExternalAiCards } from '@/components/ai/external-ai-cards';
 import { Button, EmptyState, Icon, plural, useColors } from '@/components/ui';
 import { createCard, listCards } from '@/data/cards';
 import { createDeck, getDeck } from '@/data/decks';
@@ -21,17 +22,66 @@ type Draft = { key: string; front: string; back: string; include: boolean };
  * - mode=related: cards that strengthen the weak cards given (from the flashcard coach)
  *   /ai-cards?mode=related&deckId=…&cardIds=a,b
  * - mode=topic: cards on a topic the student names, for a deck (or a new deck named after it)
- *   /ai-cards?mode=topic[&deckId=…]
+ *   /ai-cards?mode=topic[&deckId=…][&via=external]
+ *   with a tab to make them in ChatGPT or Claude instead (via=external opens on that tab)
  * Cards the deck already has are never made again; existing cards and their progress are untouched.
  */
 export default function AiCardsScreen() {
-  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const colors = useColors();
+  const db = useSQLiteContext();
+  const { mode, deckId, via } = useLocalSearchParams<{ mode?: string; deckId?: string; via?: string }>();
+  const related = mode === 'related';
+  const [tab, setTab] = useState<'studyme' | 'external'>(via === 'external' ? 'external' : 'studyme');
+  const [deckName, setDeckName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (related || !deckId) return;
+    let live = true;
+    void getDeck(db, deckId).then((d) => {
+      if (live) setDeckName(d?.name ?? null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [db, deckId, related]);
+
+  const tabs = [
+    { id: 'studyme', label: 'StudyMe AI', icon: 'sparkles' },
+    { id: 'external', label: 'ChatGPT or Claude', icon: 'chatbubble-ellipses-outline' },
+  ] as const;
   return (
     <View className="flex-1 bg-page">
-      <Stack.Screen options={{ title: mode === 'related' ? 'Related cards' : 'Cards on a topic' }} />
-      <AiGate>
-        <AiCards />
-      </AiGate>
+      <Stack.Screen options={{ title: related ? 'Related cards' : 'Make cards with AI' }} />
+      {related ? null : (
+        <View className="w-full max-w-2xl self-center px-4 pb-2 pt-2">
+          <View className="flex-row rounded-full bg-surface p-1" accessibilityRole="tablist">
+            {tabs.map((t) => {
+              const on = tab === t.id;
+              return (
+                <Pressable
+                  key={t.id}
+                  onPress={() => setTab(t.id)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  className={`h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-full ${on ? 'bg-primary' : 'active:bg-line'}`}
+                >
+                  <Icon name={t.icon} size={16} color={on ? colors.white : colors.muted} />
+                  <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-muted'}`} numberOfLines={1}>
+                    {t.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
+      {!related && tab === 'external' ? (
+        <ExternalAiCards deckName={deckName} />
+      ) : (
+        <AiGate>
+          <AiCards />
+        </AiGate>
+      )}
     </View>
   );
 }
@@ -197,6 +247,27 @@ function AiCards() {
             ) : (
               <>
                 <AiField label="Topic" value={topic} onChange={setTopic} placeholder="e.g. Amdahl's law, the French Revolution" maxLength={300} />
+                {!topic.trim() ? (
+                  <View className="-mt-1 flex-row flex-wrap items-center gap-2 px-1">
+                    <Text className="text-sm text-muted">Try:</Text>
+                    {CARD_PROMPT_EXAMPLES.map((ex) => (
+                      <Pressable
+                        key={ex.chip}
+                        onPress={() => {
+                          setTopic(ex.topic);
+                          setLevel(ex.level);
+                          setInstructions(ex.instructions);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Use example: ${ex.topic}`}
+                        className="flex-row items-center gap-1 rounded-full bg-surface px-3 py-1.5 active:bg-line"
+                      >
+                        <Icon name="bulb-outline" size={14} color={colors.primary} />
+                        <Text className="text-sm font-semibold text-ink">{ex.chip}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
                 <AiField label="Level (optional)" value={level} onChange={setLevel} placeholder="e.g. Class 10, first-year university" maxLength={100} />
                 <AiField label="Anything else? (optional)" value={instructions} onChange={setInstructions} placeholder="e.g. Include formulas" multiline maxLength={1000} />
               </>

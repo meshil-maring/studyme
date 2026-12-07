@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 
 import {
   findNoteImage,
@@ -34,6 +35,7 @@ function image(over: Partial<NoteAttachment> = {}): NoteAttachment {
     createdAt: '2026-11-27T10:00:00.000Z',
     caption: null,
     altText: null,
+    sourceUrl: null,
     position: 0,
     remoteKey: 'u/user-1/img-1',
     ...over,
@@ -104,6 +106,23 @@ describe('NoteImages', () => {
     // A guest has no account to upload to, so nothing is said.
     await rerender(<Shown images={[image({ remoteKey: null })]} sync={{ ...idle, signedIn: false }} />);
     expect(screen.queryByText(/uploads with the next sync/)).toBeNull();
+  });
+
+  it('credits an image with the site it came from, opening the link in the browser', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await render(
+      <Shown
+        images={[
+          image({ sourceUrl: 'https://commons.wikimedia.org/wiki/File:Crossroads.png' }),
+          image({ id: 'img-2', sourceUrl: 'javascript:alert(1)' }),
+        ]}
+        sync={idle}
+      />,
+    );
+    expect(screen.getAllByText(/^Source:/)).toHaveLength(1);
+    await fireEvent.press(screen.getByLabelText('Image source: commons.wikimedia.org. Opens in your browser'));
+    expect(open).toHaveBeenCalledWith('https://commons.wikimedia.org/wiki/File:Crossroads.png');
+    open.mockRestore();
   });
 
   it('says when an image cannot be shown', async () => {

@@ -153,6 +153,8 @@ export type NoteAttachment = {
   caption: string | null;
   /** What an image shows, for screen readers. */
   altText: string | null;
+  /** Where an image came from (an https link, e.g. one an AI app found it at), credited under it. */
+  sourceUrl: string | null;
   /** Order on the note, smallest first. */
   position: number;
   /** Where the file is in the account; null = only on this device so far (not uploaded yet). */

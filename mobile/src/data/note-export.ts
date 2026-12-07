@@ -124,6 +124,7 @@ export async function exportNotes(
         mimeType: file.mimeType,
         caption: file.caption,
         altText: file.altText,
+        sourceUrl: file.sourceUrl,
         position: file.position,
         data,
       });
@@ -242,8 +243,8 @@ export async function importNotes(
     const now = new Date().toISOString();
     for (const { id, file: attachment, uri } of kept) {
       await db.runAsync(
-        `INSERT INTO note_attachments (id, note_id, kind, uri, name, mime_type, created_at, caption, alt_text, position)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO note_attachments (id, note_id, kind, uri, name, mime_type, created_at, caption, alt_text, source_url, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         noteId,
         attachment.kind,
@@ -253,6 +254,7 @@ export async function importNotes(
         now,
         attachment.caption ?? null,
         attachment.altText ?? null,
+        attachment.sourceUrl ?? null,
         attachment.position ?? 0,
       );
     }
@@ -320,7 +322,7 @@ export async function noteForPage(
   const images: HtmlImage[] = [];
   for (const image of attachments.filter((a) => a.kind === 'image' && a.uri)) {
     const src = loadImage ? await loadImage(image).catch(() => '') : '';
-    images.push({ id: image.id, fileId: fileIdOf(image), src, caption: image.caption, alt: image.altText });
+    images.push({ id: image.id, fileId: fileIdOf(image), src, caption: image.caption, alt: image.altText, sourceUrl: image.sourceUrl });
   }
   return {
     title: note.title,
