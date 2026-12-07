@@ -121,17 +121,15 @@ export function QuestionJobBanner({ tab, onOpen, className }: { tab: NoteTab; on
 }
 
 /**
- * A tab's Edit (and, for questions, Make flashcards) above the textbook reader, which shows the
- * tab's title and text itself.
+ * For questions, Make flashcards (and the questions being written) above the textbook reader, which
+ * shows the tab's title and text itself. Nothing for other tabs.
  */
 export function NoteTabActions({
   tab,
-  onEdit,
   onMakeCards,
   onOpenQuestions,
 }: {
   tab: NoteTab;
-  onEdit: () => void;
   onMakeCards: () => void;
   /** Opens the questions being written for the tab (see QuestionJobBanner). */
   onOpenQuestions?: () => void;
@@ -143,8 +141,8 @@ export function NoteTabActions({
       {onOpenQuestions ? (
         <QuestionJobBanner tab={tab} onOpen={onOpenQuestions} className="w-full max-w-3xl self-center px-4 pt-2" />
       ) : null}
-      <View className="w-full max-w-3xl flex-row flex-wrap items-center justify-end gap-2 self-center px-4 py-2">
-        {questions > 0 ? (
+      {questions > 0 ? (
+        <View className="w-full max-w-3xl flex-row flex-wrap items-center justify-end gap-2 self-center px-4 py-2">
           <Pressable
             onPress={onMakeCards}
             accessibilityRole="button"
@@ -153,17 +151,8 @@ export function NoteTabActions({
             <Icon name="copy-outline" size={15} color={colors.white} />
             <Text className="text-sm font-semibold text-white">Make {plural(questions, 'flashcard')}</Text>
           </Pressable>
-        ) : null}
-        <Pressable
-          onPress={onEdit}
-          accessibilityRole="button"
-          accessibilityLabel={`Edit ${tab.title}`}
-          className="flex-row items-center gap-1.5 rounded-full bg-card px-3 py-1.5 active:bg-primary-soft"
-        >
-          <Icon name="create-outline" size={15} color={colors.primary} />
-          <Text className="text-sm font-semibold text-primary">Edit</Text>
-        </Pressable>
-      </View>
+        </View>
+      ) : null}
     </View>
   );
 }
