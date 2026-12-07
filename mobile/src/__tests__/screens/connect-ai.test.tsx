@@ -62,6 +62,28 @@ describe('Connect AI screen', () => {
     expect(screen.queryByText('Sign in first')).toBeNull();
   });
 
+  it('walks through ChatGPT’s Plugins page step by step', async () => {
+    await render(<ConnectAiScreen />);
+    expect(screen.getByText(/go to https:\/\/chatgpt\.com/)).toBeTruthy();
+    expect(screen.getByText(/click Plugins/)).toBeTruthy();
+    expect(screen.getByText(/Add custom MCP server/)).toBeTruthy();
+    expect(screen.getByText(/Create as a plugin/)).toBeTruthy();
+    expect(screen.getByText(/Continue to StudyMe AI/)).toBeTruthy();
+  });
+
+  it('gives a test prompt for a note with key points, questions and a picture, and copies it', async () => {
+    await render(<ConnectAiScreen />);
+    const prompt = screen.getByLabelText('Test prompt');
+    expect(prompt).toHaveTextContent(/Key points tab/);
+    expect(prompt).toHaveTextContent(/Questions & answers tab/);
+    expect(prompt).toHaveTextContent(/diagram/);
+
+    await fireEvent.press(screen.getByText('Copy prompt'));
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith(expect.stringContaining('write a note on photosynthesis'));
+    expect(await screen.findByText('Copied')).toBeTruthy();
+    expect(screen.getByText('Copy link')).toBeTruthy();
+  });
+
   it('says when no AI app is connected yet', async () => {
     await render(<ConnectAiScreen />);
     expect(screen.getByText(/Not connected yet/)).toBeTruthy();

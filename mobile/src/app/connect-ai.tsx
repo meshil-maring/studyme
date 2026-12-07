@@ -9,32 +9,66 @@ import { useAccount } from '@/providers/account';
 import { isReachableFromInternet, MCP_URL } from '@/services/api';
 import { TOOL_LABELS, useConnections, useDisconnect, type Connection } from '@/services/connections-api';
 
-type App = { name: string; icon: IconName; steps: string[] };
+type App = { name: string; icon: IconName; steps: string[]; note?: string };
 
-// Where each app keeps custom connectors. Menu names change now and then; these match late 2026.
+// Where each app keeps custom connectors. Menu names change now and then; these match December 2026.
+// **Words** in a step show in bold: the names of the buttons and menus to click.
 const APPS: App[] = [
   {
     name: 'ChatGPT',
     icon: 'chatbubble-ellipses-outline',
     steps: [
-      'On chatgpt.com, open Settings → Apps & Connectors → Advanced settings and turn on Developer mode.',
-      'Go back to Apps & Connectors and choose Create.',
-      'Name it StudyMeAI, paste the link below as the server URL, choose OAuth, and create it.',
-      'Sign in with your StudyMeAI account and tap Allow.',
-      'In a chat, pick StudyMeAI from the + menu, then ask away.',
+      'Open a web browser, go to **https://chatgpt.com** and sign in.',
+      'In the sidebar on the left, click **Plugins**. (Don’t see it? Look under **More**.)',
+      'At the top right, click **Add**, then **Add custom MCP server**.',
+      'Fill in the form. **Name**: StudyMe AI. **Connection**: keep **Server URL** selected and paste the connector link above. **Authentication**: OAuth. Leave the advanced OAuth settings as they are.',
+      'Tick **I understand and want to continue**, then click **Create as a plugin**.',
+      'Click **Continue to StudyMe AI**. A StudyMeAI page opens: sign in with the **same account (e.g. the same Gmail address)** you use in the StudyMeAI app, check it shows that email, and click **Allow**.',
+      'Back in ChatGPT, start a new chat, choose **StudyMe AI** from the **+** menu, and send the test prompt below.',
     ],
+    note: 'Custom MCP servers need a paid ChatGPT plan; the Free plan can’t add them.',
   },
   {
     name: 'Claude',
     icon: 'sparkles-outline',
     steps: [
-      'On claude.ai, open Settings → Connectors and choose Add custom connector.',
-      'Name it StudyMeAI, paste the link below, and add it.',
-      'Choose Connect, sign in with your StudyMeAI account and tap Allow.',
-      'In a chat, turn StudyMeAI on from the tools menu, then ask away.',
+      'On **https://claude.ai**, open **Settings → Connectors** and choose **Add custom connector**.',
+      'Name it StudyMeAI, paste the connector link above, and add it.',
+      'Choose **Connect**, sign in with the **same account (e.g. the same Gmail address)** you use in the StudyMeAI app, and tap **Allow**.',
+      'In a chat, turn StudyMeAI on from the tools menu, then send the test prompt below.',
     ],
   },
 ];
+
+/** A first request that tries the main note features at once: a note, its two revision tabs and a picture. */
+const TEST_PROMPT =
+  'Using StudyMe AI, write a note on photosynthesis in my folder "StudyMe Test". Add a Key points tab and a ' +
+  'Questions & answers tab with 5 questions. Put a labelled diagram of photosynthesis in the note: a clear image ' +
+  'from a public link such as Wikimedia Commons, with its source.';
+
+const TEST_CHECKS = [
+  'Notes → StudyMe Test has a note on photosynthesis, marked with the AI app’s name.',
+  'The diagram shows in the note, with its caption and source. Tap it to see it full screen.',
+  'Next to the note’s text are two tabs: **Key points** and **Questions & answers** (tap a question to see its answer).',
+  'The folder also has a **Good to know** page with the note’s key points.',
+];
+
+/** A line of text where **words** are bold. */
+function Rich({ text, className }: { text: string; className: string }) {
+  return (
+    <Text className={className}>
+      {text.split('**').map((part, i) =>
+        i % 2 === 1 ? (
+          <Text key={i} className="font-bold">
+            {part}
+          </Text>
+        ) : (
+          part
+        ),
+      )}
+    </Text>
+  );
+}
 
 const EXAMPLES = [
   'Create a 90-day Python learning path in my StudyMe account. I am a beginner and can study two hours a day, 6–8 pm. Include exercises, quizzes, projects and revision.',
@@ -80,7 +114,8 @@ function ConnectedApps({ userId }: { userId: string }) {
       ) : null}
       {data ? (
         <Text className="text-sm text-muted">
-          Account: <Text className="font-semibold text-ink">{data.account.email}</Text>
+          Account: <Text className="font-semibold text-ink">{data.account.email}</Text>. When ChatGPT or Claude asks
+          you to sign in, use this same account, or what it makes won’t show up here.
         </Text>
       ) : null}
       {data && data.connections.length === 0 ? (
@@ -135,13 +170,13 @@ function ConnectedApps({ userId }: { userId: string }) {
 export default function ConnectAiScreen() {
   const colors = useColors();
   const { user } = useAccount();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'link' | 'prompt' | null>(null);
   const reachable = isReachableFromInternet(MCP_URL);
 
-  async function copy() {
-    await Clipboard.setStringAsync(MCP_URL);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  async function copy(what: 'link' | 'prompt') {
+    await Clipboard.setStringAsync(what === 'link' ? MCP_URL : TEST_PROMPT);
+    setCopied(what);
+    setTimeout(() => setCopied(null), 2000);
   }
 
   return (
@@ -173,10 +208,10 @@ export default function ConnectAiScreen() {
           {MCP_URL}
         </Text>
         <Button
-          label={copied ? 'Copied' : 'Copy link'}
-          icon={copied ? 'checkmark' : 'copy-outline'}
+          label={copied === 'link' ? 'Copied' : 'Copy link'}
+          icon={copied === 'link' ? 'checkmark' : 'copy-outline'}
           variant="secondary"
-          onPress={() => void copy()}
+          onPress={() => void copy('link')}
         />
         {!reachable ? (
           <View className="flex-row gap-2">
@@ -200,11 +235,41 @@ export default function ConnectAiScreen() {
           {app.steps.map((step, i) => (
             <View key={step} className="flex-row gap-3">
               <Text className="w-5 text-base font-bold text-primary">{i + 1}.</Text>
-              <Text className="flex-1 text-base text-ink">{step}</Text>
+              <Rich text={step} className="flex-1 text-base text-ink" />
             </View>
           ))}
+          {app.note ? <Text className="text-sm text-muted">{app.note}</Text> : null}
         </View>
       ))}
+
+      <View className="gap-3 rounded-3xl bg-surface p-5">
+        <View className="flex-row items-center gap-3">
+          <View className="h-10 w-10 items-center justify-center rounded-xl bg-primary">
+            <Icon name="flask-outline" size={20} color={colors.white} />
+          </View>
+          <Text className="text-lg font-bold text-ink">Test it</Text>
+        </View>
+        <Text className="text-base text-ink">Once it’s connected, send this in a new chat:</Text>
+        <Text selectable className="rounded-xl bg-card px-4 py-3 text-base text-ink" accessibilityLabel="Test prompt">
+          {TEST_PROMPT}
+        </Text>
+        <Button
+          label={copied === 'prompt' ? 'Copied' : 'Copy prompt'}
+          icon={copied === 'prompt' ? 'checkmark' : 'copy-outline'}
+          variant="secondary"
+          onPress={() => void copy('prompt')}
+        />
+        <Text className="text-base font-bold text-ink">Then open StudyMeAI and check</Text>
+        {TEST_CHECKS.map((check) => (
+          <View key={check} className="flex-row gap-2">
+            <Icon name="checkmark-circle-outline" size={20} color={colors.calm} />
+            <Rich text={check} className="flex-1 text-base text-ink" />
+          </View>
+        ))}
+        <Text className="text-sm text-muted">
+          It arrives within about 20 seconds while the app is open. Not there yet? Tap Sync now in More → Account.
+        </Text>
+      </View>
 
       <View className="gap-2 rounded-3xl bg-surface p-5">
         <Text className="text-base font-bold text-ink">Things to ask</Text>
