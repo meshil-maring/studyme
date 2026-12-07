@@ -30,7 +30,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
 4. Try to answer in your head, tap **Show answer**, and rate the card **Hard**, **OK** or **Easy**.
 
 ## Finding your way
-- **Home**: continue your last deck, your subjects, and your study streak
+- **Home**: continue your last deck or note, and your study streak
 - **Notes**: study notes in folders, like Class 10 › Physics › Chapter 1
 - **Flashcards**: all your decks, Create revision and Favourites
 - **+ button**: quick shortcuts to make a new deck, a revision or a note

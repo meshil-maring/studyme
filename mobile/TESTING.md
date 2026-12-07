@@ -77,7 +77,7 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Bottom tabs: Home, Notes, Flashcards, More switch screens; the active tab is a blue pill
 - [ ] The + button opens the Create menu; New deck opens the form on Flashcards
 - [ ] Continue Studying shows the last deck you studied; ▶ starts it
-- [ ] Your Subjects shows your decks with matching icons; Add opens the new-deck form
+- [ ] The greeting fits the time of day (morning, afternoon, evening) and uses your first name when signed in
 - [ ] Consistency: after studying a few cards, today's square fills in and the streak shows 1-day
 - [ ] Next day without studying: streak still shows, with "Study today to keep your streak going"
 - [ ] The grid fits the screen width with month labels on top and Mon/Wed/Fri on the left
