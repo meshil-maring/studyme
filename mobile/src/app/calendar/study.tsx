@@ -5,7 +5,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DayField } from '@/components/calendar/day-field';
-import { ChipRow, Field, LAST_MINUTE, NO_WEB_FOCUS_RING, REPEAT_OPTIONS, SwitchRow } from '@/components/calendar/form-parts';
+import { ChipRow, Field, LAST_MINUTE, NO_WEB_FOCUS_RING, SwitchRow } from '@/components/calendar/form-parts';
 import { LinkPicker } from '@/components/calendar/link-picker';
 import { TimeField, WeekdayPicker } from '@/components/paths/parts';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
@@ -16,6 +16,7 @@ import {
   isDayKey,
   LINK_KINDS,
   LINKS,
+  repeatWords,
   sessionLength,
   sessionRange,
   sessionsOverlap,
@@ -39,6 +40,23 @@ const MIN_SESSION_MINUTES = 5;
 /** Most sessions added at once. */
 const MAX_NEW_SESSIONS = 12;
 
+/** How often, worded for study: "weekly" is each session on the days picked for it. */
+const HOW_OFTEN: { value: Repeat; label: string }[] = [
+  { value: 'none', label: 'Once' },
+  { value: 'weekly', label: 'On days I pick' },
+  { value: 'daily', label: 'Every day' },
+  { value: 'monthly', label: 'Monthly' },
+];
+
+/** Quick picks for a session's days. */
+const DAY_PRESETS: { label: string; days: number[] }[] = [
+  { label: 'Weekdays', days: [1, 2, 3, 4, 5] },
+  { label: 'Weekend', days: [0, 6] },
+  { label: 'Every day', days: [0, 1, 2, 3, 4, 5, 6] },
+];
+
+const sameDays = (a: number[], b: number[]) => a.length === b.length && a.every((d) => b.includes(d));
+
 type Params = {
   /** The study session to edit; none = new ones. */
   id?: string;
@@ -59,6 +77,8 @@ type SessionRow = {
   link: ReminderLink | null;
   from: number;
   to: number;
+  /** Its weekdays (0 = Sunday) when it repeats on days picked: Maths on Mon, Tue, Fri. */
+  days: number[];
 };
 
 function linkFromParams(p: Params): ReminderLink | null {
@@ -78,7 +98,7 @@ function firstStart(day: string, now: Date): number {
 function nextRow(last: SessionRow, key: string): SessionRow {
   const length = Math.max(MIN_SESSION_MINUTES, last.to - last.from);
   const from = Math.min(last.to, DAY_END - MIN_SESSION_MINUTES);
-  return { key, title: '', titleTyped: false, link: null, from, to: Math.min(DAY_END, from + length) };
+  return { key, title: '', titleTyped: false, link: null, from, to: Math.min(DAY_END, from + length), days: last.days };
 }
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/calendar'));
@@ -148,16 +168,17 @@ function StudyForm({ existing, params }: { existing: CalendarReminder | null; pa
   const [sessions, setSessions] = useState<SessionRow[]>(() => {
     if (existing) {
       const from = existing.minute ?? firstStart(startDay, now);
-      return [{ key: 's0', title: existing.title, titleTyped: true, link: existing.link, from, to: existing.endMinute ?? Math.min(DAY_END, from + STUDY_DEFAULT_MINUTES) }];
+      const to = existing.endMinute ?? Math.min(DAY_END, from + STUDY_DEFAULT_MINUTES);
+      return [{ key: 's0', title: existing.title, titleTyped: true, link: existing.link, from, to, days: weeklyDays(existing) }];
     }
     const link = linkFromParams(params);
     const from = firstStart(startDay, now);
-    return [{ key: 's0', title: suggestedTitle('study', link), titleTyped: false, link, from, to: Math.min(DAY_END, from + STUDY_DEFAULT_MINUTES) }];
+    const days = [fromDayKey(startDay).getDay()];
+    return [{ key: 's0', title: suggestedTitle('study', link), titleTyped: false, link, from, to: Math.min(DAY_END, from + STUDY_DEFAULT_MINUTES), days }];
   });
   const [pickingFor, setPickingFor] = useState<string | null>(null);
   const [day, setDay] = useState(startDay);
-  const [repeat, setRepeat] = useState<Repeat>(existing?.repeat ?? 'none');
-  const [repeatDays, setRepeatDays] = useState<number[]>(() => weeklyDays(existing ?? { day: startDay, repeatDays: [] }));
+  const [repeat, setRepeat] = useState<Repeat>(existing?.repeat ?? 'weekly');
   const [untilDay, setUntilDay] = useState<string | null>(existing?.untilDay ?? null);
   const [alertMinutes, setAlertMinutes] = useState<number | null>(existing ? existing.alertMinutes : 0);
   const [details, setDetails] = useState(existing?.details ?? '');
@@ -172,7 +193,7 @@ function StudyForm({ existing, params }: { existing: CalendarReminder | null; pa
     minute: s.from,
     endMinute: s.to,
     repeat,
-    repeatDays: repeat === 'weekly' ? repeatDays : [],
+    repeatDays: repeat === 'weekly' ? s.days : [],
     untilDay: repeat !== 'none' ? untilDay : null,
     alertMinutes,
     link: s.link,
@@ -201,10 +222,15 @@ function StudyForm({ existing, params }: { existing: CalendarReminder | null; pa
     change(key, (s) => (s.titleTyped && s.title.trim() ? { ...s, link } : { ...s, link, title: suggestedTitle('study', link), titleTyped: false }));
   };
 
+  const changeRepeat = (next: Repeat) => {
+    setRepeat(next);
+    setProblem(null);
+  };
+
   const changeDay = (next: string) => {
     setDay(next);
-    // Weekly on one weekday moves with the first day.
-    if (repeatDays.length <= 1) setRepeatDays([fromDayKey(next).getDay()]);
+    // Until days are picked, a session's weekday follows the first day.
+    if (repeat !== 'weekly') setSessions((list) => list.map((s) => ({ ...s, days: [fromDayKey(next).getDay()] })));
     if (untilDay !== null && untilDay < next) setUntilDay(next);
     setProblem(null);
   };
@@ -216,10 +242,14 @@ function StudyForm({ existing, params }: { existing: CalendarReminder | null; pa
       const wrong = draftProblem(draftOf(s));
       if (wrong) return many ? `Session ${i + 1}: ${wrong}` : wrong;
     }
-    if (repeat === 'weekly' && repeatDays.length === 0) return 'Pick at least one day of the week.';
-    // They're on the same days, so they mustn't share any time.
+    if (repeat === 'weekly') {
+      const i = sessions.findIndex((s) => s.days.length === 0);
+      if (i >= 0) return `Pick the days for ${sessions[i].title.trim() || (many ? `session ${i + 1}` : 'the session')}.`;
+    }
+    // Sessions on the same day mustn't share any time.
+    const shareADay = (a: SessionRow, b: SessionRow) => repeat !== 'weekly' || a.days.some((d) => b.days.includes(d));
     for (const [i, a] of sessions.entries()) {
-      const b = sessions.slice(i + 1).find((x) => sessionsOverlap(a, x));
+      const b = sessions.slice(i + 1).find((x) => shareADay(a, x) && sessionsOverlap(a, x));
       if (b) return `${a.title.trim() || `Session ${i + 1}`} and ${b.title.trim() || 'another session'} are at the same time. Move one of them.`;
     }
     return null;
@@ -280,12 +310,20 @@ function StudyForm({ existing, params }: { existing: CalendarReminder | null; pa
           </Text>
         )}
 
+        <Field label="How often">
+          <ChipRow label="How often" options={HOW_OFTEN} value={repeat} onChange={changeRepeat} />
+          {repeat === 'weekly' ? (
+            <Text className="px-1 text-xs text-muted">Each subject gets its own days, e.g. Maths on Mon, Tue, Fri and Science on Wed, Thu, Sat.</Text>
+          ) : null}
+        </Field>
+
         <Field label={many ? 'Sessions' : 'Session'}>
           {sessions.map((s, i) => (
             <SessionCard
               key={s.key}
               session={s}
               number={many ? i + 1 : null}
+              pickDays={repeat === 'weekly'}
               onChange={(update) => change(s.key, update)}
               onRemove={many ? () => removeSession(s.key) : undefined}
               onPickLink={() => setPickingFor(s.key)}
@@ -299,34 +337,30 @@ function StudyForm({ existing, params }: { existing: CalendarReminder | null; pa
               className="flex-row items-center justify-center gap-2 rounded-2xl border border-dashed border-calm/60 px-3 py-3 active:bg-surface"
             >
               <Icon name="add" size={18} color={colors.calm} />
-              <Text className="text-sm font-bold text-calm">Add another session</Text>
+              <Text className="text-sm font-bold text-calm">{repeat === 'weekly' ? 'Add another subject' : 'Add another session'}</Text>
             </Pressable>
           )}
         </Field>
 
         <DayField
-          label={repeat === 'none' ? 'Day' : 'Starts'}
+          label={repeat === 'none' ? 'Day' : 'Starting'}
           value={day}
           today={today}
           min={existing && existing.day < today ? existing.day : today}
           onChange={changeDay}
         />
 
-        <Field label="Repeat">
-          <ChipRow label="Repeat" options={REPEAT_OPTIONS} value={repeat} onChange={setRepeat} />
-          {repeat === 'weekly' ? <WeekdayPicker days={repeatDays} onChange={setRepeatDays} /> : null}
-          {repeat !== 'none' ? (
-            <View className="gap-3 rounded-2xl border border-line bg-card p-3">
-              <SwitchRow
-                label="Ends on a day"
-                hint={untilDay ? `The last time is on or before ${dayLabel(untilDay, today)}` : 'It keeps going until you delete it'}
-                value={untilDay !== null}
-                onChange={(on) => setUntilDay(on ? dayKey(addDays(fromDayKey(day), 28)) : null)}
-              />
-              {untilDay !== null ? <DayField label="Last day" value={untilDay} today={today} min={day} onChange={setUntilDay} /> : null}
-            </View>
-          ) : null}
-        </Field>
+        {repeat !== 'none' ? (
+          <View className="gap-3 rounded-2xl border border-line bg-card p-3">
+            <SwitchRow
+              label="Ends on a day"
+              hint={untilDay ? `The last time is on or before ${dayLabel(untilDay, today)}` : 'It keeps going until you delete it'}
+              value={untilDay !== null}
+              onChange={(on) => setUntilDay(on ? dayKey(addDays(fromDayKey(day), 28)) : null)}
+            />
+            {untilDay !== null ? <DayField label="Last day" value={untilDay} today={today} min={day} onChange={setUntilDay} /> : null}
+          </View>
+        ) : null}
 
         <Field label="Remind me">
           <ChipRow
@@ -389,6 +423,7 @@ function StudyForm({ existing, params }: { existing: CalendarReminder | null; pa
 function SessionCard({
   session: s,
   number,
+  pickDays,
   onChange,
   onRemove,
   onPickLink,
@@ -396,6 +431,8 @@ function SessionCard({
   session: SessionRow;
   /** Its number when there are several; null for one. */
   number: number | null;
+  /** Whether it repeats on days picked for it. */
+  pickDays: boolean;
   onChange: (update: (s: SessionRow) => SessionRow) => void;
   onRemove?: () => void;
   onPickLink: () => void;
@@ -412,7 +449,9 @@ function SessionCard({
           <View className="h-7 w-7 items-center justify-center rounded-lg bg-calm-soft">
             <Icon name="book-outline" size={15} color={colors.calm} />
           </View>
-          <Text className="flex-1 text-sm font-bold text-ink">Session {number}</Text>
+          <Text className="flex-1 text-sm font-bold text-ink" numberOfLines={1}>
+            {s.title.trim() || `Session ${number}`}
+          </Text>
           {onRemove ? <IconButton icon="close" label={`Remove session ${number}`} onPress={onRemove} /> : null}
         </View>
       ) : null}
@@ -447,6 +486,35 @@ function SessionCard({
         {ok ? `${sessionRange(s.from, s.to)} · ${sessionLength(s.from, s.to)}` : 'It has to end after it starts.'}
       </Text>
 
+      {pickDays ? (
+        <View className="gap-2 rounded-xl bg-surface p-3">
+          <View className="flex-row items-center justify-between gap-2">
+            <Text className="text-sm font-bold text-ink">Days</Text>
+            <Text accessibilityLiveRegion="polite" className={`flex-1 text-right text-xs font-semibold ${s.days.length ? 'text-calm' : 'text-alert'}`} numberOfLines={1}>
+              {s.days.length ? repeatWords({ day: '2000-01-02', repeat: 'weekly', repeatDays: s.days, untilDay: null }) : 'Pick at least one day'}
+            </Text>
+          </View>
+          <WeekdayPicker label={`Days for ${name}`} days={s.days} onChange={(days) => onChange((x) => ({ ...x, days }))} />
+          <View className="flex-row flex-wrap gap-2">
+            {DAY_PRESETS.map((p) => {
+              const on = sameDays(p.days, s.days);
+              return (
+                <Pressable
+                  key={p.label}
+                  onPress={() => onChange((x) => ({ ...x, days: [...p.days].sort() }))}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${p.label} for ${name}`}
+                  className={`rounded-full border px-3 py-1 ${on ? 'border-primary' : 'border-line active:bg-line'}`}
+                >
+                  <Text className={`text-xs font-semibold ${on ? 'text-primary' : 'text-muted'}`}>{p.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
       <Pressable
         onPress={onPickLink}
         accessibilityRole="button"
@@ -456,10 +524,10 @@ function SessionCard({
         <Icon name={s.link ? LINKS[s.link.kind].icon : 'link-outline'} size={18} color={colors.primary} />
         <View className="flex-1">
           <Text className="text-sm font-semibold text-ink" numberOfLines={1}>
-            {s.link ? `Opens ${s.link.title}` : 'Opens nothing'}
+            {s.link ? `Opens ${s.link.title}` : 'Study from… (optional)'}
           </Text>
           <Text className="text-xs text-muted" numberOfLines={1}>
-            {s.link ? LINKS[s.link.kind].label : 'Pick a deck, note or path to study from the reminder'}
+            {s.link ? LINKS[s.link.kind].label : 'A deck, note or path that opens from the reminder'}
           </Text>
         </View>
         <Icon name="chevron-forward" size={16} color={colors.muted} />

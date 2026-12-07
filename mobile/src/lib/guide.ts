@@ -402,10 +402,11 @@ Each kind has its own colour, and each day on the month gets a dot for each kind
 ## Study sessions
 A study session is a time to study a subject, like **Maths from 9:30 am to 11:00 am**. When it's time, your phone says **It's time to study** with the subject and its times, even with the app closed.
 1. Tap **Add**, then **Study sessions** (or open **More → Study Sessions** and tap **Add**).
-2. Type what you'll study, e.g. "Maths", and pick when it **starts** and **ends**. Under **Opens**, you can pick a deck, note or learning path to study from it.
-3. To plan more than one, tap **Add another session**: the next one starts when the one before ends. They share the day, the repeat and the reminder, e.g. Maths then Physics every weekday.
-4. Pick the day, whether they **repeat**, and when they **remind** you: at the start, or 5 to 30 minutes before.
-5. Tap **Add session** (or **Add 2 sessions**…).
+2. Under **How often**, keep **On days I pick** (the default) or pick **Once**, **Every day** or **Monthly**.
+3. Type what you'll study, e.g. "Maths", and pick when it **starts** and **ends**. With **On days I pick**, tap its days too, e.g. Mon, Tue, Fri (or **Weekdays**, **Weekend**, **Every day**). Under **Study from**, you can pick a deck, note or learning path to open from it.
+4. To plan more than one, tap **Add another session**: the next one starts when the one before ends. Each can have its own days, e.g. Maths on Mon, Tue, Fri and Science on Wed, Thu, Sat at the same time. Two sessions on the same day can't share a time.
+5. Pick the day it starts (and, if it repeats, whether it ends), and when it **reminds** you: at the start, or 5 to 30 minutes before.
+6. Tap **Add session** (or **Add 2 sessions**…).
 
 **More → Study Sessions** lists today's sessions (with **Now** on the one going on) and all those still to come. Tap one to change or delete it, or the circle to tick it off. When the reminder comes with the app open, **Start** opens what the session is about, **Snooze** brings it back in 10 minutes, and the banner goes once the session is over.
 

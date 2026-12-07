@@ -33,7 +33,7 @@ npx jest --watch    # re-run tests when files change
 | Reminder form | `src/__tests__/screens/calendar-reminder.test.tsx` | starts from a deck's Remind me, needs a title, picks what it opens, weekly repeat, an exam's revision days, editing, a deleted reminder |
 | Plan the Calendar with AI | `src/__tests__/screens/calendar-plan.test.tsx`, `src/lib/__tests__/calendar-plan.test.ts` | StudyMe AI's reminders shown to check (when, repeat, reminder, what it opens, an exam's revision days), unticked ones left out, the rest added with revision days; the AI's question when it planned nothing; the ChatGPT / Claude prompt with the time zone, copied or opened |
 | Reminder banners | `src/components/notifications/__tests__/reminder-keeper.test.tsx` | rings at its time, Done / Snooze / Study, exam countdown, a closed banner stays closed, one at a time, waits while studying, the settings switch, "It's time to study" until a study session ends |
-| Study session form | `src/__tests__/screens/calendar-study.test.tsx` | several sessions at once, each starting when the one before ends; needs what to study; no two at the same time; editing one; a deleted one |
+| Study session form | `src/__tests__/screens/calendar-study.test.tsx` | several sessions at once, each starting when the one before ends; needs what to study; no two at the same time; each subject on its own days, sharing a time on different days; asks for days; editing one; a deleted one |
 | Study sessions list | `src/__tests__/screens/study-sessions.test.tsx` | today's sessions with Now / In 2 h / Done and a tick, every one still to come with its days and reminder, the first one to plan |
 
 Data tests run the app's real SQL on Node's built-in SQLite (`src/test-utils/test-db.ts`).
