@@ -44,6 +44,9 @@ const EXAMPLES = [
   'Write Cornell notes on photosynthesis in Class 10 / Biology, tagged Exam.',
   'Read my note on cell structure and make flashcards from it.',
   'Which decks do I have for chemistry?',
+  'My chemistry exam is on 15 January at 9:00. Put it on my StudyMe calendar and plan revision 7, 3 and 1 days before it.',
+  'Remind me to study my Biology deck every weekday at 17:00.',
+  'What’s on my StudyMe calendar this week?',
 ];
 
 const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -212,7 +215,7 @@ export default function ConnectAiScreen() {
         ))}
         <Text className="mt-1 text-sm text-muted">
           Notes an AI writes show its name, so you can tell them apart. Learning paths it saves appear under Learning
-          paths, with their sessions on your calendar.
+          paths, with their sessions on your calendar, and reminders it adds on the Calendar.
         </Text>
       </View>
 

@@ -520,5 +520,22 @@ describe('Study screen', () => {
       });
       expect(screen.getByText('2 / 2')).toBeOnTheScreen();
     });
+
+    it('brings the card back at a day and time picked', async () => {
+      mockedCards.listCards.mockResolvedValue([card(1), card(2)]);
+
+      await render(<StudyScreen />);
+      await screen.findByText('Question 1');
+      await fireEvent.press(screen.getByRole('button', { name: 'Recall me' }));
+      await fireEvent.press(screen.getByText('Pick a day and time…'));
+      // Tomorrow at 09:00 unless another is picked.
+      await fireEvent.press(screen.getAllByText('Recall me').at(-1)!);
+
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(9, 0, 0, 0);
+      expect(mockedCards.setRecall).toHaveBeenCalledWith(expect.anything(), 'card-1', tomorrow.toISOString());
+      expect(screen.getByText('Question 2')).toBeOnTheScreen();
+    });
   });
 });

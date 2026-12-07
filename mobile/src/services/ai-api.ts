@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
+import type { PlannedReminder, ReminderTarget } from '@/lib/calendar-plan';
 import type { PathPlan, PlanRequest } from '@/lib/path-plan';
 import type { AnswerReview, CodeReview, CodeReviewRequest, ExercisesRequest, GeneratedExercise, LessonRequest } from '@/lib/path-practice';
 import type { Difficulty, QuestionType, QuizQuestion } from '@/lib/quiz';
@@ -116,6 +117,19 @@ type Actions = {
   path_review_answer: {
     input: { exercise: { kind: string; title: string; prompt: string; rubric: string[] }; answer: string };
     output: AnswerReview;
+  };
+  /** Reminders and exams for the Calendar from the student's own words (lib/calendar-plan.ts). */
+  plan_reminders: {
+    input: {
+      request: string;
+      /** The phone's date, YYYY-MM-DD, and time (minutes after midnight). */
+      today: string;
+      now?: number;
+      /** The day open on the Calendar, for a request that names no day. */
+      day?: string;
+      things: ReminderTarget[];
+    };
+    output: { reminders: PlannedReminder[]; message: string; dropped: number };
   };
 };
 export type AiAction = keyof Actions;

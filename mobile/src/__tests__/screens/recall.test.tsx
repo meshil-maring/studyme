@@ -10,6 +10,9 @@ jest.mock('expo-sqlite', () => {
   const db = {};
   return { useSQLiteContext: () => db };
 });
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 jest.mock('@/data/cards');
 jest.mock('@/services/notifications', () => ({ refreshRecallAlerts: jest.fn(() => Promise.resolve('ok')) }));
 
@@ -58,6 +61,21 @@ describe('Recall screen', () => {
 
     await fireEvent.press(screen.getByText('Recall now (1)'));
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/revise', params: { recall: '1' } });
+  });
+
+  it('moves a card to another day and time', async () => {
+    mockedCards.listRecallCards.mockResolvedValue([recallCard('c1', 'What is ATP?', 2 * 24 * 60)]);
+    await render(<RecallScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Change when What is ATP? comes back'));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Tomorrow' }));
+    await fireEvent.press(screen.getByText('Move it'));
+
+    await waitFor(() => expect(mockedCards.setRecall).toHaveBeenCalledWith(expect.anything(), 'c1', expect.any(String)));
+    const at = new Date(mockedCards.setRecall.mock.calls[0][2] as string);
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    expect(at.toDateString()).toBe(tomorrow.toDateString());
   });
 
   it('stops recalling a card', async () => {

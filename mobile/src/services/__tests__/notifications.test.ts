@@ -4,16 +4,19 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { AppState } from 'react-native';
 
 import type { StudyData } from '@/data/analytics';
+import type { CalendarReminder } from '@/lib/calendar-reminders';
 import { DEFAULT_PREFS, type NotificationPrefs } from '@/lib/notifications';
 import { notifyAiResult, refreshStudyAlerts } from '@/services/notifications';
 import { applySessionAlerts } from '@/services/path-alerts';
 import { applyReminder } from '@/services/reminders';
+import { calendarReminder } from '@/test-utils/reminders';
 import { activity, card, deck, review, studyData } from '@/test-utils/study-data';
 
 const mockScheduled = new Map<string, { content: { title: string; body: string; data?: { url?: string } } }>();
 let mockGranted = true;
 let mockPrefs: NotificationPrefs = DEFAULT_PREFS;
 let mockData: StudyData;
+let mockReminders: CalendarReminder[] = [];
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: () => ({}) }));
 jest.mock('@/services/notifications-module', () => ({
@@ -23,6 +26,7 @@ jest.mock('@/data/notifications', () => ({ getNotificationPrefs: async () => moc
 jest.mock('@/data/analytics', () => ({ loadStudyData: async () => mockData }));
 jest.mock('@/data/memories', () => ({ listMemoryItems: async () => [], listMemoryReviews: async () => [] }));
 jest.mock('@/data/cards', () => ({ listRecallCards: async () => [] }));
+jest.mock('@/data/calendar-reminders', () => ({ listCalendarReminders: async () => mockReminders }));
 const mockNotifications = {
   SchedulableTriggerInputTypes: { WEEKLY: 'weekly', DATE: 'date' },
   AndroidImportance: { DEFAULT: 3 },
@@ -57,6 +61,7 @@ beforeEach(() => {
   mockGranted = true;
   mockPrefs = DEFAULT_PREFS;
   mockData = STUDIED;
+  mockReminders = [];
   // Scheduling leaves out what is about to go off, by the clock: keep it at NOW.
   jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
 });
@@ -134,6 +139,30 @@ describe('notifications', () => {
     mockData = { ...STUDIED, activity: activity(['2026-12-06', 0, 1800], ['2026-12-07', 0, 1800], ['2026-12-08', 4, 1800], ['2026-12-09', 0, 1800]) };
     await refreshStudyAlerts(db, { now: NOW });
     expect(keys()).toEqual(['path-session-a', 'streak-saver-2026-12-10', 'weekly-summary-2026-12-13']);
+  });
+
+  it('plans Calendar reminders as their own kind, and none once they are turned off', async () => {
+    mockReminders = [
+      calendarReminder({ id: 'r1', day: '2026-12-10', link: { kind: 'deck', id: 'd1', title: 'Biology' } }),
+      calendarReminder({ id: 'done', day: '2026-12-10', doneDays: ['2026-12-10'] }),
+      calendarReminder({ id: 'quiet', day: '2026-12-10', alertMinutes: null }),
+    ];
+    const calendarKeys = () => keys().filter((k) => k.startsWith('calendar-reminder-'));
+    await applySessionAlerts([alert('a')]);
+    await refreshStudyAlerts(db, { now: NOW });
+
+    expect(calendarKeys()).toEqual(['calendar-reminder-r1-2026-12-10']);
+    expect(mockScheduled.get('calendar-reminder-r1-2026-12-10')!.content).toMatchObject({
+      title: 'Study Biology',
+      // Worded for when it shows: on the day itself.
+      body: 'Today 17:00 · Biology',
+      data: { url: '/study/d1' },
+    });
+
+    mockPrefs = { ...DEFAULT_PREFS, calendarReminders: false };
+    await refreshStudyAlerts(db, { now: NOW });
+    expect(calendarKeys()).toEqual([]);
+    expect(keys()).toContain('path-session-a');
   });
 
   it('schedules nothing without permission, and asks for none', async () => {

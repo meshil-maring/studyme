@@ -6,8 +6,9 @@ import type { IconName } from '@/components/ui';
 import type { StudyData } from '@/data/analytics';
 
 import { achievements, XP, type XpLoss } from './achievements';
+import { fallsOn, isDoneOn, LINKS, nextOccurrence, reminderUrl, reminderWords, type CalendarReminder } from './calendar-reminders';
 import { dueCardIds } from './card-stats';
-import { addDays, dayKey, fromDayKey, WEEKDAY_NAMES } from './dates';
+import { addDays, dayKey, daysBetween, fromDayKey, WEEKDAY_NAMES } from './dates';
 import { planResult, questionsResult, questionsUrl } from './notifications';
 import { sessionUrl } from './path-alerts';
 import { AUTO_PAUSE_DAYS } from './path-schedule';
@@ -47,7 +48,14 @@ export type InboxInput = {
   plan: { id: number; status: 'ready' | 'failed'; title: string } | null;
   /** More Q&A questions written in the background (services/question-writer.ts), once done. */
   questions: { id: number; status: 'ready' | 'failed'; tabId: string; noteId: string; tabTitle: string }[];
+  /** The Calendar's reminders and exams (lib/calendar-reminders.ts). */
+  reminders?: CalendarReminder[];
+  /** "Recall me" cards whose time has come. */
+  recallReady?: number;
 };
+
+/** How many days ahead an exam shows in the list. */
+export const EXAM_NOTICE_DAYS = 7;
 
 const count = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const minutes = (n: number) => `${n} ${n === 1 ? 'minute' : 'minutes'}`;
@@ -110,6 +118,40 @@ export function inboxItems(input: InboxInput, now: Date): InboxItem[] {
         ? { id: `session:${s.id}`, icon: SESSION_KINDS[s.kind].icon, tone: 'cta', title: `Now: ${what}`, detail: `${path} · until ${clock(s.startMinute + s.minutes)}`, href: sessionUrl(s) }
         : { id: `session:${s.id}`, icon: SESSION_KINDS[s.kind].icon, tone: 'primary', title: `${clock(s.startMinute)} ${what}`, detail: `${path} · ${timeRange(s)}`, href: sessionUrl(s) },
     );
+  }
+
+  // Exams this week, and today's Calendar reminders not ticked off yet (by time, all-day first).
+  const reminders = [...(input.reminders ?? [])].sort((a, b) => (a.minute ?? -1) - (b.minute ?? -1));
+  for (const r of reminders) {
+    if (r.kind !== 'exam') continue;
+    const day = nextOccurrence(r, today);
+    if (!day || isDoneOn(r, day) || daysBetween(now, fromDayKey(day)) > EXAM_NOTICE_DAYS) continue;
+    const { title, body } = reminderWords(r, day, now);
+    add({ id: `exam:${r.id}:${day}`, icon: 'school-outline', tone: 'alert', title, detail: body, href: `/calendar?day=${day}` });
+  }
+  for (const r of reminders) {
+    if (r.kind === 'exam' || !fallsOn(r, today) || isDoneOn(r, today)) continue;
+    const { title, body } = reminderWords(r, today, now);
+    add({
+      id: `reminder:${r.id}:${today}`,
+      icon: r.link ? LINKS[r.link.kind].icon : 'alarm-outline',
+      tone: 'primary',
+      title,
+      detail: body,
+      href: reminderUrl(r, today),
+    });
+  }
+
+  // "Recall me" cards whose time has come.
+  if (input.recallReady) {
+    add({
+      id: `recall:${today}:${input.recallReady}`,
+      icon: 'alarm',
+      tone: 'cta',
+      title: input.recallReady === 1 ? 'A card to recall' : `${input.recallReady} cards to recall`,
+      detail: 'You asked to see them again: they’re ready now.',
+      href: '/recall',
+    });
   }
 
   // Reviews due: spaced repetition brings them back just before they'd be forgotten.

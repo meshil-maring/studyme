@@ -128,6 +128,10 @@ describe('connecting an AI app', () => {
         'create_learning_exercises',
         'get_learning_progress',
         'update_learning_path',
+        'list_reminders',
+        'add_reminders',
+        'update_reminders',
+        'delete_reminders',
       ].sort(),
     );
 

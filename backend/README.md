@@ -182,8 +182,14 @@ with "StudyMeAI AI" as its author.
 | `path_review_answer` | `{ exercise: { kind, title, prompt, rubric }, answer }` | `{ met, score, passed, feedback, improvements }`: the AI only says which rubric points are met; the score (and pass at 70%) is worked out here |
 | `path_insights` | `{ snapshot }` (measured on the device, up to 20,000 characters) | `{ summary, suggestions }`, filtered by `onlyMeasured` like `learning_insights` |
 
-To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (or `PATH_ACTIONS` in `src/ai/path-actions.ts`;
-`src/ai/registry.ts` lists them all) with its input schema, prompt, how to read the answer and `fast` or
+**Calendar** (`src/ai/reminder-actions.ts`; the app's side is the Calendar's **Plan with AI**, mobile/README.md):
+
+| Action | Body | Answer |
+| --- | --- | --- |
+| `plan_reminders` | `{ request (up to 1,000 characters: what the student typed), today (the phone's YYYY-MM-DD), now? (minutes after midnight), day? (the day open on the Calendar), things: [{ kind: deck\|note\|folder\|quiz\|path, id, title }] (up to 400) }` | `{ reminders, message, dropped }`: reminders and exams shaped like the app's `ReminderDraft`, plus an exam's `revisionDaysBefore` and `revisionMinute`. The model gets the next 28 days with their weekdays (so "next Friday" lands right) and the student's things as numbers, never their ids; `checkPlanned` drops one-offs on days that have passed and anything without a title or a real date, keeps repeats and alerts in bounds, and links only to things that were sent. `message` is the AI's note to the student, or its question when it planned nothing. `AI_FAST_MODEL` |
+
+To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (or `PATH_ACTIONS` in `src/ai/path-actions.ts`,
+`REMINDER_ACTIONS` in `src/ai/reminder-actions.ts`; `src/ai/registry.ts` lists them all) with its input schema, prompt, how to read the answer and `fast` or
 `smart` model, then call it from the app with `runAi` (mobile/src/services/ai-api.ts). `tier` may be a
 function of the input, and `cache: true` lets the same request be answered from the cache.
 
@@ -211,6 +217,27 @@ it, folder names in one place differ, a folder can't go inside itself, a note ha
 saves all or nothing. Changing and deleting tools are marked destructive, so AI apps ask the user first.
 What the tools write goes into `synced_rows` like a device's changes, so the app picks it up on its next sync.
 `GET /health` lists them, to check what a deploy serves.
+
+**Calendar** (`src/mcp/reminder-tools.ts`, the work in `src/mcp/reminders.ts`): `list_reminders` (those still to
+come with the next day each falls on, or with `from`/`to` the days in a range, or `include_past`), `add_reminders`
+(up to 20: reminders and exams on a day, at a time or all day, repeating daily, on weekdays or monthly until a day,
+reminding some minutes before, opening a deck, note, folder, quiz or learning path by id or by name, or the due
+flashcards or Memories; an exam's `revision_days_before` plans "Revise for …" reminders before it),
+`update_reminders` (only the fields given; `done_on` ticks days off; `revision_days_before` plans an exam's revision
+days again, replacing those still to come) and `delete_reminders` (an exam takes its revision days with it). Rows
+are the app's own (`mobile/src/data/calendar-reminders.ts`), with the AI app's name in `created_by`, and follow the
+app's rules (`mobile/src/lib/calendar-reminders.ts`). Days and times are the student's local ones: the tools take
+`time_zone` (remembered, like the learning path tools) to know the student's today, refuse a one-off on a day that
+has passed ("check the year"), and don't add the same reminder twice when an AI app retries. Things to ask:
+
+- "Using StudyMeAI, my chemistry exam is on 15 January at 9:00. Put it on my calendar and plan revision 7, 3 and
+  1 days before it at 17:00, opening my Chemistry deck. My time zone is Asia/Kolkata."
+- "Remind me to study my Biology deck every weekday at 17:00 until the end of next month."
+- "Every evening at 20:30, remind me to revise my due flashcards."
+- "What's on my StudyMe calendar this week?"
+- "Move my chemistry exam to the 20th and plan the revision again."
+- "I did today's Biology session, tick it off."
+- "Delete the reminder to read my Photosynthesis note."
 
 ### Try it with ChatGPT or Claude on your computer
 
@@ -296,7 +323,10 @@ nothing and open the `upload_url`; then `attach_image_to_note` with a note id fr
 - When the same record changed in two places, the newer `modifiedAt` wins. A device whose change lost gets the
   server's copy back in the same response.
 - Syncs for one user run one at a time (Postgres advisory lock), so a device never skips a row.
-- Synced: decks, cards, folders, notes, tags, note tags, card and note attachments. Not yet: the study log.
+- Synced: the tables in `SYNCED_TABLES` (`src/sync/sync.ts`): decks, card groups, cards, folders, notes, tags,
+  note tags, card and note attachments, note pages and tabs, study days and events, assistant chats, quizzes and
+  attempts, learning paths (with their nodes, sessions, exercises, attempts and decisions), and the Calendar's
+  reminders and exams (`reminders`). A new table needs adding here and in the app (`mobile/src/data/sync.ts`).
 - An attachment's row syncs like the others, but its file goes to file storage (below). `remote_key` in the row
   says where; the device's own `uri` never leaves the device.
 

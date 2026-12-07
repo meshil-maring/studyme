@@ -1,19 +1,19 @@
 import { usePathname } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, Text, View } from 'react-native';
-import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppState } from 'react-native';
 
-import { Icon, scaled, useColors } from '@/components/ui';
 import { listRecallCards, setRecall } from '@/data/cards';
+import { getNotificationPrefs } from '@/data/notifications';
 import type { FavoriteCard } from '@/data/types';
+import { DEFAULT_PREFS } from '@/lib/notifications';
 import { onRecallsChanged } from '@/lib/recall-events';
 import { recallMessage } from '@/lib/recall';
 import { browserNotifications, refreshRecallAlerts } from '@/services/notifications';
 import { useSyncVersion } from '@/providers/account-context';
 
 import { openRoute } from './open-route';
+import { ReminderBanner } from './reminder-banner';
 
 /** A timer waits at most this long, then looks again (a phone asleep can stretch timers). */
 const MAX_WAIT_MS = 15 * 60 * 1000;
@@ -29,8 +29,9 @@ const isStudying = (path: string) => path.startsWith('/study') || path.startsWit
  * "Recall me" reminders while the app is open, on phones and on the web: when a card's time comes,
  * a banner at the top says so, with Recall now and Snooze. In a browser tab that is in the
  * background, the browser's own notification goes off too (when allowed). With the app closed, the
- * phone's scheduled notification does the reminding (services/notifications.ts). Draws nothing
- * until a card is due; lives once, in the root layout.
+ * phone's scheduled notification does the reminding (services/notifications.ts). Turning "Recall
+ * me" off in Notification settings stops both. Draws nothing until a card is due; lives once, in the
+ * root layout's banner stack (components/notifications/reminder-banner.tsx).
  */
 export function RecallKeeper() {
   const db = useSQLiteContext();
@@ -55,8 +56,9 @@ export function RecallKeeper() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     (async () => {
-      const cards = await listRecallCards(db);
+      const [all, prefs] = await Promise.all([listRecallCards(db), getNotificationPrefs(db).catch(() => DEFAULT_PREFS)]);
       if (cancelled) return;
+      const cards = prefs.recallCards ? all : [];
       const now = Date.now();
       const at = (c: FavoriteCard) => new Date(c.recallAt ?? '').getTime();
       const dueNow = cards.filter((c) => at(c) <= now);
@@ -91,7 +93,20 @@ export function RecallKeeper() {
   }
 
   if (due.length === 0 || studying) return null;
-  return <RecallBanner cards={due} onRecall={recallNow} onSnooze={snooze} onClose={() => setDue([])} />;
+  const { title, body } = recallMessage(due);
+  return (
+    <ReminderBanner
+      tone="cta"
+      icon="alarm"
+      title={title}
+      body={body}
+      onClose={() => setDue([])}
+      actions={[
+        { label: `Snooze ${SNOOZE_MINUTES} min`, icon: 'time-outline', accessibilityLabel: `Snooze ${SNOOZE_MINUTES} minutes`, onPress: () => void snooze() },
+        { label: 'Recall now', icon: 'play', primary: true, onPress: recallNow },
+      ]}
+    />
+  );
 }
 
 /** The browser's notification, only while the tab is out of sight (in sight, the banner says it). */
@@ -109,77 +124,4 @@ function notifyBrowser(cards: FavoriteCard[]) {
   } catch {
     // Some browsers only notify from a service worker; the banner still shows on return.
   }
-}
-
-function RecallBanner({
-  cards,
-  onRecall,
-  onSnooze,
-  onClose,
-}: {
-  cards: FavoriteCard[];
-  onRecall: () => void;
-  onSnooze: () => void;
-  onClose: () => void;
-}) {
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
-  const { title, body } = recallMessage(cards);
-  return (
-    <Animated.View
-      entering={FadeInUp}
-      exiting={FadeOutUp}
-      pointerEvents="box-none"
-      className="absolute left-0 right-0 items-center px-3"
-      style={{ top: insets.top + scaled(8), zIndex: 50, elevation: 12 }}
-    >
-      <View
-        accessibilityRole="alert"
-        accessibilityLiveRegion="assertive"
-        className="w-full rounded-3xl border border-cta/60 bg-card p-4 shadow-xl"
-        style={{ maxWidth: scaled(520) }}
-      >
-        <View className="flex-row items-start gap-3">
-          <View className="h-11 w-11 items-center justify-center rounded-2xl bg-cta">
-            <Icon name="alarm" size={22} color={colors.white} />
-          </View>
-          <View className="flex-1">
-            <Text className="text-base font-bold text-ink">{title}</Text>
-            <Text className="mt-0.5 text-sm text-muted" numberOfLines={2}>
-              {body}
-            </Text>
-          </View>
-          <Pressable
-            onPress={onClose}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Close reminder"
-            className="h-8 w-8 items-center justify-center rounded-full active:bg-surface"
-          >
-            <Icon name="close" size={18} color={colors.muted} />
-          </Pressable>
-        </View>
-        <View className="mt-3 flex-row gap-2.5">
-          <Pressable
-            onPress={onSnooze}
-            accessibilityRole="button"
-            accessibilityLabel={`Snooze ${SNOOZE_MINUTES} minutes`}
-            className="h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-full border border-line bg-card active:bg-surface"
-          >
-            <Icon name="time-outline" size={18} color={colors.ink} />
-            <Text className="text-sm font-bold text-ink">Snooze {SNOOZE_MINUTES} min</Text>
-          </Pressable>
-          <Pressable
-            onPress={onRecall}
-            accessibilityRole="button"
-            accessibilityLabel="Recall now"
-            className="h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-cta active:opacity-90"
-          >
-            <Icon name="play" size={18} color={colors.white} />
-            <Text className="text-sm font-bold text-white">Recall now</Text>
-          </Pressable>
-        </View>
-      </View>
-    </Animated.View>
-  );
 }

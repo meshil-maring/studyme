@@ -20,6 +20,7 @@ describe('More', () => {
     ['Test your knowledge', '/quizzes'],
     ['Questions that come back in time', '/memories'],
     ['Assistant, summaries, quizzes', '/ai'],
+    ['Plan your revision days', '/calendar'],
   ])('opens %s', async (title, href) => {
     await render(<MoreScreen />);
     await fireEvent.press(screen.getByText(title));
@@ -40,7 +41,6 @@ describe('More', () => {
     ['Create cards quickly', 'quick-flashcards'],
     ['Connect and share', 'social-link'],
     ['Turn text into study notes', 'ai-note-maker'],
-    ['Plan your revision days', 'calendar-reminders'],
   ])('shows the "%s" tile as coming soon', async (subtitle, feature) => {
     await render(<MoreScreen />);
     await fireEvent.press(screen.getByText(subtitle));

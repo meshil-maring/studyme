@@ -26,6 +26,13 @@ npx jest --watch    # re-run tests when files change
 | Textbook model | `src/lib/__tests__/textbook.test.ts` | chapter titles, section / definition / example / equation / figure numbering, worked-example steps, when a note opens as a textbook |
 | Textbook reader | `src/components/textbook/__tests__/textbook-view.test.tsx` | KaTeX output (fractions, matrices, integrals, cases, align, \ce…), broken LaTeX fallback, nothing from a note runs, light / dark tokens, layouts, tables, code, diagrams, images, a whole sample chapter |
 | Note screen views | `src/__tests__/screens/notes.test.tsx` | maths notes open as a textbook, ordinary notes stay standard, the choice is remembered, Cornell notes as chapters, next chapter |
+| Calendar reminder rules | `src/lib/__tests__/calendar-reminders.test.ts` | days a reminder falls on (weekly, monthly on the 31st, until a day), alert times across days, phone notifications (done, snoozed, the cap), banners ringing, revision days, words, saved values read back |
+| Calendar agenda | `src/lib/__tests__/calendar.test.ts` | reminders, path sessions, Recall me cards, reviews and Memories coming due, and study put on their days in order; month marks and cells, exams ahead, filters |
+| Calendar reminders data | `src/data/__tests__/calendar-reminders.test.ts` | add, edit, delete with revision days, tick off a day, snooze, plan revision days once, synced through the outbox |
+| Calendar screen | `src/__tests__/screens/calendar.test.tsx` | today's agenda opens what each item is about, tick off and delete from a reminder's menu, filters remembered, exam countdown, opening on a linked day, adding a reminder or exam |
+| Reminder form | `src/__tests__/screens/calendar-reminder.test.tsx` | starts from a deck's Remind me, needs a title, picks what it opens, weekly repeat, an exam's revision days, editing, a deleted reminder |
+| Plan the Calendar with AI | `src/__tests__/screens/calendar-plan.test.tsx`, `src/lib/__tests__/calendar-plan.test.ts` | StudyMe AI's reminders shown to check (when, repeat, reminder, what it opens, an exam's revision days), unticked ones left out, the rest added with revision days; the AI's question when it planned nothing; the ChatGPT / Claude prompt with the time zone, copied or opened |
+| Reminder banners | `src/components/notifications/__tests__/reminder-keeper.test.tsx` | rings at its time, Done / Snooze / Study, exam countdown, a closed banner stays closed, one at a time, waits while studying, the settings switch |
 
 Data tests run the app's real SQL on Node's built-in SQLite (`src/test-utils/test-db.ts`).
 Screen tests replace the data layer and router with mocks.
@@ -103,7 +110,7 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 
 **Notifications** (on a phone; set the alert times a few minutes ahead to see them)
 - [ ] The bell on Home and More → More tools → Notifications open Notifications; the bell's dot shows only when something is new, and goes once it's been opened
-- [ ] "Needs you today" lists the streak, due cards and Memories, and today's path sessions; each opens its screen
+- [ ] "Needs you today" lists the streak, today's Calendar reminders and exams, Recall me cards that are ready, due cards and Memories, and today's path sessions; each opens its screen
 - [ ] "Recent" lists badges, levels and XP lost, under day headings
 - [ ] Fresh install: nothing asks for permission until "Turn on notifications" or a switch in the settings (the gear) is turned on
 - [ ] With the app closed: the streak saver comes at its time while today's goal isn't met, and not once it is
@@ -111,9 +118,29 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] A path session reminder comes 10 minutes before; turning the path off in the settings stops them
 - [ ] Start a roadmap or "More questions" with AI, leave the app: a notification says when it's ready
 - [ ] Tapping a notification, with the app open or closed, opens its screen (once)
-- [ ] With the app open, only path session reminders drop down
+- [ ] With the app open, only path session reminders drop down (Calendar reminders and Recall me cards show their own banner)
 - [ ] Android: Settings → Apps → StudyMeAI → Notifications lists each kind, and muting one stops it
 - [ ] Notifications turned off in the phone's settings: the gear shows "Open phone settings"
+
+**Calendar and reminders** (on a phone, and once in a browser)
+- [ ] More → Calendar Reminder and the calendar at the top of Home open the Calendar on today
+- [ ] The month shows coloured dots on days with something; tapping a day lists it; Today and the arrows move between months
+- [ ] Path sessions, Recall me cards, flashcards / Memories coming due and past study show on their days; each opens its screen
+- [ ] The chips under the month hide and show each kind, and are remembered after reopening
+- [ ] Add → Reminder: pick a deck under Opens (the title becomes "Study …"), a time 2 minutes ahead, Add reminder: it shows on the day
+- [ ] With the app closed, its notification comes at the time; tapping it opens the deck
+- [ ] With the app open, a banner drops down instead: Snooze brings it back after 10 minutes, Done ticks it off, Study opens the deck
+- [ ] While studying, the banner waits until you leave the study screen; a closed banner doesn't come back after restarting
+- [ ] Weekly on two weekdays and monthly on the 31st show on the right days; Ends on a day stops them
+- [ ] Add → Exam 10 days ahead with the default revision days: three "Revise for …" reminders appear before it, and the exam counts down at the top
+- [ ] Deleting the exam asks first and removes its revision days too
+- [ ] A deck's alarm button, a note's ⋮ → Remind me to revise it and a quiz's alarm button start a reminder for it
+- [ ] Recall me while studying → Pick a day and time…: the card shows on that day, and on the Recall me screen, where the calendar button moves it
+- [ ] Notifications lists today's reminders, exams this week and Recall me cards that are ready
+- [ ] Notification settings → Remind me of my calendar off: no notifications or banners for reminders; Recall me off: none for cards
+- [ ] In a browser: the banner shows while the tab is open, and the browser's notification (if allowed) while it's hidden
+- [ ] Add → Plan with StudyMe AI → tap an example (or type "study Biology every weekday at 5pm, and my chemistry exam is on the 18th at 9, help me revise"): the plan lists each reminder with its day, time, repeat and what it opens, and the exam's revision days; untick one, Add: the Calendar opens on the first day, and the AI's reminders show there
+- [ ] Add → Plan with ChatGPT or Claude: tap an example, Open Claude (or ChatGPT) with StudyMeAI turned on in the chat: the reminders arrive on the Calendar after the next sync, show "Claude" as their maker, and ring like the others. Then ask it "What's on my calendar this week?", "Move my chemistry exam to the 20th and plan the revision again" and "Delete the Biology reminder": each shows in the app after a sync
 
 **Data and device**
 - [ ] Close the app completely and reopen it: decks and cards are still there

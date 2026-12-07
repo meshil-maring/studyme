@@ -8,6 +8,8 @@ import { DatabaseGate } from '@/components/database-gate';
 import { LevelUpWatcher } from '@/components/stats/level-up';
 import { NotificationKeeper } from '@/components/notifications/notification-keeper';
 import { RecallKeeper } from '@/components/notifications/recall-keeper';
+import { BannerStack } from '@/components/notifications/reminder-banner';
+import { ReminderKeeper } from '@/components/notifications/reminder-keeper';
 import { PathCalendarKeeper } from '@/components/paths/calendar-keeper';
 import { StudyPill } from '@/components/study/study-pill';
 import { HeaderHomeButton } from '@/components/ui/header-home-button';
@@ -101,6 +103,9 @@ function RootStack() {
         <Stack.Screen name="help/[topic]" options={{ title: 'Help' }} />
         <Stack.Screen name="favorites" options={{ title: 'Favourites' }} />
         <Stack.Screen name="recall" options={{ title: 'Recall me' }} />
+        <Stack.Screen name="calendar" options={{ title: 'Calendar' }} />
+        <Stack.Screen name="calendar/reminder" options={{ title: '', presentation: 'modal' }} />
+        <Stack.Screen name="calendar/plan" options={{ title: 'Plan with AI', presentation: 'modal' }} />
         <Stack.Screen name="bin" options={{ title: 'Recycle bin' }} />
         <Stack.Screen name="consistency" options={{ title: 'Consistency' }} />
         {/* Has its own header (app/stats.tsx). */}
@@ -153,8 +158,13 @@ function RootStack() {
       </Stack>
       {/* Timer and sound controls floating over every screen while either is on (components/study/study-pill.tsx). */}
       <StudyPill />
-      {/* "Time to recall": a banner when a Recall me card is due, and the browser's notification on the web (components/notifications/recall-keeper.tsx). */}
-      <RecallKeeper />
+      {/* Reminders that come while the app is open, one under the other at the top (components/notifications/reminder-banner.tsx):
+          Calendar reminders (components/notifications/reminder-keeper.tsx) and "Time to recall" for Recall me cards
+          (components/notifications/recall-keeper.tsx), with the browser's notification on the web. */}
+      <BannerStack>
+        <ReminderKeeper />
+        <RecallKeeper />
+      </BannerStack>
     </>
   );
 }

@@ -88,6 +88,8 @@ src/
     cards/      flashcard pieces: flip card, attachments, audio recorder
     study/      study session, auto-next picker, activity grid
     notes/      folder browser, share sheet
+    calendar/   the Calendar's month, day and time pickers, agenda rows, "what it opens" picker
+    notifications/  notification keeper, and the banners that remind while the app is open
     tags/       tag chip, form and picker
     help/       the in-app guide
   data/         everything stored on the device (SQLite): one file per table, db.ts = migrations,
@@ -263,6 +265,47 @@ Several picked notes or folders export as one PDF or one StudyMe file.
 files from a phone need a build with expo-print and expo-sharing; an older build says to update the app, while
 links and text still work after an update over the air.
 
+## Calendar and reminders
+
+More → Calendar Reminder (or the calendar at the top of Home) opens `app/calendar.tsx`: a month to plan
+revision days on, with what's on each day below it. Adding or editing is `app/calendar/reminder.tsx`.
+
+- **Reminders and exams** are the student's own, one row each in `reminders` (schema v27, synced; rules in
+  `lib/calendar-reminders.ts`, storage in `data/calendar-reminders.ts`). Each has a local day and minute (or
+  all day, like path sessions, so 17:00 stays 17:00 when the clocks change), can repeat (every day, chosen
+  weekdays, or monthly on the same date, the last day of a shorter month) until a day, and can open something:
+  a deck (straight into studying), note, folder, quiz, learning path, the flashcards due, or Memories. Ticked-off
+  days are kept per reminder (`done_days`, the last 120 days), and a snooze from the banner as `snooze`.
+- **Exams** can plan revision days: ordinary reminders before it (2 weeks, 1 week, 3, 2 or 1 days), with
+  `parent_id` = the exam, opening what the exam is about. Deleting the exam deletes them too.
+- **The rest of the Calendar** is worked out each time, like the stats (`lib/calendar.ts`, loaded by
+  `data/calendar.ts`): active paths' sessions, "Recall me" cards at the minute they come back (those waiting
+  from earlier days on today), flashcards and Memories questions coming due by spaced repetition (today has
+  everything due by today), and what was studied. Each kind has a colour and a filter (`settings.calendar_filters`).
+- **Reminding:** a phone notification at each reminder's time, or before it (10 min to a week; all-day ones
+  count from 09:00), planned for the next 14 days, at most 20 (`reminderAlerts`, kind `calendarReminder`).
+  With the app open, `components/notifications/reminder-keeper.tsx` shows a banner when one comes (Done,
+  Snooze 10 min, Study/Open; Got it for an exam), waiting while the student is studying or in a quiz; a banner
+  closed stays closed on that device (`settings.reminder_rings_seen`). On the web it's the banner, and the
+  browser's own notification while the tab is hidden. It and the "Recall me" banner share
+  `components/notifications/reminder-banner.tsx`, stacked at the top. Today's reminders, exams in the next
+  week and Recall me cards that are ready are in the Notifications list too.
+- **Where reminders start:** the Calendar's Add button, a deck's alarm button, a note's ⋮ menu, a quiz. "Recall
+  me…" at a picked day and time: in a study session's Recall me sheet, on a card's ⋮ in a deck (or on selected
+  cards), and to move a card on the Recall me screen (`components/calendar/when-sheet.tsx`).
+- **Plan with AI** (Add → Plan with StudyMe AI, or with ChatGPT or Claude; `app/calendar/plan.tsx`,
+  `lib/calendar-plan.ts`): the student says what to be reminded of in their own words ("my chemistry exam is on
+  the 15th at 9, help me revise"; examples to tap). StudyMe AI (`plan_reminders`, backend/README.md) turns it into
+  reminders and exams, linked to the decks, notes, folders, quizzes and paths it is told about by name
+  (`listReminderTargets`; the ids stay on the phone), and shows them to check and untick before they are added,
+  with an exam's revision days (`created_by` = `AI_AUTHOR`). The other tab builds the same request as a prompt
+  for ChatGPT or Claude, with the phone's time zone, to copy or open there: they add reminders through the
+  StudyMeAI connector (`list_reminders`, `add_reminders`, `update_reminders`, `delete_reminders`), and the rows
+  arrive with the next sync like any other change, showing the AI app's name.
+
+**Releasing:** deploy the server first (a new synced table; an older server rejects a sync with it), then
+the app. Phone notifications need a build with expo-notifications, like the study reminder.
+
 ## Notifications
 
 The bell on Home (and More → More tools → Notifications) opens `app/notifications.tsx`; its gear opens
@@ -270,21 +313,25 @@ The bell on Home (and More → More tools → Notifications) opens `app/notifica
 
 - **The list** (`lib/inbox.ts`, loaded by `data/notifications.ts`) is worked out from the study history each
   time, like the stats. "Needs you today": AI work that is ready (or failed), the streak (or the daily goal when
-  there's no streak), today's path sessions, due cards and Memories, a path that paused itself. "Recent": the
+  there's no streak), exams in the next week and today's Calendar reminders not ticked off, today's path
+  sessions, Recall me cards that are ready, due cards and Memories, a path that paused itself. "Recent": the
   last 14 days' levels, badges, challenges and XP lost. Each item opens its screen. Only the ids already seen
   are stored (`settings.inbox_seen`, per device); the bell's dot shows while something is new.
 - **Phone notifications** are local, planned on the device, nothing sent from a server. Each kind has its own id
   prefix and Android channel (`KINDS` in `lib/notifications.ts`), so planning one replaces only its own: the
   study reminder (weekly, `services/reminders.ts`), path sessions (`services/path-alerts.ts`), and the streak
-  saver, due reviews and weekly summary (`services/notifications.ts`). Those three are worked out as if nothing
+  saver, due reviews, weekly summary, Recall me cards and Calendar reminders (`services/notifications.ts`). Those three are worked out as if nothing
   more is studied, and planned again when the app opens, comes back and goes to the background
   (`components/notifications/notification-keeper.tsx`). "AI result ready" goes off at once, only while the app
-  isn't in front. iOS keeps at most 64; together the kinds use up to 57.
-- **Choices** (`settings.notifications`, per device, not synced): each kind on or off, and its time. All are on
+  isn't in front. iOS keeps an app's 64 soonest; the kinds can ask for more together (path sessions up to 40,
+  Recall me 30, Calendar reminders 20), but each is planned again as the app is used, so the nearest are kept.
+- **Choices** (`settings.notifications`, per device, not synced): each kind on or off, and its time. The
+  Calendar reminders and Recall me switches also turn off their banners inside the app. All are on
   by default, but nothing is scheduled until the phone allows notifications, and the app only asks when the
   student turns one on or taps Allow. A path's session reminders are its own `preferences.notify`.
 - **Tapping** a notification opens its `data.url` (in the keeper; a tap that starts the app waits for the
-  navigator). With the app in front only session reminders show, as the rest are in the list.
+  navigator). With the app in front only session reminders show, as the rest are in the list (Calendar
+  reminders and Recall me cards have their own banner).
 - **Timing** is approximate on Android, which needs a permission the app doesn't ask for to be exact. An alert
   due in the next 5 seconds isn't scheduled, as iOS refuses a time that has passed.
 

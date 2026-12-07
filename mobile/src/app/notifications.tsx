@@ -101,7 +101,7 @@ export default function NotificationsScreen() {
             <EmptyState
               icon="notifications-outline"
               title="You’re all caught up"
-              text="Reviews due, today's sessions, your streak, badges and AI results show up here."
+              text="Reminders, reviews due, today's sessions, your streak, badges and AI results show up here."
               action={<Button label="Notification settings" icon="settings-outline" variant="secondary" onPress={openSettings} />}
             />
           ) : null}
