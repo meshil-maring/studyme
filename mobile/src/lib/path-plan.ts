@@ -48,6 +48,35 @@ export type PlanRequest = {
 /** Most syllabus or notes text sent with a plan (the server allows 60,000). */
 export const SYLLABUS_CHARS = 55_000;
 
+// --- what the student picks when planning (with StudyMe AI, or a prompt for ChatGPT or Claude) ---
+
+export const LEVEL_CHOICES: { value: Level; label: string; hint: string }[] = [
+  { value: 'beginner', label: 'New to it', hint: 'Starting from zero' },
+  { value: 'intermediate', label: 'Know the basics', hint: 'Tried it a little' },
+  { value: 'advanced', label: 'Experienced', hint: 'Use it already' },
+];
+export const TARGET_CHOICES: { value: TargetLevel; label: string; hint: string }[] = [
+  { value: 'intermediate', label: 'Solid basics', hint: 'Understand the core' },
+  { value: 'advanced', label: 'Confident', hint: 'Build things alone' },
+  { value: 'expert', label: 'Expert', hint: 'Advanced, in depth' },
+];
+/** How long a path should take, in weeks; 0 = the AI suggests. */
+export const DURATION_CHOICES: { value: number; label: string }[] = [
+  { value: 0, label: 'AI suggests' },
+  { value: 4, label: '1 month' },
+  { value: 8, label: '2 months' },
+  { value: 13, label: '3 months' },
+  { value: 26, label: '6 months' },
+];
+/** Share of each topic's time spent practising. */
+export const PRACTICE_CHOICES: { value: number; label: string; hint: string }[] = [
+  { value: 0.4, label: 'Lighter', hint: 'More reading, some practice' },
+  { value: 0.5, label: 'Balanced', hint: 'Half learning, half practice' },
+  { value: 0.65, label: 'Hands-on', hint: 'Mostly exercises and projects' },
+];
+/** Ways of learning to tap; sent to the AI as the student's learning style. */
+export const LEARNING_STYLES = ['Examples first', 'Step by step', 'Short explanations', 'Visual and diagrams', 'Real-world projects', 'Lots of practice'];
+
 /** Study minutes in a week: the study days times the daily time, which must fit in the study times. */
 export function minutesPerWeek(a: Availability): number {
   return a.days.length * Math.min(a.minutesPerDay, windowsTotal(a.windows));

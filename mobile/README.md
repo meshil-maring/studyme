@@ -224,6 +224,16 @@ student does. From More → Learning Paths or AI tools; screens in `app/paths*`.
   has a deck for flashcards from its lessons; finished sessions count in study time and the streak; the study
   assistant can be asked about a path (it gets `journeyContext`); `path_insights` explains progress from the
   measured numbers only.
+- **With ChatGPT or Claude** (`components/ai/external-ai-path.tsx`, `lib/path-prompt.ts`): the new path
+  screen's second tab (`/paths/new?via=external`, also **Use ChatGPT or Claude** on the empty Learning paths
+  screen) turns the same choices as the StudyMe AI tab (goal, levels, study days and times, length; optionally
+  learning style, practice, lesson language, syllabus notes, anything else; shared in `lib/path-plan.ts`) and
+  the phone's time zone into a prompt to copy or open in the AI app. It answers what the connector's
+  `get_user_learning_preferences` would ask first, and asks to see the roadmap before it is saved. The AI app
+  plans the path through the StudyMeAI connector (backend/docs/chatgpt-learning-paths.md) and it arrives with
+  the next sync; one still in `draft` shows **Start this path**. The tab sits outside `AiGate`, so it works
+  while StudyMe AI is off, and lists what to ask next (lessons, exercises, progress, moving a session). Help
+  topic: `ai-learning-paths` in `lib/guide.ts`.
 
 **Checks:** `npm test`; `npm run check:runner` (the sandbox script with real JavaScript and Python, in Node);
 `npm run check:sandbox` (the web sandbox in headless Chrome or Edge: runs code, stops an endless loop, and

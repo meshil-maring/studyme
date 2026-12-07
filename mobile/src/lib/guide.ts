@@ -596,8 +596,8 @@ Everything the AI makes is shown to you first. You can change it, remove parts, 
     section: 'Good to know',
     icon: 'sparkles-outline',
     title: 'AI apps (ChatGPT, Claude)',
-    summary: 'Let ChatGPT or Claude make notes, flashcards and reminders for you.',
-    body: `You can connect **ChatGPT** or **Claude** to your StudyMeAI account. Then ask it in a chat to make a deck or write notes, and they appear in StudyMeAI by themselves within about 20 seconds while the app is open.
+    summary: 'Let ChatGPT or Claude make notes, flashcards, learning paths and reminders for you.',
+    body: `You can connect **ChatGPT** or **Claude** to your StudyMeAI account. Then ask it in a chat to make a deck, write notes or plan a learning path, and they appear in StudyMeAI by themselves within about 20 seconds while the app is open.
 
 ## Set it up
 1. Sign in to StudyMeAI (**More → Account**).
@@ -628,6 +628,7 @@ Then open **Notes → StudyMe Test**. You should see the note, marked **ChatGPT*
 - Make new decks, add cards to a deck, and write notes (plain or Cornell) in any folder
 - Add tabs to a note: **Key points**, **Questions & answers**, or a **Quiz** of questions to answer in the app
 - Put **reminders and exams** on your **Calendar**, with revision days before an exam, and move, tick off or delete them
+- Plan a **learning path** for your goal and your study time, show it to you, and save it only when you say yes. Then write its lessons, add practice, tell you how you're doing and move sessions (see **Learning paths with ChatGPT or Claude**)
 - Rename, edit, move or delete what you have, but only when you ask it to
 
 Notes an AI writes show its name, like **ChatGPT**, so you can tell them apart.
@@ -643,8 +644,52 @@ For notes you already have, ask your AI app: "Add good to know for the notes in 
 
 For the Calendar, say the day and time: "Using StudyMeAI, remind me to study my Biology deck every weekday at 17:00. My time zone is Asia/Kolkata." The Calendar's **Add → Plan with ChatGPT or Claude** writes this for you.
 
+For a learning path, **Learning paths → Plan a learning path → ChatGPT or Claude** writes the prompt for you.
+
 ## Stop it
 Remove StudyMeAI from the AI app's connector settings.`,
+  },
+  {
+    id: 'ai-learning-paths',
+    section: 'Good to know',
+    icon: 'map-outline',
+    title: 'Learning paths with ChatGPT or Claude',
+    summary: 'Plan a learning path in ChatGPT or Claude, check it, then study it here.',
+    body: `ChatGPT or Claude can plan a whole **learning path** for you: a roadmap from where you are to your goal, with practice, projects and revision, fitted to your study days and times. You study it in StudyMeAI like any other path. It doesn't use your StudyMe AI tokens.
+
+First connect the AI app once (see **AI apps (ChatGPT, Claude)**), signed in with the **same account** you use here.
+
+## Plan it
+1. Open **Learning paths** and tap **Plan a learning path** (**Plan a new learning path** on the **Paths** tab once you have one), then the **ChatGPT or Claude** tab at the top.
+2. Say what you want to learn, where you're starting and where you want to get. Tap an example to start from one.
+3. Pick your study days and times, and how long it should take. **Add more details** for how you like to learn, the language for lessons, a syllabus note or anything else.
+4. Tap **Copy prompt**, or **Open ChatGPT** or **Open Claude**. Turn on StudyMeAI in the chat, and send it.
+
+The prompt says your level, days, times and time zone, so the AI app can start straight away instead of asking.
+
+## Check it before it's saved
+The AI app shows you the roadmap first: its stages, topics, projects, how long it takes and your first week of sessions. Ask for changes, for example "Make the first month slower" or "Add a project on files". When you like it, say **"Save it"**.
+
+==Nothing is saved until you say yes.== StudyMeAI refuses to save a roadmap it hasn't shown you.
+
+## Then
+- The path shows up in **Learning paths** within about 20 seconds while the app is open, with its study sessions on your **Calendar**.
+- If it says **Draft**, open it and tap **Start this path** to plan your sessions from today.
+- Open a topic to study it. **Make the lesson** writes it with StudyMe AI, or ask the AI app to write it.
+
+## Ask next, in the same chat
+- "Write the lessons for the first module of my new learning path."
+- "Add 3 practice exercises to each topic in the first module."
+- "How am I doing on my learning path? What should I revise this week?"
+- "I can't study tomorrow evening. Move that session to 7:00."
+- "Add a project module at the end, and give me two more weeks."
+
+It changes your path only when you ask, and never deletes what you've studied or your results. JavaScript and Python exercises it writes are run in the app before you see them; ones that don't pass their own tests are left out.
+
+## It didn't show up
+- Check the AI app said it **saved** the path. If it only showed it, say "Save it".
+- Tap **Sync now** in **More → Account**.
+- Make sure the AI app is signed in with the same account as this app (**More → Help → Connect AI** shows it).`,
   },
   {
     id: 'faq',

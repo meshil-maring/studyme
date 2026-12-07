@@ -176,6 +176,33 @@ calls (`key_points`, `qa`). In the app: the note under StudyMe Test, marked Chat
 points tab, a Questions & answers tab, and the folder's Good to know page. If no image link works, ChatGPT
 falls back to an SVG `:::diagram` (see `DIAGRAM_ORDER` in `src/mcp/formatting.ts`).
 
+## In the app
+
+Students don't have to write the prompt themselves. **Learning paths → Plan a learning path → ChatGPT or
+Claude** (or **Use ChatGPT or Claude** on the empty Learning paths screen) builds it from the same choices as
+the in-app planner:
+
+- the goal, current and target level, study days and times, and length
+- optionally: learning style, practice share, the language for lessons, syllabus notes and anything else
+- the phone's time zone
+
+The code is in `mobile/src/lib/path-prompt.ts`. The prompt answers everything `get_user_learning_preferences`
+lists in `askTheStudent`, so the AI app can draft straight away, and it spells out the approval step:
+
+> Using StudyMeAI, plan a learning path for me in my StudyMe account.
+> Goal: Learn Python for data analysis.
+> Level: beginner now; I want to reach intermediate.
+> Study time: Monday to Friday, 18:00–19:00 (1 h a day). Length: about 2 months (56 days).
+> My time zone is Asia/Kolkata. Teach me in English.
+> Build it up from my level, with practice in every topic, a project at the end of each module and a milestone for each stage.
+> Show me the roadmap first and wait for my OK before you save it. When I say yes, save it, plan my study sessions on my StudyMe calendar, and give me the link to open it.
+
+The tab copies the prompt or opens it in ChatGPT (`https://chatgpt.com/?q=…`) or Claude
+(`https://claude.ai/new?q=…`). It also lists follow-ups to copy: the first module's lessons, practice
+exercises, progress, moving a session, and adding a module. It works while the in-app AI is off, and it
+doesn't use the student's StudyMe AI tokens. The in-app help topic is **Learning paths with ChatGPT or
+Claude** (`ai-learning-paths` in `mobile/src/lib/guide.ts`).
+
 ## Example prompts
 
 - "Create a 90-day Python Programming learning path in my StudyMe account. I am a beginner and can
