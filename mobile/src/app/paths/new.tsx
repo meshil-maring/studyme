@@ -1,10 +1,11 @@
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips, useUpdateAiUsage } from '@/components/ai/ai-parts';
+import { ExternalAiPath } from '@/components/ai/external-ai-path';
 import { FolderPicker } from '@/components/notes/folder-picker';
 import { FolderTrail } from '@/components/notes/folder-trail';
 import { NotePicker } from '@/components/notes/note-picker';
@@ -19,54 +20,76 @@ import { createPath, listPaths, savePlan } from '@/data/paths';
 import type { FolderCrumb, Note } from '@/data/types';
 import { noteForAi } from '@/lib/ai';
 import { addDays, dayKey } from '@/lib/dates';
-import { minutesPerWeek, planRequest, planTotals, removeTopic, type PathPlan } from '@/lib/path-plan';
+import {
+  DURATION_CHOICES,
+  LEARNING_STYLES,
+  LEVEL_CHOICES,
+  minutesPerWeek,
+  planRequest,
+  planTotals,
+  PRACTICE_CHOICES,
+  removeTopic,
+  TARGET_CHOICES,
+  type PathPlan,
+} from '@/lib/path-plan';
 import { timeClashes, type TimeClash } from '@/lib/path-schedule';
 import { clashWhen, duration } from '@/lib/path-view';
 import { DEFAULT_AVAILABILITY, windowsTotal, type Availability, type Level, type TargetLevel } from '@/lib/paths';
 import { clearPlanJob, getPlanJob, startPlanning, updatePlanJob, usePlanJob, type PlanDraft } from '@/services/path-planner';
 
-const LEVELS: { value: Level; label: string; hint: string }[] = [
-  { value: 'beginner', label: 'New to it', hint: 'Starting from zero' },
-  { value: 'intermediate', label: 'Know the basics', hint: 'Tried it a little' },
-  { value: 'advanced', label: 'Experienced', hint: 'Use it already' },
-];
-const TARGETS: { value: TargetLevel; label: string; hint: string }[] = [
-  { value: 'intermediate', label: 'Solid basics', hint: 'Understand the core' },
-  { value: 'advanced', label: 'Confident', hint: 'Build things alone' },
-  { value: 'expert', label: 'Expert', hint: 'Advanced, in depth' },
-];
 const STEPS: Step[] = ['goal', 'time', 'more', 'preview'];
 const STEP_NAMES = ['Your goal', 'Your time', 'How you learn', 'Your roadmap'];
-const DURATIONS = [
-  { value: 0, label: 'AI suggests' },
-  { value: 4, label: '1 month' },
-  { value: 8, label: '2 months' },
-  { value: 13, label: '3 months' },
-  { value: 26, label: '6 months' },
-];
-const PRACTICE = [
-  { value: 0.4, label: 'Lighter', hint: 'More reading, some practice' },
-  { value: 0.5, label: 'Balanced', hint: 'Half learning, half practice' },
-  { value: 0.65, label: 'Hands-on', hint: 'Mostly exercises and projects' },
-];
-/** Ways of learning to tap; sent to the AI as the student's learning style. */
-const STYLES = ['Examples first', 'Step by step', 'Short explanations', 'Visual and diagrams', 'Real-world projects', 'Lots of practice'];
 const EXAMPLES = ['Learn Python from beginner to advanced', 'JavaScript for web development', 'Data structures and algorithms', 'Prepare for my university chemistry exam'];
 
 type Step = 'goal' | 'time' | 'more' | 'preview';
 
 /**
  * Plans a new learning path: the goal in the student's own words, where they start, their time,
- * then a roadmap from the AI to look through (and trim) before it goes on the calendar.
- * URL: /paths/new
+ * then a roadmap from the AI to look through (and trim) before it goes on the calendar. A second
+ * tab builds the same request as a prompt for ChatGPT or Claude, which plan the path through the
+ * StudyMeAI connector; it works without StudyMe AI, so it stays outside the AI gate.
+ * URL: /paths/new[?via=external (opens on the ChatGPT or Claude tab)]
  */
 export default function NewPathScreen() {
+  const colors = useColors();
+  const { via } = useLocalSearchParams<{ via?: string }>();
+  const [tab, setTab] = useState<'studyme' | 'external'>(via === 'external' ? 'external' : 'studyme');
+
+  const tabs = [
+    { id: 'studyme', label: 'StudyMe AI', icon: 'sparkles' },
+    { id: 'external', label: 'ChatGPT or Claude', icon: 'chatbubble-ellipses-outline' },
+  ] as const;
   return (
     <View className="flex-1 bg-page">
       <Stack.Screen options={{ title: 'New learning path' }} />
-      <AiGate>
-        <NewPath />
-      </AiGate>
+      <View className="w-full max-w-2xl self-center px-4 pb-2 pt-2">
+        <View className="flex-row rounded-full bg-surface p-1" accessibilityRole="tablist">
+          {tabs.map((t) => {
+            const on = tab === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                onPress={() => setTab(t.id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                className={`h-10 flex-1 flex-row items-center justify-center gap-1.5 rounded-full ${on ? 'bg-primary' : 'active:bg-line'}`}
+              >
+                <Icon name={t.icon} size={16} color={on ? colors.white : colors.muted} />
+                <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-muted'}`} numberOfLines={1}>
+                  {t.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      {tab === 'external' ? (
+        <ExternalAiPath />
+      ) : (
+        <AiGate>
+          <NewPath />
+        </AiGate>
+      )}
     </View>
   );
 }
@@ -251,11 +274,11 @@ function NewPath() {
             </View>
             <View className="gap-2">
               <Text className="px-1 text-sm font-bold text-ink">Where are you starting?</Text>
-              <ChoiceCards label="Where you are starting" options={LEVELS} value={level} onChange={setLevel} />
+              <ChoiceCards label="Where you are starting" options={LEVEL_CHOICES} value={level} onChange={setLevel} />
             </View>
             <View className="gap-2">
               <Text className="px-1 text-sm font-bold text-ink">Where do you want to get?</Text>
-              <ChoiceCards label="Where you want to get" options={TARGETS} value={target} onChange={setTarget} />
+              <ChoiceCards label="Where you want to get" options={TARGET_CHOICES} value={target} onChange={setTarget} />
             </View>
           </>
         ) : step === 'time' ? (
@@ -285,7 +308,7 @@ function NewPath() {
               <Text className="px-1 text-sm font-bold text-ink">How long should it take?</Text>
               <Chips
                 label="Duration"
-                options={DURATIONS.map((d) => ({ value: d.value, label: d.value > 0 && weekly > 0 ? `${d.label} · ~${Math.round((d.value * weekly) / 60)} h` : d.label }))}
+                options={DURATION_CHOICES.map((d) => ({ value: d.value, label: d.value > 0 && weekly > 0 ? `${d.label} · ~${Math.round((d.value * weekly) / 60)} h` : d.label }))}
                 value={weeks}
                 onChange={setWeeks}
               />
@@ -297,7 +320,7 @@ function NewPath() {
               <Text className="px-1 text-sm font-bold text-ink">How do you like to learn?</Text>
               <Text className="px-1 text-xs text-muted">Pick any that suit you.</Text>
               <View className="flex-row flex-wrap gap-2" accessibilityLabel="How you like to learn">
-                {STYLES.map((tag) => {
+                {LEARNING_STYLES.map((tag) => {
                   const on = styleTags.includes(tag);
                   return (
                     <Pressable
@@ -317,7 +340,7 @@ function NewPath() {
 
             <View className="gap-2">
               <Text className="px-1 text-sm font-bold text-ink">How much practice?</Text>
-              <ChoiceCards label="How much practice" options={PRACTICE} value={practiceShare} onChange={setPracticeShare} />
+              <ChoiceCards label="How much practice" options={PRACTICE_CHOICES} value={practiceShare} onChange={setPracticeShare} />
             </View>
 
             {/* The whole row toggles; icon, text and border all show the state. */}

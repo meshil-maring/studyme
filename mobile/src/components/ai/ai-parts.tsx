@@ -45,7 +45,7 @@ export function AiGate({ children }: { children: ReactNode }) {
       <EmptyState
         icon="construct-outline"
         title="AI assistant coming soon"
-        text="It isn't switched on yet. Meanwhile you can connect ChatGPT or Claude to make notes and flashcards."
+        text="It isn't switched on yet. Meanwhile you can connect ChatGPT or Claude to make notes, flashcards and learning paths."
         action={<Button label="Connect an AI app" icon="link-outline" variant="secondary" onPress={() => router.push('/connect-ai')} />}
       />
     );

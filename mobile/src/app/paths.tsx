@@ -110,7 +110,17 @@ export default function PathsScreen() {
           icon="map-outline"
           title="Learn anything, step by step"
           text="Say what you want to learn and how much time you have. AI plans a roadmap with lessons, practice, quizzes and projects, puts it on your calendar, and adjusts it to how you do."
-          action={<Button label="Plan a learning path" icon="sparkles" onPress={create} />}
+          action={
+            <View className="w-full max-w-xs gap-2">
+              <Button label="Plan a learning path" icon="sparkles" onPress={create} />
+              <Button
+                label="Use ChatGPT or Claude"
+                icon="chatbubble-ellipses-outline"
+                variant="secondary"
+                onPress={() => router.push({ pathname: '/paths/new', params: { via: 'external' } })}
+              />
+            </View>
+          }
         />
       </View>
     );

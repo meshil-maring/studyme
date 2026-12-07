@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import * as Clipboard from 'expo-clipboard';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ReactNode } from 'react';
+import { Linking } from 'react-native';
 
 import AssistantChatScreen from '@/app/assistant/[id]';
 import ExerciseScreen from '@/app/paths/[id]/exercise/[exerciseId]';
@@ -11,7 +13,7 @@ import PathSettingsScreen from '@/app/paths/[id]/settings';
 import TopicScreen from '@/app/paths/[id]/topic/[nodeId]';
 import PathsScreen from '@/app/paths';
 import NewPathScreen from '@/app/paths/new';
-import { getNote } from '@/data/notes';
+import { createNote, getNote } from '@/data/notes';
 import { saveLesson } from '@/data/path-lessons';
 import { startPath } from '@/data/path-calendar';
 import { addExercises, addNodes, createPath, getNode, getPath, listExerciseAttempts, listNodes, listPaths, listSessions, setNodeState } from '@/data/paths';
@@ -31,6 +33,9 @@ jest.mock('expo-sqlite', () => ({ useSQLiteContext: () => mockDb }));
 jest.mock('@/providers/account-context', () => ({ useAccount: jest.fn(), useOptionalAccount: jest.fn(), useSyncVersion: () => 0 }));
 jest.mock('@/services/auth-client', () => ({ authFetchOptions: jest.fn() }));
 jest.mock('@/services/path-alerts', () => ({ refreshSessionAlerts: jest.fn(() => Promise.resolve('ok')) }));
+jest.mock('@/services/connections-api', () => ({
+  useConnections: jest.fn(() => ({ data: { connections: [{ clientId: 'c1', name: 'ChatGPT' }] } })),
+}));
 jest.mock('@/lib/confirm', () => ({ confirm: jest.fn(() => Promise.resolve(true)) }));
 // The code sandbox, run in-process (real JavaScript, no web view).
 jest.mock('@/components/paths/code-sandbox', () => {
@@ -84,6 +89,7 @@ beforeEach(async () => {
   jest.mocked(useAccount).mockReturnValue(signedIn as never);
   jest.mocked(useOptionalAccount).mockReturnValue(signedIn as never);
   jest.mocked(fetchAiStatus).mockResolvedValue({ enabled: true, actions: [], usage: { used: 0, limit: 30, left: 30 } });
+  mockRouter.useLocalSearchParams.mockReturnValue({});
 });
 
 /** A started path with two topics and a project. */
@@ -105,6 +111,8 @@ describe('learning paths list', () => {
     await render(wrap(<PathsScreen />));
     await fireEvent.press(await screen.findByText('Plan a learning path'));
     expect(mockRouter.router.push).toHaveBeenCalledWith('/paths/new');
+    await fireEvent.press(screen.getByText('Use ChatGPT or Claude'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/paths/new', params: { via: 'external' } });
   });
 
   it('shows each path with completion and mastery apart', async () => {
@@ -197,6 +205,99 @@ describe('planning a path', () => {
     expect((await listNodes(mockDb, path.id)).map((n) => n.title)).not.toContain('Loops');
     expect((await listSessions(mockDb, path.id)).length).toBeGreaterThan(0);
     expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/paths/[id]', params: { id: path.id } });
+  });
+});
+
+describe('planning a path with ChatGPT or Claude', () => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const HOW =
+    'Build it up from my level, with practice in every topic, a project at the end of each module and a milestone for each stage.\n' +
+    'Show me the roadmap first and wait for my OK before you save it. When I say yes, save it, plan my study sessions on my StudyMe calendar, and give me the link to open it.';
+
+  it('opens on StudyMe AI, with the ChatGPT or Claude tab one tap away', async () => {
+    await render(wrap(<NewPathScreen />));
+    expect(await screen.findByText('Step 1 of 4 · Your goal')).toBeTruthy();
+    expect(screen.queryByText('How it works')).toBeNull();
+    await fireEvent.press(screen.getByText('ChatGPT or Claude'));
+    expect(screen.getByText('How it works')).toBeTruthy();
+    expect(screen.queryByText('Step 1 of 4 · Your goal')).toBeNull();
+  });
+
+  it('builds a prompt from the goal and time to copy or open in the AI app, even with StudyMe AI off', async () => {
+    jest.mocked(fetchAiStatus).mockResolvedValue({ enabled: false, actions: [], usage: { used: 0, limit: 30, left: 30 } });
+    mockRouter.useLocalSearchParams.mockReturnValue({ via: 'external' });
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await render(wrap(<NewPathScreen />));
+
+    // Which app is connected, how it goes, and that nothing is saved before the student says yes.
+    expect(screen.getByText('Connected: ChatGPT')).toBeTruthy();
+    expect(screen.getByText(/Nothing is saved before that/)).toBeTruthy();
+    expect(screen.queryByText('AI assistant coming soon')).toBeNull();
+    expect(screen.getByText('Copy prompt')).toBeDisabled();
+    expect(screen.getByText('Describe your goal in a few words first.')).toBeTruthy();
+
+    // An example fills in the goal, level, target and length; then Saturday and a second study time.
+    await fireEvent.press(screen.getByRole('button', { name: 'Use example: Coding interviews' }));
+    await fireEvent.press(screen.getByLabelText('Sat'));
+    await fireEvent.press(screen.getByText('Add another time'));
+    await fireEvent.press(screen.getByText('Add more details (optional)'));
+    await fireEvent.press(screen.getByText('Lots of practice'));
+    await fireEvent.changeText(screen.getByLabelText('Anything else?'), 'Mostly in Python');
+
+    const prompt =
+      'Using StudyMeAI, plan a learning path for me in my StudyMe account.\n' +
+      'Goal: Get good at data structures and algorithms for coding interviews.\n' +
+      'Level: intermediate now; I want to reach advanced.\n' +
+      'Study time: Monday to Saturday, 18:00–19:00 and 20:00–21:00 (2 h a day). Length: about 2 months (56 days).\n' +
+      `My time zone is ${zone}. Teach me in English.\n` +
+      'How I like to learn: lots of practice.\n' +
+      'Also: Mostly in Python.\n' +
+      HOW;
+    expect(screen.getByLabelText('Your prompt')).toHaveTextContent(prompt);
+    expect(screen.queryByText('Describe your goal in a few words first.')).toBeNull();
+
+    await fireEvent.press(screen.getByText('Copy prompt'));
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith(prompt);
+    expect(await screen.findByText('Copied')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Open ChatGPT'));
+    expect(open).toHaveBeenCalledWith(`https://chatgpt.com/?q=${encodeURIComponent(prompt)}`);
+    await fireEvent.press(screen.getByText('Open Claude'));
+    expect(open).toHaveBeenCalledWith(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
+
+    // What to ask next once it's saved, ready to copy.
+    expect(screen.getByText('After it’s saved')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Copy: How am I doing on my learning path? What should I revise this week?'));
+    expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith('How am I doing on my learning path? What should I revise this week?');
+    await fireEvent.press(screen.getByText('More about learning paths with ChatGPT or Claude'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/help/ai-learning-paths');
+    // The student's own AI app does the planning.
+    expect(runAi).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
+  it('asks the AI app to follow a syllabus note, in the language picked', async () => {
+    await createNote(mockDb, null, { title: 'Chemistry syllabus', style: 'plain', body: 'Unit 1: atoms. Unit 2: bonding.' });
+    mockRouter.useLocalSearchParams.mockReturnValue({ via: 'external' });
+    await render(wrap(<NewPathScreen />));
+
+    await fireEvent.changeText(screen.getByLabelText('What do you want to learn?'), 'Prepare for my chemistry exam');
+    await fireEvent.press(screen.getByText('Add more details (optional)'));
+    await fireEvent.changeText(screen.getByLabelText('Language for lessons'), 'Hindi');
+    await fireEvent.press(screen.getByText('Add a note'));
+    await fireEvent.press(await screen.findByText('Chemistry syllabus'));
+
+    expect(screen.getByLabelText('Your prompt')).toHaveTextContent(
+      'Using StudyMeAI, plan a learning path for me in my StudyMe account.\n' +
+        'Goal: Prepare for my chemistry exam.\n' +
+        'Level: beginner now; I want to reach intermediate.\n' +
+        'Study time: Monday to Friday, 18:00–19:00 (1 h a day). Length: suggest how long it should take.\n' +
+        `My time zone is ${zone}. Teach me in Hindi.\n` +
+        'Read my StudyMe note "Chemistry syllabus" first, and follow it where it fits.\n' +
+        HOW,
+    );
+    // Taken off again, it's left out.
+    await fireEvent.press(screen.getByLabelText('Remove Chemistry syllabus'));
+    expect(screen.getByLabelText('Your prompt')).not.toHaveTextContent(/Chemistry syllabus/);
   });
 });
 

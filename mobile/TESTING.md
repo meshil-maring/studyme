@@ -35,6 +35,7 @@ npx jest --watch    # re-run tests when files change
 | Reminder banners | `src/components/notifications/__tests__/reminder-keeper.test.tsx` | rings at its time, Done / Snooze / Study, exam countdown, a closed banner stays closed, one at a time, waits while studying, the settings switch, "It's time to study" until a study session ends |
 | Study session form | `src/__tests__/screens/calendar-study.test.tsx` | several sessions at once, each starting when the one before ends; needs what to study; no two at the same time; each subject on its own days, sharing a time on different days; asks for days; editing one; a deleted one |
 | Study sessions list | `src/__tests__/screens/study-sessions.test.tsx` | today's sessions with Now / In 2 h / Done and a tick, every one still to come with its days and reminder, the first one to plan |
+| Plan a learning path with ChatGPT or Claude | `src/__tests__/screens/paths.test.tsx`, `src/lib/__tests__/path-prompt.test.ts` | the tab next to StudyMe AI, and from the empty Learning paths screen; works with StudyMe AI off; an example fills in the goal, levels and length; the prompt with days, times, time zone, lesson language, learning style, practice, a syllabus note and anything else, copied or opened in ChatGPT or Claude; follow-ups to copy; days and times in words |
 
 Data tests run the app's real SQL on Node's built-in SQLite (`src/test-utils/test-db.ts`).
 Screen tests replace the data layer and router with mocks.
@@ -147,6 +148,16 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] With the app open, the banner offers Snooze and Got it (Start when it opens a deck), and goes once the session is over; Study Sessions shows "Now" on it
 - [ ] Two sessions at the same time aren't added; a weekly session on weekdays shows on each weekday; changing or deleting one from the list or the Calendar works
 - [ ] Add → Plan with ChatGPT or Claude: tap an example, Open Claude (or ChatGPT) with StudyMeAI turned on in the chat: the reminders arrive on the Calendar after the next sync, show "Claude" as their maker, and ring like the others. Then ask it "What's on my calendar this week?", "Move my chemistry exam to the 20th and plan the revision again" and "Delete the Biology reminder": each shows in the app after a sync
+
+**Learning paths with ChatGPT or Claude** (an AI app connected in More → Help → Connect AI, signed in with the same account)
+- [ ] Learning paths with no paths yet: **Use ChatGPT or Claude** opens New learning path on the ChatGPT or Claude tab; **Plan a learning path** opens it on StudyMe AI, and the tab switches
+- [ ] Copy prompt stays grey until the goal has a few words; tap an example: the goal, levels and length fill in, and the prompt shows them with your study days, times and time zone
+- [ ] Add more details: a learning style, Hands-on, another lesson language, a syllabus note and Anything else each show in the prompt
+- [ ] Open ChatGPT (or Open Claude) with StudyMeAI turned on in the chat: it shows the roadmap and waits; ask for a change, then say "Save it": it saves the path, plans the sessions and gives a link
+- [ ] Within about 20 seconds the path is in Learning paths with its sessions on the Calendar; one saved without its sessions says Draft and has Start this path
+- [ ] Copy a follow-up and send it in the same chat: "Write the lessons for the first module…" gives the topics Open the lesson; "Add 3 practice exercises…" fills Practice
+- [ ] With StudyMe AI switched off on the server, the StudyMe AI tab says it's coming soon and the ChatGPT or Claude tab still works
+- [ ] More about learning paths with ChatGPT or Claude opens the help topic
 
 **Data and device**
 - [ ] Close the app completely and reopen it: decks and cards are still there
