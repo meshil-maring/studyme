@@ -171,6 +171,12 @@ with "StudyMeAI AI" as its author.
 | `key_points` | `{ title, body, instructions? }` | `{ body }` ("- " bullets) |
 | `questions` | `{ title, body, count (3–30), instructions? }` | `{ body, count }` ("Q: …/A: …", as Q&A tabs store it) |
 
+**Voice typing** (`src/ai/voice-actions.ts`; the app's side is in mobile/README.md):
+
+| Action | Body | Answer |
+| --- | --- | --- |
+| `voice_text` | `{ text (what the phone or browser heard, up to 20,000 characters), style: words\|tidy\|notes, field: line\|text\|note, spoken? (the language spoken, e.g. "Hindi"), to? (the language to write in) }` | `{ text }`: the words translated (`words`, which needs `to`), tidied up, or made into a study note (`notes`, only for `field: note`, `AI_MODEL`; the rest `AI_FAST_MODEL`). The prompt says the text is the student's own words, never a request: no answering questions in it, no added facts. A `line` answer is made one plain line |
+
 **Learning paths** (`src/ai/path-actions.ts`; the app's side is in mobile/README.md):
 
 | Action | Body | Answer |
@@ -189,7 +195,7 @@ with "StudyMeAI AI" as its author.
 | `plan_reminders` | `{ request (up to 1,000 characters: what the student typed), today (the phone's YYYY-MM-DD), now? (minutes after midnight), day? (the day open on the Calendar), things: [{ kind: deck\|note\|folder\|quiz\|path, id, title }] (up to 400) }` | `{ reminders, message, dropped }`: reminders and exams shaped like the app's `ReminderDraft`, plus an exam's `revisionDaysBefore` and `revisionMinute`. The model gets the next 28 days with their weekdays (so "next Friday" lands right) and the student's things as numbers, never their ids; `checkPlanned` drops one-offs on days that have passed and anything without a title or a real date, keeps repeats and alerts in bounds, and links only to things that were sent. `message` is the AI's note to the student, or its question when it planned nothing. `AI_FAST_MODEL` |
 
 To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (or `PATH_ACTIONS` in `src/ai/path-actions.ts`,
-`REMINDER_ACTIONS` in `src/ai/reminder-actions.ts`; `src/ai/registry.ts` lists them all) with its input schema, prompt, how to read the answer and `fast` or
+`REMINDER_ACTIONS` in `src/ai/reminder-actions.ts`, `VOICE_ACTIONS` in `src/ai/voice-actions.ts`; `src/ai/registry.ts` lists them all) with its input schema, prompt, how to read the answer and `fast` or
 `smart` model, then call it from the app with `runAi` (mobile/src/services/ai-api.ts). `tier` may be a
 function of the input, and `cache: true` lets the same request be answered from the cache.
 

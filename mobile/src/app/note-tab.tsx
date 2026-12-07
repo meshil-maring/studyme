@@ -7,8 +7,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuizQuestionEditor } from '@/components/notes/quiz-question-editor';
 import { Icon, IconButton, useColors } from '@/components/ui';
 import { RichTextInput } from '@/components/ui/rich-text-input';
+import { VoiceButton } from '@/components/ui/voice-input';
 import { createNoteTab, deleteNoteTab, listNoteTabs, updateNoteTab } from '@/data/note-tabs';
 import { confirm } from '@/lib/confirm';
+import { appendSpoken } from '@/lib/dictation';
 import {
   defaultTabTitle,
   formatQuestions,
@@ -280,6 +282,16 @@ export default function NoteTabScreen() {
               <View key={q.key} className="gap-2 rounded-3xl border border-line bg-card p-3">
                 <View className="flex-row items-center">
                   <Text className="flex-1 text-sm font-bold text-muted">Question {i + 1}</Text>
+                  <VoiceButton
+                    label={`Question ${i + 1}`}
+                    field="line"
+                    small
+                    onText={(spoken) =>
+                      setQuestions((prev) =>
+                        prev.map((x) => (x.key === q.key ? { ...x, question: appendSpoken(x.question, spoken, 'line') } : x)),
+                      )
+                    }
+                  />
                   <IconButton
                     icon="trash-outline"
                     label={`Remove question ${i + 1}`}
@@ -322,6 +334,7 @@ export default function NoteTabScreen() {
             onChangeText={setBody}
             placeholder={kind === 'key_points' ? '- The most important point\n- Another one' : 'Write this tab'}
             label={title || 'Tab text'}
+            voice="note"
           />
         )}
       </ScrollView>

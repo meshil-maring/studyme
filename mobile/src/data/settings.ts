@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { ALL_FILTERS, savedFilters, tidyFilters, type CalendarFilter } from '@/lib/calendar';
+import { readVoicePrefs, type VoicePrefs } from '@/lib/dictation';
 import { SORT_OPTIONS, type SortArea, type SortOrder } from '@/lib/sort';
 
 /** Keys of the app's small saved settings. */
@@ -49,6 +50,8 @@ export const SETTINGS = {
   calendarFilters: 'calendar_filters',
   /** Calendar reminder banners already closed on this device, as a JSON list (components/notifications/reminder-keeper.tsx). */
   reminderRingsSeen: 'reminder_rings_seen',
+  /** Voice typing: the language spoken and what StudyMe AI makes of it, as JSON (lib/dictation.ts). */
+  voiceTyping: 'voice_typing',
 } as const;
 
 // Screen tips are saved one key each, e.g. 'tip:study' (see components/ui/screen-tip.tsx).
@@ -370,4 +373,13 @@ export async function setNoteSections(db: SQLiteDatabase, on: boolean): Promise<
 /** Shows every screen tip again. */
 export async function resetTips(db: SQLiteDatabase): Promise<void> {
   await db.runAsync("DELETE FROM settings WHERE key LIKE 'tip:%'");
+}
+
+/** Voice typing's language and what StudyMe AI makes of it, as last picked on this device. */
+export async function getVoicePrefs(db: SQLiteDatabase): Promise<VoicePrefs> {
+  return readVoicePrefs(await getSetting(db, SETTINGS.voiceTyping));
+}
+
+export async function setVoicePrefs(db: SQLiteDatabase, prefs: VoicePrefs): Promise<void> {
+  await setSetting(db, SETTINGS.voiceTyping, JSON.stringify(prefs));
 }

@@ -1,13 +1,17 @@
-import { QueryClientContext } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useCallback, useContext, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View, type TextStyle } from 'react-native';
 
 import { Button, EmptyState, Icon, type IconName, useColors } from '@/components/ui';
-import { useAccount, useOptionalAccount } from '@/providers/account-context';
-import { aiStatusKey, useAiStatus, type AiUsage } from '@/services/ai-api';
+import { VoiceButton } from '@/components/ui/voice-input';
+import { appendSpoken } from '@/lib/dictation';
+import { useAccount } from '@/providers/account-context';
+import { useAiStatus } from '@/services/ai-api';
 
 // Pieces the AI assistant's screens share (app/ai-note.tsx, app/note-ai.tsx, app/note-cards.tsx).
+
+export { AiUsageLine, useUpdateAiUsage } from '@/components/ai/ai-usage';
+export { Chips } from '@/components/ui/chips';
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
@@ -95,38 +99,6 @@ export function AiInlineGate({ children, onLeave }: { children: ReactNode; onLea
   return <>{children}</>;
 }
 
-/** Keeps the "AI tokens left today" count up to date after a request answers. */
-export function useUpdateAiUsage() {
-  // Read without useQueryClient, which throws where there is no query cache (some tests).
-  const client = useContext(QueryClientContext);
-  const user = useOptionalAccount()?.user ?? null;
-  return useCallback(
-    (usage: AiUsage | undefined) => {
-      if (!usage || !client) return;
-      client.setQueryData(aiStatusKey(user?.id ?? null), (old: { usage: AiUsage } | undefined) =>
-        old ? { ...old, usage } : old,
-      );
-    },
-    [client, user?.id],
-  );
-}
-
-/** "Used 2 AI tokens · 48 of 60 left today". Each request costs what it took: small jobs 1, big ones more. */
-export function AiUsageLine() {
-  const { user } = useAccount();
-  const usage = useAiStatus(user?.id ?? null).data?.usage;
-  if (!usage) return null;
-  return (
-    <Text className={`text-center text-xs ${usage.left === 0 ? 'text-alert' : 'text-muted'}`}>
-      {usage.left === 0
-        ? `No AI tokens left today (${usage.limit} a day). More tomorrow.`
-        : usage.cost
-          ? `Used ${usage.cost} AI ${usage.cost === 1 ? 'token' : 'tokens'} · ${usage.left} of ${usage.limit} left today`
-          : `${usage.left} of ${usage.limit} AI tokens left today`}
-    </Text>
-  );
-}
-
 /** Shown while the AI writes. */
 export function AiWorking({ label }: { label: string }) {
   const colors = useColors();
@@ -152,38 +124,6 @@ export function AiErrorBox({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-/** A row of choices where one is picked, e.g. Short / Medium / Detailed. */
-export function Chips<T extends string | number>({
-  options,
-  value,
-  onChange,
-  label,
-}: {
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  label: string;
-}) {
-  return (
-    <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup" accessibilityLabel={label}>
-      {options.map((option) => {
-        const on = option.value === value;
-        return (
-          <Pressable
-            key={String(option.value)}
-            onPress={() => onChange(option.value)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
-            className={`rounded-full px-4 py-2 ${on ? 'bg-primary' : 'bg-surface active:bg-line'}`}
-          >
-            <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-ink'}`}>{option.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 /** A labelled text box for the AI screens' forms. */
 export function AiField({
   label,
@@ -205,7 +145,17 @@ export function AiField({
   const colors = useColors();
   return (
     <View className="gap-1.5">
-      <Text className="px-1 text-sm font-bold text-ink">{label}</Text>
+      <View className="flex-row items-center gap-2">
+        <Text className="flex-1 px-1 text-sm font-bold text-ink">{label}</Text>
+        {/* A longer answer can be said instead of typed. */}
+        {multiline ? (
+          <VoiceButton
+            label={label}
+            small
+            onText={(spoken) => onChange(appendSpoken(value, spoken, 'text').slice(0, maxLength))}
+          />
+        ) : null}
+      </View>
       {hint ? <Text className="px-1 text-xs text-muted">{hint}</Text> : null}
       <TextInput
         value={value}
