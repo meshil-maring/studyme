@@ -42,6 +42,8 @@ export function ActionTiles({ tiles }: { tiles: ActionTile[] }) {
               <Icon name="chevron-forward" size={16} color={colors.muted} />
             </Pressable>
           ))}
+          {/* A last tile on its own keeps to half the row, like the rest. */}
+          {row.length === 1 ? <View className="flex-1" /> : null}
         </View>
       ))}
     </View>

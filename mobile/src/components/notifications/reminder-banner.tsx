@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, scaled, useColors, type IconName } from '@/components/ui';
 
-export type BannerTone = 'cta' | 'primary' | 'alert';
+export type BannerTone = 'cta' | 'primary' | 'alert' | 'calm';
 
 export type BannerAction = {
   label: string;
@@ -17,8 +17,8 @@ export type BannerAction = {
   accessibilityLabel?: string;
 };
 
-const TONE_BORDER: Record<BannerTone, string> = { cta: 'border-cta/60', primary: 'border-primary/50', alert: 'border-alert/50' };
-const TONE_FILL: Record<BannerTone, string> = { cta: 'bg-cta', primary: 'bg-primary', alert: 'bg-alert' };
+const TONE_BORDER: Record<BannerTone, string> = { cta: 'border-cta/60', primary: 'border-primary/50', alert: 'border-alert/50', calm: 'border-calm/60' };
+const TONE_FILL: Record<BannerTone, string> = { cta: 'bg-cta', primary: 'bg-primary', alert: 'bg-alert', calm: 'bg-calm' };
 
 /**
  * Where reminders show while the app is open: at the top, over every screen, one under the other

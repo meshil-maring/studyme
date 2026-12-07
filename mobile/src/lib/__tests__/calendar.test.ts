@@ -1,9 +1,11 @@
 import {
+  ALL_FILTERS,
   calendarAgenda,
   dayMarks,
   examsAhead,
   monthCells,
   monthRange,
+  savedFilters,
   shownKinds,
   tidyFilters,
   type CalendarSource,
@@ -67,6 +69,31 @@ describe('calendarAgenda', () => {
     const exam = reminder({ kind: 'exam', title: 'Chemistry', day: '2026-12-10', minute: null });
     const [item] = calendarAgenda(source({ reminders: [exam] }), '2026-12-01', '2026-12-31', NOW).get('2026-12-10')!;
     expect(item).toMatchObject({ kind: 'exam', detail: 'Exam · in 3 days', icon: 'school-outline', tone: 'alert' });
+  });
+
+  it('shows study sessions from their start to their end, as their own kind', () => {
+    const maths = reminder({
+      kind: 'study',
+      title: 'Maths',
+      minute: 9 * 60 + 30,
+      endMinute: 11 * 60,
+      repeat: 'weekly',
+      repeatDays: [1, 2, 3, 4, 5],
+      link: { kind: 'deck', id: 'd1', title: 'Algebra' },
+    });
+    const days = calendarAgenda(source({ reminders: [maths] }), '2026-12-07', '2026-12-13', NOW);
+    expect([...days.keys()]).toEqual(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11']);
+    expect(days.get('2026-12-07')![0]).toMatchObject({
+      kind: 'study',
+      title: 'Maths',
+      minute: 9 * 60 + 30,
+      until: 11 * 60,
+      detail: 'Study session · 1 h 30 min · Algebra · Every weekday',
+      icon: 'layers-outline',
+      tone: 'calm',
+    });
+    expect(shownKinds(['study']).has('study')).toBe(true);
+    expect(shownKinds(['reminders']).has('study')).toBe(false);
   });
 
   it('adds path sessions with their topic and path, dropping past skipped ones', () => {
@@ -184,9 +211,20 @@ describe('examsAhead', () => {
 });
 
 describe('tidyFilters', () => {
-  it('keeps the known filters in order, and shows everything when nothing sensible is saved', () => {
-    expect(tidyFilters(['studied', 'nope', 'paths'])).toEqual(['paths', 'studied']);
-    expect(tidyFilters([])).toEqual([]);
-    expect(tidyFilters('paths')).toEqual(['reminders', 'paths', 'recall', 'reviews', 'studied']);
+  it('shows all but the hidden filters, in order, and everything when nothing sensible is saved', () => {
+    expect(tidyFilters({ hidden: ['studied', 'nope', 'paths'] })).toEqual(['study', 'reminders', 'recall', 'reviews']);
+    expect(tidyFilters({ hidden: [] })).toEqual(ALL_FILTERS);
+    expect(tidyFilters('paths')).toEqual(['study', 'reminders', 'paths', 'recall', 'reviews', 'studied']);
+    expect(tidyFilters({ hidden: 'paths' })).toEqual(ALL_FILTERS);
+  });
+
+  it('reads the shown filters an older app saved as a list, with study sessions shown', () => {
+    expect(tidyFilters(['studied', 'nope', 'paths'])).toEqual(['study', 'paths', 'studied']);
+    expect(tidyFilters([])).toEqual(['study']);
+  });
+
+  it('saves the hidden filters, so one added later shows', () => {
+    expect(savedFilters(['reminders', 'paths'])).toEqual({ hidden: ['study', 'recall', 'reviews', 'studied'] });
+    expect(tidyFilters(savedFilters(['reminders', 'paths']))).toEqual(['reminders', 'paths']);
   });
 });

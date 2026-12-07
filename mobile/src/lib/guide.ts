@@ -387,17 +387,27 @@ The name of the deck appears above each card, so you know which subject it is fr
     section: 'Studying',
     icon: 'calendar-outline',
     title: 'Calendar and reminders',
-    summary: 'Plan revision days, add exams, and get reminded on time.',
+    summary: 'Plan study sessions and revision days, add exams, and get reminded on time.',
     body: `The **Calendar** puts everything that has a day in one place. Open it with the **calendar** at the top of **Home**, or **More → Calendar Reminder**.
 
 ## What's on it
-- **Reminders** and **exams** you add
+- **Study sessions**, **reminders** and **exams** you add
 - **Learning path sessions** from your active paths
 - **Recall me** cards, at the time each comes back
 - **Reviews due**: the flashcards and Memories questions spaced repetition brings back on each day. Today has everything due by today.
 - **Studied**: how long you studied on the days before
 
 Each kind has its own colour, and each day on the month gets a dot for each kind on it. Tap a day to see its list. Tap the chips under the month to hide a kind, and again to show it.
+
+## Study sessions
+A study session is a time to study a subject, like **Maths from 9:30 am to 11:00 am**. When it's time, your phone says **It's time to study** with the subject and its times, even with the app closed.
+1. Tap **Add**, then **Study sessions** (or open **More → Study Sessions** and tap **Add**).
+2. Type what you'll study, e.g. "Maths", and pick when it **starts** and **ends**. Under **Opens**, you can pick a deck, note or learning path to study from it.
+3. To plan more than one, tap **Add another session**: the next one starts when the one before ends. They share the day, the repeat and the reminder, e.g. Maths then Physics every weekday.
+4. Pick the day, whether they **repeat**, and when they **remind** you: at the start, or 5 to 30 minutes before.
+5. Tap **Add session** (or **Add 2 sessions**…).
+
+**More → Study Sessions** lists today's sessions (with **Now** on the one going on) and all those still to come. Tap one to change or delete it, or the circle to tick it off. When the reminder comes with the app open, **Start** opens what the session is about, **Snooze** brings it back in 10 minutes, and the banner goes once the session is over.
 
 ## Add a reminder
 1. Tap **Add**, then **Reminder**.
@@ -525,7 +535,7 @@ A card counts once per session when you rate it. When you are signed in, your st
     title: 'Notifications',
     summary: 'What needs you today, and what your phone can remind you of.',
     body: `Tap the **bell** on **Home** (or **More → More tools → Notifications**). A dot on the bell means something is new.
-- **Needs you today**: your streak, today's Calendar reminders and exams this week, Recall me cards that are ready, cards and Memories questions that are due, today's learning path sessions, and AI work that is ready.
+- **Needs you today**: your streak, today's study sessions and Calendar reminders, exams this week, Recall me cards that are ready, cards and Memories questions that are due, today's learning path sessions, and AI work that is ready.
 - **Recent**: badges, new levels, finished challenges and XP lost in the last two weeks.
 
 Tap one to open it.
@@ -536,7 +546,7 @@ Tap the **gear** on **Notifications** to choose what your phone tells you, and w
 - **Streak saver** in the evening, while today's goal isn't met
 - **Due reviews** in the morning, when cards or Memories questions are due
 - **Learning path sessions**, 10 minutes before each one
-- **Calendar reminders**, at the time each reminder or exam on your **Calendar** is set to remind you
+- **Calendar reminders**, at the time each study session, reminder or exam on your **Calendar** is set to remind you
 - **Recall me**, when a card you asked to see again is ready
 - **AI results**, when a roadmap or new questions are ready while you're away from the app
 - **Weekly summary** on Sunday, about the week before

@@ -11,6 +11,12 @@ const two = (n: number) => String(n).padStart(2, '0');
 /** "18:30" for 1110 minutes after midnight; the end of the day (1440) is "24:00". */
 export const clock = (minute: number) => (minute === 24 * 60 ? '24:00' : `${two(Math.floor(minute / 60) % 24)}:${two(minute % 60)}`);
 
+/** "9:30 am", "12:00 pm", "6:30 pm" for minutes after midnight; the end of the day (1440) is "12:00 am". */
+export function clock12(minute: number): string {
+  const hour = Math.floor(minute / 60) % 24;
+  return `${hour % 12 || 12}:${two(minute % 60)} ${hour < 12 ? 'am' : 'pm'}`;
+}
+
 /**
  * A time the student typed, as minutes after midnight; null if it isn't one. Takes "17:30", "1730",
  * "17.30", "17", "5:30 pm", "5pm", "7 am" and "24:00" (the end of the day).

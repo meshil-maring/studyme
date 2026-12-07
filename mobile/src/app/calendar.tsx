@@ -46,6 +46,7 @@ import { refreshReminderAlerts } from '@/services/notifications';
 
 /** Each filter's colour, matching the marks it shows on the month. */
 const FILTER_TONES: Record<CalendarFilter, AgendaTone> = {
+  study: 'calm',
   reminders: 'primary',
   paths: 'calm',
   recall: 'cta',
@@ -77,8 +78,8 @@ function describeDay(items: AgendaItem[]): string {
 }
 
 /**
- * The Calendar: a month to plan revision days on. Each day shows the student's own reminders and
- * exams, learning-path sessions, "Recall me" cards, the flashcards and Memories questions coming
+ * The Calendar: a month to plan revision days on. Each day shows the student's own study sessions,
+ * reminders and exams, learning-path sessions, "Recall me" cards, the flashcards and Memories questions coming
  * due, and what was studied, each kind with its own colour (filters hide kinds). Tap a day to see
  * it; tap a reminder to open what it's about, tick it off, edit or delete it.
  * URL: /calendar, or /calendar?day=YYYY-MM-DD to open on a day.
@@ -194,10 +195,15 @@ export default function CalendarScreen() {
     void setCalendarFilters(db, ALL_FILTERS).catch(() => undefined);
   };
 
-  const newReminder = (kind: ReminderKind) => router.push({ pathname: '/calendar/reminder', params: { day: addDay, kind } });
+  const newReminder = (kind: ReminderKind) =>
+    kind === 'study'
+      ? router.push({ pathname: '/calendar/study', params: { day: addDay } })
+      : router.push({ pathname: '/calendar/reminder', params: { day: addDay, kind } });
 
   const edit = (r: CalendarReminder, extra: { revision?: string } = {}) =>
-    router.push({ pathname: '/calendar/reminder', params: { id: r.id, ...extra } });
+    r.kind === 'study'
+      ? router.push({ pathname: '/calendar/study', params: { id: r.id } })
+      : router.push({ pathname: '/calendar/reminder', params: { id: r.id, ...extra } });
 
   async function toggleDone(item: AgendaItem) {
     if (!item.reminder) return;
@@ -260,7 +266,10 @@ export default function CalendarScreen() {
         options={{
           title: 'Calendar',
           headerRight: () => (
-            <IconButton icon="settings-outline" label="Reminder settings" onPress={() => router.push('/notifications/settings')} />
+            <View className="flex-row items-center">
+              <IconButton icon="book-outline" label="Study sessions" onPress={() => router.push('/study-sessions')} />
+              <IconButton icon="settings-outline" label="Reminder settings" onPress={() => router.push('/notifications/settings')} />
+            </View>
           ),
         }}
       />
@@ -363,7 +372,10 @@ export default function CalendarScreen() {
                 {selected < today ? 'Nothing on this day.' : 'Nothing planned for this day yet.'}
               </Text>
               {selected >= today ? (
-                <Button label="Add a reminder" icon="add" variant="secondary" onPress={() => newReminder('reminder')} />
+                <View className="flex-row flex-wrap justify-center gap-2">
+                  <Button label="Study session" icon="book-outline" variant="secondary" onPress={() => newReminder('study')} />
+                  <Button label="Reminder" icon="alarm-outline" variant="secondary" onPress={() => newReminder('reminder')} />
+                </View>
               ) : null}
             </View>
           ) : (
@@ -398,6 +410,7 @@ export default function CalendarScreen() {
         subtitle={fullDay(addDay)}
         onClose={() => setAdding(false)}
         actions={[
+          { icon: 'book-outline', label: 'Study sessions', tint: 'calm', onPress: () => newReminder('study') },
           { icon: 'alarm-outline', label: 'Reminder', tint: 'primary', onPress: () => newReminder('reminder') },
           { icon: 'school-outline', label: 'Exam, with revision days', tint: 'cta', onPress: () => newReminder('exam') },
           {

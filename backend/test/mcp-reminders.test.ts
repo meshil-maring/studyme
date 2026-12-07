@@ -107,6 +107,7 @@ describe('calendar reminders from AI apps', () => {
       details: '',
       day: day(1),
       minute: 17 * 60,
+      end_minute: null,
       repeat: 'weekly',
       repeat_days: '[1,4]',
       until_day: null,
@@ -220,6 +221,49 @@ describe('calendar reminders from AI apps', () => {
     const unknown = await callTool(token, 'delete_reminders', { reminder_ids: [exam.id] });
     expect(unknown.isError).toBe(true);
     expect(unknown.text).toContain('list_reminders');
+  });
+
+  it('adds study sessions from one time to another, and keeps them study sessions when they change', async () => {
+    const { cookie, token } = await signIn();
+    const added = await callTool(token, 'add_reminders', {
+      time_zone: 'UTC',
+      reminders: [
+        { kind: 'study_session', title: 'Maths', date: day(1), time: '09:30', end_time: '11:00', repeat: 'weekly', weekdays: ['monday', 'wednesday'] },
+        { kind: 'study_session', title: 'Physics', date: day(1), time: '23:00', end_time: '24:00', remind_minutes_before: 10 },
+      ],
+    });
+    expect(added.isError, added.text).toBe(false);
+    const [maths, physics] = added.data.added;
+    expect(maths).toMatchObject({ kind: 'study_session', title: 'Maths', time: '09:30', endTime: '11:00', remindMinutesBefore: 0 });
+    expect(physics).toMatchObject({ kind: 'study_session', time: '23:00', endTime: '24:00', remindMinutesBefore: 10 });
+
+    // The app gets them as its own study sessions (mobile/src/data/db.ts v28).
+    const row = (await pull(cookie)).find((c) => c.id === maths.id)!.data;
+    expect(row).toMatchObject({ kind: 'study', minute: 9 * 60 + 30, end_minute: 11 * 60, repeat_days: '[1,3]' });
+
+    // Moved, it keeps its length; renamed, it stays a study session.
+    const moved = await callTool(token, 'update_reminders', { reminders: [{ reminder_id: maths.id, time: '10:00', title: 'Algebra' }] });
+    expect(moved.isError, moved.text).toBe(false);
+    expect(moved.data.updated[0]).toMatchObject({ kind: 'study_session', title: 'Algebra', time: '10:00', endTime: '11:30' });
+    const ended = await callTool(token, 'update_reminders', { reminders: [{ reminder_id: maths.id, end_time: '12:00' }] });
+    expect(ended.data.updated[0]).toMatchObject({ time: '10:00', endTime: '12:00' });
+    expect((await pull(cookie)).find((c) => c.id === maths.id)!.data).toMatchObject({ kind: 'study', end_minute: 12 * 60 });
+
+    const listed = (await callTool(token, 'list_reminders', {})).data.reminders;
+    expect(listed.map((r: { kind: string }) => r.kind)).toEqual(['study_session', 'study_session']);
+  });
+
+  it('explains what a study session needs', async () => {
+    const { token } = await signIn();
+    const add = (reminder: Record<string, unknown>) => callTool(token, 'add_reminders', { time_zone: 'UTC', reminders: [{ kind: 'study_session', title: 'Maths', date: day(1), ...reminder }] });
+    expect((await add({ end_time: '11:00' })).text).toContain('needs a time');
+    expect((await add({ time: '09:30' })).text).toContain('end_time has to be after time');
+    expect((await add({ time: '11:00', end_time: '09:30' })).text).toContain('end_time has to be after time');
+
+    const reminder = (await callTool(token, 'add_reminders', { time_zone: 'UTC', reminders: [{ title: 'Read', date: day(1), time: '17:00' }] })).data.added[0];
+    const wrong = await callTool(token, 'update_reminders', { reminders: [{ reminder_id: reminder.id, end_time: '18:00' }] });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain('not a study session');
   });
 
   it('explains what to fix: a past date, an exam that repeats, revision for a reminder, an unknown deck', async () => {

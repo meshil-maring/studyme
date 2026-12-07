@@ -5,14 +5,16 @@ import { addDays, clock, dayKey, fromDayKey, localNow, WEEKDAY_NAMES } from '../
 import { resolveTimeZone, type Links } from '../paths/service.ts';
 import { compareNames, folderPaths, liveRows, sameName, save, ToolError, type FolderRow, type NewRow } from './store.ts';
 
-// The Calendar's reminders and exams (the app's `reminders` table, mobile/src/data/db.ts v27) for
-// the MCP tools: list, add, change and delete them, tick days off, and plan an exam's revision
+// The Calendar's reminders, exams and study sessions (the app's `reminders` table,
+// mobile/src/data/db.ts v27; a study session's end_minute since v28) for the MCP tools: list, add, change and delete them, tick days off, and plan an exam's revision
 // days. Rows look exactly like the ones the app writes (mobile/src/data/calendar-reminders.ts) and
 // follow its rules (mobile/src/lib/calendar-reminders.ts). Days and times are the student's local
 // ones, as on their phone, so "every Monday at 17:00" stays at 17:00 wherever the server is; the
 // phone plans its notifications from them after its next sync.
 
-export type ReminderKind = 'reminder' | 'exam';
+/** 'study' is a study session: a time to study something, from `minute` to `endMinute`. */
+export type ReminderKind = 'reminder' | 'exam' | 'study';
+const KINDS = ['reminder', 'exam', 'study'] as const;
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly';
 export const REPEATS = ['none', 'daily', 'weekly', 'monthly'] as const;
 
@@ -66,6 +68,8 @@ export type Reminder = {
   details: string;
   day: string;
   minute: number | null;
+  /** A study session's end, in minutes after midnight (up to 1440); null for the rest. */
+  endMinute: number | null;
   repeat: Repeat;
   repeatDays: number[];
   untilDay: string | null;
@@ -162,14 +166,20 @@ const wholeMinute = (value: unknown, max: number): number | null =>
 export function readReminder(row: Row): Reminder {
   const linkKind = Object.hasOwn(OPENS_OF, str(row.link_kind)) ? (row.link_kind as AppLink) : null;
   const createdAt = str(row.created_at);
+  const minute = wholeMinute(row.minute, DAY_MINUTES - 1);
+  const endMinute = wholeMinute(row.end_minute, DAY_MINUTES);
+  // A study session needs a start and an end after it; without them it reads as a reminder (as in the app).
+  const kind = oneOf(row.kind, KINDS, 'reminder');
+  const session = kind === 'study' && minute !== null && endMinute !== null && endMinute > minute;
   return {
     id: row.id,
-    kind: oneOf(row.kind, ['reminder', 'exam'] as const, 'reminder'),
+    kind: kind === 'study' && !session ? 'reminder' : kind,
     title: str(row.title),
     details: str(row.details),
     // A damaged day falls back to the day it was made (as in the app), so the rest still reads.
     day: isDayKey(row.day) ? row.day : isDayKey(createdAt.slice(0, 10)) ? createdAt.slice(0, 10) : '2000-01-01',
-    minute: wholeMinute(row.minute, DAY_MINUTES - 1),
+    minute,
+    endMinute: session ? endMinute : null,
     repeat: oneOf(row.repeat, REPEATS, 'none'),
     repeatDays: tidyWeekdays(parse(row.repeat_days)),
     untilDay: isDayKey(row.until_day) ? row.until_day : null,
@@ -192,6 +202,7 @@ function columns(r: Omit<Reminder, 'row' | 'createdAt'>) {
     details: r.details.trim().slice(0, 2000),
     day: r.day,
     minute: r.minute,
+    end_minute: r.kind === 'study' ? r.endMinute : null,
     repeat: r.repeat,
     repeat_days: JSON.stringify(r.repeat === 'weekly' ? tidyWeekdays(r.repeatDays) : []),
     until_day: once ? null : r.untilDay,
@@ -205,16 +216,22 @@ function columns(r: Omit<Reminder, 'row' | 'createdAt'>) {
   };
 }
 
+/** What AI apps call each kind: a study session is "study_session" to them. */
+export type KindName = 'reminder' | 'exam' | 'study_session';
+export const kindName = (kind: ReminderKind): KindName => (kind === 'study' ? 'study_session' : kind);
+export const kindOfName = (name: KindName): ReminderKind => (name === 'study_session' ? 'study' : name);
+
 /** How a reminder reads for an AI app. */
 export function reminderView(r: Reminder, today: string, range?: { from: string; to: string }) {
   return {
     id: r.id,
-    kind: r.kind,
+    kind: kindName(r.kind),
     title: r.title,
     ...(r.details ? { details: r.details } : {}),
     date: r.day,
     weekday: WEEKDAY_NAMES[weekdayOf(r.day)],
     time: r.minute === null ? null : clock(r.minute),
+    ...(r.kind === 'study' && r.endMinute !== null ? { endTime: clock(r.endMinute) } : {}),
     repeat: r.repeat,
     ...(r.repeat === 'weekly' ? { weekdays: weeklyDays(r).map((d) => WEEKDAY_NAMES[d].toLowerCase()) } : {}),
     ...(r.repeat !== 'none' ? { until: r.untilDay } : {}),
@@ -298,10 +315,15 @@ function linkFinder(db: Db, userId: string) {
 // --- Checking what the AI app sent ---------------------------------------------------------------
 
 /** The days and times of a new reminder, or of one after a change. */
-type Timed = Pick<Reminder, 'kind' | 'day' | 'repeat' | 'untilDay'>;
+type Timed = Pick<Reminder, 'kind' | 'title' | 'day' | 'minute' | 'endMinute' | 'repeat' | 'untilDay'>;
 
 function checkTiming(r: Timed, earliest: string, today: string, dayChanged: boolean) {
   if (!isDayKey(r.day)) throw new ToolError(`${r.day} is not a date: use YYYY-MM-DD.`);
+  if (r.kind === 'study') {
+    if (r.minute === null) throw new ToolError(`"${r.title}": a study session needs a time (when it starts) and an end_time.`);
+    if (r.endMinute === null || r.endMinute <= r.minute || r.endMinute > DAY_MINUTES)
+      throw new ToolError(`"${r.title}": end_time has to be after time, on the same day (up to "24:00").`);
+  }
   if (r.kind === 'exam' && r.repeat !== 'none')
     throw new ToolError('An exam is on one day: leave out repeat. To revise before it, pass revision_days_before.');
   if (r.untilDay !== null && !isDayKey(r.untilDay)) throw new ToolError(`${r.untilDay} is not a date: use YYYY-MM-DD.`);
@@ -347,6 +369,7 @@ function revisionReminder(exam: Pick<Reminder, 'id' | 'title' | 'link'>, day: st
     details: '',
     day,
     minute,
+    endMinute: null,
     repeat: 'none' as const,
     repeatDays: [],
     untilDay: null,
@@ -403,6 +426,8 @@ export type NewReminder = {
   day: string;
   /** Minutes after midnight; null = all day. */
   minute: number | null;
+  /** A study session's end, in minutes after midnight (up to 1440). */
+  endMinute?: number | null;
   repeat: Repeat;
   repeatDays?: number[];
   untilDay?: string | null;
@@ -413,7 +438,7 @@ export type NewReminder = {
   revisionMinute?: number;
 };
 
-/** The app's default: at the time, or the day before for an exam. */
+/** The app's default: at the time (a study session's start), or the day before for an exam. */
 export const defaultAlert = (kind: ReminderKind) => (kind === 'exam' ? DAY_MINUTES : 0);
 
 /** Adds reminders and exams (with an exam's revision days), all together or none. */
@@ -430,7 +455,15 @@ export async function addReminders(db: Db, userId: string, input: NewReminder[],
   for (const item of input) {
     const title = item.title.trim();
     if (!title) throw new ToolError('Each reminder needs a title.');
-    const timing = { kind: item.kind, day: item.day, repeat: item.repeat, untilDay: item.repeat === 'none' ? null : (item.untilDay ?? null) };
+    const timing = {
+      kind: item.kind,
+      title,
+      day: item.day,
+      minute: item.minute,
+      endMinute: item.kind === 'study' ? (item.endMinute ?? null) : null,
+      repeat: item.repeat,
+      untilDay: item.repeat === 'none' ? null : (item.untilDay ?? null),
+    };
     checkTiming(timing, earliest, today, true);
     const alertMinutes = item.alertMinutes === undefined ? defaultAlert(item.kind) : item.alertMinutes;
     checkAlert(alertMinutes);
@@ -440,7 +473,14 @@ export async function addReminders(db: Db, userId: string, input: NewReminder[],
 
     // The same reminder sent again (a retry) is not added twice.
     const twin = existing.find(
-      (r) => !r.parentId && r.kind === item.kind && sameName(r.title, title) && r.day === item.day && r.minute === item.minute && r.repeat === item.repeat,
+      (r) =>
+        !r.parentId &&
+        r.kind === item.kind &&
+        sameName(r.title, title) &&
+        r.day === item.day &&
+        r.minute === item.minute &&
+        r.endMinute === timing.endMinute &&
+        r.repeat === item.repeat,
     );
     if (twin) {
       already.push(reminderView(twin, today));
@@ -454,6 +494,7 @@ export async function addReminders(db: Db, userId: string, input: NewReminder[],
       details: item.details ?? '',
       day: item.day,
       minute: item.minute,
+      endMinute: timing.endMinute,
       repeat: item.repeat,
       repeatDays: item.repeat === 'weekly' ? tidyWeekdays(item.repeatDays ?? []) : [],
       untilDay: timing.untilDay,
@@ -497,6 +538,8 @@ export type ReminderChange = {
   day?: string;
   /** null = all day. */
   minute?: number | null;
+  /** A study session's end; when only its start moves, it keeps its length. */
+  endMinute?: number;
   repeat?: Repeat;
   repeatDays?: number[];
   /** null = repeats for good. */
@@ -529,12 +572,25 @@ export async function updateReminders(db: Db, userId: string, changes: ReminderC
   for (const change of changes) {
     const before = changed.get(change.id) ?? byId.get(change.id)!;
     const repeat = change.repeat ?? before.repeat;
+    const minute = change.minute === undefined ? before.minute : change.minute;
+    if (change.endMinute !== undefined && before.kind !== 'study')
+      throw new ToolError(`"${before.title}" is not a study session: end_time is for study sessions.`);
+    // A study session moved without a new end keeps its length (up to the end of the day).
+    const endMinute =
+      before.kind !== 'study'
+        ? null
+        : change.endMinute !== undefined
+          ? change.endMinute
+          : minute !== null && before.minute !== null && before.endMinute !== null
+            ? Math.min(DAY_MINUTES, minute + (before.endMinute - before.minute))
+            : before.endMinute;
     const after: Reminder = {
       ...before,
       title: change.title?.trim() || before.title,
       details: change.details ?? before.details,
       day: change.day ?? before.day,
-      minute: change.minute === undefined ? before.minute : change.minute,
+      minute,
+      endMinute,
       repeat,
       repeatDays: repeat !== 'weekly' ? [] : change.repeatDays !== undefined ? tidyWeekdays(change.repeatDays) : before.repeatDays,
       untilDay: repeat === 'none' ? null : change.untilDay === undefined ? before.untilDay : change.untilDay,
@@ -590,7 +646,7 @@ export async function updateReminders(db: Db, userId: string, changes: ReminderC
       const original = byId.get(r.id);
       if (!original) return { table: 'reminders' as const, id: r.id, data: newRow(r, now) };
       // A new time ends a snooze, as in the app (it may no longer fit); ticking days off doesn't.
-      const timingChanged = original.day !== r.day || original.minute !== r.minute || original.repeat !== r.repeat;
+      const timingChanged = original.day !== r.day || original.minute !== r.minute || original.endMinute !== r.endMinute || original.repeat !== r.repeat;
       return {
         table: 'reminders' as const,
         id: r.id,

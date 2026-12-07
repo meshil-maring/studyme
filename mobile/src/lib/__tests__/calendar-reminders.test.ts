@@ -15,14 +15,20 @@ import {
   revisionDays,
   ringingNow,
   ringKey,
+  sessionLength,
+  sessionRange,
+  sessionsOverlap,
+  sessionSpan,
   suggestedTitle,
   tidyDays,
   tidySnooze,
   tidyWeekdays,
   whenWords,
   withDoneDay,
+  type CalendarReminder,
   type ReminderDraft,
 } from '@/lib/calendar-reminders';
+import { clock12 } from '@/lib/path-view';
 import { calendarReminder } from '@/test-utils/reminders';
 
 // Monday 7 December 2026, 10:00 local time.
@@ -202,6 +208,7 @@ describe('draftProblem', () => {
     details: '',
     day: '2026-12-07',
     minute: 600,
+    endMinute: null,
     repeat: 'none',
     repeatDays: [],
     untilDay: null,
@@ -241,5 +248,99 @@ describe('openLabel', () => {
     expect(openLabel({ kind: 'note', id: 'n1', title: 'Cells' })).toBe('Open note: Cells');
     expect(openLabel({ kind: 'due', id: null, title: 'Flashcards due' })).toBe('Revise due flashcards');
     expect(openLabel({ kind: 'memories', id: null, title: 'Memories questions' })).toBe('Open Memories');
+  });
+});
+
+describe('study sessions', () => {
+  // Maths on weekdays from 9:30 am to 11:00 am, opening the Algebra deck. NOW is Monday 10:00.
+  const maths = (over: Partial<CalendarReminder> = {}) =>
+    reminder({
+      id: 'm1',
+      kind: 'study',
+      title: 'Maths',
+      day: '2026-12-08',
+      minute: 9 * 60 + 30,
+      endMinute: 11 * 60,
+      alertMinutes: 0,
+      ...over,
+    });
+
+  it('reads times the 12-hour way', () => {
+    expect(clock12(9 * 60 + 30)).toBe('9:30 am');
+    expect(clock12(12 * 60)).toBe('12:00 pm');
+    expect(clock12(18 * 60 + 5)).toBe('6:05 pm');
+    expect(clock12(0)).toBe('12:00 am');
+    expect(sessionRange(9 * 60 + 30, 11 * 60)).toBe('9:30 am – 11:00 am');
+    expect(sessionLength(9 * 60 + 30, 11 * 60)).toBe('1 h 30 min');
+  });
+
+  it('notifies “It’s time to study” at its start, saying what and when', () => {
+    const [alert] = reminderAlerts([maths()], NOW);
+    expect(alert).toEqual({
+      id: 'calendar-reminder-m1-2026-12-08',
+      at: new Date(2026, 11, 8, 9, 30),
+      title: 'It’s time to study',
+      body: 'Maths 9:30 am – 11:00 am',
+      url: '/calendar?day=2026-12-08',
+    });
+  });
+
+  it('says how soon it starts when it reminds before, and what it opens', () => {
+    const r = maths({ alertMinutes: 10, link: { kind: 'deck', id: 'd1', title: 'Algebra' }, details: 'Chapter 4' });
+    const [alert] = reminderAlerts([r], NOW);
+    expect(alert).toMatchObject({
+      at: new Date(2026, 11, 8, 9, 20),
+      title: 'Study session in 10 min',
+      body: 'Maths 9:30 am – 11:00 am · Algebra · Chapter 4',
+      url: '/study/d1',
+    });
+    expect(reminderWords(r, '2026-12-08', NOW).title).toBe('Study session tomorrow');
+    // What it opens isn't said twice when the session is named after it.
+    expect(reminderWords(maths({ link: { kind: 'deck', id: 'd1', title: 'maths' } }), '2026-12-08', NOW).body).toBe('Maths 9:30 am – 11:00 am');
+  });
+
+  it('waits in the app until the session is over', () => {
+    const today = maths({ day: '2026-12-07' });
+    expect(ringingNow([today], NOW).map((x) => x.day)).toEqual(['2026-12-07']);
+    expect(ringingNow([today], new Date(2026, 11, 7, 11, 0))).toEqual([]);
+    // A reminder waits longer.
+    expect(ringingNow([reminder({ day: '2026-12-07', minute: 9 * 60 + 30 })], new Date(2026, 11, 7, 11, 0))).toHaveLength(1);
+  });
+
+  it('reads its day with its times, and its reminder choices', () => {
+    expect(whenWords(maths(), '2026-12-08', NOW)).toBe('Tomorrow 9:30 am – 11:00 am');
+    expect(alertWords(maths({ alertMinutes: 0 }))).toBe('At the start');
+    expect(alertWords(maths({ alertMinutes: 15 }))).toBe('15 min before');
+    expect(sessionSpan(maths())).toEqual({ from: 570, to: 660 });
+    expect(sessionSpan(reminder())).toBeNull();
+    expect(suggestedTitle('study', { kind: 'deck', id: 'd', title: 'Biology' })).toBe('Biology');
+  });
+
+  it('needs what to study, and an end after its start', () => {
+    const draft = (over: Partial<ReminderDraft>): ReminderDraft => ({
+      kind: 'study',
+      title: 'Maths',
+      details: '',
+      day: '2026-12-08',
+      minute: 570,
+      endMinute: 660,
+      repeat: 'none',
+      repeatDays: [],
+      untilDay: null,
+      alertMinutes: 0,
+      link: null,
+      ...over,
+    });
+    expect(draftProblem(draft({}))).toBeNull();
+    expect(draftProblem(draft({ endMinute: 24 * 60 }))).toBeNull();
+    expect(draftProblem(draft({ title: ' ' }))).toBe('Say what you’ll study.');
+    expect(draftProblem(draft({ minute: null }))).toBe('Pick when the session starts.');
+    expect(draftProblem(draft({ endMinute: 570 }))).toBe('The session has to end after it starts, on the same day.');
+    expect(draftProblem(draft({ endMinute: null }))).toBe('The session has to end after it starts, on the same day.');
+  });
+
+  it('tells overlapping sessions from ones that follow on', () => {
+    expect(sessionsOverlap({ from: 570, to: 660 }, { from: 600, to: 700 })).toBe(true);
+    expect(sessionsOverlap({ from: 570, to: 660 }, { from: 660, to: 720 })).toBe(false);
   });
 });

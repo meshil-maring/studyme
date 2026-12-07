@@ -26,8 +26,8 @@ const isBusy = (path: string) =>
 /**
  * Calendar reminders while the app is open, on phones and on the web: when a reminder's time
  * comes, a banner at the top says so, with what to do (Study, Done, Snooze 10 min; Got it for an
- * exam). In a browser tab in the background the browser's own notification goes off too (when
- * allowed). With the app closed, the phone's scheduled notification does the reminding
+ * exam; "It's time to study" for a study session, until it ends). In a browser tab in the
+ * background the browser's own notification goes off too (when allowed). With the app closed, the phone's scheduled notification does the reminding
  * (services/notifications.ts). A closed banner stays closed on this device; one snoozed comes back.
  * Draws nothing until a reminder rings; lives once, in the root layout's banner stack.
  */
@@ -118,7 +118,31 @@ function RingBanner({ ringing, more, onDismiss }: { ringing: Ringing; more: numb
   };
 
   const actions: BannerAction[] = [];
-  if (reminder.kind === 'exam') {
+  if (reminder.kind === 'study') {
+    actions.push({
+      label: 'Snooze',
+      icon: 'time-outline',
+      accessibilityLabel: `Snooze ${REMINDER_SNOOZE_MINUTES} minutes`,
+      onPress: snooze,
+    });
+    if (reminder.link) {
+      const link = reminder.link;
+      actions.push({ label: 'Done', icon: 'checkmark', onPress: done });
+      actions.push({
+        label: 'Start',
+        icon: LINKS[link.kind].icon,
+        accessibilityLabel: `Start: ${LINKS[link.kind].open}: ${link.title}`,
+        // Starting the session ticks it off.
+        onPress: () => {
+          done();
+          openRoute(reminderUrl(reminder, day));
+        },
+        primary: true,
+      });
+    } else {
+      actions.push({ label: 'Got it', icon: 'checkmark', accessibilityLabel: 'Got it, mark as done', onPress: done, primary: true });
+    }
+  } else if (reminder.kind === 'exam') {
     actions.push({ label: 'Got it', icon: 'checkmark', onPress: dismiss, primary: !reminder.link });
     if (reminder.link) actions.push({ label: 'Revise', icon: LINKS[reminder.link.kind].icon, onPress: open, primary: true });
   } else {
@@ -147,8 +171,8 @@ function RingBanner({ ringing, more, onDismiss }: { ringing: Ringing; more: numb
 
   return (
     <ReminderBanner
-      tone={reminder.kind === 'exam' ? 'alert' : 'primary'}
-      icon={reminder.kind === 'exam' ? 'school' : 'alarm'}
+      tone={reminder.kind === 'exam' ? 'alert' : reminder.kind === 'study' ? 'calm' : 'primary'}
+      icon={reminder.kind === 'exam' ? 'school' : reminder.kind === 'study' ? 'book' : 'alarm'}
       title={title}
       body={body}
       more={more}

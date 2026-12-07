@@ -7,7 +7,9 @@ import { fromDayKey, shortDate } from './dates';
 import { clock } from './path-view';
 
 /** A reminder StudyMe AI planned, as the app adds it, with an exam's revision days. */
-export type PlannedReminder = ReminderDraft & {
+export type PlannedReminder = Omit<ReminderDraft, 'endMinute'> & {
+  /** A study session's end; the planner plans reminders and exams, so it's left out. */
+  endMinute?: number | null;
   /** Exams: days before it to plan revision on, e.g. [7, 3, 1]. */
   revisionDaysBefore: number[];
   /** Exams: when the revision reminders are; null = DEFAULT_REVISION_MINUTE. */
@@ -68,6 +70,8 @@ export function plannedDraft(p: PlannedReminder): ReminderDraft {
     details: p.details,
     day: p.day,
     minute: p.minute,
+    // The planner (backend/src/ai/reminder-actions.ts) plans reminders and exams, which have no end.
+    endMinute: p.endMinute ?? null,
     repeat: p.repeat,
     repeatDays: p.repeatDays,
     untilDay: p.untilDay,

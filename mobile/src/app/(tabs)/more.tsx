@@ -65,6 +65,13 @@ const ACTIONS: ActionTile[] = [
     href: '/calendar',
   },
   {
+    icon: 'book-clock-outline',
+    tint: '#23988a',
+    title: 'Study Sessions',
+    subtitle: 'Plan when to study each subject',
+    href: '/study-sessions',
+  },
+  {
     icon: 'view-grid-outline',
     tint: '#6b7280',
     title: 'More',

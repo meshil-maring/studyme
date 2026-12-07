@@ -21,8 +21,8 @@ function timeText(item: AgendaItem): { top: string; bottom?: string; spoken: str
 }
 
 /**
- * One thing on a Calendar day: its time, what it is and a line about it. Reminders and exams have
- * a tick to mark them done; the rest show a chevron when they open something.
+ * One thing on a Calendar day: its time, what it is and a line about it. Reminders, exams and study
+ * sessions have a tick to mark them done; the rest show a chevron when they open something.
  */
 export function AgendaRow({
   item,
@@ -37,7 +37,7 @@ export function AgendaRow({
 }) {
   const colors = useColors();
   const time = timeText(item);
-  const own = item.kind === 'reminder' || item.kind === 'exam';
+  const own = item.kind === 'reminder' || item.kind === 'exam' || item.kind === 'study';
   const struck = own && item.done;
   const quiet = item.faded || struck;
   return (

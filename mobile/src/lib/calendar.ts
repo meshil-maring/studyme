@@ -1,5 +1,6 @@
 // The Calendar (app/calendar.tsx): everything in the app that has a day, put together day by day.
-// - the student's own reminders and exams (lib/calendar-reminders.ts), each repeat on its day
+// - the student's own reminders, exams and study sessions (lib/calendar-reminders.ts), each repeat
+//   on its day
 // - learning-path sessions of active paths (lib/paths.ts)
 // - "Recall me" cards, at the minute they come back (lib/recall.ts); those waiting from earlier
 //   days are on today
@@ -10,14 +11,25 @@
 // Worked out each time from what is stored, like the statistics: nothing here is saved.
 import type { IconName } from '@/components/ui';
 
-import { daysAway, isDoneOn, LINKS, nextOccurrence, occurrences, repeatWords, type CalendarReminder } from './calendar-reminders';
+import {
+  daysAway,
+  isDoneOn,
+  LINKS,
+  nextOccurrence,
+  occurrences,
+  repeatWords,
+  sessionLength,
+  sessionSpan,
+  type CalendarReminder,
+} from './calendar-reminders';
 import { addDays, dayKey, fromDayKey, monthStart } from './dates';
 import { sessionUrl } from './path-alerts';
 import { duration, SESSION_KINDS } from './path-view';
 import type { PathSession } from './paths';
 import { isRecallDue, recallMessage } from './recall';
 
-export type AgendaKind = 'exam' | 'reminder' | 'session' | 'recall' | 'due' | 'memories' | 'studied';
+/** 'study' is the student's own study session; 'session' a learning path's. */
+export type AgendaKind = 'exam' | 'reminder' | 'study' | 'session' | 'recall' | 'due' | 'memories' | 'studied';
 export type AgendaTone = 'primary' | 'calm' | 'cta' | 'alert' | 'warning';
 
 export type AgendaItem = {
@@ -39,7 +51,7 @@ export type AgendaItem = {
   done: boolean;
   /** A missed or skipped session. */
   faded: boolean;
-  /** The reminder or exam it is (for its actions). */
+  /** The reminder, exam or study session it is (for its actions). */
   reminder?: CalendarReminder;
   /** The session it is. */
   session?: PathSession;
@@ -67,9 +79,10 @@ export type CalendarSource = {
 };
 
 /** What can be shown or hidden on the Calendar, each a few kinds of item. */
-export type CalendarFilter = 'reminders' | 'paths' | 'recall' | 'reviews' | 'studied';
+export type CalendarFilter = 'study' | 'reminders' | 'paths' | 'recall' | 'reviews' | 'studied';
 
 export const CALENDAR_FILTERS: { key: CalendarFilter; label: string; icon: IconName; kinds: AgendaKind[] }[] = [
+  { key: 'study', label: 'Study sessions', icon: 'book-outline', kinds: ['study'] },
   { key: 'reminders', label: 'Reminders', icon: 'alarm-outline', kinds: ['exam', 'reminder'] },
   { key: 'paths', label: 'Paths', icon: 'map-outline', kinds: ['session'] },
   { key: 'recall', label: 'Recall me', icon: 'refresh-circle-outline', kinds: ['recall'] },
@@ -79,10 +92,22 @@ export const CALENDAR_FILTERS: { key: CalendarFilter; label: string; icon: IconN
 
 export const ALL_FILTERS: CalendarFilter[] = CALENDAR_FILTERS.map((f) => f.key);
 
-/** Saved filters read back: the known ones, in order; all of them when what's saved isn't a list. */
+/** Filters added after the shown ones were saved as a list: shown, as they weren't there to hide. */
+const NEWER_THAN_LIST: CalendarFilter[] = ['study'];
+
+/**
+ * Saved filters read back: those not hidden, in order. They're saved as the hidden ones
+ * ({ hidden: [...] }), so a filter added later shows; an older app saved the shown ones as a list.
+ * All of them when what's saved is neither.
+ */
 export function tidyFilters(value: unknown): CalendarFilter[] {
-  return Array.isArray(value) ? ALL_FILTERS.filter((f) => value.includes(f)) : [...ALL_FILTERS];
+  if (Array.isArray(value)) return ALL_FILTERS.filter((f) => value.includes(f) || NEWER_THAN_LIST.includes(f));
+  const hidden = value && typeof value === 'object' ? (value as { hidden?: unknown }).hidden : undefined;
+  return Array.isArray(hidden) ? ALL_FILTERS.filter((f) => !hidden.includes(f)) : [...ALL_FILTERS];
 }
+
+/** How the shown filters are saved: as the hidden ones (see tidyFilters). */
+export const savedFilters = (shown: readonly CalendarFilter[]) => ({ hidden: ALL_FILTERS.filter((f) => !shown.includes(f)) });
 
 /** The kinds the chosen filters show. */
 export function shownKinds(filters: readonly CalendarFilter[]): Set<AgendaKind> {
@@ -93,6 +118,7 @@ export function shownKinds(filters: readonly CalendarFilter[]): Set<AgendaKind> 
 export const KIND_TONES: Record<AgendaKind, AgendaTone> = {
   exam: 'alert',
   reminder: 'primary',
+  study: 'calm',
   session: 'calm',
   recall: 'cta',
   due: 'warning',
@@ -108,14 +134,36 @@ const oneLine = (text: string, max = 80) => {
 };
 
 /** Order within a day: all-day items first, then by time; what was studied comes last. */
-const ORDER: Record<AgendaKind, number> = { exam: 0, reminder: 1, due: 2, memories: 3, recall: 4, session: 5, studied: 6 };
+const ORDER: Record<AgendaKind, number> = { exam: 0, reminder: 1, study: 2, due: 3, memories: 4, recall: 5, session: 6, studied: 7 };
 
 function compareItems(a: AgendaItem, b: AgendaItem): number {
   const band = (i: AgendaItem) => (i.kind === 'studied' ? 2 : i.minute === null ? 0 : 1);
   return band(a) - band(b) || (a.minute ?? 0) - (b.minute ?? 0) || ORDER[a.kind] - ORDER[b.kind] || a.title.localeCompare(b.title);
 }
 
+/** A study session on its day: from its start to its end, what it opens and how it repeats. */
+function studyItem(r: CalendarReminder, day: string): AgendaItem {
+  const span = sessionSpan(r);
+  const about = r.link && r.link.title.trim().toLowerCase() !== r.title.trim().toLowerCase() ? r.link.title : '';
+  return {
+    key: `reminder:${r.id}`,
+    kind: 'study',
+    day,
+    minute: r.minute,
+    ...(span ? { until: span.to } : {}),
+    title: r.title,
+    detail: ['Study session', span ? sessionLength(span.from, span.to) : '', about, repeatWords(r)].filter(Boolean).join(' · '),
+    icon: r.link ? LINKS[r.link.kind].icon : 'book-outline',
+    tone: 'calm',
+    href: null,
+    done: isDoneOn(r, day),
+    faded: false,
+    reminder: r,
+  };
+}
+
 function reminderItem(r: CalendarReminder, day: string, today: string, now: Date): AgendaItem {
+  if (r.kind === 'study') return studyItem(r, day);
   const exam = r.kind === 'exam';
   const done = isDoneOn(r, day);
   const about = r.link?.title ?? '';

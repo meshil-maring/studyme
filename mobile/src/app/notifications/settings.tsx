@@ -242,8 +242,8 @@ function InAppReminders({ prefs, onChange, inApp = false }: { prefs: Notificatio
         title="Calendar reminders"
         note={
           inApp
-            ? 'A banner when a reminder or exam on your Calendar comes, while StudyMeAI is open in this browser.'
-            : 'At the time each reminder or exam on your Calendar is set to remind you. To change one, open it on the Calendar.'
+            ? 'A banner when a study session, reminder or exam on your Calendar comes, while StudyMeAI is open in this browser.'
+            : 'At the time each study session, reminder or exam on your Calendar is set to remind you. To change one, open it on the Calendar.'
         }
       >
         <View className="flex-row items-center justify-between gap-3">
