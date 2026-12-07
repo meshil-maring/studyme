@@ -39,6 +39,7 @@ function deck(overrides: Partial<DeckWithCount>): DeckWithCount {
 beforeEach(() => {
   jest.clearAllMocks();
   mockRouter.useLocalSearchParams.mockReturnValue({});
+  jest.mocked(cards.listRecallCards).mockResolvedValue([]);
 });
 
 describe('Flashcards screen', () => {

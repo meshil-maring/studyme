@@ -1,9 +1,10 @@
 import { router, Stack, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
 
 import type { AttachmentItem } from '@/components/cards/attachments';
+import { ActionSheet } from '@/components/ui/action-sheet';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { FlipCard } from '@/components/cards/flip-card';
 import { FocusSoundButton } from '@/components/study/focus-sound';
@@ -11,14 +12,27 @@ import { useHideStudyPill } from '@/components/study/study-pill';
 import { Button, EmptyState, Icon, type IconName, plural, ratingColors, ratingIcons, SubjectIcon, useColors } from '@/components/ui';
 import { recordReview } from '@/data/activity';
 import { listAttachmentsForCards } from '@/data/attachments';
-import { getCard, rateCard, setFavorite } from '@/data/cards';
+import { getCard, rateCard, setFavorite, setRecall as setCardRecall } from '@/data/cards';
+import { getStudyRecall, setStudyRecall } from '@/data/settings';
 import { newEventId, saveReview } from '@/data/events';
 import { recordTime, studyTags, type StudyTags } from '@/data/study-time';
 import { addStudyTime } from '@/data/decks';
 import type { Attachment, Card, Rating } from '@/data/types';
+import {
+  compareRecall,
+  IN_SESSION_MAX_MINUTES,
+  RECALL_DELAYS,
+  RECALL_LABELS,
+  RECALL_SUGGESTED_RATING,
+  recallTime,
+  recallWhen,
+  type RecallDelay,
+  type RecallVerdict,
+} from '@/lib/recall';
 import { groupByRating, rankByTime, RATING_LABELS, SESSION_GROUP_LABELS, SESSION_GROUP_ORDER } from '@/lib/revision';
 import { shuffle } from '@/lib/shuffle';
 import { formatDuration, useStudyTimer } from '@/hooks/use-study-timer';
+import { refreshRecallAlerts } from '@/services/notifications';
 
 type Props = {
   title: string;
@@ -36,6 +50,8 @@ type Props = {
 };
 
 const RATINGS: Rating[] = ['hard', 'ok', 'easy'];
+
+const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
 function toItems(attachments: Attachment[] | undefined, side: 'front' | 'back'): AttachmentItem[] {
   return (attachments ?? [])
@@ -82,8 +98,44 @@ export function StudySession({
   // round replaces its review instead of counting twice.
   const [sessionId, setSessionId] = useState(newEventId);
   const reviewIds = useRef(new Map<string, string>());
+  // Active recall: type each answer from memory before turning the card over. The choice is
+  // remembered; what was typed is kept per card for this round, so going back still shows it.
+  const [recall, setRecall] = useState(false);
+  const [typed, setTyped] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve(getStudyRecall(db))
+      .then((on) => {
+        if (!cancelled && on === true) setRecall(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [db]);
   // Goes up for every new round or shuffle, so per-card countdowns start fresh.
   const [round, setRound] = useState(0);
+  // "Recall me": the card the delay sheet is open for, and a short line saying when it comes back.
+  const [recallFor, setRecallFor] = useState<{ card: Card; subtitle: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(id);
+  }, [notice]);
+  // A card asked back within minutes returns in this round too, right after the card on screen.
+  // Read through refs: the timer fires long after it was set.
+  const live = useRef({ index, finished, round });
+  useEffect(() => {
+    live.current = { index, finished, round };
+  }, [index, finished, round]);
+  const comebacks = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = comebacks.current;
+    return () => {
+      for (const id of timers) clearTimeout(id);
+    };
+  }, []);
   // Time spent on this round; paused on the summary and while the app is in the background.
   const timer = useStudyTimer(!finished && order.length > 0 && editingId === null);
   useDeckStudyTime(db, sessionId, timer.seconds, finished ? undefined : order[index]?.deckId);
@@ -158,6 +210,7 @@ export function StudySession({
     setFlipped(false);
     setFinished(false);
     setRatings(new Map());
+    setTyped(new Map());
     counted.current = new Set();
     reviewIds.current = new Map();
     setSessionId(newEventId());
@@ -195,6 +248,47 @@ export function StudySession({
     }
   }
 
+  function recallMe(card: Card, delay: RecallDelay) {
+    setRecallFor(null);
+    const at = recallTime(delay);
+    const iso = at.toISOString();
+    void (async () => {
+      await setCardRecall(db, card.id, iso);
+      await refreshRecallAlerts(db);
+    })().catch((error: unknown) => console.warn('Could not plan the recall reminder:', error));
+    const withTime = (list: Card[]) => list.map((c) => (c.id === card.id ? { ...c, recallAt: iso } : c));
+    setOrder(withTime);
+    setPool(withTime);
+    const short = card.front.replace(/\s+/g, ' ').trim();
+    setNotice(`${short.length > 40 ? `${short.slice(0, 39)}…` : short} comes back ${recallWhen(at)}`);
+
+    if (delay.minutes <= IN_SESSION_MAX_MINUTES) {
+      const askedIn = live.current.round;
+      const id = setTimeout(() => {
+        comebacks.current.delete(id);
+        const now = live.current;
+        if (now.finished || now.round !== askedIn) return;
+        setOrder((list) => {
+          // Already coming up later in the round: leave it there.
+          if (list.slice(now.index + 1).some((c) => c.id === card.id)) return list;
+          const latest = list.find((c) => c.id === card.id) ?? card;
+          return [...list.slice(0, now.index + 1), latest, ...list.slice(now.index + 1)];
+        });
+      }, delay.minutes * 60_000);
+      comebacks.current.add(id);
+    }
+
+    // On to the next card, like rating it.
+    if (index < order.length - 1) goTo(index + 1);
+    else setFinished(true);
+  }
+
+  function toggleRecall() {
+    const next = !recall;
+    setRecall(next);
+    setStudyRecall(db, next);
+  }
+
   function toggleFavorite(card: Card) {
     const next = !favorites.has(card.id);
     setFavorites((prev) => {
@@ -219,7 +313,7 @@ export function StudySession({
     return (
       <Summary
         title={title}
-        cards={order}
+        cards={uniqueCards(order)}
         ratings={ratings}
         backLabel={backLabel}
         cardLabel={cardLabel}
@@ -243,6 +337,10 @@ export function StudySession({
   const label = cardLabel?.(card);
   const favorite = favorites.has(card.id);
   const currentRating = ratings.get(card.id);
+  const typedAnswer = typed.get(card.id) ?? '';
+  // Only once the answer shows, and only for something typed.
+  const recallResult = recall && flipped && typedAnswer.trim() ? compareRecall(typedAnswer, card.back) : null;
+  const suggested = recallResult ? RECALL_SUGGESTED_RATING[recallResult.verdict] : null;
 
   return (
     <View className="flex-1 bg-page px-5 pb-6 pt-2">
@@ -276,6 +374,20 @@ export function StudySession({
             ) : null}
           </View>
           <View className="flex-row items-center gap-2.5">
+            <Pressable
+              onPress={toggleRecall}
+              hitSlop={8}
+              accessibilityRole="switch"
+              accessibilityLabel="Type to recall"
+              accessibilityHint="Type each answer from memory before you turn the card over"
+              accessibilityState={{ checked: recall }}
+              className={`h-14 flex-row items-center gap-1.5 rounded-full px-4 shadow-sm ${
+                recall ? 'bg-calm' : 'border border-line bg-card active:bg-surface'
+              }`}
+            >
+              <Icon name="keypad-outline" size={20} color={recall ? colors.white : colors.ink} />
+              <Text className={`text-sm font-bold ${recall ? 'text-white' : 'text-ink'}`}>Type</Text>
+            </Pressable>
             <Pressable
               onPress={() => toggleFavorite(card)}
               hitSlop={8}
@@ -327,6 +439,16 @@ export function StudySession({
           onEdit={() => editCard(card)}
         />
 
+        {/* Active recall: type the answer first; once it shows, see how close you got. */}
+        {recall && !flipped ? (
+          <RecallInput
+            key={`recall-${card.id}`}
+            value={typedAnswer}
+            onChange={(text) => setTyped((prev) => new Map(prev).set(card.id, text))}
+          />
+        ) : null}
+        {recallResult ? <RecallCheck typed={typedAnswer} verdict={recallResult.verdict} missed={recallResult.missed} /> : null}
+
         {/* Made from a note: open it to read around the answer. */}
         {card.noteId ? (
           <Pressable
@@ -344,38 +466,74 @@ export function StudySession({
           </Pressable>
         ) : null}
 
-        {/* Rate how it went. Locked until the answer is showing: think first, then rate. */}
-        <View className="mt-5 flex-row gap-2.5">
-          {RATINGS.map((rating) => {
-            const chosen = currentRating === rating;
-            const color = ratingColors[rating];
-            return (
-              <Pressable
-                key={rating}
-                disabled={!flipped}
-                onPress={() => rate(rating)}
-                accessibilityRole="button"
-                accessibilityLabel={RATING_LABELS[rating]}
-                accessibilityState={{ selected: chosen, disabled: !flipped }}
-                className={`h-14 flex-1 flex-row items-center justify-center gap-1.5 rounded-full shadow-sm active:opacity-80 ${
-                  flipped ? '' : 'opacity-50'
-                }`}
-                style={{
-                  backgroundColor: chosen ? `${color}26` : colors.white,
-                  borderWidth: 1.5,
-                  borderColor: chosen ? color : colors.line,
-                }}
-              >
-                <Icon name={ratingIcons[rating]} size={20} color={color} />
-                <Text className="text-base font-bold" style={{ color: chosen ? color : colors.ink }}>
-                  {RATING_LABELS[rating]}
-                </Text>
-              </Pressable>
-            );
-          })}
+        {/* Rate how it went, once the answer shows; before that, a nudge to think first. Recall me
+            is always there: to see a hard card again later, or skip one for now. Same height
+            either way, so nothing jumps when the card turns. */}
+        <View className="mt-5 h-16 flex-row gap-2">
+          {flipped ? (
+            RATINGS.map((rating) => {
+              const chosen = currentRating === rating;
+              const hinted = !currentRating && suggested === rating;
+              const color = ratingColors[rating];
+              return (
+                <Pressable
+                  key={rating}
+                  onPress={() => rate(rating)}
+                  accessibilityRole="button"
+                  accessibilityLabel={RATING_LABELS[rating]}
+                  accessibilityHint={hinted ? 'Suggested from your typed answer' : undefined}
+                  accessibilityState={{ selected: chosen }}
+                  className="flex-1 items-center justify-center gap-0.5 rounded-2xl active:opacity-80"
+                  style={{
+                    backgroundColor: chosen || hinted ? `${color}26` : colors.card,
+                    borderWidth: 1.5,
+                    borderColor: chosen || hinted ? color : colors.line,
+                    borderStyle: hinted ? 'dashed' : 'solid',
+                  }}
+                >
+                  <Icon name={ratingIcons[rating]} size={22} color={color} />
+                  <Text className="text-sm font-bold" style={{ color: chosen || hinted ? color : colors.ink }} numberOfLines={1}>
+                    {RATING_LABELS[rating]}
+                  </Text>
+                </Pressable>
+              );
+            })
+          ) : (
+            <View
+              className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-dashed border-line px-3"
+              accessibilityRole="text"
+            >
+              <Icon name={recall ? 'keypad-outline' : 'bulb-outline'} size={20} color={colors.muted} />
+              <Text className="shrink text-sm font-semibold text-muted" numberOfLines={2}>
+                {recall ? 'Type what you remember, then tap Check answer' : 'Think of the answer first, then rate it'}
+              </Text>
+            </View>
+          )}
+          <RecallMeButton
+            set={!!card.recallAt}
+            compact={flipped}
+            onPress={() =>
+              setRecallFor({
+                card,
+                subtitle:
+                  card.recallAt && new Date(card.recallAt).getTime() > Date.now()
+                    ? `Comes back ${recallWhen(new Date(card.recallAt))}. Pick again to change it.`
+                    : 'When should this card come back? A reminder goes off then.',
+              })
+            }
+          />
         </View>
-        <Text className="mt-2 text-center text-xs text-muted">
-          {flipped ? 'How well did you know it?' : 'Show the answer, then rate it'}
+        <Text
+          className={`mt-2 min-h-4 text-center text-xs ${notice ? 'font-semibold text-primary' : 'text-muted'}`}
+          accessibilityLiveRegion="polite"
+        >
+          {notice
+            ? notice
+            : flipped
+              ? suggested && !currentRating
+                ? `How well did you know it? ${RATING_LABELS[suggested]} fits your answer`
+                : 'How well did you know it?'
+              : ''}
         </Text>
 
         {/* Move between cards, and turn the card over. */}
@@ -387,8 +545,14 @@ export function StudySession({
             style={{ flex: 1.6 }}
             className="h-16 flex-row items-center justify-center gap-2 rounded-full bg-primary shadow-md active:bg-primary-dark"
           >
-            <Icon name={flipped ? 'help-circle-outline' : 'eye-outline'} size={24} color={colors.white} />
-            <Text className="text-base font-bold text-white">{flipped ? 'Show question' : 'Show answer'}</Text>
+            <Icon
+              name={flipped ? 'help-circle-outline' : recall ? 'checkmark-circle-outline' : 'eye-outline'}
+              size={24}
+              color={colors.white}
+            />
+            <Text className="text-base font-bold text-white">
+              {flipped ? 'Show question' : recall ? 'Check answer' : 'Show answer'}
+            </Text>
           </Pressable>
           <NavButton
             label={isLast ? 'Finish' : 'Next'}
@@ -399,6 +563,121 @@ export function StudySession({
           />
         </View>
       </View>
+
+      <ActionSheet
+        visible={recallFor !== null}
+        title="Recall me"
+        subtitle={recallFor?.subtitle}
+        wrapSubtitle
+        actions={[
+          ...RECALL_DELAYS.map((delay, i) => ({
+            icon: (delay.minutes <= IN_SESSION_MAX_MINUTES ? 'timer-outline' : 'calendar-outline') as IconName,
+            label: `After ${delay.label}`,
+            tint: delay.minutes <= IN_SESSION_MAX_MINUTES ? ('primary' as const) : ('calm' as const),
+            heading: i === 0 ? 'Soon, in this session too' : i === 3 ? 'Later, with a reminder' : undefined,
+            onPress: () => recallFor && recallMe(recallFor.card, delay),
+          })),
+        ]}
+        onClose={() => setRecallFor(null)}
+      />
+    </View>
+  );
+}
+
+/**
+ * "Recall me": not a rating but an action, so it looks like one: tinted with the main colour,
+ * filled once a time is set for the card. Wider before the answer shows, beside the hint.
+ */
+function RecallMeButton({ set, compact, onPress }: { set: boolean; compact: boolean; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Recall me"
+      accessibilityHint="Pick when this card comes back. A reminder goes off then."
+      accessibilityState={{ selected: set }}
+      className={`items-center justify-center rounded-2xl active:opacity-80 ${
+        compact ? 'flex-1 gap-0.5' : 'flex-row gap-1.5 px-4'
+      }`}
+      style={{
+        backgroundColor: set ? colors.primary : `${colors.primary}1f`,
+        borderWidth: 1.5,
+        borderColor: set ? colors.primary : `${colors.primary}66`,
+      }}
+    >
+      <Icon name={set ? 'alarm' : 'alarm-outline'} size={22} color={set ? colors.white : colors.primary} />
+      <Text className="text-sm font-bold" style={{ color: set ? colors.white : colors.primary }} numberOfLines={1}>
+        {set ? 'Recall set' : 'Recall me'}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** Each card once, in the order first seen (a card asked back can be in a round twice). */
+function uniqueCards(cards: Card[]): Card[] {
+  const seen = new Set<string>();
+  return cards.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+}
+
+/** Where you type the answer from memory, under the question. */
+function RecallInput({ value, onChange }: { value: string; onChange: (text: string) => void }) {
+  const colors = useColors();
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      value={value}
+      onChangeText={onChange}
+      placeholder="Type the answer from memory…"
+      placeholderTextColor={colors.faint}
+      accessibilityLabel="Your answer"
+      multiline
+      textAlignVertical="top"
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{
+        ...NO_WEB_FOCUS_RING,
+        borderWidth: 1.5,
+        borderColor: focused ? colors.primary : colors.line,
+        backgroundColor: focused ? colors.card : colors.surface,
+        maxHeight: 120,
+      }}
+      className="mt-3 min-h-14 rounded-2xl px-4 py-3 text-base text-ink"
+    />
+  );
+}
+
+const VERDICT_COLORS: Record<RecallVerdict, Rating> = { match: 'easy', close: 'ok', off: 'hard' };
+const VERDICT_ICONS: Record<RecallVerdict, IconName> = {
+  match: 'checkmark-circle',
+  close: 'ellipse-outline',
+  off: 'close-circle',
+};
+
+/** What you typed, how close it was to the answer, and the key words you left out. */
+function RecallCheck({ typed, verdict, missed }: { typed: string; verdict: RecallVerdict; missed: string[] }) {
+  const color = ratingColors[VERDICT_COLORS[verdict]];
+  return (
+    <View
+      accessibilityLabel={`${RECALL_LABELS[verdict]}. You typed: ${typed}`}
+      className="mt-3 rounded-2xl border px-4 py-3"
+      style={{ borderColor: color, backgroundColor: `${color}14` }}
+    >
+      <View className="mb-1 flex-row items-center gap-1.5">
+        <Icon name={VERDICT_ICONS[verdict]} size={18} color={color} />
+        <Text className="text-sm font-bold" style={{ color }}>
+          {RECALL_LABELS[verdict]}
+        </Text>
+        <Text className="text-sm text-muted">· Your answer</Text>
+      </View>
+      <Text className="text-base text-ink" numberOfLines={3}>
+        {typed.trim()}
+      </Text>
+      {missed.length > 0 && verdict !== 'match' ? (
+        <Text className="mt-1 text-sm text-muted">
+          Missed: <Text className="font-semibold text-ink">{missed.join(', ')}</Text>
+        </Text>
+      ) : null}
     </View>
   );
 }

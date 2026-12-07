@@ -10,6 +10,7 @@ import { addDays, dayKey, weekStart } from './dates';
 import { goalDays, goalsOn, weeklyProgress } from './goals';
 import { memoryPlan, type MemoryItem, type MemoryReview } from './memories';
 import { duration } from './path-view';
+import { recallMessage } from './recall';
 import { schedules } from './srs';
 import { goalStreaks } from './streaks';
 
@@ -21,6 +22,7 @@ export const KINDS = {
   dueReviews: { prefix: 'due-reviews-', channel: 'due-reviews', name: 'Due reviews' },
   weeklySummary: { prefix: 'weekly-summary-', channel: 'weekly-summary', name: 'Weekly summary' },
   aiResults: { prefix: 'ai-results-', channel: 'ai-results', name: 'AI results' },
+  recallCards: { prefix: 'recall-card-', channel: 'recall-cards', name: 'Recall me reminders' },
 } as const;
 
 export type Kind = keyof typeof KINDS;
@@ -167,6 +169,35 @@ export function dueReviewAlerts(
     });
   }
   return alerts;
+}
+
+/** A card waiting for its "Recall me" time. */
+export type RecallCard = { id: string; deckId: string; front: string; recallAt: string };
+
+/** iOS keeps at most 64 scheduled notifications for an app, shared by every kind. */
+const MAX_RECALL_ALERTS = 30;
+
+/**
+ * A reminder when cards asked to be recalled come back. Cards that come back in the same minute
+ * share one: one card opens just that card, several open them all together. The soonest first,
+ * only those still to come.
+ */
+export function recallAlerts(cards: RecallCard[], now: Date): PhoneAlert[] {
+  const byMinute = new Map<number, RecallCard[]>();
+  for (const card of cards) {
+    const at = new Date(card.recallAt).getTime();
+    if (!Number.isFinite(at) || at <= now.getTime()) continue;
+    const minute = Math.ceil(at / 60_000) * 60_000;
+    byMinute.set(minute, [...(byMinute.get(minute) ?? []), card]);
+  }
+  return [...byMinute.entries()]
+    .sort(([a], [b]) => a - b)
+    .slice(0, MAX_RECALL_ALERTS)
+    .map(([minute, group]) => ({
+      id: `${KINDS.recallCards.prefix}${minute}`,
+      at: new Date(minute),
+      ...recallMessage(group),
+    }));
 }
 
 /** What the week from Sunday to `saturday` came to, for the weekly summary. */

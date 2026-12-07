@@ -557,6 +557,12 @@ const MIGRATIONS: string[] = [
   DROP TRIGGER IF EXISTS sync_note_attachments_update;
   ${syncTriggers('note_attachments', 'NEW.id', ['note_id', 'kind', 'name', 'mime_type', 'deleted_at', 'remote_key', 'caption', 'alt_text', 'source_url', 'position'])}
   `,
+  // v26: "Recall me": when a card should come back (ISO time), picked while studying. Cleared once
+  // the card is rated after that time. The cards sync trigger counts any column, so it syncs.
+  `
+  ALTER TABLE cards ADD COLUMN recall_at TEXT;
+  CREATE INDEX IF NOT EXISTS cards_recall_at ON cards (recall_at) WHERE recall_at IS NOT NULL;
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

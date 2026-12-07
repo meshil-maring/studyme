@@ -26,6 +26,10 @@ jest.mock('@/data/cards');
 jest.mock('@/data/activity');
 jest.mock('@/data/attachments');
 jest.mock('@/data/settings');
+jest.mock('@/services/notifications', () => ({ refreshRecallAlerts: jest.fn(() => Promise.resolve('ok')) }));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 // Shuffle is on by default; keep the order in tests so they can check which card shows.
 jest.mock('@/lib/shuffle', () => ({ shuffle: jest.fn((items: unknown[]) => [...items]) }));
 // Replace the animated card with a plain one: these tests check the study flow, not the animation.
@@ -109,8 +113,10 @@ describe('Study screen', () => {
     expect(await screen.findByText('Question 1')).toBeOnTheScreen();
     expect(screen.queryByText('Answer 1')).toBeNull();
     expect(screen.getByText('1 / 2')).toBeOnTheScreen();
-    // Rating is locked until the answer is shown.
-    expect(screen.getByRole('button', { name: 'Hard' })).toBeDisabled();
+    // Rating waits until the answer is shown: a nudge to think first, and Recall me, instead.
+    expect(screen.queryByRole('button', { name: 'Hard' })).toBeNull();
+    expect(screen.getByText('Think of the answer first, then rate it')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Recall me' })).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByText('Show answer'));
     expect(screen.getByText('Answer 1')).toBeOnTheScreen();
@@ -416,6 +422,103 @@ describe('Study screen', () => {
       await render(<StudyScreen />);
       await screen.findByText('Question 1');
       expect(screen.queryByLabelText(/auto next/)).toBeNull();
+    });
+  });
+  describe('type to recall', () => {
+    it('asks for the answer from memory, then shows how close it was', async () => {
+      mockedCards.listCards.mockResolvedValue([
+        { ...card(1), front: 'What does a plant make with light?', back: 'Chemical energy from light energy' },
+        card(2),
+      ]);
+
+      await render(<StudyScreen />);
+      await screen.findByText('What does a plant make with light?');
+      expect(screen.queryByLabelText('Your answer')).toBeNull();
+
+      await fireEvent.press(screen.getByRole('switch', { name: 'Type to recall' }));
+      expect(mockedSettings.setStudyRecall).toHaveBeenCalledWith(expect.anything(), true);
+      await fireEvent.changeText(screen.getByLabelText('Your answer'), 'light energy');
+
+      await fireEvent.press(screen.getByText('Check answer'));
+      expect(screen.getByText('Chemical energy from light energy')).toBeOnTheScreen();
+      expect(screen.getByText('Partly right')).toBeOnTheScreen();
+      expect(screen.getByText('chemical')).toBeOnTheScreen();
+      expect(screen.getByText('How well did you know it? OK fits your answer')).toBeOnTheScreen();
+
+      // The next card starts with an empty box.
+      await fireEvent.press(screen.getByRole('button', { name: 'OK' }));
+      expect(screen.getByLabelText('Your answer').props.value).toBe('');
+    });
+
+    it('starts on when it was left on, and shows nothing to compare when nothing was typed', async () => {
+      mockedSettings.getStudyRecall.mockResolvedValue(true);
+      mockedCards.listCards.mockResolvedValue([card(1)]);
+
+      await render(<StudyScreen />);
+      await screen.findByText('Question 1');
+      expect(await screen.findByLabelText('Your answer')).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByText('Check answer'));
+      expect(screen.getByText('Answer 1')).toBeOnTheScreen();
+      expect(screen.queryByText('Not quite')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Hard' })).toBeEnabled();
+    });
+  });
+  describe('recall me', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('brings the card back after the picked time, saves it and plans the reminder', async () => {
+      jest.useFakeTimers();
+      mockedCards.listCards.mockResolvedValue([card(1), card(2), card(3)]);
+      const notifications = jest.requireMock<{ refreshRecallAlerts: jest.Mock }>('@/services/notifications');
+
+      await render(<StudyScreen />);
+      await screen.findByText('Question 1');
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Recall me' }));
+      expect(screen.getByText('Soon, in this session too')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('After 1 min'));
+
+      expect(mockedCards.setRecall).toHaveBeenCalledWith(expect.anything(), 'card-1', expect.any(String));
+      const at = new Date(mockedCards.setRecall.mock.calls[0][2] as string).getTime();
+      expect(at - Date.now()).toBeGreaterThan(55_000);
+      expect(at - Date.now()).toBeLessThanOrEqual(60_000);
+      await act(async () => {});
+      expect(notifications.refreshRecallAlerts).toHaveBeenCalled();
+      // On to the next card, saying when this one comes back.
+      expect(screen.getByText('Question 2')).toBeOnTheScreen();
+      expect(screen.getByText('Question 1 comes back in 1 min')).toBeOnTheScreen();
+      expect(screen.getByText('2 / 3')).toBeOnTheScreen();
+
+      // A minute later it is back, right after the card on screen.
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByText('2 / 4')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
+      expect(screen.getByText('Question 1')).toBeOnTheScreen();
+
+      // The summary lists it once.
+      for (let i = 0; i < 2; i += 1) await fireEvent.press(screen.getByRole('button', { name: /Next|Finish/ }));
+      expect(screen.getByText('You went through all 3 cards.')).toBeOnTheScreen();
+    });
+
+    it('a delay of days only saves it, without bringing it back in the session', async () => {
+      jest.useFakeTimers();
+      mockedCards.listCards.mockResolvedValue([card(1), card(2)]);
+
+      await render(<StudyScreen />);
+      await screen.findByText('Question 1');
+      await fireEvent.press(screen.getByRole('button', { name: 'Recall me' }));
+      await fireEvent.press(screen.getByText('After 3 days'));
+
+      expect(mockedCards.setRecall).toHaveBeenCalledWith(expect.anything(), 'card-1', expect.any(String));
+      await act(async () => {
+        jest.advanceTimersByTime(15 * 60_000);
+      });
+      expect(screen.getByText('2 / 2')).toBeOnTheScreen();
     });
   });
 });

@@ -52,6 +52,8 @@ export type Card = {
   noteId?: string | null;
   /** That note's title. */
   noteTitle?: string | null;
+  /** "Recall me": when the card should come back (ISO time); null = not asked for. */
+  recallAt?: string | null;
 };
 
 /** A favourite card, with the deck it belongs to. */

@@ -10,11 +10,14 @@ import {
   listCards,
   listCardsFromNote,
   listCardsForDecks,
+  listRecallCards,
   moveCardsToDeck,
+  rateCard,
   searchCards,
   setCardsGroup,
   setFavorite,
   setFavorites,
+  setRecall,
   updateCard,
 } from '@/data/cards';
 import { createDeck } from '@/data/decks';
@@ -194,5 +197,44 @@ describe('cards made from a note', () => {
 
     const [card] = await listCards(db, deckId);
     expect(card).toMatchObject({ noteId: null, noteTitle: null });
+  });
+});
+
+describe('recall me', () => {
+  it('keeps when a card comes back, lists them soonest first, and forgets one', async () => {
+    const later = await createCard(db, deckId, { front: 'Later', back: 'A' });
+    const sooner = await createCard(db, deckId, { front: 'Sooner', back: 'B' });
+    await createCard(db, deckId, { front: 'Not asked', back: 'C' });
+    await setRecall(db, later, '2030-01-03T09:00:00.000Z');
+    await setRecall(db, sooner, '2030-01-01T09:00:00.000Z');
+
+    const cards = await listRecallCards(db);
+    expect(cards.map((c) => [c.front, c.recallAt, c.deckName])).toEqual([
+      ['Sooner', '2030-01-01T09:00:00.000Z', 'Deck'],
+      ['Later', '2030-01-03T09:00:00.000Z', 'Deck'],
+    ]);
+
+    await setRecall(db, later, null);
+    expect((await listRecallCards(db)).map((c) => c.front)).toEqual(['Sooner']);
+  });
+
+  it('rating a card whose time has come answers it; one still to come stays', async () => {
+    const due = await createCard(db, deckId, { front: 'Due', back: 'A' });
+    const ahead = await createCard(db, deckId, { front: 'Ahead', back: 'B' });
+    await setRecall(db, due, '2020-01-01T00:00:00.000Z');
+    await setRecall(db, ahead, '2999-01-01T00:00:00.000Z');
+
+    await rateCard(db, due, 'ok');
+    await rateCard(db, ahead, 'easy');
+
+    expect((await getCard(db, due))?.recallAt).toBeNull();
+    expect((await getCard(db, ahead))?.recallAt).toBe('2999-01-01T00:00:00.000Z');
+  });
+
+  it('leaves out cards that were deleted', async () => {
+    const id = await createCard(db, deckId, { front: 'Gone', back: 'A' });
+    await setRecall(db, id, '2030-01-01T00:00:00.000Z');
+    await deleteCard(db, id);
+    expect(await listRecallCards(db)).toEqual([]);
   });
 });

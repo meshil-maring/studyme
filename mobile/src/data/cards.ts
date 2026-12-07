@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { recallsChanged } from '@/lib/recall-events';
 import { cardMatches } from '@/lib/revision';
 
 import type { Card, FavoriteCard, Rating } from './types';
@@ -20,6 +21,7 @@ type CardRow = {
   created_by?: string | null;
   note_id?: string | null;
   note_title?: string | null;
+  recall_at?: string | null;
 };
 
 /**
@@ -48,6 +50,7 @@ function toCard(row: CardRow): Card {
     // A deleted note has no title here, so the card no longer points at it.
     noteId: row.note_title != null ? (row.note_id ?? null) : null,
     noteTitle: row.note_title ?? null,
+    recallAt: row.recall_at ?? null,
   };
 }
 
@@ -153,12 +156,35 @@ export async function setFavorite(db: SQLiteDatabase, id: string, favorite: bool
 
 /** Remembers how hard the card felt, for choosing cards in the next revision. */
 export async function rateCard(db: SQLiteDatabase, id: string, rating: Rating): Promise<void> {
+  const now = new Date().toISOString();
+  // Rating a card that was due to be recalled answers that "Recall me"; one still to come stays.
   await db.runAsync(
-    'UPDATE cards SET rating = ?, rated_at = ? WHERE id = ?',
+    `UPDATE cards SET rating = ?, rated_at = ?,
+            recall_at = CASE WHEN recall_at IS NOT NULL AND recall_at <= ? THEN NULL ELSE recall_at END
+      WHERE id = ?`,
     rating,
-    new Date().toISOString(),
+    now,
+    now,
     id,
   );
+}
+
+/** "Recall me": bring the card back at `at` (ISO time), or forget it with null. */
+export async function setRecall(db: SQLiteDatabase, id: string, at: string | null): Promise<void> {
+  await db.runAsync('UPDATE cards SET recall_at = ? WHERE id = ?', at, id);
+  recallsChanged();
+}
+
+/** Cards waiting to be recalled, from every deck, with their deck's name, soonest first. */
+export async function listRecallCards(db: SQLiteDatabase): Promise<FavoriteCard[]> {
+  const rows = await db.getAllAsync<CardRow & { deck_name: string }>(
+    `SELECT ${CARD_COLUMNS}, d.name AS deck_name
+       FROM cards c
+       JOIN decks d ON d.id = c.deck_id
+      WHERE c.recall_at IS NOT NULL AND c.deleted_at IS NULL AND d.deleted_at IS NULL
+      ORDER BY c.recall_at ASC`,
+  );
+  return rows.map((row) => ({ ...toCard(row), deckName: row.deck_name }));
 }
 
 /** Favourite cards from every deck, with their deck's name, newest favourite first. */

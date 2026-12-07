@@ -15,7 +15,7 @@ import { SearchBox } from '@/components/ui/search-box';
 import { SortButton } from '@/components/ui/sort-button';
 import { ViewSwitch } from '@/components/ui/view-switch';
 import { DeckBadge, EmptyState, Icon, IconButton, plural, RatingBadge, useColors, type IconName } from '@/components/ui';
-import { searchCards } from '@/data/cards';
+import { listRecallCards, searchCards } from '@/data/cards';
 import { duplicateDeck } from '@/data/copy';
 import { createDeck, deleteDeck, listDecks, updateDeck } from '@/data/decks';
 import type { ViewLayout } from '@/data/settings';
@@ -28,6 +28,7 @@ import { useViewLayout } from '@/hooks/use-view-layout';
 import { deckEditedAt, fullDate } from '@/lib/details';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
 import { snippet } from '@/lib/notes';
+import { isRecallDue, recallWhen } from '@/lib/recall';
 import { ratingOf } from '@/lib/revision';
 import { sortDecks } from '@/lib/sort';
 import { confirm } from '@/lib/confirm';
@@ -66,8 +67,13 @@ export default function FlashcardsScreen() {
 
   const [detailsFor, setDetailsFor] = useState<DeckWithCount | null>(null);
 
+  // Cards waiting for their "Recall me" time, for the Recall bar.
+  const [recalls, setRecalls] = useState<FavoriteCard[]>([]);
+
   const refresh = useCallback(async () => {
-    setDecks(await listDecks(db));
+    const [nextDecks, nextRecalls] = await Promise.all([listDecks(db), listRecallCards(db)]);
+    setDecks(nextDecks);
+    setRecalls(nextRecalls);
   }, [db]);
 
   // Reload whenever this screen comes back into view.
@@ -152,22 +158,24 @@ export default function FlashcardsScreen() {
             <View className="mb-2">
               {list.length > 0 ? <ScreenTip id="flashcards" className="mb-3" /> : null}
 
-              {list.some((d) => d.cardCount > 0) ? (
-                <View className="mb-2 flex-row gap-3">
+              {/* Three tiles, one row: mix decks, starred cards, and cards asked back with Recall me. */}
+              {list.some((d) => d.cardCount > 0) || recalls.length > 0 ? (
+                <View className="mb-2 flex-row gap-2.5">
                   <Shortcut
                     icon="git-merge-outline"
                     title="Create revision"
-                    text="Mix several decks"
+                    text="Mix decks"
                     tone="primary"
                     onPress={() => router.push('/new-revision')}
                   />
                   <Shortcut
                     icon="star"
                     title="Favourites"
-                    text="Your starred cards"
+                    text="Starred cards"
                     tone="warning"
                     onPress={() => router.push('/favorites')}
                   />
+                  <RecallShortcut cards={recalls} />
                 </View>
               ) : null}
 
@@ -300,39 +308,80 @@ function Shortcut({
   title,
   text,
   tone,
+  badge,
+  accessibilityLabel,
   onPress,
 }: {
   icon: IconName;
   title: string;
   text: string;
-  tone: 'primary' | 'warning';
+  tone: 'primary' | 'warning' | 'recall' | 'ready';
+  /** A count on the icon's corner, e.g. cards ready now. */
+  badge?: number;
+  accessibilityLabel?: string;
   onPress: () => void;
 }) {
   const colors = useColors();
-  const primary = tone === 'primary';
+  const look = {
+    primary: { tile: 'border-primary/40 bg-primary-soft active:border-primary', icon: 'bg-primary', color: colors.white },
+    warning: { tile: 'border-line bg-card active:bg-surface', icon: 'bg-warning/20', color: colors.warning },
+    recall: { tile: 'border-line bg-card active:bg-surface', icon: 'bg-primary-soft', color: colors.primary },
+    // Cards are waiting: the tile asks to be tapped.
+    ready: { tile: 'border-cta/50 bg-card active:bg-surface', icon: 'bg-cta', color: colors.white },
+  }[tone];
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      className={`flex-1 gap-3 rounded-3xl border p-4 ${
-        primary ? 'border-primary/40 bg-primary-soft active:border-primary' : 'border-line bg-card active:bg-surface'
-      }`}
+      accessibilityLabel={accessibilityLabel ?? `${title}. ${text}`}
+      className={`flex-1 gap-2.5 rounded-3xl border p-3 ${look.tile}`}
     >
-      <View className="flex-row items-center justify-between">
-        <View className={`h-12 w-12 items-center justify-center rounded-2xl ${primary ? 'bg-primary' : 'bg-warning/20'}`}>
-          <Icon name={icon} size={24} color={primary ? colors.white : colors.warning} />
+      <View className="flex-row items-start justify-between">
+        <View className={`h-11 w-11 items-center justify-center rounded-2xl ${look.icon}`}>
+          <Icon name={icon} size={22} color={look.color} />
         </View>
-        <Icon name="chevron-forward" size={18} color={colors.muted} />
+        {badge ? (
+          <View className="min-w-6 items-center rounded-full bg-cta px-2 py-0.5">
+            <Text className="text-xs font-bold text-white">{badge}</Text>
+          </View>
+        ) : (
+          <Icon name="chevron-forward" size={16} color={colors.muted} />
+        )}
       </View>
       <View>
-        <Text className="text-base font-bold text-ink" numberOfLines={1}>
+        {/* Two lines at most, so "Create revision" fits a narrow phone without being cut. */}
+        <Text className="text-[15px] font-bold leading-5 text-ink" numberOfLines={2}>
           {title}
         </Text>
-        <Text className="text-sm text-muted" numberOfLines={1}>
+        <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
           {text}
         </Text>
       </View>
     </Pressable>
+  );
+}
+
+/** Cards picked with "Recall me": how many are ready, or when the next one comes back. */
+function RecallShortcut({ cards }: { cards: FavoriteCard[] }) {
+  const now = new Date();
+  const ready = cards.filter((c) => isRecallDue(c.recallAt, now)).length;
+  const next = cards.find((c) => !isRecallDue(c.recallAt, now));
+  const text =
+    ready > 0
+      ? `${ready} ready now`
+      : next?.recallAt
+        ? `Next ${recallWhen(new Date(next.recallAt), now)}`
+        : 'See cards again';
+  return (
+    <Shortcut
+      icon="alarm-outline"
+      title="Recall me"
+      text={text}
+      tone={ready > 0 ? 'ready' : 'recall'}
+      badge={ready > 0 ? ready : undefined}
+      accessibilityLabel={`Recall me. ${cards.length === 0 ? 'Tap Recall me while studying to see a card again later' : text}`}
+      onPress={() => router.push('/recall')}
+    />
   );
 }
 
