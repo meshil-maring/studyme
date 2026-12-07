@@ -156,18 +156,6 @@ describe('Home screen', () => {
     expect(screen.queryByLabelText('Continue reading Photosynthesis')).toBeNull();
   });
 
-  it('shows decks as subjects and opens one', async () => {
-    mockedDecks.listDecks.mockResolvedValue([deck({ id: 'phys', name: 'Physics', cardCount: 2 })]);
-
-    await render(<HomeScreen />);
-
-    await fireEvent.press(await screen.findByLabelText('Open subject Physics'));
-    expect(mockRouter.router.push).toHaveBeenCalledWith({
-      pathname: '/deck/[id]',
-      params: { id: 'phys' },
-    });
-  });
-
   it('suggests creating a deck when there is nothing to study', async () => {
     mockedDecks.listDecks.mockResolvedValue([]);
 

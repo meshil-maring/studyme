@@ -6,7 +6,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ScreenTip } from '@/components/ui/screen-tip';
-import { DeckBadge, Icon, plural, scaled, SectionHeader, SubjectIcon, useColors } from '@/components/ui';
+import { DeckBadge, Icon, plural, scaled, SectionHeader, useColors } from '@/components/ui';
 import { ActivityHeatmap } from '@/components/study/activity-heatmap';
 import { listActivity, type DayActivity } from '@/data/activity';
 import { loadStudyData, type StudyData } from '@/data/analytics';
@@ -21,7 +21,9 @@ import { achievements, lossLines, todayNudge, type XpSummary } from '@/lib/achie
 import { dayKey } from '@/lib/dates';
 import { goalDays, goalsOn, type GoalChange } from '@/lib/goals';
 import { unseen } from '@/lib/inbox';
+import { firstName, greeting, todayLabel } from '@/lib/greeting';
 import { goalStreaks } from '@/lib/streaks';
+import { useOptionalAccount } from '@/providers/account-context';
 
 const NEW_DECK: Href = { pathname: '/flashcards', params: { new: 'deck' } };
 
@@ -42,6 +44,8 @@ export default function HomeScreen() {
   const [study, setStudy] = useState<StudyData | null>(null);
   const [news, setNews] = useState(0);
   const jobs = useBackgroundJobs();
+  const account = useOptionalAccount();
+  const now = new Date();
 
   // Reload when Home comes back into view (e.g. after a study session).
   const load = useCallback(() => {
@@ -78,13 +82,12 @@ export default function HomeScreen() {
   const continueDeck = continueNote ? null : deck;
 
   return (
-    <ScrollView
-      className="flex-1 bg-page"
-      contentContainerClassName="px-5 pb-8"
-      contentContainerStyle={{ paddingTop: insets.top + scaled(12) }}
-    >
-      {/* App header */}
-      <View className="mb-7 flex-row items-center">
+    <View className="flex-1 bg-page">
+      {/* App header: stays on top while the page scrolls under it */}
+      <View
+        className="z-10 flex-row items-center border-b border-line bg-page px-5 pb-3"
+        style={{ paddingTop: insets.top + scaled(12) }}
+      >
         <MaterialCommunityIcons name="book-open-variant" size={scaled(48)} color={colors.primary} />
         <View className="ml-2 flex-1">
           <Text className="text-2xl font-extrabold leading-7 text-ink">StudyMeAI</Text>
@@ -119,90 +122,74 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      {/* Greeting */}
-      <Text className="text-4xl font-extrabold text-ink">Hi there! 👋</Text>
-      <Text className="mb-6 mt-1 text-lg text-muted">Study, create, and revise smarter.</Text>
-
-      {/* Ask AI */}
-      <Pressable
-        onPress={() => router.push('/ai')}
-        accessibilityRole="search"
-        className="mb-7 flex-row items-center gap-3 rounded-2xl bg-surface py-2 pl-4 pr-2"
-      >
-        <Icon name="search-outline" size={24} color={colors.ink} />
-        <Text className="flex-1 text-base text-muted" numberOfLines={1}>
-          Ask AI to make notes or flashcards...
+      <ScrollView className="flex-1" contentContainerClassName="px-5 pb-8 pt-5">
+        {/* Greeting, by the time of day */}
+        <Text className="text-base font-semibold text-muted">{todayLabel(now)}</Text>
+        <Text className="mb-6 mt-0.5 text-3xl font-extrabold text-ink" numberOfLines={2}>
+          {greeting(now, firstName(account?.user?.name))}
         </Text>
-        <View className="h-12 w-14 items-center justify-center rounded-xl bg-primary">
-          <Icon name="sparkles" size={22} color={colors.white} />
-        </View>
-      </Pressable>
 
-      {/* Continue studying */}
-      <SectionHeader title="Continue Studying" onMore={() => router.navigate(continueNote ? '/notes' : '/flashcards')} />
-      {continueNote ? (
-        <ContinueNote last={continueNote} />
-      ) : continueDeck ? (
+        {/* Ask AI */}
         <Pressable
-          onPress={() => router.push({ pathname: '/study/[id]', params: { id: continueDeck.id } })}
-          accessibilityRole="button"
-          accessibilityLabel={`Continue studying ${continueDeck.name}`}
-          className="mb-8 flex-row items-center gap-4 rounded-3xl bg-surface p-4 active:bg-line"
+          onPress={() => router.push('/ai')}
+          accessibilityRole="search"
+          className="mb-7 flex-row items-center gap-3 rounded-2xl bg-surface py-2 pl-4 pr-2"
         >
-          <DeckBadge name={continueDeck.name} size={60} />
-          <View className="flex-1">
-            <Text className="text-xl font-bold text-ink" numberOfLines={1}>
-              {continueDeck.name}
-            </Text>
-            <Text className="text-base text-muted">{plural(continueDeck.cardCount, 'flashcard')}</Text>
-          </View>
-          <View className="h-12 w-12 items-center justify-center rounded-full bg-cta">
-            <Icon name="play" size={22} color={colors.white} />
+          <Icon name="search-outline" size={24} color={colors.ink} />
+          <Text className="flex-1 text-base text-muted" numberOfLines={1}>
+            Ask AI to make notes or flashcards...
+          </Text>
+          <View className="h-12 w-14 items-center justify-center rounded-xl bg-primary">
+            <Icon name="sparkles" size={22} color={colors.white} />
           </View>
         </Pressable>
-      ) : (
-        <Pressable
-          onPress={() => router.navigate(NEW_DECK)}
-          accessibilityRole="button"
-          className="mb-8 flex-row items-center gap-4 rounded-3xl bg-surface p-4 active:bg-line"
-        >
-          <View className="h-15 w-15 items-center justify-center rounded-2xl bg-calm-soft">
-            <Icon name="add" size={30} color={colors.primary} />
-          </View>
-          <View className="flex-1">
-            <Text className="text-lg font-bold text-ink">Nothing to study yet</Text>
-            <Text className="text-sm text-muted">Create a deck of flashcards, or read a note.</Text>
-          </View>
-        </Pressable>
-      )}
 
-      {/* Subjects (decks, for now) */}
-      <SectionHeader title="Your Subjects" />
-      {decks.length <= 4 ? (
-        // Few subjects: fill the row like the design (up to 4 + "Add").
-        <View className="flex-row gap-2">
-          {decks.map((deck) => (
-            <SubjectTile key={deck.id} deck={deck} fill />
-          ))}
-          <AddSubjectTile fill />
+        {/* Continue studying */}
+        <SectionHeader title="Continue Studying" onMore={() => router.navigate(continueNote ? '/notes' : '/flashcards')} />
+        {continueNote ? (
+          <ContinueNote last={continueNote} />
+        ) : continueDeck ? (
+          <Pressable
+            onPress={() => router.push({ pathname: '/study/[id]', params: { id: continueDeck.id } })}
+            accessibilityRole="button"
+            accessibilityLabel={`Continue studying ${continueDeck.name}`}
+            className="mb-8 flex-row items-center gap-4 rounded-3xl bg-surface p-4 active:bg-line"
+          >
+            <DeckBadge name={continueDeck.name} size={60} />
+            <View className="flex-1">
+              <Text className="text-xl font-bold text-ink" numberOfLines={1}>
+                {continueDeck.name}
+              </Text>
+              <Text className="text-base text-muted">{plural(continueDeck.cardCount, 'flashcard')}</Text>
+            </View>
+            <View className="h-12 w-12 items-center justify-center rounded-full bg-cta">
+              <Icon name="play" size={22} color={colors.white} />
+            </View>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() => router.navigate(NEW_DECK)}
+            accessibilityRole="button"
+            className="mb-8 flex-row items-center gap-4 rounded-3xl bg-surface p-4 active:bg-line"
+          >
+            <View className="h-15 w-15 items-center justify-center rounded-2xl bg-calm-soft">
+              <Icon name="add" size={30} color={colors.primary} />
+            </View>
+            <View className="flex-1">
+              <Text className="text-lg font-bold text-ink">Nothing to study yet</Text>
+              <Text className="text-sm text-muted">Create a deck of flashcards, or read a note.</Text>
+            </View>
+          </Pressable>
+        )}
+
+        {/* Consistency: day streak and GitHub-style activity grid */}
+        <View>
+          <SectionHeader title="Consistency" onMore={openProgress} />
+          <ScreenTip id="home" className="mb-3" />
+          <Consistency activity={activity} goals={goals} xp={xp} />
         </View>
-      ) : (
-        // Many subjects: scroll sideways.
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
-          {decks.map((deck) => (
-            <SubjectTile key={deck.id} deck={deck} />
-          ))}
-          <AddSubjectTile />
-        </ScrollView>
-      )}
-
-      {/* Consistency: day streak and GitHub-style activity grid */}
-      <View className="mt-8">
-        <SectionHeader title="Consistency" onMore={openProgress} />
-        <ScreenTip id="home" className="mb-3" />
-        <Consistency activity={activity} goals={goals} xp={xp} />
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -321,41 +308,6 @@ function LevelBar({ xp }: { xp: XpSummary }) {
         ))}
       </View>
       <Icon name="chevron-forward" size={20} color={colors.muted} />
-    </Pressable>
-  );
-}
-
-function SubjectTile({ deck, fill = false }: { deck: DeckWithCount; fill?: boolean }) {
-  return (
-    <Pressable
-      onPress={() => router.push({ pathname: '/deck/[id]', params: { id: deck.id } })}
-      accessibilityRole="button"
-      accessibilityLabel={`Open subject ${deck.name}`}
-      className={`h-22 items-center justify-center gap-2 rounded-2xl bg-surface px-1 active:bg-line ${
-        fill ? 'flex-1' : 'w-18'
-      }`}
-    >
-      <SubjectIcon name={deck.name} size={28} />
-      <Text className="text-xs font-semibold text-ink" numberOfLines={1}>
-        {deck.name}
-      </Text>
-    </Pressable>
-  );
-}
-
-function AddSubjectTile({ fill = false }: { fill?: boolean }) {
-  const colors = useColors();
-  return (
-    <Pressable
-      onPress={() => router.navigate(NEW_DECK)}
-      accessibilityRole="button"
-      accessibilityLabel="Add subject"
-      className={`h-22 items-center justify-center gap-2 rounded-2xl bg-surface active:bg-line ${
-        fill ? 'flex-1' : 'w-18'
-      }`}
-    >
-      <Icon name="add" size={28} color={colors.primary} />
-      <Text className="text-xs font-semibold text-ink">Add</Text>
     </Pressable>
   );
 }
