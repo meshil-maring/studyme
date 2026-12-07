@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import AiNoteScreen from '@/app/ai-note';
 import NoteAiScreen from '@/app/note-ai';
 import NoteCardsScreen from '@/app/note-cards';
+import { cardsPrompt } from '@/components/ai/external-ai-cards';
 import { SelectionAiSheet } from '@/components/ai/selection-ai';
 import * as cards from '@/data/cards';
 import * as decks from '@/data/decks';
@@ -434,5 +435,19 @@ describe('noteForAi', () => {
 
   it('has nothing to read in a handwritten note', () => {
     expect(noteForAi({ style: 'handwritten', body: '{"strokes":[]}', rows: [], summary: '' })).toBe('');
+  });
+});
+
+describe('cardsPrompt', () => {
+  it('asks for the cards in this deck, with the level and extra wishes', () => {
+    const prompt = cardsPrompt("Ohm's law", 'Class 9', 15, 'Physics', 'Include the formula.');
+    expect(prompt).toContain("make 15 flashcards on Ohm's law for Class 9.");
+    expect(prompt).toContain('Include the formula.');
+    expect(prompt).toContain('Add them to my "Physics" deck');
+  });
+
+  it('asks for a new deck when there is none', () => {
+    expect(cardsPrompt('', '', 10, null)).toContain('[your topic]');
+    expect(cardsPrompt('Cells', '', 10, null)).toContain('new deck named after the topic');
   });
 });

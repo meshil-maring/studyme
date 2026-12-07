@@ -21,7 +21,7 @@ export function notePrompt(topic: string, level: string, folderPath: string | nu
 }
 
 /** Which AI apps are connected to the account, or a way to connect one. */
-function ConnectionStatus() {
+export function ConnectionStatus() {
   const colors = useColors();
   const { user } = useAccount();
   if (!user) {
@@ -51,7 +51,7 @@ function ConnectedApps({ userId }: { userId: string }) {
           ? 'Checking your connected apps…'
           : connected
             ? `Connected: ${names.join(', ')}`
-            : 'Connect ChatGPT or Claude once, so it can save notes to your account.'}
+            : 'Connect ChatGPT or Claude once, so it can save to your account.'}
       </Text>
       <Pressable onPress={() => router.push('/connect-ai')} accessibilityRole="button" hitSlop={6}>
         <Text className="text-sm font-semibold text-primary">{connected ? 'Manage' : 'Connect'}</Text>
