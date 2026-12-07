@@ -602,8 +602,26 @@ Everything the AI makes is shown to you first. You can change it, remove parts, 
 ## Set it up
 1. Sign in to StudyMeAI (**More → Account**).
 2. Open **More → Help → Connect AI** and copy the connector link.
-3. Add it as a custom connector in ChatGPT or Claude. The Connect AI screen shows the steps.
-4. Sign in with your StudyMeAI account and tap **Allow**.
+3. Add it to ChatGPT or Claude (steps below).
+4. Sign in with the **same account (e.g. the same Gmail address)** you use in the StudyMeAI app, and tap **Allow**. With a different account, what the AI makes goes there and won't show up in your app.
+
+## Connect ChatGPT
+1. Open a web browser, go to **https://chatgpt.com** and sign in.
+2. In the sidebar on the left, click **Plugins**. (Don't see it? Look under **More**.)
+3. At the top right, click **Add**, then **Add custom MCP server**.
+4. Fill in the form. **Name**: StudyMe AI. **Connection**: keep **Server URL** selected and paste the connector link. **Authentication**: OAuth.
+5. Tick **I understand and want to continue**, then click **Create as a plugin**.
+6. Click **Continue to StudyMe AI**. A StudyMeAI page opens: sign in with the **same account (e.g. the same Gmail address)** you use in the StudyMeAI app, check it shows that email, and click **Allow**.
+7. Back in ChatGPT, start a new chat and choose **StudyMe AI** from the **+** menu.
+
+Custom MCP servers need a paid ChatGPT plan; the Free plan can't add them.
+
+## Test it
+Send this in a new chat:
+
+"Using StudyMe AI, write a note on photosynthesis in my folder "StudyMe Test". Add a Key points tab and a Questions & answers tab with 5 questions. Put a labelled diagram of photosynthesis in the note: a clear image from a public link such as Wikimedia Commons, with its source."
+
+Then open **Notes → StudyMe Test**. You should see the note, marked **ChatGPT**, with the diagram in it, and two tabs next to its text: **Key points** and **Questions & answers**. The Connect AI screen has a **Copy prompt** button for this.
 
 ## What it can do
 - See your decks, notes, folders and tags

@@ -561,7 +561,6 @@ export default function NoteScreen() {
         {openTab && !focus ? (
           <NoteTabActions
             tab={openTab}
-            onEdit={() => editTab(openTab)}
             onMakeCards={() => makeTabCards(openTab)}
             onOpenQuestions={() => addQuestions(openTab, 'ai')}
           />

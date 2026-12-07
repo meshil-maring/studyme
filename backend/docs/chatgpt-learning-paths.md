@@ -155,10 +155,26 @@ your plan before promising it to students. The Free plan cannot add custom conne
 
 Steps (the app's Connect AI screen shows these too):
 
-1. On chatgpt.com: **Settings → Apps & Connectors → Advanced settings**, turn on **Developer mode**.
-2. **Create**: name it StudyMeAI, paste `https://<your server>/mcp`, choose **OAuth**.
-3. Sign in with the StudyMe account and **Allow**.
-4. In a chat, pick StudyMeAI from the **+** menu.
+1. In a web browser, go to https://chatgpt.com and sign in.
+2. In the left sidebar, click **Plugins** (or look under **More**).
+3. Top right: **Add → Add custom MCP server**.
+4. **Name** StudyMe AI, **Connection → Server URL** `https://<your server>/mcp`, **Authentication** OAuth.
+   Leave **Advanced OAuth settings** alone: ChatGPT discovers them and registers itself.
+5. Tick **I understand and want to continue**, click **Create as a plugin**, then **Continue to StudyMe AI**.
+6. Sign in with the same account (e.g. the same Gmail address) the student uses in the app, check the
+   signed-in email on the consent page, and click **Allow**. Another account's notes never reach their app.
+7. In a new chat, pick StudyMe AI from the **+** menu.
+
+Test prompt, which tries a note, both revision tabs and an image in one go (the Connect AI screen copies it):
+
+> Using StudyMe AI, write a note on photosynthesis in my folder "StudyMe Test". Add a Key points tab and a
+> Questions & answers tab with 5 questions. Put a labelled diagram of photosynthesis in the note: a clear image
+> from a public link such as Wikimedia Commons, with its source.
+
+Expect `create_note_with_images` (or `create_note`), `upload_image` with `image_url`, and two `add_note_tab`
+calls (`key_points`, `qa`). In the app: the note under StudyMe Test, marked ChatGPT, with the image, a Key
+points tab, a Questions & answers tab, and the folder's Good to know page. If no image link works, ChatGPT
+falls back to an SVG `:::diagram` (see `DIAGRAM_ORDER` in `src/mcp/formatting.ts`).
 
 ## Example prompts
 
