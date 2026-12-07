@@ -105,6 +105,8 @@ function RootStack() {
         <Stack.Screen name="recall" options={{ title: 'Recall me' }} />
         <Stack.Screen name="calendar" options={{ title: 'Calendar' }} />
         <Stack.Screen name="calendar/reminder" options={{ title: '', presentation: 'modal' }} />
+        <Stack.Screen name="calendar/study" options={{ title: '', presentation: 'modal' }} />
+        <Stack.Screen name="study-sessions" options={{ title: 'Study sessions' }} />
         <Stack.Screen name="calendar/plan" options={{ title: 'Plan with AI', presentation: 'modal' }} />
         <Stack.Screen name="bin" options={{ title: 'Recycle bin' }} />
         <Stack.Screen name="consistency" options={{ title: 'Consistency' }} />

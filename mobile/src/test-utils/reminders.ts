@@ -10,6 +10,7 @@ export function calendarReminder(over: Partial<CalendarReminder> = {}): Calendar
     details: '',
     day: '2026-12-07',
     minute: 17 * 60,
+    endMinute: null,
     repeat: 'none',
     repeatDays: [],
     untilDay: null,

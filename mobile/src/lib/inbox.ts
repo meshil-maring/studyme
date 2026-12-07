@@ -6,7 +6,7 @@ import type { IconName } from '@/components/ui';
 import type { StudyData } from '@/data/analytics';
 
 import { achievements, XP, type XpLoss } from './achievements';
-import { fallsOn, isDoneOn, LINKS, nextOccurrence, reminderUrl, reminderWords, type CalendarReminder } from './calendar-reminders';
+import { fallsOn, isDoneOn, LINKS, nextOccurrence, reminderUrl, reminderWords, sessionEndsAt, type CalendarReminder } from './calendar-reminders';
 import { dueCardIds } from './card-stats';
 import { addDays, dayKey, daysBetween, fromDayKey, WEEKDAY_NAMES } from './dates';
 import { planResult, questionsResult, questionsUrl } from './notifications';
@@ -120,7 +120,8 @@ export function inboxItems(input: InboxInput, now: Date): InboxItem[] {
     );
   }
 
-  // Exams this week, and today's Calendar reminders not ticked off yet (by time, all-day first).
+  // Exams this week, and today's Calendar reminders and study sessions not ticked off yet (by time,
+  // all-day first; a study session until it ends).
   const reminders = [...(input.reminders ?? [])].sort((a, b) => (a.minute ?? -1) - (b.minute ?? -1));
   for (const r of reminders) {
     if (r.kind !== 'exam') continue;
@@ -131,11 +132,13 @@ export function inboxItems(input: InboxInput, now: Date): InboxItem[] {
   }
   for (const r of reminders) {
     if (r.kind === 'exam' || !fallsOn(r, today) || isDoneOn(r, today)) continue;
+    const ends = sessionEndsAt(r, today);
+    if (ends && ends.getTime() <= now.getTime()) continue;
     const { title, body } = reminderWords(r, today, now);
     add({
       id: `reminder:${r.id}:${today}`,
-      icon: r.link ? LINKS[r.link.kind].icon : 'alarm-outline',
-      tone: 'primary',
+      icon: r.link ? LINKS[r.link.kind].icon : r.kind === 'study' ? 'book-outline' : 'alarm-outline',
+      tone: r.kind === 'study' ? 'calm' : 'primary',
       title,
       detail: body,
       href: reminderUrl(r, today),

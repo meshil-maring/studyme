@@ -141,7 +141,7 @@ describe('Calendar', () => {
 
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Show Reviews due' }));
     expect(screen.queryByText('1 flashcard due')).toBeNull();
-    expect(mockedSettings.setCalendarFilters).toHaveBeenCalledWith(expect.anything(), ['reminders', 'paths', 'recall', 'studied']);
+    expect(mockedSettings.setCalendarFilters).toHaveBeenCalledWith(expect.anything(), ['study', 'reminders', 'paths', 'recall', 'studied']);
 
     await fireEvent.press(screen.getByText('1 more hidden by the filters · Show everything'));
     expect(screen.getByText('1 flashcard due')).toBeOnTheScreen();
@@ -193,11 +193,13 @@ describe('Calendar', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/calendar/plan', params: { day: today, via: 'external' } });
   });
 
-  it('offers to add a reminder on a day with nothing on it', async () => {
+  it('offers to add a study session or a reminder on a day with nothing on it', async () => {
     mockedCalendar.loadCalendar.mockResolvedValue(source({ reminders: [], sessions: [], cardDue: [] }));
     await render(<CalendarScreen />);
 
-    await fireEvent.press(await screen.findByText('Add a reminder'));
+    await fireEvent.press(await screen.findByText('Reminder'));
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/calendar/reminder', params: { day: today, kind: 'reminder' } });
+    await fireEvent.press(screen.getByText('Study session'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/calendar/study', params: { day: today } });
   });
 });

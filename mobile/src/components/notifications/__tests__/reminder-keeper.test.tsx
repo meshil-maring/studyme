@@ -154,4 +154,27 @@ describe('ReminderKeeper', () => {
     await settle();
     expect(screen.queryByText('Study Biology')).toBeNull();
   });
+
+  it('says it’s time to study when a study session starts, and Start opens what it’s about', async () => {
+    mockedReminders.listCalendarReminders.mockResolvedValue([
+      calendarReminder({ id: 's1', kind: 'study', title: 'Maths', minute: 16 * 60 + 30, endMinute: 18 * 60, link: { kind: 'deck', id: 'd1', title: 'Algebra' } }),
+    ]);
+    await render(<ReminderKeeper />);
+    await settle();
+
+    expect(screen.getByText('It’s time to study')).toBeOnTheScreen();
+    expect(screen.getByText('Maths 4:30 pm – 6:00 pm · Algebra')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Start: Study: Algebra' }));
+    expect(mockedReminders.setReminderDone).toHaveBeenCalledWith(expect.anything(), 's1', '2026-12-07', true);
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/study/d1');
+  });
+
+  it('lets a study session go once it is over', async () => {
+    mockedReminders.listCalendarReminders.mockResolvedValue([
+      calendarReminder({ kind: 'study', title: 'Maths', minute: 15 * 60, endMinute: 16 * 60 + 30 }),
+    ]);
+    await render(<ReminderKeeper />);
+    await settle();
+    expect(screen.queryByText('It’s time to study')).toBeNull();
+  });
 });

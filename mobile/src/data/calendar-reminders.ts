@@ -19,8 +19,8 @@ import type { ReminderTarget } from '@/lib/calendar-plan';
 import { dayKey } from '@/lib/dates';
 import { remindersChanged } from '@/lib/reminder-events';
 
-// The Calendar's reminders and exams (table reminders, db.ts v27), on the device and synced. The
-// rules (repeats, when they remind, revision days) are in lib/calendar-reminders.ts. Each change
+// The Calendar's reminders, exams and study sessions (table reminders, db.ts v27 and v28), on the
+// device and synced. The rules (repeats, when they remind, revision days) are in lib/calendar-reminders.ts. Each change
 // tells the in-app reminder to look again (lib/reminder-events.ts); planning the phone's
 // notifications is the caller's (services/notifications.ts refreshReminderAlerts).
 
@@ -31,6 +31,8 @@ type ReminderRow = {
   details: string;
   day: string;
   minute: number | null;
+  /** v28; missing on a row synced from an app before study sessions. */
+  end_minute?: number | null;
   repeat: string;
   repeat_days: string;
   until_day: string | null;
@@ -64,13 +66,19 @@ const wholeMinute = (value: unknown, max: number): number | null =>
 /** A row made safe: one written by an older or newer app, or by an AI app, still reads. */
 function toReminder(row: ReminderRow): CalendarReminder {
   const linkKind = LINK_KINDS.includes(row.link_kind as never) ? (row.link_kind as ReminderLink['kind']) : null;
+  const minute = wholeMinute(row.minute, 24 * 60 - 1);
+  const endMinute = wholeMinute(row.end_minute, 24 * 60);
+  // A study session needs a start and an end after it; without them it reads as a reminder.
+  const kind = oneOf(row.kind, REMINDER_KINDS, 'reminder');
+  const session = kind === 'study' && minute !== null && endMinute !== null && endMinute > minute;
   return {
     id: row.id,
-    kind: oneOf(row.kind, REMINDER_KINDS, 'reminder'),
+    kind: kind === 'study' && !session ? 'reminder' : kind,
     title: row.title ?? '',
     details: row.details ?? '',
     day: isDayKey(row.day) ? row.day : dayKey(new Date(row.created_at)),
-    minute: wholeMinute(row.minute, 24 * 60 - 1),
+    minute,
+    endMinute: session ? endMinute : null,
     repeat: oneOf(row.repeat, REPEATS, 'none'),
     repeatDays: tidyWeekdays(parse(row.repeat_days)),
     untilDay: isDayKey(row.until_day) ? row.until_day : null,
@@ -85,7 +93,7 @@ function toReminder(row: ReminderRow): CalendarReminder {
   };
 }
 
-/** Every reminder and exam, in day and time order (all-day ones first on their day). */
+/** Every reminder, exam and study session, in day and time order (all-day ones first on their day). */
 export async function listCalendarReminders(db: SQLiteDatabase): Promise<CalendarReminder[]> {
   const rows = await db.getAllAsync<ReminderRow>(
     'SELECT * FROM reminders WHERE deleted_at IS NULL ORDER BY day, minute IS NOT NULL, minute, created_at',
@@ -107,7 +115,7 @@ export async function listRevisionDays(db: SQLiteDatabase, examId: string): Prom
   return rows.map(toReminder);
 }
 
-/** The columns a draft sets. A one-off doesn't keep weekdays or an end. */
+/** The columns a draft sets. A one-off doesn't keep weekdays or an end; only a study session keeps an end time. */
 function draftColumns(d: ReminderDraft) {
   const once = d.repeat === 'none';
   return {
@@ -116,6 +124,7 @@ function draftColumns(d: ReminderDraft) {
     details: d.details.trim().slice(0, 2000),
     day: d.day,
     minute: d.minute,
+    end_minute: d.kind === 'study' ? d.endMinute : null,
     repeat: d.repeat,
     repeat_days: JSON.stringify(once || d.repeat !== 'weekly' ? [] : tidyWeekdays(d.repeatDays)),
     until_day: once ? null : d.untilDay,
@@ -126,7 +135,7 @@ function draftColumns(d: ReminderDraft) {
   };
 }
 
-/** Saves a new reminder or exam and returns it. */
+/** Saves a new reminder, exam or study session and returns it. */
 export async function addCalendarReminder(
   db: SQLiteDatabase,
   draft: ReminderDraft,
@@ -136,15 +145,16 @@ export async function addCalendarReminder(
   const now = new Date().toISOString();
   const c = draftColumns(draft);
   await db.runAsync(
-    `INSERT INTO reminders (id, kind, title, details, day, minute, repeat, repeat_days, until_day, alert_minutes,
+    `INSERT INTO reminders (id, kind, title, details, day, minute, end_minute, repeat, repeat_days, until_day, alert_minutes,
        link_kind, link_id, link_title, parent_id, done_days, snooze, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', NULL, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', NULL, ?, ?, ?)`,
     id,
     c.kind,
     c.title,
     c.details,
     c.day,
     c.minute,
+    c.end_minute,
     c.repeat,
     c.repeat_days,
     c.until_day,
@@ -165,14 +175,15 @@ export async function addCalendarReminder(
 export async function updateCalendarReminder(db: SQLiteDatabase, id: string, draft: ReminderDraft): Promise<void> {
   const c = draftColumns(draft);
   await db.runAsync(
-    `UPDATE reminders SET kind = ?, title = ?, details = ?, day = ?, minute = ?, repeat = ?, repeat_days = ?, until_day = ?,
-       alert_minutes = ?, link_kind = ?, link_id = ?, link_title = ?, snooze = NULL, updated_at = ?
+    `UPDATE reminders SET kind = ?, title = ?, details = ?, day = ?, minute = ?, end_minute = ?, repeat = ?, repeat_days = ?,
+       until_day = ?, alert_minutes = ?, link_kind = ?, link_id = ?, link_title = ?, snooze = NULL, updated_at = ?
      WHERE id = ? AND deleted_at IS NULL`,
     c.kind,
     c.title,
     c.details,
     c.day,
     c.minute,
+    c.end_minute,
     c.repeat,
     c.repeat_days,
     c.until_day,
@@ -246,6 +257,7 @@ export async function planRevisionDays(
         details: '',
         day,
         minute,
+        endMinute: null,
         repeat: 'none',
         repeatDays: [],
         untilDay: null,

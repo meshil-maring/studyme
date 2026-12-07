@@ -8,6 +8,7 @@ import {
   addReminders,
   DEFAULT_REVISION_MINUTE,
   deleteReminders,
+  kindOfName,
   listReminders,
   MAX_ALERT_MINUTES,
   MAX_RANGE_DAYS,
@@ -18,7 +19,7 @@ import {
   type OpensInput,
 } from './reminders.ts';
 
-// The Calendar's reminders and exams, for ChatGPT and Claude. The handlers only check and convert
+// The Calendar's reminders, exams and study sessions, for ChatGPT and Claude. The handlers only check and convert
 // what the AI app sent; the work is in reminders.ts. The student comes from the access token.
 
 export const REMINDER_TOOL_NAMES = ['list_reminders', 'add_reminders', 'update_reminders', 'delete_reminders'] as const;
@@ -42,8 +43,15 @@ const minuteOf = (t: string) => {
   return h * 60 + m;
 };
 
+/** An end time can be the end of the day too. */
+const END_HHMM = /^(?:(?:[01]?\d|2[0-3]):[0-5]\d|24:00)$/;
+
 const date = z.iso.date();
 const time = z.string().regex(HHMM, 'A time like "17:30" (24-hour).');
+const endTime = z
+  .string()
+  .regex(END_HHMM, 'A time like "11:00" (24-hour), or "24:00" for midnight.')
+  .describe('Study sessions only: when it ends, 24-hour, after `time`, e.g. "11:00" for a session from "09:30".');
 const timeZone = z
   .string()
   .max(80)
@@ -97,18 +105,28 @@ const revisionTime = time.describe(`Exams only: the time of the revision reminde
 
 const newReminder = z.object({
   kind: z
-    .enum(['reminder', 'exam'])
+    .enum(['reminder', 'exam', 'study_session'])
     .default('reminder')
-    .describe('"exam" for an exam or test (shown with a countdown, and can plan revision days); otherwise "reminder".'),
+    .describe(
+      '"study_session" for a time to study a subject, from `time` to `end_time` (the phone says "It\'s time to study" ' +
+        'with the subject and times); "exam" for an exam or test (shown with a countdown, and can plan revision days); ' +
+        'otherwise "reminder".',
+    ),
   title: z
     .string()
     .trim()
     .min(1)
     .max(200)
-    .describe('What to do, short, e.g. "Study Biology" or "Revise chapter 3"; for an exam its name, e.g. "Chemistry exam".'),
+    .describe(
+      'What to do, short, e.g. "Study Biology" or "Revise chapter 3"; for an exam its name, e.g. "Chemistry exam"; for ' +
+        'a study session the subject, e.g. "Maths".',
+    ),
   details: z.string().trim().max(2000).optional().describe('Anything else to remember, e.g. "Chapters 3 to 5, bring a calculator".'),
   date: date.describe("The day, YYYY-MM-DD, on the student's calendar; for a repeating reminder, the first day."),
-  time: time.optional().describe('The local time, 24-hour, e.g. "17:30". Leave out for all day.'),
+  time: time
+    .optional()
+    .describe('The local time, 24-hour, e.g. "17:30" (a study session\'s start). Leave out for all day; a study session needs it.'),
+  end_time: endTime.optional(),
   repeat: z
     .enum(REPEATS)
     .default('none')
@@ -130,7 +148,11 @@ const change = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   details: z.string().trim().max(2000).optional().describe('"" clears it.'),
   date: date.optional().describe('A new day, YYYY-MM-DD (for a repeating one, the first day).'),
-  time: time.nullable().optional().describe('A new time, e.g. "18:00"; null makes it all day.'),
+  time: time
+    .nullable()
+    .optional()
+    .describe('A new time, e.g. "18:00"; null makes it all day. A study session moved without end_time keeps its length.'),
+  end_time: endTime.optional(),
   repeat: z.enum(REPEATS).optional(),
   weekdays: z.array(z.enum(WEEKDAYS)).max(7).optional().describe('For "weekly": the days ([] = the weekday of its date).'),
   until: date.nullable().optional().describe('For a repeating one: the last day; null repeats it for good.'),
@@ -162,8 +184,8 @@ export function registerReminderTools(server: McpServer, db: Db, caller: Caller,
     {
       title: 'Read the calendar reminders',
       description:
-        "The student's reminders and exams on the StudyMe Calendar, with ids for update_reminders and delete_reminders. " +
-        'Each has its date, time (null = all day), how it repeats, when the phone reminds (remindMinutesBefore), what ' +
+        "The student's reminders, exams and study sessions on the StudyMe Calendar, with ids for update_reminders and " +
+        'delete_reminders. Each has its date, time (null = all day; a study session also has endTime), how it repeats, when the phone reminds (remindMinutesBefore), what ' +
         'it opens, and `next`: the next day it falls on. Revision days planned for an exam have revisionFor (the exam\'s ' +
         `id). Without from/to: those still to come. With from/to (up to ${MAX_RANGE_DAYS} days): those on the days between, with ` +
         '`days`. Also gives the student\'s `today`. Learning path sessions are not here (see get_learning_progress).',
@@ -184,12 +206,14 @@ export function registerReminderTools(server: McpServer, db: Db, caller: Caller,
     {
       title: 'Add calendar reminders',
       description:
-        'Puts reminders and exams on the student\'s StudyMe Calendar (up to 20 at once): the phone notifies them at the ' +
+        'Puts reminders, exams and study sessions on the student\'s StudyMe Calendar (up to 20 at once): the phone notifies them at the ' +
         'time, even with the app closed, and the reminder opens what it is about (e.g. starts studying a deck). Use it ' +
         'when the student asks to be reminded, to plan study times, or tells you about an exam or test. Dates and ' +
         'times are the student\'s local ones: pass time_zone the first time, and ask for the day or time when they ' +
         'did not say. An exam with revision_days_before also gets "Revise for <exam>" reminders before it. The same ' +
-        'reminder sent twice is not added twice. Tell the student what was added and give them the link it returns.',
+        'reminder sent twice is not added twice. When the student plans when to study ("Maths 9:30 to 11, then ' +
+        'Physics"), add a study_session for each, with time and end_time. Tell the student what was added and give ' +
+        'them the link it returns.',
       inputSchema: {
         reminders: z.array(newReminder).min(1).max(20),
         time_zone: timeZone,
@@ -202,11 +226,12 @@ export function registerReminderTools(server: McpServer, db: Db, caller: Caller,
           db,
           userId,
           reminders.map((r) => ({
-            kind: r.kind,
+            kind: kindOfName(r.kind),
             title: r.title,
             details: r.details,
             day: r.date,
             minute: r.time ? minuteOf(r.time) : null,
+            endMinute: r.end_time ? minuteOf(r.end_time) : null,
             repeat: r.repeat,
             repeatDays: weekdayNumbers(r.weekdays),
             untilDay: r.until ?? null,
@@ -227,7 +252,7 @@ export function registerReminderTools(server: McpServer, db: Db, caller: Caller,
     {
       title: 'Change calendar reminders',
       description:
-        'Changes reminders or exams when the student asks (up to 50 at once): move them to another day or time, ' +
+        'Changes reminders, exams or study sessions when the student asks (up to 50 at once): move them to another day or time, ' +
         'change how they repeat, when they remind or what they open, rename them, tick days off as done, or plan an ' +
         "exam's revision days again. Only the fields you pass change. Read list_reminders first for the ids. When an " +
         'exam moves, pass revision_days_before too, or its revision days stay where they were.',
@@ -248,6 +273,7 @@ export function registerReminderTools(server: McpServer, db: Db, caller: Caller,
             details: c.details,
             day: c.date,
             minute: c.time === undefined ? undefined : c.time === null ? null : minuteOf(c.time),
+            endMinute: c.end_time === undefined ? undefined : minuteOf(c.end_time),
             repeat: c.repeat,
             repeatDays: weekdayNumbers(c.weekdays),
             untilDay: c.until,
@@ -270,7 +296,7 @@ export function registerReminderTools(server: McpServer, db: Db, caller: Caller,
     {
       title: 'Delete calendar reminders',
       description:
-        'Deletes reminders or exams (a repeating one from every day it repeats on). Deleting an exam deletes its ' +
+        'Deletes reminders, exams or study sessions (a repeating one from every day it repeats on). Deleting an exam deletes its ' +
         'revision days too. Only when the student clearly asks for it: it is removed from all their devices on the ' +
         'next sync and cannot be undone.',
       inputSchema: { reminder_ids: z.array(z.string().min(1)).min(1).max(50).describe('From list_reminders.') },

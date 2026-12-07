@@ -32,7 +32,9 @@ npx jest --watch    # re-run tests when files change
 | Calendar screen | `src/__tests__/screens/calendar.test.tsx` | today's agenda opens what each item is about, tick off and delete from a reminder's menu, filters remembered, exam countdown, opening on a linked day, adding a reminder or exam |
 | Reminder form | `src/__tests__/screens/calendar-reminder.test.tsx` | starts from a deck's Remind me, needs a title, picks what it opens, weekly repeat, an exam's revision days, editing, a deleted reminder |
 | Plan the Calendar with AI | `src/__tests__/screens/calendar-plan.test.tsx`, `src/lib/__tests__/calendar-plan.test.ts` | StudyMe AI's reminders shown to check (when, repeat, reminder, what it opens, an exam's revision days), unticked ones left out, the rest added with revision days; the AI's question when it planned nothing; the ChatGPT / Claude prompt with the time zone, copied or opened |
-| Reminder banners | `src/components/notifications/__tests__/reminder-keeper.test.tsx` | rings at its time, Done / Snooze / Study, exam countdown, a closed banner stays closed, one at a time, waits while studying, the settings switch |
+| Reminder banners | `src/components/notifications/__tests__/reminder-keeper.test.tsx` | rings at its time, Done / Snooze / Study, exam countdown, a closed banner stays closed, one at a time, waits while studying, the settings switch, "It's time to study" until a study session ends |
+| Study session form | `src/__tests__/screens/calendar-study.test.tsx` | several sessions at once, each starting when the one before ends; needs what to study; no two at the same time; editing one; a deleted one |
+| Study sessions list | `src/__tests__/screens/study-sessions.test.tsx` | today's sessions with Now / In 2 h / Done and a tick, every one still to come with its days and reminder, the first one to plan |
 
 Data tests run the app's real SQL on Node's built-in SQLite (`src/test-utils/test-db.ts`).
 Screen tests replace the data layer and router with mocks.
@@ -140,6 +142,10 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Notification settings → Remind me of my calendar off: no notifications or banners for reminders; Recall me off: none for cards
 - [ ] In a browser: the banner shows while the tab is open, and the browser's notification (if allowed) while it's hidden
 - [ ] Add → Plan with StudyMe AI → tap an example (or type "study Biology every weekday at 5pm, and my chemistry exam is on the 18th at 9, help me revise"): the plan lists each reminder with its day, time, repeat and what it opens, and the exam's revision days; untick one, Add: the Calendar opens on the first day, and the AI's reminders show there
+- [ ] More → Study Sessions (or the book on the Calendar) → Add: "Maths" from a few minutes ahead for an hour, Add another session: "Physics" starts when Maths ends; Add 2 sessions: both show on the Calendar and the list
+- [ ] With the app closed, the notification says "It's time to study" with "Maths 9:30 am – 11:00 am" (its own times); Remind me 10 min before says "Study session in 10 min"
+- [ ] With the app open, the banner offers Snooze and Got it (Start when it opens a deck), and goes once the session is over; Study Sessions shows "Now" on it
+- [ ] Two sessions at the same time aren't added; a weekly session on weekdays shows on each weekday; changing or deleting one from the list or the Calendar works
 - [ ] Add → Plan with ChatGPT or Claude: tap an example, Open Claude (or ChatGPT) with StudyMeAI turned on in the chat: the reminders arrive on the Calendar after the next sync, show "Claude" as their maker, and ring like the others. Then ask it "What's on my calendar this week?", "Move my chemistry exam to the 20th and plan the revision again" and "Delete the Biology reminder": each shows in the app after a sync
 
 **Data and device**

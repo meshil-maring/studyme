@@ -1,22 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Switch,
-  Text,
-  TextInput,
-  View,
-  type ScrollViewInstance,
-  type TextStyle,
-} from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DayField } from '@/components/calendar/day-field';
+import { ChipRow, Field, LAST_MINUTE, NO_WEB_FOCUS_RING, REPEAT_OPTIONS, SwitchRow } from '@/components/calendar/form-parts';
 import { LinkPicker } from '@/components/calendar/link-picker';
 import { ChoiceCards, TimeField, WeekdayPicker } from '@/components/paths/parts';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
@@ -55,17 +44,6 @@ import { confirm } from '@/lib/confirm';
 import { addDays, dayKey, fromDayKey } from '@/lib/dates';
 import { clock, dayLabel } from '@/lib/path-view';
 import { refreshReminderAlerts } from '@/services/notifications';
-
-const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
-
-const LAST_MINUTE = 24 * 60 - 1;
-
-const REPEAT_OPTIONS: { value: Repeat; label: string }[] = [
-  { value: 'none', label: 'Once' },
-  { value: 'daily', label: 'Every day' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-];
 
 const OFFSET_LABELS: Record<(typeof REVISION_OFFSETS)[number], string> = {
   14: '2 weeks before',
@@ -107,7 +85,8 @@ const leave = () => (router.canGoBack() ? router.back() : router.replace('/calen
 
 /**
  * Adds or edits a Calendar reminder or exam: what it is, what it opens, its day and time, whether
- * it repeats, when it reminds, and for an exam the revision days to plan before it.
+ * it repeats, when it reminds, and for an exam the revision days to plan before it. A study session
+ * goes to its own form (app/calendar/study.tsx).
  * URL: /calendar/reminder?id=… to edit; ?day=&kind=&linkKind=&linkId=&linkTitle= to start a new one.
  */
 export default function ReminderScreen() {
@@ -133,7 +112,13 @@ export default function ReminderScreen() {
     };
   }, [db, params.id]);
 
-  if (loaded === 'loading') {
+  // A study session has its own form (app/calendar/study.tsx).
+  const study = params.id ? typeof loaded === 'object' && loaded.reminder?.kind === 'study' : params.kind === 'study';
+  useEffect(() => {
+    if (study) router.replace({ pathname: '/calendar/study', params: params.id ? { id: params.id } : { day: params.day ?? '' } });
+  }, [study, params.id, params.day]);
+
+  if (loaded === 'loading' || study) {
     return (
       <View className="flex-1 items-center justify-center bg-page">
         <Stack.Screen options={{ title: '' }} />
@@ -165,7 +150,7 @@ function ReminderForm({ existing, planned, params }: { existing: CalendarReminde
   const [now] = useState(() => new Date());
   const today = dayKey(now);
 
-  const startKind: ReminderKind = existing?.kind ?? (params.kind === 'exam' ? 'exam' : 'reminder');
+  const startKind: ReminderKind = existing?.kind === 'exam' || (!existing && params.kind === 'exam') ? 'exam' : 'reminder';
   const startDay = existing?.day ?? (isDayKey(params.day) && params.day >= today ? params.day : today);
   const startLink = existing ? existing.link : linkFromParams(params);
 
@@ -204,6 +189,7 @@ function ReminderForm({ existing, planned, params }: { existing: CalendarReminde
     details: details.trim(),
     day,
     minute: allDay ? null : minute,
+    endMinute: null,
     repeat: repeats,
     repeatDays: repeats === 'weekly' ? repeatDays : [],
     untilDay: repeats !== 'none' ? untilDay : null,
@@ -519,60 +505,5 @@ function ReminderForm({ existing, planned, params }: { existing: CalendarReminde
 
       <LinkPicker visible={picking} current={link} onClose={() => setPicking(false)} onPick={changeLink} />
     </KeyboardAvoidingView>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <View className="gap-2">
-      <Text className="px-1 text-sm font-bold text-ink">{label}</Text>
-      {children}
-    </View>
-  );
-}
-
-function SwitchRow({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (on: boolean) => void }) {
-  const colors = useColors();
-  return (
-    <View className="flex-row items-center gap-3">
-      <View className="flex-1">
-        <Text className="text-base font-semibold text-ink">{label}</Text>
-        <Text className="text-xs text-muted">{hint}</Text>
-      </View>
-      <Switch accessibilityLabel={label} value={value} onValueChange={onChange} trackColor={{ true: colors.primary }} />
-    </View>
-  );
-}
-
-/** One choice of a few, as a row of chips. */
-function ChipRow<T extends string | number | null>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup" accessibilityLabel={label}>
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable
-            key={String(o.value)}
-            onPress={() => onChange(o.value)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
-            accessibilityLabel={o.label}
-            className={`rounded-full px-3.5 py-2 ${on ? 'bg-primary' : 'bg-surface active:bg-line'}`}
-          >
-            <Text className={`text-sm font-semibold ${on ? 'text-white' : 'text-ink'}`}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
   );
 }

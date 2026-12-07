@@ -50,6 +50,7 @@ describe('Calendar reminder form', () => {
       details: '',
       day: tomorrow,
       minute: 17 * 60,
+      endMinute: null,
       repeat: 'none',
       repeatDays: [],
       untilDay: null,
@@ -57,6 +58,13 @@ describe('Calendar reminder form', () => {
       link: { kind: 'deck', id: 'd1', title: 'Biology' },
     });
     expect(refreshReminderAlerts).toHaveBeenCalledWith(expect.anything(), { ask: true });
+  });
+
+  it('sends a study session to its own form', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 's1' });
+    mockedReminders.getCalendarReminder.mockResolvedValue(calendarReminder({ id: 's1', kind: 'study', minute: 600, endMinute: 660 }));
+    await render(<ReminderScreen />);
+    await waitFor(() => expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/calendar/study', params: { id: 's1' } }));
   });
 
   it('asks what to be reminded of before adding', async () => {

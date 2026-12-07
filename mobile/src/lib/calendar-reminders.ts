@@ -1,5 +1,6 @@
-// Calendar reminders: the student's own reminders and exams on the Calendar (app/calendar.tsx).
-// Each is one row in `reminders` (data/calendar-reminders.ts, schema v27), synced like the rest.
+// Calendar reminders: the student's own reminders, exams and study sessions on the Calendar
+// (app/calendar.tsx). Each is one row in `reminders` (data/calendar-reminders.ts, schema v27; a study
+// session's end since v28), synced like the rest.
 //
 // - A reminder falls on a day, at a time or all day, and can repeat: every day, on chosen weekdays,
 //   or every month on the same date (the last day of a shorter month).
@@ -8,6 +9,9 @@
 // - It reminds ahead of its time: a phone notification (services/notifications.ts plans them from
 //   reminderAlerts) and, with the app open, a banner (components/notifications/reminder-keeper.tsx).
 // - An exam can plan revision days before it: ordinary reminders whose parentId is the exam's.
+// - A study session is a time to study something, from one time to another ("Maths, 9:30 am to
+//   11:00 am"); when it comes the phone says "It's time to study" (app/calendar/study.tsx adds
+//   several at once, app/study-sessions.tsx lists them).
 //
 // Times are the phone's local day and minute, like learning-path sessions, so "every Monday at
 // 17:00" stays at 17:00 when the clocks change.
@@ -15,13 +19,13 @@ import type { IconName } from '@/components/ui';
 
 import { addDays, dayKey, daysBetween, fromDayKey, shortDate, WEEKDAYS } from './dates';
 import { KINDS, type PhoneAlert } from './notifications';
-import { clock, dayLabel } from './path-view';
+import { clock, clock12, dayLabel, duration } from './path-view';
 
-export type ReminderKind = 'reminder' | 'exam';
+export type ReminderKind = 'reminder' | 'exam' | 'study';
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly';
 export type LinkKind = 'deck' | 'note' | 'folder' | 'quiz' | 'path' | 'due' | 'memories';
 
-export const REMINDER_KINDS: readonly ReminderKind[] = ['reminder', 'exam'];
+export const REMINDER_KINDS: readonly ReminderKind[] = ['reminder', 'exam', 'study'];
 export const REPEATS: readonly Repeat[] = ['none', 'daily', 'weekly', 'monthly'];
 export const LINK_KINDS: readonly LinkKind[] = ['deck', 'note', 'folder', 'quiz', 'path', 'due', 'memories'];
 
@@ -44,6 +48,8 @@ export type CalendarReminder = {
   day: string;
   /** Minutes after midnight; null = all day. */
   minute: number | null;
+  /** A study session's end, in minutes after midnight (up to 1440, midnight); null for the rest. */
+  endMinute: number | null;
   repeat: Repeat;
   /** Weekly: the weekdays, 0 = Sunday. Empty = the first day's weekday. */
   repeatDays: number[];
@@ -67,7 +73,7 @@ export type CalendarReminder = {
 /** What the form edits: a reminder without its bookkeeping. */
 export type ReminderDraft = Pick<
   CalendarReminder,
-  'kind' | 'title' | 'details' | 'day' | 'minute' | 'repeat' | 'repeatDays' | 'untilDay' | 'alertMinutes' | 'link'
+  'kind' | 'title' | 'details' | 'day' | 'minute' | 'endMinute' | 'repeat' | 'repeatDays' | 'untilDay' | 'alertMinutes' | 'link'
 >;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -121,9 +127,10 @@ export function openLabel(link: ReminderLink): string {
   return `${LINKS[link.kind].open}: ${link.title}`;
 }
 
-/** A title to start from: "Study Biology", "Chemistry exam"… */
+/** A title to start from: "Study Biology", "Chemistry exam", or for a study session what it's about: "Biology"… */
 export function suggestedTitle(kind: ReminderKind, link: ReminderLink | null): string {
   if (kind === 'exam') return link?.title ? `${link.title} exam` : '';
+  if (kind === 'study') return link?.title ?? '';
   return link ? LINKS[link.kind].title(link.title) : '';
 }
 
@@ -131,6 +138,27 @@ export function suggestedTitle(kind: ReminderKind, link: ReminderLink | null): s
 export function reminderUrl(r: Pick<CalendarReminder, 'link'>, day: string): string {
   return r.link ? linkHref(r.link) : `/calendar?day=${day}`;
 }
+
+// --- Study sessions --------------------------------------------------------------------------
+
+/** How long a new study session is, unless another end is picked. */
+export const STUDY_DEFAULT_MINUTES = 60;
+
+type Session = Pick<CalendarReminder, 'minute' | 'endMinute'>;
+
+/** A study session's start and end in minutes after midnight; null when it isn't one with both. */
+export function sessionSpan(r: Session & Pick<CalendarReminder, 'kind'>): { from: number; to: number } | null {
+  return r.kind === 'study' && r.minute !== null && r.endMinute !== null ? { from: r.minute, to: r.endMinute } : null;
+}
+
+/** "9:30 am – 11:00 am". */
+export const sessionRange = (from: number, to: number) => `${clock12(from)} – ${clock12(to)}`;
+
+/** "1 h 30 min": how long a session is. */
+export const sessionLength = (from: number, to: number) => duration(to - from);
+
+/** Whether two sessions on the same day share some time (one ending as the next starts doesn't). */
+export const sessionsOverlap = (a: { from: number; to: number }, b: { from: number; to: number }) => a.from < b.to && b.from < a.to;
 
 // --- The days it falls on --------------------------------------------------------------------
 
@@ -210,9 +238,11 @@ export const MAX_REMINDER_ALERTS = 20;
 
 const alertId = (r: CalendarReminder, day: string) => `${KINDS.calendarReminder.prefix}${r.id}-${day}`;
 
-/** How a day reads from `now`: "Today 17:00", "Tomorrow", "Wed Dec 9 08:30". */
-export function whenWords(r: Pick<CalendarReminder, 'minute'>, day: string, now: Date): string {
+/** How a day reads from `now`: "Today 17:00", "Tomorrow", "Wed Dec 9 08:30"; a study session "Today 9:30 am – 11:00 am". */
+export function whenWords(r: Pick<CalendarReminder, 'minute'> & Partial<Pick<CalendarReminder, 'kind' | 'endMinute'>>, day: string, now: Date): string {
   const label = dayLabel(day, dayKey(now));
+  const span = r.kind && r.endMinute !== undefined ? sessionSpan({ kind: r.kind, minute: r.minute, endMinute: r.endMinute }) : null;
+  if (span) return `${label} ${sessionRange(span.from, span.to)}`;
   return r.minute === null ? label : `${label} ${clock(r.minute)}`;
 }
 
@@ -222,9 +252,34 @@ export function daysAway(day: string, now: Date): string {
   return days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
 }
 
+/**
+ * What a study session's notification or banner says on `day`, shown at `at`: "It's time to study"
+ * from its start (or a minute before), "Study session in 10 min" before it, "Study session tomorrow"
+ * on an earlier day. The body says what and when: "Maths 9:30 am – 11:00 am".
+ */
+function studyWords(r: CalendarReminder, day: string, at: Date): { title: string; body: string } {
+  const span = sessionSpan(r);
+  const from = span?.from ?? r.minute ?? 0;
+  const start = atMinute(day, from);
+  const minutes = Math.round((start.getTime() - at.getTime()) / 60_000);
+  const title =
+    minutes <= 1
+      ? 'It’s time to study'
+      : day === dayKey(at)
+        ? minutes <= 3 * 60
+          ? `Study session in ${duration(minutes)}`
+          : 'Study session today'
+        : `Study session ${daysAway(day, at)}`;
+  const what = [r.title, span ? sessionRange(span.from, span.to) : clock12(from)].filter(Boolean).join(' ');
+  // What it opens, when it isn't just the session's own name ("Maths" opening the Maths deck).
+  const about = r.link && r.link.title.trim().toLowerCase() !== r.title.trim().toLowerCase() ? r.link.title : '';
+  return { title, body: [what, about, r.details.trim()].filter(Boolean).join(' · ') };
+}
+
 /** What a notification or banner says for the reminder on `day`, shown at `at`. */
 export function reminderWords(r: CalendarReminder, day: string, at: Date): { title: string; body: string } {
   const about = r.link?.title ?? '';
+  if (r.kind === 'study') return studyWords(r, day, at);
   if (r.kind === 'exam') {
     const time = r.minute === null ? '' : clock(r.minute);
     return {
@@ -264,7 +319,7 @@ export function reminderAlerts(reminders: CalendarReminder[], now: Date): PhoneA
 
 // --- While the app is open -------------------------------------------------------------------
 
-/** How long a reminder waits in the app after its time, unless it's done, snoozed or closed. */
+/** How long a reminder waits in the app after its time, unless it's done, snoozed or closed. A study session waits until it ends. */
 export const RING_HOURS = 12;
 
 /** A day's reminder whose time has come. */
@@ -291,11 +346,24 @@ function ringTimes(reminders: CalendarReminder[], now: Date): Ringing[] {
   return out;
 }
 
-/** The reminders whose time has come in the last RING_HOURS and that aren't done: the oldest first. */
+/** When a study session on `day` ends; null for anything else. */
+export function sessionEndsAt(r: CalendarReminder, day: string): Date | null {
+  const span = sessionSpan(r);
+  return span ? atMinute(day, span.to) : null;
+}
+
+/**
+ * The reminders whose time has come in the last RING_HOURS and that aren't done: the oldest first.
+ * A study session that has ended is over, so it no longer waits.
+ */
 export function ringingNow(reminders: CalendarReminder[], now: Date): Ringing[] {
   const since = now.getTime() - RING_HOURS * 60 * 60 * 1000;
   return ringTimes(reminders, now)
     .filter((x) => x.at.getTime() <= now.getTime() && x.at.getTime() > since)
+    .filter((x) => {
+      const ends = sessionEndsAt(x.reminder, x.day);
+      return ends === null || ends.getTime() > now.getTime();
+    })
     .sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
@@ -376,9 +444,25 @@ export const ALL_DAY_ALERTS: AlertOption[] = [
   { minutes: null, label: 'No reminder' },
 ];
 
+/** Reminder times offered for a study session. */
+export const STUDY_ALERTS: AlertOption[] = [
+  { minutes: 0, label: 'At the start' },
+  { minutes: 5, label: '5 min before' },
+  { minutes: 10, label: '10 min before' },
+  { minutes: 15, label: '15 min before' },
+  { minutes: 30, label: '30 min before' },
+  { minutes: null, label: 'No reminder' },
+];
+
+/** The reminder times offered for a reminder like `r`. */
+export function alertOptions(r: Pick<CalendarReminder, 'minute'> & Partial<Pick<CalendarReminder, 'kind'>>): AlertOption[] {
+  if (r.kind === 'study') return STUDY_ALERTS;
+  return r.minute === null ? ALL_DAY_ALERTS : TIMED_ALERTS;
+}
+
 /** How it reminds, in words: "At the time", "1 day before", "No reminder"… */
-export function alertWords(r: Pick<CalendarReminder, 'minute' | 'alertMinutes'>): string {
-  const options = r.minute === null ? ALL_DAY_ALERTS : TIMED_ALERTS;
+export function alertWords(r: Pick<CalendarReminder, 'minute' | 'alertMinutes'> & Partial<Pick<CalendarReminder, 'kind'>>): string {
+  const options = alertOptions(r);
   const known = options.find((o) => o.minutes === r.alertMinutes);
   if (known) return known.label;
   const m = r.alertMinutes ?? 0;
@@ -391,9 +475,13 @@ export const defaultAlert = (kind: ReminderKind): number => (kind === 'exam' ? D
 
 /** What's wrong with a draft before it can be saved; null when it's fine. */
 export function draftProblem(d: ReminderDraft): string | null {
-  if (!d.title.trim()) return d.kind === 'exam' ? 'Give the exam a name.' : 'Say what to be reminded of.';
+  if (!d.title.trim()) return d.kind === 'exam' ? 'Give the exam a name.' : d.kind === 'study' ? 'Say what you’ll study.' : 'Say what to be reminded of.';
   if (!isDayKey(d.day)) return 'Pick a day.';
   if (d.minute !== null && (d.minute < 0 || d.minute >= DAY_MINUTES)) return 'Pick a time in the day.';
+  if (d.kind === 'study') {
+    if (d.minute === null) return 'Pick when the session starts.';
+    if (d.endMinute === null || d.endMinute <= d.minute || d.endMinute > DAY_MINUTES) return 'The session has to end after it starts, on the same day.';
+  }
   if (d.link && LINKS[d.link.kind].needsId && !d.link.id) return 'Pick what it opens.';
   if (d.repeat !== 'none' && d.untilDay !== null && d.untilDay < d.day) return 'It has to end after it starts.';
   return null;

@@ -28,6 +28,7 @@ function draft(over: Partial<ReminderDraft> = {}): ReminderDraft {
     details: '',
     day: '2026-12-07',
     minute: 17 * 60,
+    endMinute: null,
     repeat: 'none',
     repeatDays: [],
     untilDay: null,
@@ -60,6 +61,23 @@ describe('calendar reminders', () => {
   it('keeps no weekdays or end for a one-off, and none at all without a link', async () => {
     const saved = await addCalendarReminder(db, draft({ repeatDays: [1], untilDay: '2027-01-01', link: null, minute: null }));
     expect(saved).toMatchObject({ repeatDays: [], untilDay: null, link: null, minute: null });
+  });
+
+  it('saves a study session with its end, and changes it', async () => {
+    const session = draft({ kind: 'study', title: 'Maths', minute: 9 * 60 + 30, endMinute: 11 * 60, repeat: 'weekly', repeatDays: [1, 2, 3, 4, 5] });
+    const saved = await addCalendarReminder(db, session);
+    expect(saved).toMatchObject({ kind: 'study', title: 'Maths', minute: 570, endMinute: 660, repeatDays: [1, 2, 3, 4, 5] });
+    await updateCalendarReminder(db, saved.id, { ...session, endMinute: 12 * 60 });
+    expect(await getCalendarReminder(db, saved.id)).toMatchObject({ kind: 'study', endMinute: 720 });
+  });
+
+  it('keeps an end only for a study session, and reads one without an end as a reminder', async () => {
+    const reminder = await addCalendarReminder(db, draft({ endMinute: 18 * 60 }));
+    expect(reminder.endMinute).toBeNull();
+    // E.g. written by an AI app or another device with something missing.
+    const broken = await addCalendarReminder(db, draft({ kind: 'study', endMinute: 18 * 60 }));
+    await db.runAsync('UPDATE reminders SET end_minute = NULL WHERE id = ?', broken.id);
+    expect(await getCalendarReminder(db, broken.id)).toMatchObject({ kind: 'reminder', endMinute: null });
   });
 
   it('lists all-day reminders before timed ones on the same day', async () => {

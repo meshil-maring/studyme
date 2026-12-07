@@ -278,10 +278,19 @@ revision days on, with what's on each day below it. Adding or editing is `app/ca
   days are kept per reminder (`done_days`, the last 120 days), and a snooze from the banner as `snooze`.
 - **Exams** can plan revision days: ordinary reminders before it (2 weeks, 1 week, 3, 2 or 1 days), with
   `parent_id` = the exam, opening what the exam is about. Deleting the exam deletes them too.
+- **Study sessions** are reminders of kind `study` with an end (`end_minute`, schema v28): a time to study a
+  subject, e.g. Maths from 9:30 am to 11:00 am. `app/calendar/study.tsx` adds several at once (each the next
+  starting when the one before ends; they share the day, the repeat and the reminder, and can't overlap) or
+  edits one; `app/study-sessions.tsx` (More → Study Sessions, or the book on the Calendar) lists today's, with
+  Now and a tick, and every one still to come. They notify "It's time to study" with "Maths 9:30 am – 11:00 am"
+  (or "Study session in 10 min" when set to remind before), times written the 12-hour way (`clock12`). In the
+  app the banner (Snooze, Start or Got it) goes once the session is over. A row marked `study` without a
+  sensible end reads as a reminder.
 - **The rest of the Calendar** is worked out each time, like the stats (`lib/calendar.ts`, loaded by
   `data/calendar.ts`): active paths' sessions, "Recall me" cards at the minute they come back (those waiting
   from earlier days on today), flashcards and Memories questions coming due by spaced repetition (today has
-  everything due by today), and what was studied. Each kind has a colour and a filter (`settings.calendar_filters`).
+  everything due by today), and what was studied. Each kind has a colour and a filter (`settings.calendar_filters`,
+  saved as the hidden ones so a filter added later shows).
 - **Reminding:** a phone notification at each reminder's time, or before it (10 min to a week; all-day ones
   count from 09:00), planned for the next 14 days, at most 20 (`reminderAlerts`, kind `calendarReminder`).
   With the app open, `components/notifications/reminder-keeper.tsx` shows a banner when one comes (Done,

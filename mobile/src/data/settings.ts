@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { ALL_FILTERS, tidyFilters, type CalendarFilter } from '@/lib/calendar';
+import { ALL_FILTERS, savedFilters, tidyFilters, type CalendarFilter } from '@/lib/calendar';
 import { SORT_OPTIONS, type SortArea, type SortOrder } from '@/lib/sort';
 
 /** Keys of the app's small saved settings. */
@@ -45,7 +45,7 @@ export const SETTINGS = {
   xpLevelSeen: 'xp_level_seen',
   /** Study: type each answer from memory before turning the card over ('1' = on). */
   studyRecall: 'study_recall',
-  /** What the Calendar shows, as a JSON list of filters (lib/calendar.ts). */
+  /** What the Calendar hides, as JSON {hidden: [filters]} (lib/calendar.ts savedFilters; once a list of those shown). */
   calendarFilters: 'calendar_filters',
   /** Calendar reminder banners already closed on this device, as a JSON list (components/notifications/reminder-keeper.tsx). */
   reminderRingsSeen: 'reminder_rings_seen',
@@ -147,7 +147,7 @@ export async function getCalendarFilters(db: SQLiteDatabase): Promise<CalendarFi
 }
 
 export async function setCalendarFilters(db: SQLiteDatabase, filters: readonly CalendarFilter[]): Promise<void> {
-  await setSetting(db, SETTINGS.calendarFilters, JSON.stringify(filters));
+  await setSetting(db, SETTINGS.calendarFilters, JSON.stringify(savedFilters(filters)));
 }
 
 /** How many closed reminder banners are remembered: enough for the last few days. */

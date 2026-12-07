@@ -144,6 +144,7 @@ describe('planning the calendar with StudyMe AI', () => {
         details: '',
         day: inDays(1),
         minute: 17 * 60,
+        endMinute: null,
         repeat: 'none',
         repeatDays: [],
         untilDay: null,

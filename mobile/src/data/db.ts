@@ -593,6 +593,12 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_reminders_parent_id ON reminders(parent_id) WHERE parent_id IS NOT NULL;
   ${syncTriggers('reminders', 'NEW.id')}
   `,
+  // v28: study sessions on the Calendar (kind 'study'): a time to study something, from `minute` to
+  // end_minute ("Maths, 9:30 am to 11:00 am"). Null for reminders and exams. The reminders sync
+  // trigger counts any column, so it syncs.
+  `
+  ALTER TABLE reminders ADD COLUMN end_minute INTEGER;
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

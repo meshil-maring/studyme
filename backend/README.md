@@ -222,8 +222,9 @@ What the tools write goes into `synced_rows` like a device's changes, so the app
 come with the next day each falls on, or with `from`/`to` the days in a range, or `include_past`), `add_reminders`
 (up to 20: reminders and exams on a day, at a time or all day, repeating daily, on weekdays or monthly until a day,
 reminding some minutes before, opening a deck, note, folder, quiz or learning path by id or by name, or the due
-flashcards or Memories; an exam's `revision_days_before` plans "Revise for …" reminders before it),
-`update_reminders` (only the fields given; `done_on` ticks days off; `revision_days_before` plans an exam's revision
+flashcards or Memories; an exam's `revision_days_before` plans "Revise for …" reminders before it; kind
+`study_session` is a study session from `time` to `end_time`, the app's kind `study` with `end_minute`),
+`update_reminders` (only the fields given; a study session moved without `end_time` keeps its length; `done_on` ticks days off; `revision_days_before` plans an exam's revision
 days again, replacing those still to come) and `delete_reminders` (an exam takes its revision days with it). Rows
 are the app's own (`mobile/src/data/calendar-reminders.ts`), with the AI app's name in `created_by`, and follow the
 app's rules (`mobile/src/lib/calendar-reminders.ts`). Days and times are the student's local ones: the tools take
