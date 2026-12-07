@@ -7,6 +7,7 @@ import { useUniwind } from 'uniwind';
 import { DatabaseGate } from '@/components/database-gate';
 import { LevelUpWatcher } from '@/components/stats/level-up';
 import { NotificationKeeper } from '@/components/notifications/notification-keeper';
+import { RecallKeeper } from '@/components/notifications/recall-keeper';
 import { PathCalendarKeeper } from '@/components/paths/calendar-keeper';
 import { StudyPill } from '@/components/study/study-pill';
 import { HeaderHomeButton } from '@/components/ui/header-home-button';
@@ -99,6 +100,7 @@ function RootStack() {
         <Stack.Screen name="help" options={{ title: 'Help & guide' }} />
         <Stack.Screen name="help/[topic]" options={{ title: 'Help' }} />
         <Stack.Screen name="favorites" options={{ title: 'Favourites' }} />
+        <Stack.Screen name="recall" options={{ title: 'Recall me' }} />
         <Stack.Screen name="bin" options={{ title: 'Recycle bin' }} />
         <Stack.Screen name="consistency" options={{ title: 'Consistency' }} />
         {/* Has its own header (app/stats.tsx). */}
@@ -151,6 +153,8 @@ function RootStack() {
       </Stack>
       {/* Timer and sound controls floating over every screen while either is on (components/study/study-pill.tsx). */}
       <StudyPill />
+      {/* "Time to recall": a banner when a Recall me card is due, and the browser's notification on the web (components/notifications/recall-keeper.tsx). */}
+      <RecallKeeper />
     </>
   );
 }

@@ -8,12 +8,14 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { AppState, Platform } from 'react-native';
 
 import { loadStudyData } from '@/data/analytics';
+import { listRecallCards } from '@/data/cards';
 import { listMemoryItems, listMemoryReviews } from '@/data/memories';
 import { getNotificationPrefs } from '@/data/notifications';
 import {
   dueReviewAlerts,
   KINDS,
   kindOf,
+  recallAlerts,
   streakSaverAlerts,
   weeklySummaryAlert,
   type Kind,
@@ -133,12 +135,53 @@ export function refreshStudyAlerts(db: SQLiteDatabase, { now }: { now?: Date } =
     // The time once the history is in (a planning can wait behind another).
     const at = now ?? new Date();
     const results = [
+      await planRecalls(db, at),
       await replaceKind('streakSaver', data ? streakSaverAlerts(data, prefs.streakSaver, at) : []),
       await replaceKind('dueReviews', data ? dueReviewAlerts(data, { items, reviews }, prefs.dueReviews, at) : []),
       await replaceKind('weeklySummary', data ? weeklySummaryAlert(data, prefs.weeklySummary, at) : []),
     ];
     return results.includes('denied') ? 'denied' : 'ok';
   });
+}
+
+/** The "Recall me" reminders, from the cards waiting to come back. */
+async function planRecalls(db: SQLiteDatabase, now: Date, { ask = false } = {}): Promise<Applied> {
+  const cards = await listRecallCards(db);
+  const alerts = recallAlerts(
+    cards.map((c) => ({ id: c.id, deckId: c.deckId, front: c.front, recallAt: c.recallAt ?? '' })),
+    now,
+  );
+  return replaceKind('recallCards', alerts, { ask });
+}
+
+/**
+ * Plans the "Recall me" reminders again, right after one is asked for or taken away. Asks for
+ * permission the first time: the reminder is what was asked for.
+ */
+export function refreshRecallAlerts(db: SQLiteDatabase, { ask = true }: { ask?: boolean } = {}): Promise<Applied> {
+  // In a browser there are no scheduled notifications: the open tab reminds by itself
+  // (components/notifications/recall-keeper.tsx), and may notify while in the background.
+  if (ask) void askBrowserNotifications();
+  return oneAtATime(async () => {
+    if (!notificationsSupported()) return 'unsupported';
+    return planRecalls(db, new Date(), { ask });
+  });
+}
+
+/** The browser's notifications, on the web only (undefined elsewhere, or in a browser without them). */
+export function browserNotifications(): typeof Notification | undefined {
+  return Platform.OS === 'web' && typeof globalThis.Notification === 'function' ? globalThis.Notification : undefined;
+}
+
+/** Asks the browser once whether the app may notify (a later "no" or "yes" is kept by the browser). */
+async function askBrowserNotifications(): Promise<void> {
+  const N = browserNotifications();
+  if (!N || N.permission !== 'default') return;
+  try {
+    await N.requestPermission();
+  } catch {
+    // An older browser, or asking isn't allowed here: the in-app reminder still shows.
+  }
 }
 
 /**

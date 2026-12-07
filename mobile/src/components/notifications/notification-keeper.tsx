@@ -44,7 +44,8 @@ export function NotificationKeeper() {
         if (!live) return;
         // With the app in front, only session alerts show (one is about to start), with their
         // sound: on Android a silent one doesn't drop down. "Time to study" while studying would
-        // only get in the way, and the rest are on the Notifications screen.
+        // only get in the way, and the rest are on the Notifications screen. "Recall me" shows its
+        // own reminder inside the app (components/notifications/recall-keeper.tsx).
         N.setNotificationHandler({
           handleNotification: async (n) => {
             const show = kindOf(n.request.identifier) === 'pathSession';

@@ -42,6 +42,8 @@ export const SETTINGS = {
   inboxSeen: 'inbox_seen',
   /** The highest level seen on this device, so reaching a new one is celebrated once (components/stats/level-up.tsx). */
   xpLevelSeen: 'xp_level_seen',
+  /** Study: type each answer from memory before turning the card over ('1' = on). */
+  studyRecall: 'study_recall',
 } as const;
 
 // Screen tips are saved one key each, e.g. 'tip:study' (see components/ui/screen-tip.tsx).
@@ -117,6 +119,15 @@ export async function getAutoNextPauseOnAnswer(db: SQLiteDatabase, deckId: strin
 
 export async function setAutoNextPauseOnAnswer(db: SQLiteDatabase, deckId: string, on: boolean): Promise<void> {
   await setSetting(db, `autoNextPause:${deckId}`, on ? '1' : '0');
+}
+
+/** Whether study asks you to type each answer from memory first (off by default). */
+export async function getStudyRecall(db: SQLiteDatabase): Promise<boolean> {
+  return (await getSetting(db, SETTINGS.studyRecall)) === '1';
+}
+
+export async function setStudyRecall(db: SQLiteDatabase, on: boolean): Promise<void> {
+  await setSetting(db, SETTINGS.studyRecall, on ? '1' : '0');
 }
 
 /** The last custom time per card someone typed, offered first in the picker (0 = none yet). */

@@ -5,6 +5,7 @@ import {
   DUE_DAYS,
   dueReviewAlerts,
   kindOf,
+  recallAlerts,
   streakSaverAlerts,
   weeklySummaryAlert,
   type AlertTime,
@@ -143,5 +144,40 @@ describe('weekly summary', () => {
   it('says so when there was no study, and nothing when off', () => {
     expect(weeklySummaryAlert(studyData(), at(18), NOW)[0].title).toBe('No study last week');
     expect(weeklySummaryAlert(studyData(), { ...at(18), enabled: false }, NOW)).toEqual([]);
+  });
+});
+
+describe('recall me reminders', () => {
+  const now = new Date(2026, 11, 7, 10, 0, 0);
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+
+  it('reminds about one card with its question, opening just that card', () => {
+    const alerts = recallAlerts([{ id: 'c1', deckId: 'd1', front: 'What is  ATP?', recallAt: at(5) }], now);
+    expect(alerts).toEqual([
+      {
+        id: `recall-card-${now.getTime() + 5 * 60_000}`,
+        at: new Date(now.getTime() + 5 * 60_000),
+        title: 'Time to recall',
+        body: 'What is ATP?',
+        url: '/study/d1?cards=c1',
+      },
+    ]);
+    expect(kindOf(alerts[0].id)).toBe('recallCards');
+  });
+
+  it('shares one reminder between cards due the same minute, and skips times gone by', () => {
+    const alerts = recallAlerts(
+      [
+        { id: 'c1', deckId: 'd1', front: 'A', recallAt: at(24 * 60 + 1 / 3) },
+        { id: 'c2', deckId: 'd2', front: 'B', recallAt: at(24 * 60 + 2 / 3) },
+        { id: 'c3', deckId: 'd1', front: 'C', recallAt: at(-1) },
+        { id: 'c4', deckId: 'd1', front: 'D', recallAt: at(10) },
+      ],
+      now,
+    );
+    expect(alerts.map((a) => [a.title, a.url])).toEqual([
+      ['Time to recall', '/study/d1?cards=c4'],
+      ['2 cards to recall', '/revise?recall=1'],
+    ]);
   });
 });

@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react';
 
 import { StudySession } from '@/components/study/study-session';
 import { loadStudyData } from '@/data/analytics';
-import { listCardsForDecks, listCardsFromNote, listFavoriteCards } from '@/data/cards';
+import { listCardsForDecks, listCardsFromNote, listFavoriteCards, listRecallCards } from '@/data/cards';
 import { listDecks } from '@/data/decks';
 import type { Card } from '@/data/types';
 import { dueCardIds } from '@/lib/card-stats';
+import { isRecallDue } from '@/lib/recall';
 import { filterCards, parseRatingFilters } from '@/lib/revision';
 
 type Loaded = { deckNames: Map<string, string>; cards: Card[] };
@@ -18,6 +19,7 @@ type Loaded = { deckNames: Map<string, string>; cards: Card[] };
  * With favorites=1 and no decks, revises every favourite card.
  * With due=1, revises the cards spaced repetition says are due (lib/srs.ts).
  * With note=<id>, revises the cards made from that note.
+ * With recall=1, revises the cards whose "Recall me" time has come (app/recall.tsx).
  */
 export default function ReviseScreen() {
   const {
@@ -26,11 +28,13 @@ export default function ReviseScreen() {
     favorites: favoritesParam,
     due: dueParam,
     note: noteParam,
-  } = useLocalSearchParams<{ decks?: string; ratings?: string; favorites?: string; due?: string; note?: string }>();
+    recall: recallParam,
+  } = useLocalSearchParams<{ decks?: string; ratings?: string; favorites?: string; due?: string; note?: string; recall?: string }>();
   const db = useSQLiteContext();
   const [loaded, setLoaded] = useState<Loaded | null>(null); // null = loading
   const favoritesOnly = favoritesParam === '1';
   const dueOnly = dueParam === '1';
+  const recallOnly = recallParam === '1';
 
   useEffect(() => {
     let cancelled = false;
@@ -38,7 +42,10 @@ export default function ReviseScreen() {
     (async () => {
       const allDecks = await listDecks(db);
       let cards: Card[];
-      if (dueOnly) {
+      if (recallOnly) {
+        const now = new Date();
+        cards = (await listRecallCards(db)).filter((c) => isRecallDue(c.recallAt, now));
+      } else if (dueOnly) {
         const ids = dueCardIds(await loadStudyData(db), new Date());
         const wanted = new Set(ids);
         cards = (await listCardsForDecks(db, allDecks.map((d) => d.id))).filter((c) => wanted.has(c.id));
@@ -58,14 +65,16 @@ export default function ReviseScreen() {
     return () => {
       cancelled = true;
     };
-  }, [db, deckParam, ratingParam, favoritesOnly, dueOnly, noteParam]);
+  }, [db, deckParam, ratingParam, favoritesOnly, dueOnly, noteParam, recallOnly]);
 
   if (loaded === null) {
     return <Stack.Screen options={{ title: 'Revision' }} />;
   }
 
   const deckCount = new Set(loaded.cards.map((c) => c.deckId)).size;
-  const title = dueOnly
+  const title = recallOnly
+    ? 'Recall'
+    : dueOnly
     ? 'Due cards'
     : noteParam
       ? 'Cards from note'
@@ -77,8 +86,14 @@ export default function ReviseScreen() {
     <StudySession
       title={title}
       cards={loaded.cards}
-      emptyText={dueOnly ? 'No cards are due. Come back tomorrow.' : 'No cards match what you picked.'}
-      backLabel={dueOnly || noteParam ? 'Back' : favoritesOnly && deckParam === '' ? 'Back to favourites' : 'Back to deck selection'}
+      emptyText={
+        recallOnly
+          ? 'No cards are ready to recall yet.'
+          : dueOnly
+            ? 'No cards are due. Come back tomorrow.'
+            : 'No cards match what you picked.'
+      }
+      backLabel={dueOnly || noteParam || recallOnly ? 'Back' : favoritesOnly && deckParam === '' ? 'Back to favourites' : 'Back to deck selection'}
       initialShuffle
       cardLabel={(card) => loaded.deckNames.get(card.deckId)}
     />

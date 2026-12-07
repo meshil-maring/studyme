@@ -22,6 +22,7 @@ jest.mock('@/services/notifications-module', () => ({
 jest.mock('@/data/notifications', () => ({ getNotificationPrefs: async () => mockPrefs }));
 jest.mock('@/data/analytics', () => ({ loadStudyData: async () => mockData }));
 jest.mock('@/data/memories', () => ({ listMemoryItems: async () => [], listMemoryReviews: async () => [] }));
+jest.mock('@/data/cards', () => ({ listRecallCards: async () => [] }));
 const mockNotifications = {
   SchedulableTriggerInputTypes: { WEEKLY: 'weekly', DATE: 'date' },
   AndroidImportance: { DEFAULT: 3 },
