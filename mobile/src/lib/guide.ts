@@ -192,7 +192,7 @@ You can use any names and any number of levels, like Semester › Course › Uni
 
 ## Write a note
 1. Open a folder, tap **New** at the top and choose **New note**.
-2. Give it a title and write. Use the toolbar for headings, **bold**, highlights and lists.
+2. Give it a title and write. Use the toolbar for headings, **bold**, highlights and lists. Or tap the **microphone** and say it (see **Voice typing**).
 3. Add pictures, PDFs or a voice note under **Attachments**, then tap **Save**.
 
 ## Read a note
@@ -309,6 +309,41 @@ What you write then shows **with the note**, in both the standard and textbook v
 - **Previous** and **Next** at the bottom go to the pages of the headings around it.
 
 ==Tip:== your handwriting is a drawing, so it can't be searched, read aloud or turned into flashcards. Search finds the note by its title.`,
+  },
+  {
+    id: 'voice-typing',
+    section: 'Basics',
+    icon: 'mic-outline',
+    title: 'Voice typing',
+    summary: 'Say your notes, cards and questions instead of typing them, even in another language.',
+    body: `Tap the **microphone** next to a text box to say what goes in it. It's there for a note's title and text, Cornell cues and notes, a card's question and answer, note tabs, the study assistant and the boxes in the AI tools.
+
+## Say it
+1. Tap the **microphone**. StudyMeAI starts listening.
+2. Speak. Your words appear as you say them.
+3. Tap the **red button** when you're done. Tap the microphone again to say more, or **Start again** to clear it.
+4. Tap **Add**. The words go where your cursor was, or at the end.
+
+In English you can say **comma**, **full stop**, **question mark**, **new line** or **new paragraph**.
+
+## Your language
+Tap the language at the top to choose the one you speak, like **Hindi** or **English (India)**. StudyMeAI remembers it on this phone.
+
+## Let StudyMe AI write it
+With an account, choose under **Write as**:
+- **My words**: what you said, as you said it.
+- **Tidied up**: punctuation and paragraphs added, misheard words fixed and "um"s left out.
+- **Study notes** (in a note): headings, bullet points and key words in bold.
+
+Tap **Write in** to get it in another language: speak Hindi and get English notes, for example. Then tap the button (like **Make notes** or **Translate into English**), check what StudyMe AI wrote and tap **Add**, or **Add my words instead**. Each use counts towards your daily AI limit.
+
+## Good to know
+- The first time, allow StudyMeAI to use the **microphone** (on an iPhone, also **speech recognition**). If you said no, tap **Open settings** in voice typing and turn it on.
+- Your phone or browser turns speech into text, often with Google's or Apple's speech service, so it usually needs the internet.
+- On a computer, use **Chrome**, **Edge** or **Safari**.
+- If voice typing says to update the app, install the latest version from the app store.
+
+==Tip:== speak in short sentences, and wait a moment after your last word before tapping the red button.`,
   },
   {
     id: 'notes-to-cards',
@@ -705,6 +740,9 @@ Your phone needs an app that can show PDFs. Most phones have one; if not, instal
 
 ## Recording does not start
 StudyMeAI needs permission to use the microphone. Allow it when asked, or turn it on in your phone's settings for StudyMeAI.
+
+## Voice typing does not get my words
+Check that the language at the top of voice typing is the one you speak, and that you're online. Speak close to the phone in a quiet place. In a browser, use Chrome, Edge or Safari.
 
 ## Can I change a rating?
 Yes. Study the card again and pick a new rating. StudyMeAI keeps the latest one.

@@ -275,6 +275,32 @@ Several picked notes or folders export as one PDF or one StudyMe file.
 files from a phone need a build with expo-print and expo-sharing; an older build says to update the app, while
 links and text still work after an update over the air.
 
+## Voice typing
+
+A microphone beside a text box opens a sheet (`components/ui/voice-input.tsx`) that listens, shows the words as
+they come, and adds them where the cursor was (or at the end). It's in every `RichTextInput` toolbar (note text,
+Cornell notes and summary, note tabs, card answers; `voice="note"` where it's a study note), and beside a note's
+title, Cornell cues, a card's question, a note tab's questions, the study assistant's box and the AI screens'
+longer boxes (`AiField` with `multiline`).
+
+- **Hearing** is the phone's or browser's own recognizer, through expo-speech-recognition (`services/speech.ts`,
+  `hooks/use-dictation.ts`): Android's SpeechRecognizer (usually Google's), Apple's on iPhones, and the Web
+  Speech API in Chrome, Edge and Safari. It's free and works signed out; the sound goes to Google or Apple, not
+  to StudyMeAI. `lib/dictation.ts` puts the recognizer's results together, turns "comma", "full stop", "new
+  paragraph"… into marks in English, and fits the words into the box (spaces, capitals, one line for a title).
+- **Languages:** 44 to speak (`SPEECH_LANGUAGES`), starting with the phone's. The choice, and the ones below, are
+  kept on the device (`settings.voice_typing`, not synced).
+- **StudyMe AI** (signed in): "Write as" My words, Tidied up or Study notes (in a note), and "Write in" another
+  language, through the server's `voice_text` action (`AI_FAST_MODEL`; study notes `AI_MODEL`). The student
+  checks the result before adding it, or adds their own words instead.
+- **Where it can't:** a browser without speech recognition (Firefox) shows no microphone. A phone build from
+  before voice typing shows it and says to update the app: the native module is looked for first
+  (`requireOptionalNativeModule`), like sharing's.
+
+**Releasing:** deploy the server first (the `voice_text` action), then the app. Phones need a new build for voice
+typing (expo-speech-recognition, with its microphone and speech recognition permissions in `app.json`); an older
+build that gets this in an update over the air says to update. The web app works once it's deployed.
+
 ## Calendar and reminders
 
 More → Calendar Reminder (or the calendar at the top of Home) opens `app/calendar.tsx`: a month to plan

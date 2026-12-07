@@ -36,6 +36,7 @@ npx jest --watch    # re-run tests when files change
 | Study session form | `src/__tests__/screens/calendar-study.test.tsx` | several sessions at once, each starting when the one before ends; needs what to study; no two at the same time; each subject on its own days, sharing a time on different days; asks for days; editing one; a deleted one |
 | Study sessions list | `src/__tests__/screens/study-sessions.test.tsx` | today's sessions with Now / In 2 h / Done and a tick, every one still to come with its days and reminder, the first one to plan |
 | Plan a learning path with ChatGPT or Claude | `src/__tests__/screens/paths.test.tsx`, `src/lib/__tests__/path-prompt.test.ts` | the tab next to StudyMe AI, and from the empty Learning paths screen; works with StudyMe AI off; an example fills in the goal, levels and length; the prompt with days, times, time zone, lesson language, learning style, practice, a syllabus note and anything else, copied or opened in ChatGPT or Claude; follow-ups to copy; days and times in words |
+| Voice typing | `src/components/ui/__tests__/voice-input.test.tsx`, `src/lib/__tests__/dictation.test.ts` | listens in the phone's language, words as they come, Add (also while still listening), spoken punctuation, Start again, nothing heard, the microphone refused for good (Open settings), an old build says to update, no microphone in a browser that can't hear; StudyMe AI's study notes in another language, its error with the words added as said, choices kept on the device; where words go in a box (cursor, selection, one line, paragraphs, capitals), words a browser repeats, languages |
 
 Data tests run the app's real SQL on Node's built-in SQLite (`src/test-utils/test-db.ts`).
 Screen tests replace the data layer and router with mocks.
@@ -100,6 +101,17 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Back from the revision keeps the deck selection
 - [ ] Which cards? Turning ratings off (e.g. only Hard) and Favourites only change the card count and the cards in the revision
 - [ ] Flashcards → Favourites (and More → Favourite cards) lists starred cards grouped by deck; unstar removes one; Revise favourites starts them
+
+**Voice typing** (on an Android phone, an iPhone, and in Chrome)
+- [ ] A note's title, text, Cornell cues and notes, a card's question and answer, a note tab's questions, the study assistant and the AI tools' longer boxes have a microphone
+- [ ] The first time, the phone asks for the microphone (an iPhone also for speech recognition); after Don't allow, voice typing says how to allow it, and Open settings opens the app's settings
+- [ ] Words show while you speak; the red button stops; Add puts them where the cursor was, with a space and a capital letter where needed
+- [ ] In English, "comma", "full stop" and "new paragraph" become marks
+- [ ] Pick Hindi (or another language): it listens in it, and starts in it next time
+- [ ] Signed in: Tidied up, Study notes (in a note) and Write in → English show StudyMe AI's version to check before adding, and the AI tokens line goes down
+- [ ] Signed out: voice typing works, and says to sign in for StudyMe AI's choices
+- [ ] Add while still listening: what's on screen goes in
+- [ ] Firefox shows no microphone; a build from before voice typing, after an update over the air, says to update the app
 
 **Textbook notes** (on a phone and in a browser; `src/test-utils/sample-chapter.ts` is a good note to paste)
 - [ ] A note with `$…$` or `$$…$$` opens as a textbook; an ordinary note looks as before

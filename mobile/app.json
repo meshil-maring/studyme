@@ -53,7 +53,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow StudyMeAI to record audio for your flashcards."
+          "microphonePermission": "Allow StudyMeAI to use the microphone to record audio and to type with your voice."
         }
       ],
       [
@@ -65,7 +65,14 @@
       "expo-secure-store",
       "expo-notifications",
       "expo-asset",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow StudyMeAI to use the microphone to record audio and to type with your voice.",
+          "speechRecognitionPermission": "Allow StudyMeAI to turn what you say into text for your notes and flashcards."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

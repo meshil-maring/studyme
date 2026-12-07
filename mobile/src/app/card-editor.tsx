@@ -18,6 +18,7 @@ import { AttachmentList, type AttachmentItem } from '@/components/cards/attachme
 import { AudioRecorderModal } from '@/components/cards/audio-recorder';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { RichTextInput } from '@/components/ui/rich-text-input';
+import { VoiceButton } from '@/components/ui/voice-input';
 import { Icon, type IconName, lightColors, useColors } from '@/components/ui';
 import { addAttachment, deleteAttachment, listAttachmentsForCards } from '@/data/attachments';
 import { listGroups } from '@/data/card-groups';
@@ -32,6 +33,7 @@ import {
   removeFile,
   type PickedFile,
 } from '@/lib/attachment-files';
+import { appendSpoken } from '@/lib/dictation';
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
@@ -225,7 +227,15 @@ export default function CardEditorScreen() {
             {groups.length > 0 ? <GroupPicker groups={groups} value={groupId} onChange={setGroupId} /> : null}
 
             {/* Question */}
-            <SectionCard icon="help" title="Question" accent="primary" filled={front.trim().length > 0}>
+            <SectionCard
+              icon="help"
+              title="Question"
+              accent="primary"
+              filled={front.trim().length > 0}
+              action={
+                <VoiceButton label="Question" field="line" onText={(spoken) => setFront((f) => appendSpoken(f, spoken, 'line'))} />
+              }
+            >
               <TextInput
                 value={front}
                 onChangeText={setFront}
@@ -373,12 +383,15 @@ function SectionCard({
   title,
   accent,
   filled,
+  action,
   children,
 }: {
   icon: IconName;
   title: string;
   accent: Accent;
   filled: boolean;
+  /** A button beside the title, such as voice typing. */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const colors = useColors();
@@ -389,6 +402,7 @@ function SectionCard({
           <Icon name={icon} size={22} color={colors.white} />
         </View>
         <Text className="flex-1 text-lg font-bold text-ink">{title}</Text>
+        {action}
         {filled ? (
           <Icon name="checkmark-circle" size={24} color={colors.calm} />
         ) : (

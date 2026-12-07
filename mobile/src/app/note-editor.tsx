@@ -22,6 +22,7 @@ import { InkCanvas, InkToolbar, useFullScreen, useInkEditor, useInkSheets } from
 import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { RichTextInput } from '@/components/ui/rich-text-input';
+import { VoiceButton } from '@/components/ui/voice-input';
 import { TagPicker, type TagChoice } from '@/components/tags/tag-picker';
 import { Icon, IconButton, type IconName, useColors } from '@/components/ui';
 import { getFolderPath } from '@/data/folders';
@@ -43,6 +44,7 @@ import {
   removeFile,
   type PickedFile,
 } from '@/lib/attachment-files';
+import { appendSpoken } from '@/lib/dictation';
 import { parseSheets, serializeSheets } from '@/lib/ink';
 import { convertNote, GOOD_TO_KNOW_TITLE } from '@/lib/notes';
 import { removeImageRefs } from '@/lib/rich-text';
@@ -273,18 +275,21 @@ export default function NoteEditorScreen() {
               <FolderPath path={path} prefix={editing ? 'In Notes' : 'Adding to Notes'} />
             </View>
 
-            <TextInput
-              value={title}
-              onChangeText={setTitle}
-              placeholder="Title, e.g. Newton’s laws"
-              placeholderTextColor={colors.faint}
-              autoFocus={!editing}
-              accessibilityLabel="Title"
-              onFocus={() => setTitleFocused(true)}
-              onBlur={() => setTitleFocused(false)}
-              style={{ ...NO_WEB_FOCUS_RING, borderWidth: 1.5, borderColor: titleFocused ? colors.primary : colors.line }}
-              className="rounded-xl bg-card px-4 py-3 text-xl font-bold text-ink"
-            />
+            <View className="flex-row items-center gap-1">
+              <TextInput
+                value={title}
+                onChangeText={setTitle}
+                placeholder="Title, e.g. Newton’s laws"
+                placeholderTextColor={colors.faint}
+                autoFocus={!editing}
+                accessibilityLabel="Title"
+                onFocus={() => setTitleFocused(true)}
+                onBlur={() => setTitleFocused(false)}
+                style={{ ...NO_WEB_FOCUS_RING, borderWidth: 1.5, borderColor: titleFocused ? colors.primary : colors.line }}
+                className="flex-1 rounded-xl bg-card px-4 py-3 text-xl font-bold text-ink"
+              />
+              <VoiceButton label="Title" field="line" onText={(spoken) => setTitle((t) => appendSpoken(t, spoken, 'line'))} />
+            </View>
 
             {/* Plain, Cornell or Handwritten */}
             <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
@@ -326,6 +331,7 @@ export default function NoteEditorScreen() {
                 value={body}
                 onChangeText={setBody}
                 label="Note"
+                voice="note"
                 placeholder={'Write your notes. Tip: lines like "Speed: distance ÷ time" and headings become flashcards.'}
               />
             ) : (
@@ -350,6 +356,14 @@ export default function NoteEditorScreen() {
                         style={NO_WEB_FOCUS_RING}
                         className="flex-1 rounded-xl bg-primary-soft/60 px-3 py-2.5 text-base font-semibold text-ink"
                       />
+                      <VoiceButton
+                        label={`Cue ${index + 1}`}
+                        field="line"
+                        small
+                        onText={(spoken) =>
+                          setRows((prev) => prev.map((r) => (r.key === row.key ? { ...r, cue: appendSpoken(r.cue, spoken, 'line') } : r)))
+                        }
+                      />
                       <IconButton icon="close" label={`Remove row ${index + 1}`} onPress={() => removeRow(row.key)} />
                     </View>
                     <RichTextInput
@@ -358,6 +372,7 @@ export default function NoteEditorScreen() {
                       label={`Notes ${index + 1}`}
                       accent={colors.calm}
                       compact
+                      voice="note"
                       placeholder="Notes for this cue"
                     />
                   </View>
@@ -382,6 +397,7 @@ export default function NoteEditorScreen() {
                     label="Summary"
                     accent={colors.calm}
                     compact
+                    voice="note"
                     placeholder="Sum up the main ideas in your own words"
                   />
                 </View>

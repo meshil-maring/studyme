@@ -1,10 +1,12 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { ComponentProps } from 'react';
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
+import { Keyboard, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
 
 import { RichText } from '@/components/ui/rich-text';
+import { canOfferVoice, VoiceSheet } from '@/components/ui/voice-input';
 import { scaled, useColors } from '@/components/ui';
+import { insertSpoken, type VoiceField } from '@/lib/dictation';
 import { insertBox, insertTable, toggleLinePrefix, wrapSelection, type Edit, type Selection } from '@/lib/rich-text';
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
@@ -39,9 +41,17 @@ type Props = {
   label?: string;
   /** Smaller box, for several of them on one screen (Cornell note rows). */
   compact?: boolean;
+  /**
+   * Voice typing (the microphone in the toolbar): 'note' for a study note, which StudyMe AI can also
+   * make into study notes; 'text' for other text; false for none.
+   */
+  voice?: Exclude<VoiceField, 'line'> | false;
 };
 
-/** A text box with a formatting toolbar (headings, bold, underline, highlight, lists, tables) and a preview. */
+/**
+ * A text box with a formatting toolbar (headings, bold, underline, highlight, lists, tables), voice
+ * typing and a preview.
+ */
 export function RichTextInput({
   value,
   onChangeText,
@@ -49,6 +59,7 @@ export function RichTextInput({
   accent,
   label = 'Answer',
   compact = false,
+  voice = 'text',
 }: Props) {
   const colors = useColors();
   const minHeight = compact ? 'min-h-20' : 'min-h-32';
@@ -57,12 +68,25 @@ export function RichTextInput({
   const [forcedSelection, setForcedSelection] = useState<Selection | undefined>(undefined);
   const [focused, setFocused] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  // Whether the cursor has been in the box. Until then its text may have loaded after `selection`
+  // was set, so spoken words go at the end.
+  const placed = useRef(false);
 
-  function applyTool(tool: Tool) {
-    const edit = tool.apply(value, selection.current);
+  function applyEdit(edit: Edit) {
     selection.current = edit.selection;
     onChangeText(edit.text);
     setForcedSelection(edit.selection);
+  }
+
+  function applyTool(tool: Tool) {
+    applyEdit(tool.apply(value, selection.current));
+  }
+
+  /** Spoken words go where the cursor was (or at the end, if the box was never touched). */
+  function addSpoken(spoken: string) {
+    setSpeaking(false);
+    applyEdit(insertSpoken(value, placed.current ? selection.current : null, spoken, voice || 'text'));
   }
 
   return (
@@ -85,6 +109,19 @@ export function RichTextInput({
             </Pressable>
           ))}
         </ScrollView>
+        {voice && canOfferVoice() ? (
+          <Pressable
+            onPress={() => {
+              Keyboard.dismiss();
+              setSpeaking(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Voice typing: ${label}`}
+            className="h-11 w-10 items-center justify-center rounded-lg active:bg-line"
+          >
+            <MaterialCommunityIcons name="microphone-outline" size={scaled(28)} color={colors.primary} />
+          </Pressable>
+        ) : null}
         <Pressable
           onPress={() => setPreview((p) => !p)}
           accessibilityRole="switch"
@@ -114,13 +151,19 @@ export function RichTextInput({
             selection.current = e.nativeEvent.selection;
             if (forcedSelection) setForcedSelection(undefined);
           }}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            placed.current = true;
+            setFocused(true);
+          }}
           onBlur={() => setFocused(false)}
           accessibilityLabel={label}
           style={NO_WEB_FOCUS_RING}
           className={`${minHeight} bg-card px-4 py-3 text-base text-ink`}
         />
       )}
+      {voice ? (
+        <VoiceSheet visible={speaking} label={label} field={voice} onClose={() => setSpeaking(false)} onAdd={addSpoken} />
+      ) : null}
     </View>
   );
 }

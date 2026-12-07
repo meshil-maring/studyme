@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import type { PlannedReminder, ReminderTarget } from '@/lib/calendar-plan';
+import type { VoiceField, VoiceStyle } from '@/lib/dictation';
 import type { PathPlan, PlanRequest } from '@/lib/path-plan';
 import type { AnswerReview, CodeReview, CodeReviewRequest, ExercisesRequest, GeneratedExercise, LessonRequest } from '@/lib/path-practice';
 import type { Difficulty, QuestionType, QuizQuestion } from '@/lib/quiz';
@@ -130,6 +131,14 @@ type Actions = {
       things: ReminderTarget[];
     };
     output: { reminders: PlannedReminder[]; message: string; dropped: number };
+  };
+  /**
+   * Voice typing (components/ui/voice-input.tsx): what was heard, tidied up, made into study notes
+   * (`field: 'note'` only) or written in another language (`to`, needed for `style: 'words'`).
+   */
+  voice_text: {
+    input: { text: string; style: VoiceStyle; field: VoiceField; spoken?: string; to?: string };
+    output: { text: string };
   };
 };
 export type AiAction = keyof Actions;

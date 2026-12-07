@@ -22,6 +22,7 @@ import { NotePicker } from '@/components/notes/note-picker';
 import { Icon, type IconName, useColors } from '@/components/ui';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { RichText } from '@/components/ui/rich-text';
+import { VoiceButton } from '@/components/ui/voice-input';
 import {
   createChat,
   getChat,
@@ -36,6 +37,7 @@ import { createNote, getNote, listNotesInside } from '@/data/notes';
 import { pathProgress } from '@/data/path-adapt';
 import { getPath, listNodes, listSessions } from '@/data/paths';
 import { dayKey } from '@/lib/dates';
+import { appendSpoken } from '@/lib/dictation';
 import { journeyContext } from '@/lib/path-assistant';
 import type { Note } from '@/data/types';
 import { AI_AUTHOR } from '@/lib/ai';
@@ -355,6 +357,12 @@ function ChatView() {
                 }
               }}
             />
+            <View className="h-12 justify-center">
+              <VoiceButton
+                label="Your question"
+                onText={(spoken) => setInput((prev) => appendSpoken(prev, spoken, 'text').slice(0, 4000))}
+              />
+            </View>
             <Pressable
               onPress={() => void send(input)}
               disabled={!input.trim() || working}
