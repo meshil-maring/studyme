@@ -171,9 +171,9 @@ export function RecommendationCard({ rec, busy, onAccept, onDismiss }: { rec: Re
 }
 
 /** Mon–Sun toggles. */
-export function WeekdayPicker({ days, onChange }: { days: number[]; onChange: (days: number[]) => void }) {
+export function WeekdayPicker({ days, onChange, label = 'Study days' }: { days: number[]; onChange: (days: number[]) => void; label?: string }) {
   return (
-    <View className="flex-row flex-wrap gap-2" accessibilityLabel="Study days">
+    <View className="flex-row flex-wrap gap-2" accessibilityLabel={label}>
       {WEEKDAY_OPTIONS.map(({ day, label }) => {
         const on = days.includes(day);
         return (
