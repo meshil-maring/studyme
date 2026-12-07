@@ -1,4 +1,4 @@
-import { noteArticleHtml, notesDocumentHtml, noteToText, type HtmlNote } from '@/lib/note-html';
+import { imageSourceSite, noteArticleHtml, notesDocumentHtml, noteToText, type HtmlNote } from '@/lib/note-html';
 
 const note = (change: Partial<HtmlNote> = {}): HtmlNote => ({
   title: 'Cells',
@@ -64,6 +64,35 @@ describe('a note as a page', () => {
     expect(html).toContain('<section class="sm-images"><h3>Image</h3>');
     expect(html).toContain('alt="Mitochondria"');
     expect(html.match(/<img /g)).toHaveLength(2); // one with nothing to load is left out
+  });
+
+  it('credits a picture with the site it came from, as a link, and leaves out a source that is not a web link', () => {
+    const html = noteArticleHtml(
+      note({
+        images: [
+          {
+            id: 'a1',
+            src: 'data:image/png;base64,AAA',
+            caption: 'An ohmmeter',
+            sourceUrl: 'https://www.Commons.wikimedia.org/wiki/File:Ohm.png?a=1&b="2"',
+          },
+          { id: 'a2', src: 'data:image/png;base64,BBB', sourceUrl: 'javascript:alert(1)' },
+        ],
+      }),
+      { mode: 'web' },
+    );
+    expect(html).toContain(
+      '<figcaption>An ohmmeter<br><span class="sm-source">Source: <a href="https://www.Commons.wikimedia.org/wiki/File:Ohm.png?a=1&amp;b=&quot;2&quot;" ' +
+        'rel="noopener noreferrer nofollow">commons.wikimedia.org</a></span></figcaption>',
+    );
+    expect(html).not.toContain('javascript:');
+  });
+
+  it('reads the site from a source link', () => {
+    expect(imageSourceSite('https://upload.wikimedia.org/a.png')).toBe('upload.wikimedia.org');
+    expect(imageSourceSite('https://user@www.example.com:8080/x')).toBe('example.com');
+    expect(imageSourceSite('ftp://example.com/x')).toBeNull();
+    expect(imageSourceSite(null)).toBeNull();
   });
 
   it('folds answers on the web and writes them out in print', () => {

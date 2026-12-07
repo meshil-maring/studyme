@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { NOTE_FORMAT } from '../src/ai/actions.ts';
 import type { FetchOptions } from '../src/files/fetch-image.ts';
 import { ImageError } from '../src/files/images.ts';
 import { removeExpiredUploads } from '../src/files/uploads.ts';
@@ -54,7 +55,7 @@ async function student(email: string) {
 async function uploadPng(token: string, bytes: Uint8Array = PNG_1X1, filename = 'diagram.png') {
   const res = await callTool(token, 'upload_image', { image_base64: b64(bytes), filename, mime_type: 'image/png' });
   expect(res.isError, res.text).toBe(false);
-  return res.data as { attachment_id: string; status: string; filename: string; file_size: number };
+  return res.data as { attachment_id: string; status: string; filename: string; file_size: number; source_url: string | null };
 }
 
 async function newNote(token: string, title = 'Intersections') {
@@ -107,6 +108,24 @@ describe('images through MCP', () => {
     expect([...file.required].sort()).toEqual(['download_url', 'file_id']);
   });
 
+  it('tells the AI app where to get a diagram from: a link first, then an AI image with permission, then SVG', async () => {
+    const { token } = await student('diagram-order@example.com');
+    const list = (await (await mcp(token, 'tools/list')).json()) as {
+      result: { tools: { name: string; description: string }[] };
+    };
+    for (const name of ['create_note', 'create_note_with_images', 'update_note']) {
+      const description = list.result.tools.find((t) => t.name === name)!.description;
+      const link = description.indexOf('1) A real image from a public https link');
+      const ai = description.indexOf('2) An image you generate with AI, but only after asking the user');
+      const svg = description.indexOf('3) If neither works, an SVG ":::diagram"');
+      expect(link, name).toBeGreaterThan(-1);
+      expect(ai, name).toBeGreaterThan(link);
+      expect(svg, name).toBeGreaterThan(ai);
+    }
+    // The in-app AI writes text only, so it isn't told to fetch or generate images.
+    expect(NOTE_FORMAT).not.toContain('DIAGRAM ORDER');
+  });
+
   it('uploads an image, attaches it to a note, and the app gets it on its next sync', async () => {
     const { cookie, token, userId } = await student('flow@example.com');
     const noteId = await newNote(token);
@@ -151,6 +170,35 @@ describe('images through MCP', () => {
     expect(download.status).toBe(200);
     expect(download.type).toBe('image/png');
     expect(download.bytes).toEqual(new Uint8Array(PNG_1X1));
+  });
+
+  it('keeps the link an image came from as its source, which the AI app can point at the page of the image', async () => {
+    const { cookie, token } = await student('sources@example.com');
+    const noteId = await newNote(token);
+    web.set('https://upload.wikimedia.org/ohm.png', { bytes: PNG_1X1, contentType: 'image/png', fileName: 'ohm.png' });
+
+    const fromLink = await callTool(token, 'upload_image', { image_url: 'https://upload.wikimedia.org/ohm.png' });
+    expect(fromLink.data).toMatchObject({ status: 'uploaded', source_url: 'https://upload.wikimedia.org/ohm.png' });
+    const attached = await callTool(token, 'attach_image_to_note', { note_id: noteId, attachment_id: fromLink.data.attachment_id });
+    expect(attached.data).toMatchObject({ source_url: 'https://upload.wikimedia.org/ohm.png' });
+
+    // A file given as bytes has no source, unless the AI app says where it is from.
+    const given = await uploadPng(token, PNG_1X1, 'circuit.png');
+    expect(given.source_url).toBeNull();
+    const page = 'https://commons.wikimedia.org/wiki/File:Circuit.png';
+    const credited = await callTool(token, 'attach_image_to_note', { note_id: noteId, attachment_id: given.attachment_id, source_url: page });
+    expect(credited.data).toMatchObject({ source_url: page });
+
+    const bad = await callTool(token, 'attach_image_to_note', {
+      note_id: noteId,
+      attachment_id: given.attachment_id,
+      source_url: 'javascript:alert(1)',
+    });
+    expect(bad.isError).toBe(true);
+
+    // The app gets the sources with the rows, to show under each image.
+    const rows = await synced(cookie, 'note_attachments');
+    expect(rows.map((r) => r.data.source_url).sort()).toEqual([page, 'https://upload.wikimedia.org/ohm.png'].sort());
   });
 
   it('uploads several images (PNG, JPEG, WebP) and makes a note with them in order', async () => {

@@ -59,6 +59,11 @@ export const files = pgTable(
     /** The file's name as the user or AI app gave it (cleaned); set for images uploaded through MCP. */
     name: text('name'),
     /**
+     * The https link an image was downloaded from (MCP upload_image `image_url`), so a note can
+     * credit where it came from. Null for images given as a file.
+     */
+    sourceUrl: text('source_url'),
+    /**
      * Set for an image an AI app uploaded that isn't attached to a note yet: after this the
      * file is removed (see removeExpiredUploads). Attaching it clears it.
      */

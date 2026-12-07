@@ -548,6 +548,15 @@ const MIGRATIONS: string[] = [
   UPDATE notes SET purged_at = deleted_at WHERE deleted_at IS NOT NULL;
   UPDATE folders SET purged_at = deleted_at WHERE deleted_at IS NOT NULL;
   `,
+  // v25: where a note's image came from (an https link), shown under it as its source. Set by
+  // AI apps that add an image from a link (MCP upload_image). The update trigger is made again
+  // so a change to it syncs too.
+  `
+  ALTER TABLE note_attachments ADD COLUMN source_url TEXT;
+  DROP TRIGGER IF EXISTS sync_note_attachments_insert;
+  DROP TRIGGER IF EXISTS sync_note_attachments_update;
+  ${syncTriggers('note_attachments', 'NEW.id', ['note_id', 'kind', 'name', 'mime_type', 'deleted_at', 'remote_key', 'caption', 'alt_text', 'source_url', 'position'])}
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

@@ -25,7 +25,7 @@ export type McpImageOptions = ImageDeps & { baseURL: string; secret: string; fet
 export type McpOptions = McpImageOptions & PathToolOptions;
 
 export { FORMATTING, NOTE_EXTRAS } from './formatting.ts';
-import { FORMATTING, MATHS, NOTE_EXTRAS } from './formatting.ts';
+import { DIAGRAM_ORDER, FORMATTING, MATHS, NOTE_EXTRAS } from './formatting.ts';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const card = z.object({
@@ -129,6 +129,16 @@ const altText = z
   .max(1000)
   .optional()
   .describe('What the image shows, for screen readers and read-aloud, e.g. "Diagram of the conflict points at a crossroads".');
+const sourceUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .regex(/^https:\/\/\S+$/i, 'An https:// link.')
+  .optional()
+  .describe(
+    'Where the image comes from, shown under it as its source: the page that shows the image and its licence ' +
+      '(e.g. its Wikimedia Commons page). Leave out to use the link it was uploaded from.',
+  );
 const cornellRow = z
   .number()
   .int()
@@ -558,7 +568,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'Main parts? How does it work? Advantages? Limitations? Where is it used?), notes that answer it with short ' +
         'bullets, a comparison table where two things are compared, a labelled diagram in the row it explains, ' +
         'advantages and limitations as a :::good box and a :::bad box in the same row, and a 2 to 3 sentence summary. ' +
-        `${FORMATTING} ${NOTE_EXTRAS}`,
+        `${FORMATTING} ${NOTE_EXTRAS} ${DIAGRAM_ORDER}`,
       inputSchema: noteFields,
       annotations: ADDS,
     },
@@ -674,7 +684,9 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
           declaredType ??= args.image?.mime_type || null;
           fileName ??= args.image?.file_name || fetched.fileName;
         }
-        const stored = await storeImage(images, userId, { bytes, fileName, declaredType });
+        // A link is kept as the image's source; ChatGPT's download_url is a short-lived link to its own file.
+        const sourceUrl = args.image_url || null;
+        const stored = await storeImage(images, userId, { bytes, fileName, declaredType, sourceUrl });
         return {
           attachment_id: stored.attachmentId,
           status: 'uploaded',
@@ -683,6 +695,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
           file_size: stored.size,
           width: stored.width,
           height: stored.height,
+          source_url: sourceUrl,
           expires_if_not_attached_at: stored.expiresAt,
           next: 'Pass attachment_id to attach_image_to_note (an existing note) or create_note_with_images (a new note).',
         };
@@ -697,21 +710,22 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         "Adds an uploaded image (from upload_image) to one of the user's notes, with an optional caption and alt " +
         'text. On a Cornell note, pass `cornell_row` to show it inside the row it belongs to (read the note with ' +
         'get_note to choose); otherwise it shows after the note. The upload must be complete first. Attaching the ' +
-        'same image to the same note again only updates its caption and alt text (and can move it into a row). ' +
+        'same image to the same note again only updates its caption, alt text and source (and can move it into a row). ' +
         'One image can be attached to several notes.',
       inputSchema: {
         note_id: z.string().min(1).describe('From list_notes or create_note.'),
         attachment_id: attachmentId,
         caption,
         alt_text: altText,
+        source_url: sourceUrl,
         cornell_row: cornellRow,
       },
       annotations: { ...ADDS, idempotentHint: true },
     },
-    ({ note_id, attachment_id, caption, alt_text, cornell_row }) =>
+    ({ note_id, attachment_id, caption, alt_text, source_url, cornell_row }) =>
       run(async () => {
         const [attached] = await noteImages.attachImages(db, userId, note_id, [
-          { attachmentId: attachment_id, caption, altText: alt_text, cornellRow: cornell_row },
+          { attachmentId: attachment_id, caption, altText: alt_text, sourceUrl: source_url, cornellRow: cornell_row },
         ]);
         return { noteId: note_id, ...attached };
       }),
@@ -727,11 +741,11 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'explains, so it shows inside that row; images without one show after the note. In a plain note, a line ' +
         '":::image <attachment_id>" in `body` shows that image there. Everything is saved together: if any image ' +
         'is missing or not uploaded yet, no note is made. Always pass `good_to_know` (see create_note). ' +
-        `${FORMATTING} ${NOTE_EXTRAS}`,
+        `${FORMATTING} ${NOTE_EXTRAS} ${DIAGRAM_ORDER}`,
       inputSchema: {
         ...noteFields,
         images: z
-          .array(z.object({ attachment_id: attachmentId, caption, alt_text: altText, cornell_row: cornellRow }))
+          .array(z.object({ attachment_id: attachmentId, caption, alt_text: altText, source_url: sourceUrl, cornell_row: cornellRow }))
           .min(1)
           .max(20)
           .describe('The images, in the order they should appear.'),
@@ -748,6 +762,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
             attachmentId: i.attachment_id,
             caption: i.caption,
             altText: i.alt_text,
+            sourceUrl: i.source_url,
             cornellRow: i.cornell_row,
           })),
           caller.appName,
@@ -896,7 +911,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'Read it with get_note first and send whole fields back: `body` replaces the whole body, `cornell_rows` ' +
         `all the rows, \`tags\` all its tags (up to ${store.MAX_TAGS_PER_NOTE}; [] takes them off). \`good_to_know\` ` +
         `replaces this note's key points in its folder's "${store.GOOD_TO_KNOW_TITLE}" note. To change the style, ` +
-        `also pass the text for the new style. ${FORMATTING} ${NOTE_EXTRAS}`,
+        `also pass the text for the new style. ${FORMATTING} ${NOTE_EXTRAS} ${DIAGRAM_ORDER}`,
       inputSchema: {
         note_id: z.string().min(1).describe('From list_notes.'),
         title: text(200).optional(),

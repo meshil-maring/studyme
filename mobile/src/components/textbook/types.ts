@@ -15,7 +15,14 @@ export type TextbookPrefs = {
 };
 
 /** One of the note's images, by every name the text may use for it (attachment id or file id). */
-export type TextbookImage = { uri: string; caption: string | null; alt: string | null; name: string };
+export type TextbookImage = {
+  uri: string;
+  caption: string | null;
+  alt: string | null;
+  name: string;
+  /** Where the image came from (an https link), credited under it. */
+  sourceUrl?: string | null;
+};
 
 export type TextbookChapter = {
   id: string;
@@ -45,6 +52,8 @@ export type TextbookReaderProps = {
   onBookmarksChange?: (ids: string[]) => void | Promise<void>;
   onNavigate?: (to: 'previous' | 'next') => void | Promise<void>;
   onOpenImage?: (ref: string) => void | Promise<void>;
+  /** A web link was tapped, e.g. an image's source (opened by the app, in the browser). */
+  onOpenLink?: (url: string) => void | Promise<void>;
   onOpenTag?: (id: string) => void | Promise<void>;
   /** Back to the standard note view. */
   onUseStandard?: () => void | Promise<void>;
@@ -106,6 +115,7 @@ const READER_ACTIONS: { [K in keyof Required<TextbookReaderActions>]: true } = {
   onBookmarksChange: true,
   onNavigate: true,
   onOpenImage: true,
+  onOpenLink: true,
   onOpenTag: true,
   onUseStandard: true,
   onOpenPage: true,

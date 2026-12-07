@@ -48,6 +48,7 @@ describe('study activity', () => {
       DROP TRIGGER notes_purge_attachments;
       ALTER TABLE notes DROP COLUMN purged_at;
       ALTER TABLE folders DROP COLUMN purged_at;
+      ALTER TABLE note_attachments DROP COLUMN source_url;
       PRAGMA user_version = 16;
     `);
 

@@ -40,13 +40,43 @@ describe('StudyMe files', () => {
           tags: [{ name: 'exam', color: 'red' }],
           tabs: [{ kind: 'qa' as const, title: 'Q&A', body: 'Q: a\nA: b', createdBy: null }],
           pages: [{ page: 'h1', title: 'Cells', ink: '{"v":1}' }],
-          files: [{ id: 'img-1', fileId: null, kind: 'image' as const, name: 'a.png', mimeType: 'image/png', caption: null, altText: null, position: 0, data: 'AAAA' }],
+          files: [
+            {
+              id: 'img-1',
+              fileId: null,
+              kind: 'image' as const,
+              name: 'a.png',
+              mimeType: 'image/png',
+              caption: null,
+              altText: null,
+              sourceUrl: 'https://commons.wikimedia.org/wiki/File:A.png',
+              position: 0,
+              data: 'AAAA',
+            },
+            { id: 'img-2', fileId: null, kind: 'image' as const, name: 'b.png', mimeType: 'image/png', caption: null, altText: null, position: 1, data: 'BBBB' },
+          ],
         }),
       ],
     };
     const text = serializeNotesFile(written);
     expect(JSON.parse(text)).toMatchObject({ format: NOTES_FORMAT, version: 1 });
     expect(readNotesFile(text)).toEqual({ format: NOTES_FORMAT, version: 1, ...written });
+  });
+
+  it('keep an image source only when it is an https link', () => {
+    const text = JSON.stringify({
+      format: NOTES_FORMAT,
+      version: 1,
+      notes: [
+        fileNote({
+          files: [
+            { id: 'a', fileId: null, kind: 'image', name: 'a.png', mimeType: null, sourceUrl: 'javascript:alert(1)', data: 'AAAA' },
+            { id: 'b', fileId: null, kind: 'image', name: 'b.png', mimeType: null, sourceUrl: 'http://example.com/b.png', data: 'AAAA' },
+          ],
+        }),
+      ],
+    });
+    expect(readNotesFile(text).notes[0].files.map((f) => f.sourceUrl)).toEqual([undefined, undefined]);
   });
 
   it('turn away what isn’t one, and files from a newer app', () => {

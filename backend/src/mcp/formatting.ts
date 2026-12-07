@@ -39,3 +39,19 @@ export const NOTE_EXTRAS =
   '"Final answer:", each followed by its equations; \\boxed{} the result), ":::exercise [easy|medium|hard] Title" ' +
   '(numbered questions, with ":::hint" and ":::solution" blocks inside, shown folded), ":::summary" at the end ' +
   'and ":::references". Put "Chapter N: " in the title to number the chapter.';
+
+/**
+ * Where a connected AI app (ChatGPT, Claude) gets a note's diagram from, best first. Only for the MCP
+ * tools: the in-app AI writes text only, so it can't fetch or generate images and keeps to SVG.
+ */
+export const DIAGRAM_ORDER =
+  'DIAGRAM ORDER: when a note needs a diagram, use the first of these you can. ' +
+  '1) A real image from a public https link (one the user shares, or a good, clear one you find online): ' +
+  'upload it with upload_image `image_url`. Its link is kept and shown under the image as its source; when you ' +
+  'attach it, pass `source_url` with the page that shows the image and its licence (e.g. its Wikimedia Commons ' +
+  'page) if that is not the link you uploaded from, and say the author and licence in the caption when you know them. ' +
+  '2) An image you generate with AI, but only after asking the user and hearing yes: upload it with upload_image. ' +
+  '3) If neither works, an SVG ":::diagram" written in the note (see DIAGRAMS). ' +
+  'Show an uploaded image where it belongs: in a new note, create_note_with_images with a ' +
+  '":::image <attachment_id>" line in `body`; in an existing note, attach_image_to_note, then update_note with ' +
+  'that line added to the body (in a Cornell note, pass `cornell_row` instead).';

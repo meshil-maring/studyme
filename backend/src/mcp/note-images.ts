@@ -28,6 +28,8 @@ type NoteAttachmentRow = {
   remote_key: string | null;
   caption?: string | null;
   alt_text?: string | null;
+  /** Where the image came from (an https link), shown under it. */
+  source_url?: string | null;
   position?: number | null;
 };
 
@@ -35,7 +37,7 @@ type NoteAttachmentRow = {
  * An image to attach: its id from upload_image, with optional words to show with it, and
  * optionally the Cornell row (1 = first) to show it in instead of after the note.
  */
-export type ImageRef = { attachmentId: string; caption?: string; altText?: string; cornellRow?: number };
+export type ImageRef = { attachmentId: string; caption?: string; altText?: string; sourceUrl?: string; cornellRow?: number };
 
 export type AttachmentInfo = {
   attachment_id: string;
@@ -44,6 +46,7 @@ export type AttachmentInfo = {
   file_size: number | null;
   caption: string | null;
   alt_text: string | null;
+  source_url: string | null;
   display_order: number;
   created_at: string;
   /** False while the file is only on the device that attached it (not uploaded by its next sync yet). */
@@ -212,6 +215,7 @@ function info(row: NoteAttachmentRow, order: number, size: number | null): Attac
     file_size: size,
     caption: row.caption ?? null,
     alt_text: row.alt_text ?? null,
+    source_url: row.source_url ?? null,
     display_order: order,
     created_at: row.created_at,
     uploaded: row.remote_key !== null,
@@ -242,14 +246,17 @@ async function attachmentRows(tx: Tx, userId: string, noteId: string, existing: 
   uploads.forEach(({ image, record }, i) => {
     const caption = image.caption?.trim() || null;
     const altText = image.altText?.trim() || null;
+    // The source the AI app gives (e.g. the image's page), else the link it was downloaded from.
+    const sourceUrl = image.sourceUrl?.trim() || null;
     const same = existing.find((a) => a.remote_key === record.key);
     if (same) {
       const updated = {
         ...same,
         ...(caption !== null ? { caption } : {}),
         ...(altText !== null ? { alt_text: altText } : {}),
+        ...(sourceUrl !== null ? { source_url: sourceUrl } : {}),
       };
-      if (caption !== null || altText !== null) rows.push({ table: 'note_attachments', id: same.id, data: updated });
+      if (caption !== null || altText !== null || sourceUrl !== null) rows.push({ table: 'note_attachments', id: same.id, data: updated });
       results.push({ row: updated, size: record.size, status: 'already attached' });
       return;
     }
@@ -267,6 +274,7 @@ async function attachmentRows(tx: Tx, userId: string, noteId: string, existing: 
       remote_key: record.key,
       caption,
       alt_text: altText,
+      source_url: sourceUrl ?? record.sourceUrl ?? null,
       position,
     };
     rows.push({ table: 'note_attachments', id, data: row });

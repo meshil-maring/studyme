@@ -267,6 +267,8 @@ button.tb-ink:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
 .tb-figure figcaption{margin-top:.6em;font:calc(13px * var(--tb-scale,1))/1.5 ${FONTS.heading};color:var(--tb-secondary);text-align:left}
 @media (min-width:768px){.tb-figure figcaption{font-size:calc(14px * var(--tb-scale,1))}}
 .tb-figure figcaption b{color:var(--tb-text);font-weight:650;margin-right:.4em}
+.tb-figure-source{display:block;margin-top:.2em;font-size:.92em}
+.tb-figure-source a{color:inherit;text-decoration:underline}
 .tb-figure-missing{padding:28px 16px;border:1px dashed var(--tb-border);border-radius:6px;color:var(--tb-secondary);font:13px/1.5 ${FONTS.heading}}
 .tb-lightbox{position:absolute;inset:0;z-index:20;background:rgba(10,12,14,.88);display:flex;align-items:center;justify-content:center;padding:16px;cursor:zoom-out}
 .tb-lightbox img{max-width:100%;max-height:100%;background:var(--tb-plate);border-radius:6px;padding:12px}
