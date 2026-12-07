@@ -89,7 +89,12 @@ export default function PathScreen() {
       <Stack.Screen
         options={{
           title: path.title,
-          headerRight: () => <IconButton icon="settings-outline" label="Path settings" onPress={() => router.push({ pathname: '/paths/[id]/settings', params: { id: path.id } })} />,
+          headerRight: () => (
+            <View className="flex-row">
+              <IconButton icon="calendar-outline" label="Open the calendar" onPress={() => router.push('/calendar')} />
+              <IconButton icon="settings-outline" label="Path settings" onPress={() => router.push({ pathname: '/paths/[id]/settings', params: { id: path.id } })} />
+            </View>
+          ),
         }}
       />
       <ScrollView contentContainerClassName="w-full max-w-3xl gap-4 self-center p-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>

@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { ALL_FILTERS, tidyFilters, type CalendarFilter } from '@/lib/calendar';
 import { SORT_OPTIONS, type SortArea, type SortOrder } from '@/lib/sort';
 
 /** Keys of the app's small saved settings. */
@@ -44,6 +45,10 @@ export const SETTINGS = {
   xpLevelSeen: 'xp_level_seen',
   /** Study: type each answer from memory before turning the card over ('1' = on). */
   studyRecall: 'study_recall',
+  /** What the Calendar shows, as a JSON list of filters (lib/calendar.ts). */
+  calendarFilters: 'calendar_filters',
+  /** Calendar reminder banners already closed on this device, as a JSON list (components/notifications/reminder-keeper.tsx). */
+  reminderRingsSeen: 'reminder_rings_seen',
 } as const;
 
 // Screen tips are saved one key each, e.g. 'tip:study' (see components/ui/screen-tip.tsx).
@@ -128,6 +133,39 @@ export async function getStudyRecall(db: SQLiteDatabase): Promise<boolean> {
 
 export async function setStudyRecall(db: SQLiteDatabase, on: boolean): Promise<void> {
   await setSetting(db, SETTINGS.studyRecall, on ? '1' : '0');
+}
+
+/** What the Calendar shows: everything, until some kinds are hidden. */
+export async function getCalendarFilters(db: SQLiteDatabase): Promise<CalendarFilter[]> {
+  const raw = await getSetting(db, SETTINGS.calendarFilters);
+  if (raw === null) return [...ALL_FILTERS];
+  try {
+    return tidyFilters(JSON.parse(raw));
+  } catch {
+    return [...ALL_FILTERS];
+  }
+}
+
+export async function setCalendarFilters(db: SQLiteDatabase, filters: readonly CalendarFilter[]): Promise<void> {
+  await setSetting(db, SETTINGS.calendarFilters, JSON.stringify(filters));
+}
+
+/** How many closed reminder banners are remembered: enough for the last few days. */
+export const REMINDER_RINGS_KEPT = 100;
+
+/** The Calendar reminder banners closed on this device (lib/calendar-reminders.ts ringKey), oldest first. */
+export async function getReminderRingsSeen(db: SQLiteDatabase): Promise<string[]> {
+  const raw = await getSetting(db, SETTINGS.reminderRingsSeen);
+  try {
+    const value: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(value) ? value.filter((key): key is string => typeof key === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function setReminderRingsSeen(db: SQLiteDatabase, keys: string[]): Promise<void> {
+  await setSetting(db, SETTINGS.reminderRingsSeen, JSON.stringify(keys.slice(-REMINDER_RINGS_KEPT)));
 }
 
 /** The last custom time per card someone typed, offered first in the picker (0 = none yet). */

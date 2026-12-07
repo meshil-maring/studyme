@@ -130,6 +130,11 @@ export const RECALL_DELAYS: RecallDelay[] = [
 /** Delays this short also bring the card back later in the session it was asked for in. */
 export const IN_SESSION_MAX_MINUTES = 10;
 
+/** Milliseconds from `now` until `at`; 0 once it has passed. */
+export function msUntil(at: Date, now: Date = new Date()): number {
+  return Math.max(0, at.getTime() - now.getTime());
+}
+
 /** When a card asked to come back after `delay` should come back. */
 export function recallTime(delay: RecallDelay, now: Date = new Date()): Date {
   return new Date(now.getTime() + delay.minutes * 60_000);

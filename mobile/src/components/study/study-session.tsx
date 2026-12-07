@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
 
 import type { AttachmentItem } from '@/components/cards/attachments';
+import { WhenSheet } from '@/components/calendar/when-sheet';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { FlipCard } from '@/components/cards/flip-card';
@@ -21,6 +22,7 @@ import type { Attachment, Card, Rating } from '@/data/types';
 import {
   compareRecall,
   IN_SESSION_MAX_MINUTES,
+  msUntil,
   RECALL_DELAYS,
   RECALL_LABELS,
   RECALL_SUGGESTED_RATING,
@@ -117,6 +119,8 @@ export function StudySession({
   const [round, setRound] = useState(0);
   // "Recall me": the card the delay sheet is open for, and a short line saying when it comes back.
   const [recallFor, setRecallFor] = useState<{ card: Card; subtitle: string } | null>(null);
+  // "Recall me" at a day and time picked, instead of after a set delay.
+  const [pickingFor, setPickingFor] = useState<Card | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!notice) return;
@@ -249,9 +253,14 @@ export function StudySession({
   }
 
   function recallMe(card: Card, delay: RecallDelay) {
+    recallCardAt(card, recallTime(delay));
+  }
+
+  /** Brings the card back at `at`, with a reminder; within a few minutes, in this session too. */
+  function recallCardAt(card: Card, at: Date) {
     setRecallFor(null);
-    const at = recallTime(delay);
     const iso = at.toISOString();
+    const wait = msUntil(at);
     void (async () => {
       await setCardRecall(db, card.id, iso);
       await refreshRecallAlerts(db);
@@ -262,7 +271,7 @@ export function StudySession({
     const short = card.front.replace(/\s+/g, ' ').trim();
     setNotice(`${short.length > 40 ? `${short.slice(0, 39)}…` : short} comes back ${recallWhen(at)}`);
 
-    if (delay.minutes <= IN_SESSION_MAX_MINUTES) {
+    if (wait <= IN_SESSION_MAX_MINUTES * 60_000) {
       const askedIn = live.current.round;
       const id = setTimeout(() => {
         comebacks.current.delete(id);
@@ -274,7 +283,7 @@ export function StudySession({
           const latest = list.find((c) => c.id === card.id) ?? card;
           return [...list.slice(0, now.index + 1), latest, ...list.slice(now.index + 1)];
         });
-      }, delay.minutes * 60_000);
+      }, wait);
       comebacks.current.add(id);
     }
 
@@ -577,8 +586,28 @@ export function StudySession({
             heading: i === 0 ? 'Soon, in this session too' : i === 3 ? 'Later, with a reminder' : undefined,
             onPress: () => recallFor && recallMe(recallFor.card, delay),
           })),
+          {
+            icon: 'calendar-number-outline',
+            label: 'Pick a day and time…',
+            tint: 'cta',
+            divider: true,
+            onPress: () => recallFor && setPickingFor(recallFor.card),
+          },
         ]}
         onClose={() => setRecallFor(null)}
+      />
+      <WhenSheet
+        visible={pickingFor !== null}
+        title="Recall me"
+        subtitle="When should this card come back? A reminder goes off then."
+        initial={pickingFor?.recallAt ? new Date(pickingFor.recallAt) : null}
+        setLabel="Recall me"
+        onClose={() => setPickingFor(null)}
+        onSet={(at) => {
+          const card = pickingFor;
+          setPickingFor(null);
+          if (card) recallCardAt(card, at);
+        }}
       />
     </View>
   );

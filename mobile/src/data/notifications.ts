@@ -4,6 +4,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { loadStudyData, type StudyData } from '@/data/analytics';
+import { listCalendarReminders } from '@/data/calendar-reminders';
+import { listRecallCards } from '@/data/cards';
 import { loadMemories } from '@/data/memories';
 import { getNoteTab } from '@/data/note-tabs';
 import { autoPausedOn } from '@/data/path-calendar';
@@ -12,6 +14,7 @@ import { getSetting, setSetting, SETTINGS } from '@/data/settings';
 import { dayKey } from '@/lib/dates';
 import { inboxItems, type InboxInput, type InboxItem } from '@/lib/inbox';
 import { cleanPrefs, type NotificationPrefs } from '@/lib/notifications';
+import { isRecallDue } from '@/lib/recall';
 import type { PlanJob } from '@/services/path-planner';
 import type { QuestionJob } from '@/services/question-writer';
 
@@ -52,11 +55,13 @@ export async function loadInbox(
   { jobs, data, now = new Date() }: { jobs: BackgroundJobs; data?: StudyData; now?: Date },
 ): Promise<InboxItem[]> {
   const today = dayKey(now);
-  const [study, memories, allPaths, sessions] = await Promise.all([
+  const [study, memories, allPaths, sessions, reminders, recalls] = await Promise.all([
     data ?? loadStudyData(db),
     loadMemories(db, now),
     listPaths(db),
     listActiveSessions(db, today, today),
+    listCalendarReminders(db),
+    listRecallCards(db),
   ]);
   const paths = await Promise.all(
     allPaths.map(async (p) => ({ id: p.id, title: p.title, status: p.status, autoPausedOn: p.status === 'paused' ? await autoPausedOn(db, p.id) : null })),
@@ -81,6 +86,8 @@ export async function loadInbox(
       topicTitle: (id) => (id ? (topics.get(id) ?? null) : null),
       plan: plan && plan.status !== 'planning' ? { id: plan.id, status: plan.status, title: plan.plan?.title || plan.draft.goal.trim() } : null,
       questions,
+      reminders,
+      recallReady: recalls.filter((card) => isRecallDue(card.recallAt, now)).length,
     },
     now,
   );

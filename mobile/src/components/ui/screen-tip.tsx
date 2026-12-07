@@ -56,6 +56,11 @@ export const TIPS = {
     text: 'Favourites from every deck, grouped by deck. Tap a deck name to open it.',
     topic: 'favourites',
   },
+  calendar: {
+    title: 'Plan your revision days',
+    text: 'Add reminders and exams, and see path sessions, Recall me cards and reviews due on each day. Tap a day to see what’s on it.',
+    topic: 'calendar',
+  },
 } satisfies Record<string, Tip>;
 
 export type TipId = keyof typeof TIPS;

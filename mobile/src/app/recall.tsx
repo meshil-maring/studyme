@@ -1,9 +1,10 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router, Stack, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, SectionList, Text, View } from 'react-native';
 
-import { Button, EmptyState, Icon, plural, useColors } from '@/components/ui';
+import { WhenSheet } from '@/components/calendar/when-sheet';
+import { Button, EmptyState, Icon, IconButton, plural, useColors } from '@/components/ui';
 import { listRecallCards, setRecall } from '@/data/cards';
 import type { FavoriteCard } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
@@ -12,12 +13,14 @@ import { refreshRecallAlerts } from '@/services/notifications';
 
 /**
  * Cards picked with "Recall me" while studying: those whose time has come, to study now, and
- * those still to come, like a calendar. A phone reminder goes off at each time.
+ * those still to come, like a calendar. A phone reminder goes off at each time; each card can be
+ * moved to another day and time, or stopped. They show on the Calendar too (app/calendar.tsx).
  */
 export default function RecallScreen() {
   const colors = useColors();
   const db = useSQLiteContext();
   const [cards, setCards] = useState<FavoriteCard[] | null>(null); // null = loading
+  const [moving, setMoving] = useState<FavoriteCard | null>(null);
   // Ticks each half minute, so cards move to "Ready" as their time comes.
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -43,13 +46,29 @@ export default function RecallScreen() {
     await refresh();
   }
 
-  if (cards === null) return <View className="flex-1 bg-page" />;
+  async function move(card: FavoriteCard, at: Date) {
+    await setRecall(db, card.id, at.toISOString());
+    void refreshRecallAlerts(db).catch(() => {});
+    await refresh();
+  }
+
+  const header = (
+    <Stack.Screen
+      options={{
+        title: 'Recall me',
+        headerRight: () => <IconButton icon="calendar-outline" label="Open the calendar" onPress={() => router.push('/calendar')} />,
+      }}
+    />
+  );
+
+  if (cards === null) return <View className="flex-1 bg-page">{header}</View>;
 
   const sections = recallSections(cards, now);
   const ready = sections.find((s) => s.due)?.data.length ?? 0;
 
   return (
     <View className="flex-1 bg-page">
+      {header}
       <SectionList
         sections={sections}
         keyExtractor={(card) => card.id}
@@ -110,6 +129,15 @@ export default function RecallScreen() {
                 </Text>
               </Pressable>
               <Pressable
+                onPress={() => setMoving(card)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Change when ${card.front} comes back`}
+                className="h-10 w-10 items-center justify-center rounded-full active:bg-surface"
+              >
+                <Icon name="calendar-number-outline" size={20} color={colors.muted} />
+              </Pressable>
+              <Pressable
                 onPress={() => cancel(card)}
                 hitSlop={8}
                 accessibilityRole="button"
@@ -120,6 +148,19 @@ export default function RecallScreen() {
               </Pressable>
             </View>
           );
+        }}
+      />
+      <WhenSheet
+        visible={moving !== null}
+        title="Recall it at another time"
+        subtitle={moving?.front}
+        initial={moving?.recallAt ? new Date(moving.recallAt) : null}
+        setLabel="Move it"
+        onClose={() => setMoving(null)}
+        onSet={(at) => {
+          const card = moving;
+          setMoving(null);
+          if (card) void move(card, at);
         }}
       />
     </View>

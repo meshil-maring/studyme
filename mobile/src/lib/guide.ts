@@ -383,6 +383,55 @@ The name of the deck appears above each card, so you know which subject it is fr
 ==Try this:== turn on only **Hard** and **New** for a quick session on what you do not know yet.`,
   },
   {
+    id: 'calendar',
+    section: 'Studying',
+    icon: 'calendar-outline',
+    title: 'Calendar and reminders',
+    summary: 'Plan revision days, add exams, and get reminded on time.',
+    body: `The **Calendar** puts everything that has a day in one place. Open it with the **calendar** at the top of **Home**, or **More → Calendar Reminder**.
+
+## What's on it
+- **Reminders** and **exams** you add
+- **Learning path sessions** from your active paths
+- **Recall me** cards, at the time each comes back
+- **Reviews due**: the flashcards and Memories questions spaced repetition brings back on each day. Today has everything due by today.
+- **Studied**: how long you studied on the days before
+
+Each kind has its own colour, and each day on the month gets a dot for each kind on it. Tap a day to see its list. Tap the chips under the month to hide a kind, and again to show it.
+
+## Add a reminder
+1. Tap **Add**, then **Reminder**.
+2. Say what to do, e.g. "Revise chapter 3".
+3. Under **Opens**, pick a deck, note, folder, quiz or learning path, or the **flashcards due** or **Memories**. The reminder opens it, and takes its name.
+4. Pick the day and the time (or **All day**), whether it **repeats** (every day, on the weekdays you pick, or every month), and when it **reminds** you.
+5. Tap **Add reminder**.
+
+You can start one from a deck too (the **alarm** at the top), from a note (**⋮ → Remind me to revise it**) or from a quiz.
+
+## Exams and revision days
+Tap **Add**, then **Exam**. Give it a name and a day, and pick what to revise. Under **Plan revision days**, choose the days before it (2 weeks, 1 week, 3 days, 2 days or the day before) and a time: each becomes a reminder to revise. Exams coming up show at the top of the Calendar, with how many days are left.
+
+## Plan with AI
+Tap **Add**, then **Plan with StudyMe AI**, and say what to be reminded of in your own words, for example "My chemistry exam is on the 15th at 9:00. Plan revision 7, 3 and 1 days before it" or "Remind me to study my Biology deck every weekday at 17:00". Tap an example to start from one. StudyMe AI plans the reminders and exams, links them to your decks, notes and paths, and shows them to you first: untick any you don't want, then tap **Add**.
+
+Or tap **Plan with ChatGPT or Claude**: it writes the request for you to copy or open there, with your time zone. Turn on StudyMeAI in the chat, and the reminders arrive on your Calendar on the next sync. You can also ask it what's on your calendar, to move an exam, to tick a reminder off or to delete one. A reminder an AI added says so in its menu.
+
+## When a reminder comes
+Your phone notifies you at the time you chose, even with the app closed. With the app open, a banner shows at the top:
+- **Done** ticks it off
+- **Snooze** brings it back in 10 minutes
+- **Study** (or **Open**) takes you to what it's about, and ticks it off
+
+While you're studying or taking a quiz, the banner waits until you finish. On the Calendar, tap the circle next to a reminder to tick it off, or tap the reminder to open, edit or delete it.
+
+## Recall me
+While studying, tap **Recall me** on a card to see it again: after a few minutes (it comes back in the same session too), after a few days, or at a **day and time** you pick. A reminder goes off when it's ready. On a deck, tap **⋮** on a card (or select cards and tap **More**) for **Recall me…** too.
+
+The **Recall me** tile on **Flashcards** lists the cards waiting. Tap the calendar next to one to move it to another time.
+
+==Tip:== to stop these reminders, tap the **gear** on the Calendar and turn off **Remind me of my calendar** or **Remind me when a card is ready**.`,
+  },
+  {
     id: 'quiz-tabs',
     section: 'Studying',
     icon: 'checkbox-outline',
@@ -476,7 +525,7 @@ A card counts once per session when you rate it. When you are signed in, your st
     title: 'Notifications',
     summary: 'What needs you today, and what your phone can remind you of.',
     body: `Tap the **bell** on **Home** (or **More → More tools → Notifications**). A dot on the bell means something is new.
-- **Needs you today**: your streak, cards and Memories questions that are due, today's learning path sessions, and AI work that is ready.
+- **Needs you today**: your streak, today's Calendar reminders and exams this week, Recall me cards that are ready, cards and Memories questions that are due, today's learning path sessions, and AI work that is ready.
 - **Recent**: badges, new levels, finished challenges and XP lost in the last two weeks.
 
 Tap one to open it.
@@ -487,10 +536,12 @@ Tap the **gear** on **Notifications** to choose what your phone tells you, and w
 - **Streak saver** in the evening, while today's goal isn't met
 - **Due reviews** in the morning, when cards or Memories questions are due
 - **Learning path sessions**, 10 minutes before each one
+- **Calendar reminders**, at the time each reminder or exam on your **Calendar** is set to remind you
+- **Recall me**, when a card you asked to see again is ready
 - **AI results**, when a roadmap or new questions are ready while you're away from the app
 - **Weekly summary** on Sunday, about the week before
 
-Your phone asks once whether StudyMeAI may send notifications. If you said no, the gear shows how to turn them on in your phone's settings. They come on the app, not the website.`,
+Your phone asks once whether StudyMeAI may send notifications. If you said no, the gear shows how to turn them on in your phone's settings. They come on the app, not the website: there, Calendar reminders and Recall me show as a banner while StudyMeAI is open, and as your browser's notification if you allow it.`,
   },
   {
     id: 'your-data',
@@ -534,7 +585,7 @@ Everything the AI makes is shown to you first. You can change it, remove parts, 
     section: 'Good to know',
     icon: 'sparkles-outline',
     title: 'AI apps (ChatGPT, Claude)',
-    summary: 'Let ChatGPT or Claude make notes and flashcards for you.',
+    summary: 'Let ChatGPT or Claude make notes, flashcards and reminders for you.',
     body: `You can connect **ChatGPT** or **Claude** to your StudyMeAI account. Then ask it in a chat to make a deck or write notes, and they appear in StudyMeAI by themselves within about 20 seconds while the app is open.
 
 ## Set it up
@@ -547,7 +598,8 @@ Everything the AI makes is shown to you first. You can change it, remove parts, 
 - See your decks, notes, folders and tags
 - Make new decks, add cards to a deck, and write notes (plain or Cornell) in any folder
 - Add tabs to a note: **Key points**, **Questions & answers**, or a **Quiz** of questions to answer in the app
-- It **can't** change or delete what you already have. The one exception is each folder's **Good to know** note.
+- Put **reminders and exams** on your **Calendar**, with revision days before an exam, and move, tick off or delete them
+- Rename, edit, move or delete what you have, but only when you ask it to
 
 Notes an AI writes show its name, like **ChatGPT**, so you can tell them apart.
 
@@ -559,6 +611,8 @@ When you delete a note, its section leaves **Good to know** too. If no points ar
 For notes you already have, ask your AI app: "Add good to know for the notes in my Traffic folder."
 
 ==Tip:== be specific. "Make 15 cards on the French Revolution for my History deck" works better than "make some cards".
+
+For the Calendar, say the day and time: "Using StudyMeAI, remind me to study my Biology deck every weekday at 17:00. My time zone is Asia/Kolkata." The Calendar's **Add → Plan with ChatGPT or Claude** writes this for you.
 
 ## Stop it
 Remove StudyMeAI from the AI app's connector settings.`,

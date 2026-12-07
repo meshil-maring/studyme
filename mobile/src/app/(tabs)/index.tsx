@@ -91,6 +91,15 @@ export default function HomeScreen() {
           <Text className="text-base text-ink">with FlashCard</Text>
         </View>
         <Pressable
+          onPress={() => router.push('/calendar')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Calendar"
+          className="mr-4"
+        >
+          <Icon name="calendar-outline" size={28} color={colors.ink} />
+        </Pressable>
+        <Pressable
           onPress={() => router.push('/notifications')}
           hitSlop={8}
           accessibilityRole="button"

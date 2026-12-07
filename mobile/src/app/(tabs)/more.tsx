@@ -62,7 +62,7 @@ const ACTIONS: ActionTile[] = [
     tint: '#0d9488',
     title: 'Calendar Reminder',
     subtitle: 'Plan your revision days',
-    href: comingSoonHref('calendar-reminders'),
+    href: '/calendar',
   },
   {
     icon: 'view-grid-outline',

@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, EmptyState, Icon, useColors } from '@/components/ui';
+import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
 import { deleteQuiz, getQuiz, hideTabQuiz, listAttempts, type Quiz } from '@/data/quizzes';
 import { confirm } from '@/lib/confirm';
 import { syncedAgo } from '@/lib/dates';
@@ -77,7 +77,18 @@ export default function QuizScreen() {
 
   return (
     <View className="flex-1 bg-page">
-      <Stack.Screen options={{ title: quiz.title }} />
+      <Stack.Screen
+        options={{
+          title: quiz.title,
+          headerRight: () => (
+            <IconButton
+              icon="alarm-outline"
+              label="Remind me to take this quiz"
+              onPress={() => router.push({ pathname: '/calendar/reminder', params: { linkKind: 'quiz', linkId: quiz.id, linkTitle: quiz.title } })}
+            />
+          ),
+        }}
+      />
       <ScrollView contentContainerClassName="w-full max-w-2xl self-center gap-4 p-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
         <View className="gap-3 rounded-3xl border border-line bg-card p-4">
           <Text className="text-xl font-extrabold text-ink">{quiz.title}</Text>

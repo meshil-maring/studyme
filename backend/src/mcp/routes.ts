@@ -12,10 +12,11 @@ import type { Env } from '../env.ts';
 import { audit } from './audit.ts';
 import { clientName } from './pages.ts';
 import { PATH_READ_TOOLS } from './path-tools.ts';
+import { REMINDER_READ_TOOLS } from './reminder-tools.ts';
 import { createMcpServer, type McpOptions } from './tools.ts';
 
 /** Tools that only read: every other tool call counts against the write limit. */
-const READ_TOOLS = new Set(['get_study_stats', 'list_decks', 'get_deck', 'list_folders', 'list_notes', 'get_note', 'list_note_attachments', ...PATH_READ_TOOLS]);
+const READ_TOOLS = new Set(['get_study_stats', 'list_decks', 'get_deck', 'list_folders', 'list_notes', 'get_note', 'list_note_attachments', ...PATH_READ_TOOLS, ...REMINDER_READ_TOOLS]);
 
 /** The tools/call names in a JSON-RPC message (or batch). */
 async function toolCalls(request: Request): Promise<string[]> {

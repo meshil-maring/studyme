@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Linking, Platform, ScrollView, Switch, Text, View } from 'react-native';
@@ -10,6 +10,8 @@ import { getNotificationPrefs, setNotificationPrefs } from '@/data/notifications
 import { listPaths, updatePath, type PathSummary } from '@/data/paths';
 import type { AlertTime, NotificationPrefs } from '@/lib/notifications';
 import { ALERT_LEAD } from '@/lib/path-alerts';
+import { recallsChanged } from '@/lib/recall-events';
+import { remindersChanged } from '@/lib/reminder-events';
 import { notificationPermission, notificationsSupported, refreshStudyAlerts, type Permission } from '@/services/notifications';
 import { refreshSessionAlerts } from '@/services/path-alerts';
 
@@ -77,6 +79,11 @@ export default function NotificationSettingsScreen() {
   async function change(next: NotificationPrefs, turnedOn: boolean) {
     setPrefs(next);
     await setNotificationPrefs(db, next);
+    // The banners inside the app follow the same switches.
+    if (prefs && (next.calendarReminders !== prefs.calendarReminders || next.recallCards !== prefs.recallCards)) {
+      remindersChanged();
+      recallsChanged();
+    }
     if (turnedOn) await checkPermission({ ask: true });
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
@@ -104,6 +111,19 @@ export default function NotificationSettingsScreen() {
               : 'Notifications work in the newest version of the app. Update it to use them; the Notifications screen works already.'
           }
         />
+        {prefs ? (
+          <InAppReminders
+            prefs={prefs}
+            inApp
+            onChange={(next) => {
+              setPrefs(next);
+              void setNotificationPrefs(db, next).then(() => {
+                remindersChanged();
+                recallsChanged();
+              });
+            }}
+          />
+        ) : null}
       </ScrollView>
     );
   }
@@ -177,6 +197,10 @@ export default function NotificationSettingsScreen() {
 
       {prefs ? (
         <>
+          <InAppReminders
+            prefs={prefs}
+            onChange={(next) => void change(next, (next.calendarReminders && !prefs.calendarReminders) || (next.recallCards && !prefs.recallCards))}
+          />
           <Section title="AI results" note="When a roadmap or more questions finish while you're away from the app.">
             <View className="flex-row items-center justify-between gap-3">
               <Text className="flex-1 text-sm font-semibold text-ink">Tell me when AI work is ready</Text>
@@ -202,6 +226,49 @@ export default function NotificationSettingsScreen() {
         Set on this device only: each phone has its own. On Android you can also mute each kind in the phone’s notification settings.
       </Text>
     </ScrollView>
+  );
+}
+
+/**
+ * Calendar reminders and "Recall me": each reminds at its own time. The switches cover the phone's
+ * notifications and the banner inside the app (on the web, only the banner and the browser's own
+ * notification, which is all there is there).
+ */
+function InAppReminders({ prefs, onChange, inApp = false }: { prefs: NotificationPrefs; onChange: (next: NotificationPrefs) => void; inApp?: boolean }) {
+  const colors = useColors();
+  return (
+    <>
+      <Section
+        title="Calendar reminders"
+        note={
+          inApp
+            ? 'A banner when a reminder or exam on your Calendar comes, while StudyMeAI is open in this browser.'
+            : 'At the time each reminder or exam on your Calendar is set to remind you. To change one, open it on the Calendar.'
+        }
+      >
+        <View className="flex-row items-center justify-between gap-3">
+          <Text className="flex-1 text-sm font-semibold text-ink">Remind me of my calendar</Text>
+          <Switch
+            accessibilityLabel="Remind me of my calendar"
+            value={prefs.calendarReminders}
+            onValueChange={(calendarReminders) => onChange({ ...prefs, calendarReminders })}
+            trackColor={{ true: colors.primary }}
+          />
+        </View>
+        <Button label="Open the calendar" icon="calendar-outline" variant="secondary" onPress={() => router.push('/calendar')} />
+      </Section>
+      <Section title="Recall me" note="When a card you asked to see again while studying is ready to recall.">
+        <View className="flex-row items-center justify-between gap-3">
+          <Text className="flex-1 text-sm font-semibold text-ink">Remind me when a card is ready</Text>
+          <Switch
+            accessibilityLabel="Remind me when a Recall me card is ready"
+            value={prefs.recallCards}
+            onValueChange={(recallCards) => onChange({ ...prefs, recallCards })}
+            trackColor={{ true: colors.primary }}
+          />
+        </View>
+      </Section>
+    </>
   );
 }
 

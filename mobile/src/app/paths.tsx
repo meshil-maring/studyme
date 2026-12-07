@@ -740,6 +740,14 @@ function ScheduleTab({ ctx }: { ctx: Ctx }) {
         ))
       )}
 
+      <Button
+        label="See it all on the calendar"
+        icon="calendar-outline"
+        variant="secondary"
+        accessibilityLabel="Open the calendar: sessions with your reminders, exams and reviews"
+        onPress={() => router.push('/calendar')}
+      />
+
       {ctx.rows.some((p) => p.status === 'active') ? (
         <View className="gap-2">
           <Text className="px-1 text-xs text-muted">To move, skip or replan sessions, open a path’s own schedule:</Text>

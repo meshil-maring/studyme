@@ -11,6 +11,7 @@ import { cleanDiagrams } from './diagrams.ts';
 import * as edits from './edits.ts';
 import * as noteImages from './note-images.ts';
 import { PATH_TOOL_NAMES, registerPathTools, type PathToolOptions } from './path-tools.ts';
+import { registerReminderTools, REMINDER_TOOL_NAMES } from './reminder-tools.ts';
 import { studyStats } from './stats.ts';
 import * as store from './store.ts';
 import * as tabs from './tabs.ts';
@@ -104,6 +105,7 @@ export const MCP_TOOL_NAMES = [
   'move_folder',
   'delete_folder',
   ...PATH_TOOL_NAMES,
+  ...REMINDER_TOOL_NAMES,
 ] as const;
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
@@ -246,7 +248,12 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'for anything missing (level, time a day, days, time zone), write the roadmap yourself and pass it to ' +
         'generate_learning_path, show the student preview_learning_path, and only after they approve call ' +
         'create_learning_path and then create_learning_schedule. Say it is saved only when those tools confirm it, ' +
-        'and give the student the link they return.',
+        'and give the student the link they return. ' +
+        'CALENDAR: when the student asks to be reminded of something, wants study times planned, or mentions an exam ' +
+        'or test, put it on their calendar with add_reminders (an exam can plan revision days before it), and have ' +
+        'each reminder open what it is about (a deck, note, folder, quiz or learning path) where there is one. Dates ' +
+        "and times are the student's local ones: ask for their time zone once, and for the day or time if they didn't " +
+        'say. Read list_reminders before changing or deleting reminders.',
     },
   );
 
@@ -1010,6 +1017,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
   );
 
   registerPathTools(server, db, { userId, clientId: caller.clientId, appName: caller.appName }, images, run);
+  registerReminderTools(server, db, { userId, appName: caller.appName }, images.links, run);
 
   return server;
 }

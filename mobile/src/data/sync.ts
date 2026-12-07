@@ -30,6 +30,7 @@ export const SYNCED_TABLES = [
   'path_exercises',
   'exercise_attempts',
   'path_decisions',
+  'reminders',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 

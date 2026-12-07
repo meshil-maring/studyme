@@ -563,6 +563,36 @@ const MIGRATIONS: string[] = [
   ALTER TABLE cards ADD COLUMN recall_at TEXT;
   CREATE INDEX IF NOT EXISTS cards_recall_at ON cards (recall_at) WHERE recall_at IS NOT NULL;
   `,
+  // v27: the Calendar's reminders and exams (data/calendar-reminders.ts, lib/calendar-reminders.ts).
+  // A day and a time of day (local, like path sessions), how it repeats, when it reminds, and what
+  // it opens. Revision days planned for an exam point back to it (parent_id). Synced.
+  `
+  CREATE TABLE IF NOT EXISTS reminders (
+    id            TEXT PRIMARY KEY NOT NULL,
+    kind          TEXT NOT NULL DEFAULT 'reminder',  -- 'reminder' | 'exam'
+    title         TEXT NOT NULL,
+    details       TEXT NOT NULL DEFAULT '',
+    day           TEXT NOT NULL,                     -- local date, YYYY-MM-DD: the only or first day
+    minute        INTEGER,                           -- minutes after midnight; null = all day
+    repeat        TEXT NOT NULL DEFAULT 'none',      -- 'none' | 'daily' | 'weekly' | 'monthly'
+    repeat_days   TEXT NOT NULL DEFAULT '[]',        -- weekly: weekdays, 0 = Sunday (JSON)
+    until_day     TEXT,                              -- the last day it repeats on; null = for good
+    alert_minutes INTEGER,                           -- reminds this many minutes before; null = doesn't
+    link_kind     TEXT,                              -- what it opens: 'deck' | 'note' | 'folder' | 'quiz' | 'path' | 'due' | 'memories'
+    link_id       TEXT,
+    link_title    TEXT NOT NULL DEFAULT '',
+    parent_id     TEXT,                              -- a revision day: its exam's id
+    done_days     TEXT NOT NULL DEFAULT '[]',        -- days ticked off (JSON)
+    snooze        TEXT,                              -- JSON {day, at}: put off from the banner
+    created_by    TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    deleted_at    TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_reminders_day ON reminders(day);
+  CREATE INDEX IF NOT EXISTS idx_reminders_parent_id ON reminders(parent_id) WHERE parent_id IS NOT NULL;
+  ${syncTriggers('reminders', 'NEW.id')}
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

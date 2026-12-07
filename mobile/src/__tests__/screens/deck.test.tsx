@@ -23,6 +23,7 @@ jest.mock('@/data/cards');
 jest.mock('@/data/attachments');
 jest.mock('@/data/card-groups');
 jest.mock('@/lib/confirm', () => ({ confirm: jest.fn(() => Promise.resolve(true)) }));
+jest.mock('@/services/notifications', () => ({ refreshRecallAlerts: jest.fn(() => Promise.resolve('ok')) }));
 jest.mock('@/data/settings', () => ({
   ...jest.requireActual('@/data/settings'),
   getAutoNext: jest.fn(),
@@ -89,6 +90,22 @@ describe('Deck screen', () => {
 
     await fireEvent(screen.getByLabelText('Question 2'), 'longPress');
     expect(screen.getByText('1 selected')).toBeOnTheScreen();
+  });
+
+  it('brings a card back at a day and time picked with Recall me', async () => {
+    await render(<DeckScreen />);
+    await fireEvent.press(await screen.findByLabelText('Grid view'));
+    await fireEvent.press(screen.getByLabelText('More for Question 1'));
+    await fireEvent.press(screen.getByText('Recall me…'));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Tomorrow' }));
+    await fireEvent.press(screen.getByText('Recall me'));
+
+    await waitFor(() => expect(cards.setRecall).toHaveBeenCalledWith(expect.anything(), 'card-1', expect.any(String)));
+    const at = new Date(jest.mocked(cards.setRecall).mock.calls[0][2] as string);
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    expect(at.toDateString()).toBe(tomorrow.toDateString());
+    expect([at.getHours(), at.getMinutes()]).toEqual([9, 0]);
   });
 
   it('shows the deck summary apart from its cards', async () => {

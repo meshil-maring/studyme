@@ -14,11 +14,6 @@ export const COMING_SOON = {
     icon: 'flash-outline',
     text: 'Soon you can create flashcards in just a few taps.',
   },
-  'calendar-reminders': {
-    title: 'Calendar reminders',
-    icon: 'calendar-outline',
-    text: 'Soon you can plan revision days and get reminded on them.',
-  },
   'social-link': {
     title: 'Social Link',
     icon: 'link-outline',

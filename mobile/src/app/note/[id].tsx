@@ -417,6 +417,16 @@ export default function NoteScreen() {
             current.favoritedAt
               ? { icon: 'star', label: 'Remove from favourites', tint: 'warning', onPress: toggleFavorite }
               : { icon: 'star-outline', label: 'Add to favourites', tint: 'warning', onPress: toggleFavorite },
+            {
+              icon: 'alarm-outline' as const,
+              label: 'Remind me to revise it',
+              tint: 'cta' as const,
+              onPress: () =>
+                router.push({
+                  pathname: '/calendar/reminder',
+                  params: { linkKind: 'note', linkId: current.id, linkTitle: current.title || 'Untitled' },
+                }),
+            },
             ...(cornell && !textbook
               ? [
                   {

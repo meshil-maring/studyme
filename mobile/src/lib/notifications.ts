@@ -23,6 +23,7 @@ export const KINDS = {
   weeklySummary: { prefix: 'weekly-summary-', channel: 'weekly-summary', name: 'Weekly summary' },
   aiResults: { prefix: 'ai-results-', channel: 'ai-results', name: 'AI results' },
   recallCards: { prefix: 'recall-card-', channel: 'recall-cards', name: 'Recall me reminders' },
+  calendarReminder: { prefix: 'calendar-reminder-', channel: 'calendar-reminders', name: 'Calendar reminders' },
 } as const;
 
 export type Kind = keyof typeof KINDS;
@@ -45,6 +46,10 @@ export type NotificationPrefs = {
   weeklySummary: AlertTime;
   /** When AI work done in the background is ready while the app isn't open. */
   aiResults: boolean;
+  /** When "Recall me" cards are ready: the phone's notification, and the banner in the app. */
+  recallCards: boolean;
+  /** The reminders and exams on the Calendar, at the time each asks for (lib/calendar-reminders.ts). */
+  calendarReminders: boolean;
 };
 
 export const DEFAULT_PREFS: NotificationPrefs = {
@@ -52,6 +57,8 @@ export const DEFAULT_PREFS: NotificationPrefs = {
   dueReviews: { enabled: true, hour: 8, minute: 0 },
   weeklySummary: { enabled: true, hour: 18, minute: 0 },
   aiResults: true,
+  recallCards: true,
+  calendarReminders: true,
 };
 
 const within = (value: unknown, max: number, fallback: number) =>
@@ -74,6 +81,8 @@ export function cleanPrefs(value: unknown): NotificationPrefs {
     dueReviews: cleanTime(v.dueReviews, DEFAULT_PREFS.dueReviews),
     weeklySummary: cleanTime(v.weeklySummary, DEFAULT_PREFS.weeklySummary),
     aiResults: typeof v.aiResults === 'boolean' ? v.aiResults : DEFAULT_PREFS.aiResults,
+    recallCards: typeof v.recallCards === 'boolean' ? v.recallCards : DEFAULT_PREFS.recallCards,
+    calendarReminders: typeof v.calendarReminders === 'boolean' ? v.calendarReminders : DEFAULT_PREFS.calendarReminders,
   };
 }
 

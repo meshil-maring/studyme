@@ -1,5 +1,6 @@
 import { inboxItems, unseen, type InboxInput } from '@/lib/inbox';
 import type { PathSession } from '@/lib/paths';
+import { calendarReminder } from '@/test-utils/reminders';
 import { activity, card, deck, review, studyData } from '@/test-utils/study-data';
 
 // Wednesday, December 9 2026, at noon.
@@ -80,6 +81,31 @@ describe('Notifications list', () => {
     ]);
     expect(todays.find((item) => item.id === 'session:now')!.detail).toBe('Python · until 12:30');
     expect(todays.find((item) => item.id === 'memories:2026-12-09')!.detail).toBe('2 coming back · 3 new');
+  });
+
+  it("lists exams this week, today's calendar reminders not done yet, and Recall me cards that are ready", () => {
+    const items = inboxItems(
+      input({
+        reminders: [
+          calendarReminder({ id: 'r1', day: '2026-12-09', link: { kind: 'deck', id: 'd1', title: 'Biology' } }),
+          calendarReminder({ id: 'r2', title: 'Read chapter 4', day: '2026-12-09', minute: null }),
+          calendarReminder({ id: 'done', day: '2026-12-09', doneDays: ['2026-12-09'] }),
+          calendarReminder({ id: 'tomorrow', day: '2026-12-10' }),
+          calendarReminder({ id: 'weekly', title: 'Spanish', day: '2026-12-02', repeat: 'weekly' }),
+          calendarReminder({ id: 'e1', kind: 'exam', title: 'Physics', day: '2026-12-14', minute: 9 * 60 }),
+          calendarReminder({ id: 'far', kind: 'exam', title: 'Chemistry', day: '2026-12-30' }),
+        ],
+        recallReady: 2,
+      }),
+      NOW,
+    );
+    expect(items.map((i) => [i.id, i.title, i.detail, i.href])).toEqual([
+      ['exam:e1:2026-12-14', 'Exam in 5 days: Physics', '09:00 · Plan some revision before it.', '/calendar?day=2026-12-14'],
+      ['reminder:r2:2026-12-09', 'Read chapter 4', 'Today', '/calendar?day=2026-12-09'],
+      ['reminder:r1:2026-12-09', 'Study Biology', 'Today 17:00 · Biology', '/study/d1'],
+      ['reminder:weekly:2026-12-09', 'Spanish', 'Today 17:00', '/calendar?day=2026-12-09'],
+      ['recall:2026-12-09:2', '2 cards to recall', 'You asked to see them again: they’re ready now.', '/recall'],
+    ]);
   });
 
   it("names today's goal while there is no streak to keep, and the bonus while there is", () => {

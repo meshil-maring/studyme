@@ -35,6 +35,9 @@ export const SYNCED_TABLES = [
   'path_exercises',
   'exercise_attempts',
   'path_decisions',
+  // The Calendar's reminders and exams, with the revision days planned for an exam (AI apps list,
+  // add, change and delete them: src/mcp/reminders.ts).
+  'reminders',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 

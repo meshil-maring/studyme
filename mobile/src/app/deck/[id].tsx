@@ -3,6 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
 import { BackHandler, Pressable, SectionList, Text, View } from 'react-native';
 
+import { WhenSheet } from '@/components/calendar/when-sheet';
 import { CardTile } from '@/components/cards/card-tile';
 import { AutoNextPicker, autoNextLabel, autoNextShort } from '@/components/study/auto-next-picker';
 import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
@@ -28,6 +29,7 @@ import {
   setCardsGroup,
   setFavorite,
   setFavorites,
+  setRecall,
 } from '@/data/cards';
 import { copyCards } from '@/data/copy';
 import { getDeck, listDecks } from '@/data/decks';
@@ -52,6 +54,7 @@ import { formatStudyTotal } from '@/hooks/use-study-timer';
 import { useGrid } from '@/hooks/use-grid';
 import { useSortOrder } from '@/hooks/use-sort-order';
 import { useViewLayout } from '@/hooks/use-view-layout';
+import { refreshRecallAlerts } from '@/services/notifications';
 
 const KIND_ICONS: Record<AttachmentKind, IconName> = {
   image: 'image-outline',
@@ -89,6 +92,8 @@ export default function DeckScreen() {
   // The card whose ⋮ menu is open (grid and compact views).
   const [cardMenu, setCardMenu] = useState<Card | null>(null);
   const [detailsFor, setDetailsFor] = useState<Card | null>(null);
+  // "Recall me" at a day and time picked: these cards come back then, with a reminder.
+  const [recallFor, setRecallFor] = useState<Card[] | null>(null);
   const clip = useClip();
   // Narrowing the list: words to find, and which ratings / favourites to show (none picked = all).
   const [query, setQuery] = useState(q ?? '');
@@ -297,6 +302,7 @@ export default function DeckScreen() {
         tint: 'warning',
         onPress: () => favoritePicked(!pickedAreFavorites),
       },
+      { icon: 'alarm-outline', label: 'Recall me…', tint: 'cta', onPress: () => setRecallFor(pickedCards()) },
     ];
     // Edit and Details are about one card.
     const [only] = pickedCards();
@@ -337,7 +343,9 @@ export default function DeckScreen() {
         tint: 'warning',
         onPress: () => toggleFavorite(card),
       },
+      { icon: 'alarm-outline', label: card.recallAt ? 'Recall me: change when' : 'Recall me…', tint: 'cta', onPress: () => setRecallFor([card]) },
     ];
+    if (card.recallAt) actions.push({ icon: 'close-circle-outline', label: 'Stop recalling it', onPress: () => void recallCards([card], null) });
     if (groups.length > 0)
       actions.push({ icon: 'folder-outline', label: 'Move to group', tint: 'calm', onPress: () => setMovingCard(card) });
     actions.push({ icon: 'information-circle-outline', label: 'Details', divider: true, onPress: () => setDetailsFor(card) });
@@ -367,6 +375,14 @@ export default function DeckScreen() {
       else next.add(cardId);
       return next;
     });
+  }
+
+  /** Brings the cards back at `at` with a reminder ("Recall me"), or stops that (null). */
+  async function recallCards(list: Card[], at: Date | null) {
+    for (const card of list) await setRecall(db, card.id, at ? at.toISOString() : null);
+    void refreshRecallAlerts(db, { ask: at !== null }).catch(() => undefined);
+    if (selecting) stopSelecting();
+    await refresh();
   }
 
   async function toggleFavorite(card: Card) {
@@ -422,7 +438,20 @@ export default function DeckScreen() {
 
   return (
     <View className="flex-1 bg-page">
-      <Stack.Screen options={{ title: deck.name }} />
+      <Stack.Screen
+        options={{
+          title: deck.name,
+          headerRight: () => (
+            <IconButton
+              icon="alarm-outline"
+              label="Remind me to study this deck"
+              onPress={() =>
+                router.push({ pathname: '/calendar/reminder', params: { linkKind: 'deck', linkId: deck.id, linkTitle: deck.name } })
+              }
+            />
+          ),
+        }}
+      />
 
       <SectionList
         sections={sections}
@@ -845,6 +874,19 @@ export default function DeckScreen() {
         title={otherDecks.length > 0 ? `Move ${plural(picked.size, 'card')} to` : 'No other decks yet'}
         actions={otherDecks.map((d) => ({ icon: 'layers-outline', label: d.name, tint: 'primary', onPress: () => movePicked(d) }))}
         onClose={() => setPickedSheet(null)}
+      />
+      <WhenSheet
+        visible={recallFor !== null}
+        title={recallFor && recallFor.length > 1 ? `Recall ${plural(recallFor.length, 'card')}` : 'Recall this card'}
+        subtitle="It comes back to study then, with a reminder."
+        initial={recallFor?.length === 1 && recallFor[0].recallAt ? new Date(recallFor[0].recallAt) : null}
+        setLabel="Recall me"
+        onClose={() => setRecallFor(null)}
+        onSet={(at) => {
+          const list = recallFor ?? [];
+          setRecallFor(null);
+          void recallCards(list, at);
+        }}
       />
       <ActionSheet
         visible={cardMenu !== null}

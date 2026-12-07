@@ -8,9 +8,11 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { AppState, Platform } from 'react-native';
 
 import { loadStudyData } from '@/data/analytics';
+import { listCalendarReminders } from '@/data/calendar-reminders';
 import { listRecallCards } from '@/data/cards';
 import { listMemoryItems, listMemoryReviews } from '@/data/memories';
 import { getNotificationPrefs } from '@/data/notifications';
+import { reminderAlerts } from '@/lib/calendar-reminders';
 import {
   dueReviewAlerts,
   KINDS,
@@ -19,6 +21,7 @@ import {
   streakSaverAlerts,
   weeklySummaryAlert,
   type Kind,
+  type NotificationPrefs,
   type PhoneAlert,
 } from '@/lib/notifications';
 
@@ -122,8 +125,9 @@ function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Plans the streak saver, due reviews and weekly summary again from the study history and the
- * choices in Notification settings. Run when the app opens, comes back and goes to the background
+ * Plans the streak saver, due reviews, weekly summary, "Recall me" and Calendar reminders again
+ * from the study history, the cards and reminders waiting, and the choices in Notification
+ * settings. Run when the app opens, comes back and goes to the background
  * (components/notifications/notification-keeper.tsx), and when those choices change.
  */
 export function refreshStudyAlerts(db: SQLiteDatabase, { now }: { now?: Date } = {}): Promise<Applied> {
@@ -135,7 +139,8 @@ export function refreshStudyAlerts(db: SQLiteDatabase, { now }: { now?: Date } =
     // The time once the history is in (a planning can wait behind another).
     const at = now ?? new Date();
     const results = [
-      await planRecalls(db, at),
+      await planRecalls(db, prefs, at),
+      await planReminders(db, prefs, at),
       await replaceKind('streakSaver', data ? streakSaverAlerts(data, prefs.streakSaver, at) : []),
       await replaceKind('dueReviews', data ? dueReviewAlerts(data, { items, reviews }, prefs.dueReviews, at) : []),
       await replaceKind('weeklySummary', data ? weeklySummaryAlert(data, prefs.weeklySummary, at) : []),
@@ -144,14 +149,20 @@ export function refreshStudyAlerts(db: SQLiteDatabase, { now }: { now?: Date } =
   });
 }
 
-/** The "Recall me" reminders, from the cards waiting to come back. */
-async function planRecalls(db: SQLiteDatabase, now: Date, { ask = false } = {}): Promise<Applied> {
-  const cards = await listRecallCards(db);
+/** The "Recall me" reminders, from the cards waiting to come back (none when turned off). */
+async function planRecalls(db: SQLiteDatabase, prefs: NotificationPrefs, now: Date, { ask = false } = {}): Promise<Applied> {
+  const cards = prefs.recallCards ? await listRecallCards(db) : [];
   const alerts = recallAlerts(
     cards.map((c) => ({ id: c.id, deckId: c.deckId, front: c.front, recallAt: c.recallAt ?? '' })),
     now,
   );
   return replaceKind('recallCards', alerts, { ask });
+}
+
+/** The Calendar's reminders and exams (none when turned off). */
+async function planReminders(db: SQLiteDatabase, prefs: NotificationPrefs, now: Date, { ask = false } = {}): Promise<Applied> {
+  const alerts = prefs.calendarReminders ? reminderAlerts(await listCalendarReminders(db), now) : [];
+  return replaceKind('calendarReminder', alerts, { ask });
 }
 
 /**
@@ -164,7 +175,20 @@ export function refreshRecallAlerts(db: SQLiteDatabase, { ask = true }: { ask?: 
   if (ask) void askBrowserNotifications();
   return oneAtATime(async () => {
     if (!notificationsSupported()) return 'unsupported';
-    return planRecalls(db, new Date(), { ask });
+    return planRecalls(db, await getNotificationPrefs(db), new Date(), { ask });
+  });
+}
+
+/**
+ * Plans the Calendar's reminder notifications again, right after a reminder is added, changed,
+ * ticked off, snoozed or deleted. Asks for permission when `ask`: a reminder was just asked for.
+ * In a browser the open tab reminds by itself (components/notifications/reminder-keeper.tsx).
+ */
+export function refreshReminderAlerts(db: SQLiteDatabase, { ask = false }: { ask?: boolean } = {}): Promise<Applied> {
+  if (ask) void askBrowserNotifications();
+  return oneAtATime(async () => {
+    if (!notificationsSupported()) return 'unsupported';
+    return planReminders(db, await getNotificationPrefs(db), new Date(), { ask });
   });
 }
 
