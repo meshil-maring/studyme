@@ -282,10 +282,13 @@ describe('AI assistant for a note', () => {
     expect(runAi).not.toHaveBeenCalled();
   });
 
-  it('turns away handwritten notes', async () => {
+  it('offers to type a handwritten note out first', async () => {
     jest.mocked(notes.getNote).mockResolvedValue({ ...NOTE, style: 'handwritten', body: '{"strokes":[]}' });
     await render(wrap(<NoteAiScreen />));
-    expect(await screen.findByText("Handwritten notes aren't supported yet")).toBeTruthy();
+    expect(await screen.findByText('Type it out first')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Type it with AI'));
+    expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/handwriting-ai', params: { noteId: 'n1', from: 'ai' } });
+    expect(runAi).not.toHaveBeenCalled();
   });
 });
 

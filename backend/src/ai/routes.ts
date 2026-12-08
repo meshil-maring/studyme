@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 
 import type { Auth } from '../auth/auth.ts';
@@ -10,6 +10,18 @@ import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
 import { AiError, answerOf, type AiModel, type ModelAnswer, type ModelRequest } from './model.ts';
 import { createThrottle } from './throttle.ts';
 import { charge, giveBack, takeOne, tokenCost, usedToday } from './usage.ts';
+
+/** The largest request body an action takes unless it says otherwise (Action.maxBodyBytes). */
+const DEFAULT_BODY_BYTES = 1024 * 1024;
+
+const actionNamed = (name: string) => (Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined);
+
+/** Each action's own body limit: handwriting is sent as its lines, which take more room than text. */
+const limitBody: MiddlewareHandler = (c, next) =>
+  bodyLimit({
+    maxSize: actionNamed(c.req.param('action') ?? '')?.maxBodyBytes ?? DEFAULT_BODY_BYTES,
+    onError: (c) => c.json({ error: 'That is too much to send to the AI at once.' }, 413),
+  })(c, next);
 
 /**
  * The in-app AI assistant, for signed-in users (see backend/README.md, "AI assistant"):
@@ -32,9 +44,9 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
       const used = await usedToday(db, c.get('session').user.id);
       return c.json({ enabled, actions: ACTION_NAMES, usage: usage(used) });
     })
-    .post('/:action', bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
+    .post('/:action', limitBody, async (c) => {
       const name = c.req.param('action');
-      const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined;
+      const action = actionNamed(name);
       if (!action) return c.json({ error: 'Unknown AI action.' }, 404);
       if (!enabled) return c.json({ error: 'The AI assistant is not set up on this server yet.' }, 503);
 
@@ -52,10 +64,11 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
       }
 
       const input = parsed.data;
-      const smart = (typeof action.tier === 'function' ? action.tier(input) : action.tier) === 'smart';
+      // Reading pictures costs like the smart model: the vision model is usually the same one.
+      const smart = Boolean(action.vision) || (typeof action.tier === 'function' ? action.tier(input) : action.tier) === 'smart';
       const request: ModelRequest = {
-        model: smart ? config.model : config.fastModel,
-        messages: action.messages(input),
+        model: action.vision ? config.visionModel : smart ? config.model : config.fastModel,
+        messages: await action.messages(input),
         maxTokens: action.maxTokens(input),
         json: action.json,
       };

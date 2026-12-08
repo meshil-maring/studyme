@@ -40,7 +40,7 @@ describe('AI assistant', () => {
     const res = await server.request('/api/ai', { headers: { Cookie: cookie } });
     expect(await res.json()).toEqual({
       enabled: true,
-      actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'summarize', 'quiz', 'learning_insights', 'flashcards', 'explain_card', 'related_cards', 'topic_cards', 'key_points', 'questions', 'path_plan', 'path_lesson', 'path_exercises', 'path_code_review', 'path_review_answer', 'path_insights', 'plan_reminders', 'voice_text'],
+      actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'summarize', 'quiz', 'learning_insights', 'flashcards', 'explain_card', 'related_cards', 'topic_cards', 'key_points', 'questions', 'path_plan', 'path_lesson', 'path_exercises', 'path_code_review', 'path_review_answer', 'path_insights', 'plan_reminders', 'voice_text', 'read_handwriting'],
       usage: { used: 0, limit: 3, left: 3 },
     });
   });
@@ -313,6 +313,7 @@ describe('chatCompletionsModel', () => {
     baseURL: 'https://or.test/api/v1',
     model: 'm',
     fastModel: 'f',
+    visionModel: 'v',
     dailyLimit: 1,
     creditTokens: 20000,
     smartWeight: 3,
@@ -351,6 +352,16 @@ describe('chatCompletionsModel', () => {
     expect(url).toBe('https://api.openai.test/v1/chat/completions');
     expect(JSON.parse(String(init?.body)).usage).toBeUndefined();
     expect((init?.headers as Record<string, string>)['X-Title']).toBeUndefined();
+  });
+
+  it('sends pictures in a message as they are, beside its words', async () => {
+    const spy = reply({ choices: [{ message: { content: 'Typed' }, finish_reason: 'stop' }] });
+    const content = [
+      { type: 'text' as const, text: 'Page 1:' },
+      { type: 'image_url' as const, image_url: { url: 'data:image/png;base64,iVBORw0KGgo=', detail: 'high' as const } },
+    ];
+    await openRouterModel(config, 'http://app')({ model: 'v', messages: [{ role: 'user', content }], maxTokens: 10 });
+    expect(JSON.parse(String(spy.mock.calls[0][1]?.body)).messages).toEqual([{ role: 'user', content }]);
   });
 
   it('refuses an answer cut off at the token limit', async () => {

@@ -199,7 +199,7 @@ function NewQuiz() {
         </View>
 
         {material && !hasText ? (
-          <Text className="px-1 text-sm text-muted">There’s no typed text here to make questions from (handwritten notes can’t be used yet).</Text>
+          <Text className="px-1 text-sm text-muted">There’s no typed text here to make questions from. To use a handwritten note, type it out with AI first: it’s in the note’s ⋮ menu.</Text>
         ) : null}
 
         {working ? (

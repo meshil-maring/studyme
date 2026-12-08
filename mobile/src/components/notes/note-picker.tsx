@@ -14,11 +14,17 @@ export function NotePicker({
   title,
   onClose: close,
   onPick,
+  only,
+  empty = 'No notes yet.',
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
   onPick: (note: Note) => void;
+  /** Lists only the notes this keeps (e.g. only handwritten ones). */
+  only?: (note: Note) => boolean;
+  /** What to say when there is no note to pick at all. */
+  empty?: string;
 }) {
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
@@ -36,8 +42,9 @@ export function NotePicker({
     close();
   };
 
+  const listed = only ? notes.filter(only) : notes;
   const q = query.trim().toLowerCase();
-  const shown = (q ? notes.filter((n) => n.title.toLowerCase().includes(q)) : notes).slice(0, 50);
+  const shown = (q ? listed.filter((n) => n.title.toLowerCase().includes(q)) : listed).slice(0, 50);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -49,7 +56,9 @@ export function NotePicker({
         </View>
         <SearchBox value={query} onChangeText={setQuery} placeholder="Search note titles" compact />
         <ScrollView keyboardShouldPersistTaps="handled">
-          {shown.length === 0 ? <Text className="py-6 text-center text-sm text-muted">No notes found.</Text> : null}
+          {shown.length === 0 ? (
+            <Text className="px-2 py-6 text-center text-sm text-muted">{q ? 'No notes found.' : empty}</Text>
+          ) : null}
           {shown.map((note) => (
             <Pressable
               key={note.id}
@@ -60,7 +69,11 @@ export function NotePicker({
               accessibilityRole="button"
               className="flex-row items-center gap-3 rounded-xl px-2 py-3 active:bg-surface"
             >
-              <Icon name="document-text-outline" size={20} color={colors.primary} />
+              <Icon
+                name={note.style === 'handwritten' ? 'brush-outline' : note.style === 'cornell' ? 'reader-outline' : 'document-text-outline'}
+                size={20}
+                color={colors.primary}
+              />
               <Text className="flex-1 text-base text-ink" numberOfLines={1}>
                 {note.title || 'Untitled'}
               </Text>

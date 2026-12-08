@@ -248,8 +248,34 @@ reminders need a build with expo-notifications, like the study reminder.
 `app/ai.tsx` lists every in-app AI tool by what it helps with (understand, test yourself, flashcards, write and
 plan), with the requests left today and the latest chats. It opens from Home's "Ask AI" bar and More → AI Tools.
 Each tool also has its shortcut where it's used: a note's ⋮ → AI tools (one sheet: ask, summarize, quiz,
-improve), Notes → select → More, a deck's Flashcard coach, and Stats → Learning Insights. Help → "AI tools in
+improve; a handwritten note's ⋮ → Type it with AI instead), Notes → select → More, a deck's Flashcard coach,
+and Stats → Learning Insights. Help → "AI tools in
 the app" explains them (`lib/guide.ts`).
+
+## Type with AI (handwriting to typed notes)
+
+`app/handwriting-ai.tsx?noteId=…[&from=ai]` types out a handwritten note with StudyMe AI (signed in). It opens
+from a handwritten note's ✨ button (beside Edit) and its ⋮ → Type it with AI, from AI tools → Type your
+handwriting (a picker of handwritten notes; `from=ai`), and from the AI screens that read typed text (improve,
+summarize), which offer it instead of turning the note away.
+
+- **Reading:** the student picks Tidy study note or Word for word, and can add wishes (the language, what the
+  arrows mean). `lib/handwriting-ai.ts` sends the pages' lines, lighter (no pen pressure, points that make no
+  visible difference dropped), a few pages at a time (at most 4 pages, 3 pages' worth of writing or 900,000
+  characters a part) to the server's `read_handwriting` action, which draws them as pictures for a model that
+  reads them (see backend/README.md). Each part shows its progress and uses AI tokens; if one fails, what is
+  typed so far is kept and **Carry on** reads the rest.
+- **Checking:** the typed text, with a count of the `[?]` words the AI couldn't read, and **My handwriting** to
+  look at the pages again.
+- **Saving:** **Make this a typed note** (`typeOutNote` in `data/note-pages.ts`) makes the note plain with that
+  text and keeps the handwriting as one of its handwriting pages (`hw:original`; `hw:original-2` and so on if it
+  is typed out again), so it shows after the text under My handwriting, syncs and exports like the others. It
+  does nothing if the note isn't handwritten any more (typed out on another device meanwhile). **Save as a new
+  note** keeps the handwritten note and adds "<title> (typed)" beside it. Help: the `handwriting` topic in
+  `lib/guide.ts`.
+
+**Releasing:** deploy the server first (the `read_handwriting` action; set `AI_VISION_MODEL` if `AI_MODEL` can't
+read pictures), then the app. Nothing native is new, so an update over the air is enough.
 
 ## Sharing and exporting notes
 

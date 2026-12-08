@@ -232,6 +232,9 @@ export default function NoteScreen() {
     router.push({ pathname: '/note-editor', params: { noteId: current.id } });
   }
 
+  // A handwritten note: the AI reads the handwriting and types it out, to check and keep.
+  const typeWithAi = () => router.push({ pathname: '/handwriting-ai', params: { noteId: current.id } });
+
   async function togglePages() {
     await setShowNotePages(db, !showPages);
     setShowPages(!showPages);
@@ -367,7 +370,9 @@ export default function NoteScreen() {
         [
           // Study
           ...(handwritten
-            ? []
+            ? isEmpty
+              ? []
+              : [{ icon: 'sparkles-outline' as const, label: 'Type it with AI', tint: 'primary' as const, onPress: typeWithAi }]
             : [
                 ...(isEmpty
                   ? []
@@ -718,7 +723,11 @@ export default function NoteScreen() {
           ) : (
             <Button label="Focus" icon="book-outline" variant="secondary" disabled={isEmpty} onPress={() => setFocus(true)} />
           )}
-          {handwritten || isEmpty ? null : <IconButton icon="color-wand-outline" label="Highlight words" onPress={highlight} />}
+          {isEmpty ? null : handwritten ? (
+            <IconButton icon="sparkles-outline" label="Type it with AI" onPress={typeWithAi} />
+          ) : (
+            <IconButton icon="color-wand-outline" label="Highlight words" onPress={highlight} />
+          )}
           {steps ? <View className="flex-1">{steps}</View> : null}
         </View>
       </View>

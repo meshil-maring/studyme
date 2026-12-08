@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import type { PlannedReminder, ReminderTarget } from '@/lib/calendar-plan';
 import type { VoiceField, VoiceStyle } from '@/lib/dictation';
+import type { HandwritingStyle } from '@/lib/handwriting-ai';
 import type { PathPlan, PlanRequest } from '@/lib/path-plan';
 import type { AnswerReview, CodeReview, CodeReviewRequest, ExercisesRequest, GeneratedExercise, LessonRequest } from '@/lib/path-practice';
 import type { Difficulty, QuestionType, QuizQuestion } from '@/lib/quiz';
@@ -139,6 +140,14 @@ type Actions = {
   voice_text: {
     input: { text: string; style: VoiceStyle; field: VoiceField; spoken?: string; to?: string };
     output: { text: string };
+  };
+  /**
+   * Typing out a handwritten note (app/handwriting-ai.tsx): some of its pages as the note saves them
+   * (lib/ink.ts serializeSheets), a few at a time (lib/handwriting-ai.ts handwritingParts).
+   */
+  read_handwriting: {
+    input: { title: string; ink: string; firstPage: number; pageCount: number; style: HandwritingStyle; instructions?: string };
+    output: { body: string };
   };
 };
 export type AiAction = keyof Actions;

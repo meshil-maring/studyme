@@ -6,9 +6,18 @@ import type { AiConfig } from '../env.ts';
 //   reports each request's cost.
 // - openai: any other OpenAI-compatible API (OpenAI itself, Groq, Together, a local Ollama, …),
 //   given its base URL. Cost is then not known (recorded as null).
-// The model names come from the environment (AI_MODEL, AI_FAST_MODEL).
+// The model names come from the environment (AI_MODEL, AI_FAST_MODEL, AI_VISION_MODEL).
 
-export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
+/**
+ * One part of a message that has pictures as well as words, for actions that read pictures (see
+ * Action.vision). A picture is a data: URL; `detail: 'high'` asks models that can read pictures at
+ * lower detail (OpenAI's) to read the small print, which handwriting needs.
+ */
+export type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } };
+
+export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string | ContentPart[] };
 
 export type ModelRequest = {
   model: string;
