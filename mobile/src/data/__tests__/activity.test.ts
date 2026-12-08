@@ -52,6 +52,7 @@ describe('study activity', () => {
       DROP INDEX cards_recall_at;
       ALTER TABLE cards DROP COLUMN recall_at;
       ALTER TABLE reminders DROP COLUMN end_minute;
+      ALTER TABLE learning_paths DROP COLUMN completed_at;
       PRAGMA user_version = 16;
     `);
 

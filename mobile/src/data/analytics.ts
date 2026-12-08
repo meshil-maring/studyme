@@ -133,21 +133,31 @@ async function loadWins(db: SQLiteDatabase): Promise<Win[]> {
         WHERE state = 'completed' AND completed_at IS NOT NULL AND kind IN ('topic', 'project', 'milestone')`,
     ),
     db.getAllAsync<{ id: string; day: string; pathId: string }>("SELECT id, day, path_id AS pathId FROM path_sessions WHERE status = 'done'"),
-    // Finished with most of its topics done: marking an empty path finished earns nothing.
+    // Finished with most of its topics done: marking an empty path finished earns nothing. Its
+    // topics deleted with it still count, so deleting the path keeps the XP. On the day it was
+    // marked finished, so later changes to the path don't move it (finished before db.ts v29: the
+    // day its last topic was finished).
     db.getAllAsync<{ id: string; at: string }>(
-      `SELECT p.id, p.updated_at AS at FROM learning_paths p
+      `SELECT p.id, COALESCE(p.completed_at, (
+           SELECT MAX(n.completed_at) FROM path_nodes n
+            WHERE n.path_id = p.id AND (n.deleted_at IS NULL OR n.deleted_at = p.deleted_at)
+              AND n.state = 'completed' AND n.kind IN ('topic', 'project', 'milestone')
+         ), p.updated_at) AS at
+        FROM learning_paths p
         WHERE p.status = 'completed' AND (
           SELECT CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1.0 * SUM(n.state = 'completed') / COUNT(*) END
-            FROM path_nodes n WHERE n.path_id = p.id AND n.deleted_at IS NULL AND n.state != 'skipped'
-              AND n.kind IN ('topic', 'project', 'milestone')
+            FROM path_nodes n WHERE n.path_id = p.id AND (n.deleted_at IS NULL OR n.deleted_at = p.deleted_at)
+              AND n.state != 'skipped' AND n.kind IN ('topic', 'project', 'milestone')
         ) >= ?`,
       XP.pathDoneShare,
     ),
-    // Missed, or still planned for a day gone by; not when a session made up for it was done.
+    // Missed, or still planned for a day gone by while the path is active; not when a session made
+    // up for it was done. Never on a deleted path: deleting it deletes its sessions, but a sync can
+    // bring some back (planned on another device before it heard of the delete).
     db.getAllAsync<{ id: string; day: string; pathId: string }>(
       `SELECT s.id, s.day, s.path_id AS pathId FROM path_sessions s
-        WHERE s.deleted_at IS NULL AND (s.status = 'missed' OR (s.status = 'planned' AND s.day < ?
-            AND EXISTS (SELECT 1 FROM learning_paths p WHERE p.id = s.path_id AND p.status = 'active')))
+         JOIN learning_paths p ON p.id = s.path_id AND p.deleted_at IS NULL
+        WHERE s.deleted_at IS NULL AND (s.status = 'missed' OR (s.status = 'planned' AND s.day < ? AND p.status = 'active'))
           AND NOT EXISTS (SELECT 1 FROM path_sessions r WHERE r.replaces_id = s.id AND r.status = 'done')`,
       dayKey(new Date()),
     ),

@@ -599,6 +599,12 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE reminders ADD COLUMN end_minute INTEGER;
   `,
+  // v29: when a learning path was marked finished (setPathStatus), the day its XP is earned on. It
+  // was the day the path last changed, which moved with every later change, deleting it included.
+  // The learning_paths sync trigger counts any column, so it syncs.
+  `
+  ALTER TABLE learning_paths ADD COLUMN completed_at TEXT;
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { autoPausedOn, calendarOverlaps, catchUp, moveSessionChecked, pausePath, planCalendar, resumePath, startPath } from '@/data/path-calendar';
-import { addNodes, addSessions, createPath, finishSession, getPath, listSessions, markSession, setNodeState } from '@/data/paths';
+import { addNodes, addSessions, createPath, finishSession, getPath, listSessions, markSession, setNodeState, setPathStatus } from '@/data/paths';
 import { dayKey } from '@/lib/dates';
 import type { PathSession } from '@/lib/paths';
 import { createTestDb } from '@/test-utils/test-db';
@@ -165,7 +165,7 @@ describe('pausing', () => {
   it("doesn't count paused time as missed, and plans again from the day it resumes", async () => {
     const id = await path();
     await startPath(db, id, MONDAY_5PM);
-    await pausePath(db, id);
+    await pausePath(db, id, MONDAY_5PM);
     expect(await catchUp(db, at(10))).toEqual([]);
 
     const result = await resumePath(db, id, at(14, 9));
@@ -174,6 +174,21 @@ describe('pausing', () => {
     expect(sessions.filter((s) => s.status === 'missed')).toEqual([]);
     expect(sessions.every((s) => s.day >= dayKey(at(14)))).toBe(true);
     expect((await getPath(db, id))!.status).toBe('active');
+  });
+
+  it("doesn't count the time an archived or finished path was put away as missed either", async () => {
+    for (const status of ['archived', 'completed'] as const) {
+      const id = await path(status);
+      await startPath(db, id, MONDAY_5PM);
+      await setPathStatus(db, id, status, MONDAY_5PM);
+
+      const result = await resumePath(db, id, at(14, 9));
+      expect(result.missed).toBe(0);
+      const sessions = await listSessions(db, id);
+      expect(sessions.filter((s) => s.status === 'missed')).toEqual([]);
+      expect(sessions.every((s) => s.day >= dayKey(at(14)))).toBe(true);
+      expect((await getPath(db, id))!.status).toBe('active');
+    }
   });
 });
 

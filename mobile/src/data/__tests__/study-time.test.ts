@@ -5,7 +5,7 @@ import { pathProgress } from '@/data/path-adapt';
 import { pathDeck } from '@/data/path-integration';
 import { saveLesson } from '@/data/path-lessons';
 import { loadStudyData } from '@/data/analytics';
-import { addNodes, addSessions, createPath, finishSession, markSession, setNodeState, setPathStatus } from '@/data/paths';
+import { addNodes, addSessions, createPath, deletePath, finishSession, markSession, setNodeState, setPathStatus, updatePath } from '@/data/paths';
 import { pathXp } from '@/lib/achievements';
 import { pathTimeOutsideSessions, recordTime, studyTags } from '@/data/study-time';
 import { endPathSession, liveSeconds, resetStudyClock, setRunning, startPathSession } from '@/services/study-clock';
@@ -99,5 +99,42 @@ describe("a path's XP", () => {
     expect(await missed()).toBe(1);
     await setPathStatus(db, pathId, 'paused');
     expect(await missed()).toBe(0);
+  });
+
+  it("takes no XP for a deleted path's missed sessions, even ones a sync brings back", async () => {
+    await setPathStatus(db, pathId, 'active');
+    const [first] = await addSessions(db, pathId, [
+      { kind: 'learn', day: '2026-01-05', startMinute: 600, minutes: 30 },
+      { kind: 'learn', day: '2026-01-07', startMinute: 600, minutes: 30 },
+    ]);
+    await markSession(db, first, 'missed');
+    const missed = async () => (await loadStudyData(db)).wins.filter((w) => w.kind === 'missed').length;
+    expect(await missed()).toBe(2);
+
+    await deletePath(db, pathId);
+    expect(await missed()).toBe(0);
+    // Another device, which hadn't heard of the delete yet, sends them back undeleted.
+    await db.runAsync('UPDATE path_sessions SET deleted_at = NULL');
+    expect(await missed()).toBe(0);
+  });
+
+  it("keeps a finished path's XP on the day it was finished, through later changes and its delete", async () => {
+    const noon = (day: number) => new Date(2026, 0, day, 12, 0);
+    const finished = async () => (await loadStudyData(db)).wins.filter((w) => w.kind === 'path').map((w) => w.day);
+    await setNodeState(db, 'a', 'completed');
+    await setNodeState(db, 'b', 'completed');
+    await db.runAsync('UPDATE path_nodes SET completed_at = ?', noon(3).toISOString());
+    await setPathStatus(db, pathId, 'completed', noon(5));
+    expect(await finished()).toEqual(['2026-01-05']);
+
+    // A new name, or its deck made the first time its cards are studied, doesn't move it.
+    await updatePath(db, pathId, { title: 'Python 3' });
+    expect(await finished()).toEqual(['2026-01-05']);
+    await deletePath(db, pathId);
+    expect(await finished()).toEqual(['2026-01-05']);
+
+    // Finished before the day was kept: the day its last topic was finished.
+    await db.runAsync('UPDATE learning_paths SET completed_at = NULL');
+    expect(await finished()).toEqual(['2026-01-03']);
   });
 });

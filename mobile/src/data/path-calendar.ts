@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addDays, dayKey } from '@/lib/dates';
 import { AUTO_PAUSE_DAYS, findOverlaps, missedDaysInARow, overlaps, pastPlanned, remainingWork, schedule, type Busy, type ScheduleResult } from '@/lib/path-schedule';
-import { studyItems, type PathSession } from '@/lib/paths';
+import { studyItems, type PathSession, type PathStatus } from '@/lib/paths';
 
 import {
   addSessions,
@@ -115,7 +115,7 @@ export function startPath(db: SQLiteDatabase, pathId: string, now: Date = new Da
   return oneAtATime(async () => {
     const giving = (await Promise.all(takeTimeFrom.map((id) => getPath(db, id)))).filter((p) => p && p.id !== pathId && p.status === 'active');
     for (const other of giving) await clearComing(db, other!.id, now);
-    await setPathStatus(db, pathId, 'active');
+    await setPathStatus(db, pathId, 'active', now);
     const result = await plan(db, pathId, now);
     for (const other of giving) await plan(db, other!.id, now);
     return result;
@@ -133,25 +133,31 @@ async function clearComing(db: SQLiteDatabase, pathId: string, now: Date): Promi
 }
 
 /** Pauses a path: its calendar stays as it is and nothing in it counts as missed while paused. */
-export async function pausePath(db: SQLiteDatabase, pathId: string): Promise<void> {
-  await setPathStatus(db, pathId, 'paused');
+export async function pausePath(db: SQLiteDatabase, pathId: string, now: Date = new Date()): Promise<void> {
+  await setPathStatus(db, pathId, 'paused', now);
 }
 
+/** Put away: nothing in the calendar counts as missed until the path is resumed. */
+const PUT_AWAY: readonly PathStatus[] = ['paused', 'archived', 'completed'];
+
 /**
- * Resumes a paused path. Sessions that fell in the pause weren't missed (the student said they'd
- * be away), so they are removed rather than marked missed; then the calendar is made again.
+ * Resumes a path that was paused, archived or finished. Sessions that fell while it was put away
+ * weren't missed (the student said they'd be away, or done), so they are removed rather than
+ * marked missed; then the calendar is made again.
  */
 export function resumePath(db: SQLiteDatabase, pathId: string, now: Date = new Date()): Promise<CalendarResult> {
   return oneAtATime(async () => {
     const path = await getPath(db, pathId);
-    if (!path || path.status !== 'paused') return NOTHING;
+    if (!path || !PUT_AWAY.includes(path.status)) return NOTHING;
     // Missed days before today no longer count towards pausing it again.
     await setSetting(db, `pathResumed:${pathId}`, dayKey(now));
     await setSetting(db, `autoPaused:${pathId}`, '');
-    const pausedDay = path.pausedAt ? dayKey(new Date(path.pausedAt)) : '0000-00-00';
-    const inPause = pastPlanned(await listSessions(db, pathId), dayKey(now), minuteOf(now)).filter((s) => s.day >= pausedDay);
-    await removePlannedSessions(db, inPause.map((s) => s.id));
-    await setPathStatus(db, pathId, 'active');
+    // A pause notes the day it began. An archived or finished path doesn't, so every session still
+    // planned in the past goes: those due while it was active were marked missed back then.
+    const awayDay = path.status === 'paused' && path.pausedAt ? dayKey(new Date(path.pausedAt)) : '0000-00-00';
+    const away = pastPlanned(await listSessions(db, pathId), dayKey(now), minuteOf(now)).filter((s) => s.day >= awayDay);
+    await removePlannedSessions(db, away.map((s) => s.id));
+    await setPathStatus(db, pathId, 'active', now);
     return plan(db, pathId, now);
   });
 }
@@ -185,7 +191,7 @@ export function catchUp(db: SQLiteDatabase, now: Date = new Date()): Promise<Cat
       const since = (await getSetting(db, `pathResumed:${path.id}`)) || '0000-00-00';
       const paused = missedDaysInARow(await listSessions(db, path.id, { from: since, to: today }), today, since) >= AUTO_PAUSE_DAYS;
       if (paused) {
-        await pausePath(db, path.id);
+        await pausePath(db, path.id, now);
         await setSetting(db, `autoPaused:${path.id}`, today);
       }
       done.push({ pathId: path.id, result, paused });

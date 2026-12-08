@@ -2,6 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { listActivity, recordReview, recordStudyTime } from '@/data/activity';
 import { addAttachment, deleteAttachment, listAttachmentsForCards } from '@/data/attachments';
+import { loadStudyData } from '@/data/analytics';
+import { catchUp, startPath } from '@/data/path-calendar';
 
 import { createCard, deleteCard, listCards, setFavorite, updateCard } from '@/data/cards';
 import { createDeck, deleteDeck, getDeck, listDecks, updateDeck } from '@/data/decks';
@@ -280,6 +282,32 @@ describe('sync', () => {
     expect(await listPaths(tablet)).toEqual([]);
     expect(await listNodes(tablet, pathId)).toEqual([]);
     expect(await listExerciseAttempts(tablet, { pathId })).toEqual([]);
+  });
+
+  it("takes no XP for a deleted path's sessions that another device planned before it heard of the delete", async () => {
+    // Monday 5 January 2026, 5 pm; the path is studied Mondays, Wednesdays and Fridays, 6 to 9 pm.
+    const availability = { days: [1, 3, 5], windows: [{ from: 18 * 60, to: 21 * 60 }], minutesPerDay: 90, breakMinutes: 10, maxSessionMinutes: 45 };
+    const pathId = await createPath(phone, { title: 'Python', goal: 'Learn Python', availability });
+    await addNodes(phone, pathId, [
+      { id: 'a', kind: 'topic', title: 'Variables', estMinutes: 120 },
+      { id: 'b', kind: 'topic', title: 'Loops', estMinutes: 120, prereqIds: ['a'] },
+    ]);
+    await startPath(phone, pathId, new Date(2026, 0, 5, 17, 0));
+    await runSync(phone, 'user-1', server.sync);
+    await runSync(tablet, 'user-1', server.sync);
+
+    await deletePath(phone, pathId);
+    await runSync(phone, 'user-1', server.sync);
+    // The tablet opens before it syncs: Monday's sessions are marked missed and the rest planned again.
+    await catchUp(tablet, new Date(2026, 0, 6, 9, 0));
+    await runSync(tablet, 'user-1', server.sync);
+    await runSync(phone, 'user-1', server.sync);
+    await runSync(tablet, 'user-1', server.sync);
+
+    for (const device of [phone, tablet]) {
+      expect((await loadStudyData(device)).wins.filter((w) => w.kind === 'missed')).toEqual([]);
+      expect(await listPaths(device)).toEqual([]);
+    }
   });
 
   it("clears learning paths, quizzes and assistant chats on sign-out, so the next account doesn't get them", async () => {

@@ -352,19 +352,25 @@ export async function updatePath(db: SQLiteDatabase, id: string, patch: PathPatc
   );
 }
 
-/** Starts, pauses, resumes, completes or archives a path. Pausing remembers when, for rescheduling. */
-export async function setPathStatus(db: SQLiteDatabase, id: string, status: PathStatus): Promise<void> {
-  const at = now();
+/**
+ * Starts, pauses, resumes, completes or archives a path. Pausing remembers when, for rescheduling;
+ * finishing remembers when, for the day its XP is earned on (data/analytics.ts).
+ */
+export async function setPathStatus(db: SQLiteDatabase, id: string, status: PathStatus, when: Date = new Date()): Promise<void> {
+  const at = when.toISOString();
   await db.runAsync(
     `UPDATE learning_paths SET status = ?,
        paused_at = CASE WHEN ? = 'paused' THEN COALESCE(paused_at, ?) ELSE NULL END,
        start_date = CASE WHEN ? = 'active' THEN COALESCE(start_date, ?) ELSE start_date END,
+       completed_at = CASE WHEN ? = 'completed' AND (status != 'completed' OR completed_at IS NULL) THEN ? ELSE completed_at END,
        updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
     status,
     status,
     at,
     status,
-    dayKey(new Date()),
+    dayKey(when),
+    status,
+    at,
     at,
     id,
   );

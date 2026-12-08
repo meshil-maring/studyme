@@ -199,15 +199,12 @@ function SettingsForm({ data, reload }: { data: PathData; reload: () => Promise<
               onPress={() => void startPath(db, path.id).then(() => after('Started. Your study sessions are planned from today.'))}
             />
           ) : path.status === 'paused' || path.status === 'archived' || path.status === 'completed' ? (
+            // Sessions that fell while it was put away aren't counted as missed.
             <Button
               label="Resume"
               icon="play"
               variant="secondary"
-              onPress={() =>
-                void (path.status === 'paused' ? resumePath(db, path.id) : setPathStatus(db, path.id, 'active').then(() => planCalendar(db, path.id))).then(() =>
-                  after('Resumed. The calendar is planned from today.'),
-                )
-              }
+              onPress={() => void resumePath(db, path.id).then(() => after('Resumed. The calendar is planned from today.'))}
             />
           ) : null}
           {path.status !== 'completed' ? (
