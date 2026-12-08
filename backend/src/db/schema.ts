@@ -2,6 +2,7 @@ import {
   bigint,
   bigserial,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -214,4 +215,129 @@ export const noteShares = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('note_shares_user_note_idx').on(t.userId, t.noteId)],
+);
+
+/**
+ * Handwritten pages a student imports as a note (src/handwriting): photos of paper notes and PDFs,
+ * read by AI in the background. The app makes the id, so asking twice makes one import. Nothing
+ * reaches the student's notes from here: the app shows what was read for them to check, then saves
+ * the note on the device like any other; `noteId` is the note it became.
+ */
+export const handwritingImports = pgTable(
+  'handwriting_imports',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** draft (adding files) | queued | processing | ready | failed | cancelled | saved */
+    status: text('status').notNull().default('draft'),
+    /** While processing: preparing | reading | organizing | checking | finishing */
+    stage: text('stage'),
+    /** How the pages become a note: exact | structured | clean | exam */
+    mode: text('mode').notNull().default('structured'),
+    /** What else to make (summary, key points, Q&A, quiz, diagrams, keep the pages) and the student's wishes. */
+    options: jsonb('options').$type<Record<string, unknown>>().notNull().default({}),
+    title: text('title').notNull().default(''),
+    /** The app's folder the note goes in (a folders row id); null = the top of Notes. */
+    folderId: text('folder_id'),
+    pageCount: integer('page_count').notNull().default(0),
+    pagesDone: integer('pages_done').notNull().default(0),
+    /** Made once the pages are read: title, summary, tabs, diagrams, and what to check. */
+    result: jsonb('result').$type<Record<string, unknown>>(),
+    /** Why it stopped, for the student. */
+    error: text('error'),
+    /** out_of_tokens | ai_unavailable | unreadable | internal */
+    errorCode: text('error_code'),
+    /** AI tokens charged for its requests, all together. */
+    tokensUsed: integer('tokens_used').notNull().default(0),
+    /** How many times processing started (a retry, or picking it up again after a restart). */
+    attempts: integer('attempts').notNull().default(0),
+    /** Set while it is being processed; an old one means the server stopped, and it is queued again. */
+    heartbeatAt: timestamp('heartbeat_at', { withTimezone: true, mode: 'string' }),
+    noteId: text('note_id'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    startedAt: timestamp('started_at', { withTimezone: true, mode: 'string' }),
+    finishedAt: timestamp('finished_at', { withTimezone: true, mode: 'string' }),
+    /** Removed after this, with the files no note uses. */
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+  },
+  (t) => [
+    index('handwriting_imports_user_idx').on(t.userId, t.createdAt),
+    index('handwriting_imports_status_idx').on(t.status, t.updatedAt),
+    index('handwriting_imports_expires_idx').on(t.expiresAt),
+  ],
+);
+
+/**
+ * An import's files as the student added them: photos of pages and PDFs. Each is stored like an
+ * attachment, at files.key = u/<user id>/<id>, so the note can keep it without a copy.
+ */
+export const handwritingImportFiles = pgTable(
+  'handwriting_import_files',
+  {
+    importId: text('import_id')
+      .notNull()
+      .references(() => handwritingImports.id, { onDelete: 'cascade' }),
+    /** The app's id for the file; it becomes the note attachment's file. */
+    id: text('id').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** Where it is stored; null once the stored file is gone. */
+    fileKey: text('file_key').references(() => files.key, { onDelete: 'set null' }),
+    /** The name the student's device gave it (cleaned). */
+    name: text('name').notNull(),
+    /** image | pdf, from the file's own bytes once it is checked. */
+    kind: text('kind'),
+    mimeType: text('mime_type').notNull(),
+    size: bigint('size', { mode: 'number' }).notNull().default(0),
+    width: integer('width'),
+    height: integer('height'),
+    /** A PDF's number of pages. */
+    pageCount: integer('page_count'),
+    /** pending (waiting for its upload) | ready (checked) | rejected */
+    status: text('status').notNull().default('pending'),
+    error: text('error'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.importId, t.id] }),
+    // A stored file belongs to one import.
+    uniqueIndex('handwriting_import_files_user_file_idx').on(t.userId, t.id),
+  ],
+);
+
+/** One page to read: a photo, or one page of a PDF, in the order the student put them. */
+export const handwritingImportPages = pgTable(
+  'handwriting_import_pages',
+  {
+    importId: text('import_id').notNull(),
+    /** 0, 1, 2…: the page's place in the note. */
+    position: integer('position').notNull(),
+    fileId: text('file_id').notNull(),
+    /** For a PDF, which of its pages (1 = first); null for a photo. */
+    pdfPage: integer('pdf_page'),
+    /** pending | done | failed */
+    status: text('status').notNull().default('pending'),
+    /** What the AI read, checked: the page as text, its layout notes, diagrams, what it was unsure of. */
+    reading: jsonb('reading').$type<Record<string, unknown>>(),
+    /** The page as a note in the import's mode; null until organised (the exact mode uses the reading). */
+    organized: text('organized'),
+    error: text('error'),
+    attempts: integer('attempts').notNull().default(0),
+    /** AI tokens charged for reading and organising this page. */
+    tokens: integer('tokens').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.importId, t.position] }),
+    foreignKey({ columns: [t.importId], foreignColumns: [handwritingImports.id] }).onDelete('cascade'),
+    foreignKey({
+      columns: [t.importId, t.fileId],
+      foreignColumns: [handwritingImportFiles.importId, handwritingImportFiles.id],
+    }).onDelete('cascade'),
+  ],
 );

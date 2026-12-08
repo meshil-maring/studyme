@@ -45,6 +45,11 @@ export type AiConfig = {
   fastModel: string;
   /** For reading pictures (typing out handwritten notes): it must take images. AI_MODEL if not set. */
   visionModel: string;
+  /**
+   * Asked instead when the vision model fails with a provider error while importing handwritten
+   * pages (AI_VISION_FALLBACK_MODEL); none if not set. It must take images (and PDFs, for PDF pages).
+   */
+  visionFallbackModel?: string;
   /** AI tokens one user may spend in a day (UTC). Each request costs what it used (src/ai/usage.ts). */
   dailyLimit: number;
   /** Model tokens (input + 4 × output, × the model's weight) that make one AI token. */
@@ -77,8 +82,46 @@ export type Env = {
   email: { resendApiKey?: string; from: string };
   ai: AiConfig;
   mcp: McpConfig;
+  handwriting: HandwritingConfig;
   isDev: boolean;
 };
+
+/**
+ * Importing handwritten pages (photos and PDFs) as notes (src/handwriting). Photos are limited by
+ * MAX_IMAGE_MB and PDFs by MAX_FILE_MB, and both count towards FILE_QUOTA_MB.
+ */
+export type HandwritingConfig = {
+  /** Most pages one import reads: photos plus the PDF pages picked (HANDWRITING_MAX_PAGES). */
+  maxPages: number;
+  /** Most files one import takes (HANDWRITING_MAX_FILES). */
+  maxFiles: number;
+  /** Imports one user may start in an hour (HANDWRITING_IMPORTS_PER_HOUR). */
+  importsPerHour: number;
+  /** Imports one user may have waiting or being read at once (HANDWRITING_ACTIVE_IMPORTS). */
+  activeImports: number;
+  /** Imports this server reads at once, for everyone together (HANDWRITING_CONCURRENCY). */
+  concurrency: number;
+  /** Days an import that isn't saved as a note is kept, with its files (HANDWRITING_KEEP_DAYS). */
+  keepDays: number;
+  /** Look for a reference picture of a textbook diagram on Wikimedia Commons (HANDWRITING_WEB_DIAGRAMS). */
+  webDiagrams: boolean;
+};
+
+function readHandwriting(source: NodeJS.ProcessEnv): HandwritingConfig {
+  const count = (value: string | undefined, fallback: number, min = 1) => {
+    const n = Number(value || fallback);
+    return Number.isFinite(n) && n >= min ? Math.floor(n) : fallback;
+  };
+  return {
+    maxPages: count(source.HANDWRITING_MAX_PAGES, 20),
+    maxFiles: count(source.HANDWRITING_MAX_FILES, 20),
+    importsPerHour: count(source.HANDWRITING_IMPORTS_PER_HOUR, 10),
+    activeImports: count(source.HANDWRITING_ACTIVE_IMPORTS, 2),
+    concurrency: count(source.HANDWRITING_CONCURRENCY, 2),
+    keepDays: count(source.HANDWRITING_KEEP_DAYS, 7),
+    webDiagrams: !/^(0|false|off|no)$/i.test(source.HANDWRITING_WEB_DIAGRAMS ?? ''),
+  };
+}
 
 /** The MCP server's limits and links (src/mcp). */
 export type McpConfig = {
@@ -132,6 +175,7 @@ function readAi(source: NodeJS.ProcessEnv): AiConfig {
     model,
     fastModel: source.AI_FAST_MODEL || 'anthropic/claude-haiku-5.5',
     visionModel: source.AI_VISION_MODEL || model,
+    visionFallbackModel: source.AI_VISION_FALLBACK_MODEL || undefined,
     // AI_DAILY_LIMIT is the older name, from when the limit counted requests.
     dailyLimit: number(source.AI_DAILY_TOKENS || source.AI_DAILY_LIMIT, 60),
     creditTokens: Math.max(1, number(source.AI_CREDIT_TOKENS, 20000)),
@@ -199,6 +243,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     },
     ai: readAi(source),
     mcp: readMcp(source, corsOrigins),
+    handwriting: readHandwriting(source),
     isDev,
   };
 }

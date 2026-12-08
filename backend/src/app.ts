@@ -9,7 +9,10 @@ import { accountPages } from './auth/pages.ts';
 import type { Db } from './db/client.ts';
 import { SOCIAL_PROVIDERS, type Env } from './env.ts';
 import { fileRoutes, localFileRoutes } from './files/routes.ts';
-import type { ImageFetcher } from './files/fetch-image.ts';
+import { fetchImage as defaultFetchImage, type ImageFetcher } from './files/fetch-image.ts';
+import { defaultDiagramSearch } from './handwriting/diagrams.ts';
+import { handwritingRoutes } from './handwriting/routes.ts';
+import { createImportWorker, type ImportWorker } from './handwriting/worker.ts';
 import { diskStorage, LOCAL_FILES_PATH, r2Storage, type FileStorage } from './files/storage.ts';
 import { uploadPageRoutes } from './files/upload-page.ts';
 import { UPLOAD_PAGE_PATH } from './files/uploads.ts';
@@ -54,6 +57,7 @@ export function createApp({
   files = createStorage(env),
   fetchImage,
   aiModel = createModel(env.ai, env.baseURL),
+  importWorker,
 }: {
   db: Db;
   auth: Auth;
@@ -63,8 +67,20 @@ export function createApp({
   fetchImage?: ImageFetcher;
   /** Answers the in-app AI assistant's requests; tests pass a fake one. */
   aiModel?: AiModel;
+  /** Reads handwriting imports in the background; the server passes its own to pick up stopped ones. */
+  importWorker?: ImportWorker;
 }) {
   const app = new Hono();
+  const imports =
+    importWorker ??
+    createImportWorker({
+      db,
+      storage: files.storage,
+      model: aiModel,
+      env,
+      search: defaultDiagramSearch(env),
+      fetchImage: fetchImage ?? defaultFetchImage,
+    });
 
   // The app (web build) calls the API with its session cookie, so only its own origins may.
   const appCors = cors({
@@ -90,6 +106,7 @@ export function createApp({
   // Sync answers are repetitive JSON (notes, cards), so they shrink a lot.
   app.use('/api/sync', compress());
   app.use('/api/ai/*', compress());
+  app.use('/api/handwriting/*', compress());
 
   // Shows what is running, to check that a deploy went out: the commit Railway built
   // (it sets RAILWAY_GIT_COMMIT_SHA; the Dockerfile keeps it as GIT_COMMIT), when this
@@ -125,6 +142,7 @@ export function createApp({
   if (files.disk) app.route(LOCAL_FILES_PATH, localFileRoutes(files.disk, env.files));
   app.route('/api/files', fileRoutes(db, auth, files.storage, env.files));
   app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel));
+  app.route('/api/handwriting', handwritingRoutes({ db, storage: files.storage, env, auth, worker: imports }));
   const imageDeps = { db, storage: files.storage, config: env.files };
   app.route('/api/connections', connectionRoutes(db, auth));
   app.route(

@@ -5,19 +5,28 @@ import { join } from 'node:path';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
 import { openDatabase } from '../src/db/client.ts';
-import type { AiModel } from '../src/ai/model.ts';
+import { createModel, type AiModel } from '../src/ai/model.ts';
 import type { Email } from '../src/email.ts';
 import { readEnv } from '../src/env.ts';
 import type { ImageFetcher } from '../src/files/fetch-image.ts';
 import type { FileStorage } from '../src/files/storage.ts';
+import type { DiagramSearch } from '../src/handwriting/diagrams.ts';
+import { createImportWorker } from '../src/handwriting/worker.ts';
 
 export type TestServerOptions = {
-  /** Stands in for downloading image links (upload_image's image_url / ChatGPT files). */
+  /** Stands in for downloading image links (upload_image's image_url / ChatGPT files, reference pictures). */
   fetchImage?: ImageFetcher;
   /** Wraps the file storage, e.g. to make it fail. */
   wrapStorage?: (storage: FileStorage) => FileStorage;
   /** Stands in for OpenRouter. */
   aiModel?: AiModel;
+  /** Stands in for Wikimedia Commons when imported handwriting has drawings; none by default. */
+  searchDiagrams?: DiagramSearch;
+};
+
+/** Tests never download anything unless they say how. */
+const noDownloads: ImageFetcher = async () => {
+  throw new Error('No downloads in tests.');
 };
 
 export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options: TestServerOptions = {}) {
@@ -35,7 +44,17 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
   const auth = createAuth(database.db, env, { send: async (email) => void emails.push(email) });
   const created = createStorage(env);
   const files = { ...created, storage: options.wrapStorage ? options.wrapStorage(created.storage) : created.storage };
-  const app = createApp({ db: database.db, auth, env, files, fetchImage: options.fetchImage, aiModel: options.aiModel });
+  const aiModel = options.aiModel ?? createModel(env.ai, env.baseURL);
+  /** Reads handwriting imports; `await imports.drain()` waits until they are done. */
+  const imports = createImportWorker({
+    db: database.db,
+    storage: files.storage,
+    model: aiModel,
+    env,
+    search: options.searchDiagrams ?? null,
+    fetchImage: options.fetchImage ?? noDownloads,
+  });
+  const app = createApp({ db: database.db, auth, env, files, fetchImage: options.fetchImage, aiModel, importWorker: imports });
 
   const request = (path: string, init: RequestInit = {}) =>
     app.request(`http://localhost:4000${path}`, {
@@ -55,8 +74,10 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
   }
 
   const close = async () => {
+    imports.stop();
+    await imports.drain();
     await database.close();
     await rm(filesDir, { recursive: true, force: true });
   };
-  return { app, auth, env, db: database.db, storage: files.storage, disk: created.disk!, request, signUp, emails, close };
+  return { app, auth, env, db: database.db, storage: files.storage, disk: created.disk!, imports, request, signUp, emails, close };
 }

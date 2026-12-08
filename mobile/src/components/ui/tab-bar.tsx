@@ -96,6 +96,12 @@ function CreateMenu({ visible, onClose }: { visible: boolean; onClose: () => voi
       onPress: () => router.push('/ai-note'),
     },
     {
+      icon: 'camera-outline',
+      title: 'Import handwritten notes',
+      subtitle: 'Photos or PDFs of your pages, typed into a note',
+      onPress: () => router.push('/handwriting-import'),
+    },
+    {
       icon: 'link-outline',
       title: 'Connect ChatGPT or Claude',
       subtitle: 'Let your AI app make notes and flashcards',

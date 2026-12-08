@@ -28,6 +28,48 @@ export async function pickPdf(): Promise<PickedFile | null> {
   return pickDocument('pdf', 'application/pdf');
 }
 
+/** Photos from the library, in the order they were tapped (up to `limit`); [] when cancelled. */
+export async function pickImages(limit: number): Promise<PickedFile[]> {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsMultipleSelection: true,
+    selectionLimit: Math.max(1, limit),
+    orderedSelection: true,
+    quality: 0.85,
+    // HEIC photos on iPhones come as JPEG.
+    preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+  });
+  if (result.canceled) return [];
+  return result.assets.map((asset, i) => ({
+    kind: 'image',
+    uri: asset.uri,
+    name: asset.fileName ?? `Photo ${i + 1}.jpg`,
+    mimeType: asset.mimeType ?? 'image/jpeg',
+  }));
+}
+
+/** Asking for the camera was refused: the message says how to allow it. */
+export class CameraBlockedError extends Error {}
+
+/** A photo taken with the camera now; null when cancelled. Asks to use the camera first. */
+export async function takePhoto(): Promise<PickedFile | null> {
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) {
+    throw new CameraBlockedError("StudyMeAI isn't allowed to use the camera. Allow it in your phone's settings, or choose photos instead.");
+  }
+  const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 });
+  if (result.canceled || result.assets.length === 0) return null;
+  const asset = result.assets[0];
+  return { kind: 'image', uri: asset.uri, name: asset.fileName ?? 'Photo.jpg', mimeType: asset.mimeType ?? 'image/jpeg' };
+}
+
+/** PDFs from the phone's files; [] when cancelled. */
+export async function pickPdfs(): Promise<PickedFile[]> {
+  const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', multiple: true, copyToCacheDirectory: true });
+  if (result.canceled) return [];
+  return result.assets.map((asset) => ({ kind: 'pdf', uri: asset.uri, name: asset.name, mimeType: asset.mimeType ?? 'application/pdf' }));
+}
+
 export async function pickAudioFile(): Promise<PickedFile | null> {
   return pickDocument('audio', 'audio/*');
 }

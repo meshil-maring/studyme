@@ -45,6 +45,7 @@ const GROUPS: { title: string; tools: Tool[] }[] = [
       { icon: 'map-outline', title: 'Learning paths', detail: 'A roadmap, schedule and practice for any goal', open: '/paths' },
       { icon: 'create-outline', title: 'Make a note with AI', detail: 'From a topic or text you paste', open: '/ai-note' },
       { icon: 'brush-outline', title: 'Type your handwriting', detail: 'A handwritten note typed out, to check and keep', open: 'handwriting' },
+      { icon: 'camera-outline', title: 'Import handwritten notes', detail: 'Photos or PDFs of your pages, typed into a note', open: '/handwriting-import' },
       { icon: 'analytics-outline', title: 'Learning insights', detail: 'Strong and weak topics, what to revise next', open: '/progress/insights' },
     ],
   },

@@ -36,6 +36,7 @@ npx jest --watch    # re-run tests when files change
 | Study session form | `src/__tests__/screens/calendar-study.test.tsx` | several sessions at once, each starting when the one before ends; needs what to study; no two at the same time; each subject on its own days, sharing a time on different days; asks for days; editing one; a deleted one |
 | Study sessions list | `src/__tests__/screens/study-sessions.test.tsx` | today's sessions with Now / In 2 h / Done and a tick, every one still to come with its days and reminder, the first one to plan |
 | Plan a learning path with ChatGPT or Claude | `src/__tests__/screens/paths.test.tsx`, `src/lib/__tests__/path-prompt.test.ts` | the tab next to StudyMe AI, and from the empty Learning paths screen; works with StudyMe AI off; an example fills in the goal, levels and length; the prompt with days, times, time zone, lesson language, learning style, practice, a syllabus note and anything else, copied or opened in ChatGPT or Claude; follow-ups to copy; days and times in words |
+| Import handwritten notes | `src/__tests__/screens/handwriting-import.test.tsx`, `src/lib/__tests__/handwriting-import.test.ts`, `src/data/__tests__/handwriting-import.test.ts`, `src/components/handwriting-import/__tests__/imports-banner.test.tsx`, `src/components/notes/__tests__/folder-browser-imports.test.tsx` | photos uploaded as they're picked, pages reordered, mode and options sent, the import read and checked (a guess kept, an unreadable word typed), the note saved in its folder with its tabs, a Commons picture and the original pages, the files kept on the server; each step while reading, cancel and carry on; too few AI tokens; a refused PDF and removing it; a PDF split into pages; the draft thrown away when the screen is left; picking up an earlier import; the marks, page order, steps, the saved text and files; sync never uploads the files again, and downloads one that is missing; imports not saved yet shown above New in Notes (all of them) and in the folder they go into (only those), being read with the page, ready to check or stopped, opening on tap, three then See all, nothing for a guest |
 | Voice typing | `src/components/ui/__tests__/voice-input.test.tsx`, `src/lib/__tests__/dictation.test.ts` | listens in the phone's language, words as they come, Add (also while still listening), spoken punctuation, Start again, nothing heard, the microphone refused for good (Open settings), an old build says to update, no microphone in a browser that can't hear; StudyMe AI's study notes in another language, its error with the words added as said, choices kept on the device; where words go in a box (cursor, selection, one line, paragraphs, capitals), words a browser repeats, languages |
 
 Data tests run the app's real SQL on Node's built-in SQLite (`src/test-utils/test-db.ts`).
@@ -170,6 +171,20 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Copy a follow-up and send it in the same chat: "Write the lessons for the first module…" gives the topics Open the lesson; "Add 3 practice exercises…" fills Practice
 - [ ] With StudyMe AI switched off on the server, the StudyMe AI tab says it's coming soon and the ChatGPT or Claude tab still works
 - [ ] More about learning paths with ChatGPT or Claude opens the help topic
+
+**Import handwritten notes** (signed in, StudyMe AI on)
+- [ ] Notes → open a folder → Create → Import handwritten notes: Save in shows that folder
+- [ ] Take a photo: the phone asks for the camera once; refusing says how to allow it. Take another photo, then Choose photos (pick two in order) and Choose PDFs (a 3-page PDF): each shows Uploading…, then the PDF becomes three pages
+- [ ] Move a page up and down, open a photo full screen, open the PDF; remove a page; a HEIC photo from an iPhone imports like a JPG
+- [ ] A text file renamed .pdf, or a password-protected PDF, says why it can't be imported; Remove takes it off
+- [ ] Choose Exam-ready notes, turn Quiz off: the AI token estimate changes; with too few tokens left today, Import is grey and says so
+- [ ] Import: Uploading files (if a file is still uploading), then Preparing pages, Recognizing handwriting with Page n of N, Organizing content, Checking recognition quality, Preparing your digital note; leave the screen and come back: Pick up where you left off shows it
+- [ ] While it is being read, Notes shows it above New (step, page n of N and a bar moving on), and so does the folder it goes into, but not other folders; once read it says Ready to check, and tapping it opens the check; after Save note it is gone from the list
+- [ ] Cancel import, then Carry on: it finishes without paying again for pages already read
+- [ ] Check it: switch Typed / Original page (a tablet or the web shows them side by side); highlighted words: Looks right, Change it, Type it; Edit the text of this page; things to check per page; a drawing with the Commons picture's author, licence and link, or a redrawn one; Leave the picture out
+- [ ] Save note: the note opens in the folder with Key points and Questions & answers tabs, the summary at the end, the pictures where the drawings were, and the original photos and PDF attached; words left unchecked show [?]
+- [ ] It syncs to another device with its pictures and attachments; it can be edited, searched, moved and deleted like any note
+- [ ] Discard this import: it goes from Pick up where you left off
 
 **Data and device**
 - [ ] Close the app completely and reopen it: decks and cards are still there

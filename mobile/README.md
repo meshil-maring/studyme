@@ -277,6 +277,55 @@ summarize), which offer it instead of turning the note away.
 **Releasing:** deploy the server first (the `read_handwriting` action; set `AI_VISION_MODEL` if `AI_MODEL` can't
 read pictures), then the app. Nothing native is new, so an update over the air is enough.
 
+## Import handwritten notes (photos and PDFs to a note)
+
+`app/handwriting-import.tsx[?folderId=…][&importId=…]` makes a typed note from notes written on paper (signed
+in). It opens from Notes → Create → **Import handwritten notes** (into the open folder), the **+** menu, and AI
+tools. The server does the reading in the background (`/api/handwriting`, see "Importing handwritten notes" in
+backend/README.md); the app only sends the files and shows what the server made, then saves the note itself.
+
+- **Pages** (`components/handwriting-import/import-setup.tsx`): **Take a photo** (asks for the camera first;
+  not on the web), **Choose photos** (several, in the order tapped) and **Choose PDFs** (several), from
+  `lib/attachment-files.ts`. Each file is uploaded as soon as it is picked: the import is made with the first
+  one (`importApi.create`, with an id from the app, so asking twice makes one), then each file is added, PUT to
+  its upload link and checked by its contents on the server; a PDF then shows each of its pages. Pages move
+  with the arrows and come off with ✕ (a file with no pages left is taken off the server). Up to 20 pages and
+  20 files (the server's limits, from `GET /api/handwriting`). A refused file says why and blocks the import
+  until it is removed or tried again.
+- **Choices:** Exact transcription, Structured notes, Clean notes or Exam-ready notes, and the options (summary,
+  Key points, Q&A and Quiz tabs, formulas, drawings, keep the original pages), a title and the folder. The
+  estimate of AI tokens comes from the server; with too few left today the import can't start.
+- **Reading** (`import-progress.tsx`): tapping Import waits for uploads still under way ("Uploading files"),
+  then starts it. The steps (Preparing pages, Recognizing handwriting with the page, Organizing content,
+  Checking recognition quality, Preparing your digital note, Completed) and a progress bar come from polling
+  the import. **Cancel import** stops it; a stopped one can **Try again** / **Carry on** (pages already read
+  aren't paid for again) or start again with other pages. The student can leave: the import carries on, and the
+  screen lists recent unsaved imports to pick up (`importApi.list`). Leaving before it starts throws the draft
+  and its files away.
+- **In the notes list** (`imports-banner.tsx`, in `components/notes/folder-browser.tsx` above the row with
+  **New**): imports not saved yet (being read with the step, page and a bar; **Ready to check**; **Stopped**),
+  each opening the import. At the top level every one; inside a folder the ones whose note goes in it (the
+  list's `folderId`). Up to three, then **See all**. Asked again when the list comes back on screen, and every
+  5 seconds while one is being read and the list is on screen. Not for a guest. Hidden while selecting.
+- **Checking** (`import-review.tsx`): page by page, the typed text (`RichText`) beside the original (side by side
+  from 900 points wide, else a Typed / Original page switch). Words the AI wasn't sure of (`[[?word]]`) and
+  couldn't read (`[?]`) are highlighted and listed with the text around them: **Looks right**, **Change it** or
+  **Type it**; **Edit the text of this page** edits it all. The server's checks (formulas, missing parts, numbers
+  that changed, poor photos) are listed per page. Drawings show with their source: the student's own drawing cut
+  from the photo, a picture from Wikimedia Commons with its author and licence (and a link to its page), or one
+  redrawn by AI; each can be left out. Tabs, the summary and keeping the original pages can be switched off.
+- **Saving** (`data/handwriting-import.ts`): one transaction makes the note (plain, by `AI_AUTHOR`), its tabs and
+  its attachments. Their `remote_key` is the stored file, so sync never uploads them again; the note's
+  `:::image <file id>` lines find them by it. Photos picked on this device are kept from where the picker left
+  them; the rest are downloaded now, or by the next sync if that fails. Guesses left unchecked are saved as
+  "word [?]", a page that couldn't be read says so, and drawings become their pictures (`lib/handwriting-import.ts`
+  `noteBody`). Then `POST …/saved` tells the server which files the note uses, so it keeps them and removes the
+  rest. Help: the `import-handwriting` topic in `lib/guide.ts`.
+
+**Releasing:** deploy the server first (migration `0010_handwriting_imports` and the `/api/handwriting` routes),
+then the app. Nothing native is new (expo-image-picker already asks for the camera), so an update over the air
+is enough.
+
 ## Sharing and exporting notes
 
 A note's **Share** button (in the header where it fits, else first in its ⋮ menu) and Notes → select → More →

@@ -15,7 +15,13 @@ import type { AiConfig } from '../env.ts';
  */
 export type ContentPart =
   | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } };
+  | { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } }
+  /**
+   * A document, as a data: URL (one page of a student's PDF, src/handwriting). OpenRouter hands it
+   * to models that read PDFs themselves (Claude, Gemini, GPT-4o and later); OpenAI's API takes the
+   * same part. Models that can't read PDFs refuse it.
+   */
+  | { type: 'file'; file: { filename: string; file_data: string } };
 
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string | ContentPart[] };
 
@@ -25,6 +31,8 @@ export type ModelRequest = {
   maxTokens: number;
   /** Ask for a JSON object as the answer. */
   json?: boolean;
+  /** Stops the request (a student cancelled the import it belongs to); it is then not retried. */
+  signal?: AbortSignal;
 };
 
 /** What a request used, as the provider reported it. */
@@ -80,8 +88,9 @@ export function createModel(config: AiConfig, appURL: string): AiModel {
 /** A provider that speaks the OpenAI chat completions API (OpenRouter, or another given its base URL). */
 export function chatCompletionsModel(config: AiConfig, appURL: string): AiModel {
   const openRouter = config.provider === 'openrouter';
-  return async ({ model, messages, maxTokens, json }) => {
+  return async ({ model, messages, maxTokens, json, signal }) => {
     if (!config.apiKey) throw new AiError('The AI assistant is not set up on this server yet.', 503);
+    if (signal?.aborted) throw new AiError('Stopped.', 400);
     let res: Response;
     try {
       res = await fetch(`${config.baseURL}/chat/completions`, {
@@ -100,9 +109,10 @@ export function chatCompletionsModel(config: AiConfig, appURL: string): AiModel 
           // OpenRouter adds the request's cost to `usage`.
           ...(openRouter ? { usage: { include: true } } : {}),
         }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), signal]) : AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
+      if (signal?.aborted) throw new AiError('Stopped.', 400);
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw new AiError('The AI took too long to answer. Try again, or ask for something shorter.', 504);
       }
@@ -150,7 +160,7 @@ export function withRetry(model: AiModel, { retries = 1, delayMs = 1500 } = {}):
       try {
         return await model(request);
       } catch (error) {
-        if (!(error instanceof AiError) || !error.retryable || attempt >= retries) throw error;
+        if (!(error instanceof AiError) || !error.retryable || attempt >= retries || request.signal?.aborted) throw error;
         await new Promise((resolve) => setTimeout(resolve, delayMs * (attempt + 1)));
       }
     }
