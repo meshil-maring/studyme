@@ -27,11 +27,15 @@ export const SOCIAL_PROVIDERS = ['google', 'microsoft', 'facebook'] as const;
 export type SocialProvider = (typeof SOCIAL_PROVIDERS)[number];
 
 /** Which sign-in providers the server has set up (unknown ones are left out). */
-export async function fetchServerConfig(): Promise<{ providers: SocialProvider[] }> {
+/** The shortest new password when the server doesn't say (older servers). */
+export const DEFAULT_PASSWORD_MIN = 12;
+
+export async function fetchServerConfig(): Promise<{ providers: SocialProvider[]; passwordMinLength: number }> {
   const res = await fetch(`${API_URL}/api/config`);
   if (!res.ok) throw new Error(`The server said ${res.status}.`);
-  const body = (await res.json()) as { providers?: string[] };
+  const body = (await res.json()) as { providers?: string[]; passwordMinLength?: number };
   return {
     providers: SOCIAL_PROVIDERS.filter((provider) => body.providers?.includes(provider)),
+    passwordMinLength: typeof body.passwordMinLength === 'number' ? body.passwordMinLength : DEFAULT_PASSWORD_MIN,
   };
 }

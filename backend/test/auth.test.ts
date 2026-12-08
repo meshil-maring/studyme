@@ -38,7 +38,7 @@ describe('auth', () => {
 
   it('lists no sign-in providers when none are set up', async () => {
     const res = await server.request('/api/config');
-    expect(await res.json()).toEqual({ providers: [] });
+    expect(await res.json()).toEqual({ providers: [], passwordMinLength: 12 });
   });
 
   it('lists the providers that have a client id and secret', async () => {
@@ -51,7 +51,7 @@ describe('auth', () => {
     });
     try {
       const res = await withSocial.request('/api/config');
-      expect(await res.json()).toEqual({ providers: ['google', 'facebook'] });
+      expect(await res.json()).toEqual({ providers: ['google', 'facebook'], passwordMinLength: 12 });
 
       // Starting a sign-in sends the browser to the provider.
       const start = await withSocial.request('/api/auth/sign-in/social', {

@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   bigserial,
   doublePrecision,
   foreignKey,
@@ -340,4 +341,98 @@ export const handwritingImportPages = pgTable(
       foreignColumns: [handwritingImportFiles.importId, handwritingImportFiles.id],
     }).onDelete('cascade'),
   ],
+);
+
+/**
+ * The parts of a student's profile the sign-in tables (auth-schema.ts) don't keep (src/account).
+ * The display name and email stay on `user`, owned by Better Auth; this row holds the profile photo
+ * and the account's privacy and notification choices. Made the first time it is needed.
+ */
+export const userProfiles = pgTable('user_profiles', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  /** The approved profile photo (512 px WebP) in file storage; the small copy is at `<key>-sm`. Null = the default avatar. */
+  avatarKey: text('avatar_key'),
+  avatarUpdatedAt: timestamp('avatar_updated_at', { withTimezone: true, mode: 'string' }),
+  /** A photo waiting for a person to review it (moderation was unsure); never shown until approved. */
+  pendingAvatarKey: text('pending_avatar_key'),
+  pendingAvatarAt: timestamp('pending_avatar_at', { withTimezone: true, mode: 'string' }),
+  /** The avatar_moderation row of the pending photo. */
+  pendingModerationId: bigint('pending_moderation_id', { mode: 'number' }),
+  /** Email me each time my account is signed in to. */
+  signInAlerts: boolean('sign_in_alerts').notNull().default(false),
+  profileUpdatedAt: timestamp('profile_updated_at', { withTimezone: true, mode: 'string' }),
+});
+
+/**
+ * Each profile photo's moderation decision (src/account/moderation.ts): what was decided, why, by
+ * which model, and its scores. Restricted: no API returns these rows; students only see the outcome.
+ * The image itself is never kept here. No foreign key, so decisions outlive a deleted account for
+ * the audit (`user_id` is then just an id).
+ */
+export const avatarModeration = pgTable(
+  'avatar_moderation',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: text('user_id').notNull(),
+    /** approved | rejected | review (waiting for a person) | review_approved | review_rejected | review_expired */
+    status: text('status').notNull(),
+    /** The category that decided it (sexual, violence_graphic, …); null when approved. */
+    reason: text('reason'),
+    /** Category → 0..1, from every check made. */
+    scores: jsonb('scores').$type<Record<string, number>>().notNull().default({}),
+    /** Which checks ran: "ai:<model>", "openai:<model>", "second:<model>". */
+    checkedBy: text('checked_by').notNull(),
+    /** sha256 of the cleaned image, to tell repeats apart without keeping the picture. */
+    imageHash: text('image_hash').notNull(),
+    /** Where a photo waiting for review is stored; cleared once it is decided. */
+    storageKey: text('storage_key'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true, mode: 'string' }),
+    /** Who decided a review (the operator's name given to the review script). */
+    reviewedBy: text('reviewed_by'),
+  },
+  (t) => [index('avatar_moderation_user_idx').on(t.userId, t.createdAt), index('avatar_moderation_status_idx').on(t.status, t.createdAt)],
+);
+
+/**
+ * Single-use links the account emails out (src/account/tokens.ts): confirming a new email,
+ * cancelling an email change, deleting the account. Only a sha256 of each token is kept, so a copy
+ * of the database can't be used to follow one.
+ */
+export const accountTokens = pgTable(
+  'account_tokens',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** email_change | email_change_cancel | delete_account */
+    purpose: text('purpose').notNull(),
+    /** For an email change: { newEmail, requestId }. */
+    data: jsonb('data').$type<Record<string, string>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+    /** Set when it is used or replaced; a used token never works again. */
+    usedAt: timestamp('used_at', { withTimezone: true, mode: 'string' }),
+  },
+  (t) => [index('account_tokens_user_idx').on(t.userId, t.purpose), index('account_tokens_expires_idx').on(t.expiresAt)],
+);
+
+/**
+ * Security-relevant changes to accounts (src/account/audit.ts): name, photo, email and password
+ * changes, sessions signed out, deletion. Never passwords, tokens or the email addresses themselves.
+ * No foreign key, so the record of a deletion stays after the account is gone (ACCOUNT_AUDIT_DAYS).
+ */
+export const accountAuditLog = pgTable(
+  'account_audit_log',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: text('user_id').notNull(),
+    event: text('event').notNull(),
+    detail: jsonb('detail').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [index('account_audit_user_idx').on(t.userId, t.createdAt), index('account_audit_created_idx').on(t.createdAt)],
 );

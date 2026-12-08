@@ -29,6 +29,10 @@ src/
   app.ts          the Hono app: CORS, health, mounts the routes below
   env.ts          settings from environment variables
   auth/           Better Auth setup, requireSession middleware
+  account/        account & profile management: /api/account routes (routes.ts), profile and display names
+                  (profile.ts), profile photos (avatar.ts) and their moderation (moderation.ts), email changes
+                  (email-change.ts), passwords (password.ts), devices (sessions.ts), deleting the account
+                  (deletion.ts), emailed links (tokens.ts, pages.ts, emails.ts), the audit log (audit.ts)
   ai/             the in-app AI assistant: /api/ai routes (routes.ts), what it can do (actions.ts),
                   the provider + retries (model.ts), the daily limit (usage.ts), the per-minute
                   throttle (throttle.ts), the request log, answer cache and spend report (log.ts),
@@ -85,12 +89,76 @@ Emails are sent with [Resend](https://resend.com): set `RESEND_API_KEY` (Resend 
 Until your own domain is verified in Resend, `onboarding@resend.dev` can only send to your Resend account's email.
 **Without a key, while developing, the email is printed in the server's terminal**: open the link from there.
 
+## Account & profile
+
+Signed-in students manage their own account in the app (**Account → Profile / Security / Privacy & notifications /
+Account management**). The rules live in `src/account/` (one service per job: `profile.ts`, `avatar.ts`,
+`moderation.ts`, `email-change.ts`, `password.ts`, `sessions.ts`, `deletion.ts`); `routes.ts` only checks request
+shapes. Better Auth stays the owner of sign-in: names and emails are written through its adapter, passwords through
+its `change-password`, and its own `update-user`, `change-password`, `change-email`, `delete-user` and session
+routes are closed over HTTP (`ACCOUNT_SERVICE_PATHS` in `src/auth/auth.ts`) so their checks can't be skipped.
+
+- **Display name**: 2–50 characters after trimming, letters of any language, apostrophes, hyphens and full
+  stops; names that pretend to be StudyMeAI or its staff ("StudyMe Support", "Adm1n", Cyrillic look-alikes) are
+  refused. There are no usernames. Changing it changes the session, so the app and AI apps see it at once.
+- **Profile photo**: JPG, PNG or WebP, judged by the file's bytes; up to `AVATAR_MAX_MB`, at least
+  `AVATAR_MIN_SIDE` pixels. The server decodes it fully (damaged files are refused), turns it upright, crops it to
+  the circle the student chose (sent as fractions, so it can't fall outside the photo), and re-encodes it as a
+  512 px WebP plus a 128 px copy, which drops EXIF and anything hidden in the file. Photos are stored at
+  `a/<user id>/<photo id>` (not in `files`, so no other route hands out links to them); the app gets 15-minute
+  links to its own photo only. Old files are removed when a photo is replaced or removed.
+- **Moderation** (`src/account/moderation.ts`): every photo is checked before it is stored, for sexual content,
+  sexual content involving minors (stricter threshold), graphic violence, self-harm, hate symbols, threats and
+  abuse. A category at or above `MODERATION_REJECT_AT` rejects it (nothing is kept; the student sees a short,
+  respectful reason, never scores); at or above `MODERATION_REVIEW_AT` a second model (`MODERATION_SECOND_MODEL`)
+  looks again, and if it is unsure too the photo waits, hidden, for a person. When moderation can't run (no AI
+  key, provider down) photos are refused, never let through. Prompts tell the model not to identify anyone.
+  Decisions and scores go to `avatar_moderation`, which no API reads.
+  - `MODERATION_PROVIDER=ai` (default) uses the vision model through `AI_PROVIDER` (logged in `ai_requests` as
+    `avatar-moderation`, not charged to the student). `openai` uses OpenAI's free moderation API
+    (`OPENAI_MODERATION_API_KEY`); `ai+openai` uses both and keeps the higher score.
+  - **Human review**: only people with the server's `.env` can review. `npm run avatar:review` lists photos
+    waiting; `-- save <id>` writes one to `./review/` to look at; `-- approve <id> "<your name>"` publishes it;
+    `-- reject <id> "<your name>"` throws it away. Unreviewed photos are dropped after `MODERATION_REVIEW_DAYS`.
+- **Email change**: needs the current password (or, for Google/Microsoft/Facebook-only accounts, a sign-in in
+  the last day). The new address gets a single-use link (1 hour) to `/account/verify-email`, a page whose button
+  confirms it (mail scanners that open links can't use it up); the old address gets a notice with a link to stop
+  the change (`/account/cancel-email-change`), and is told once it is done. Only then does the account's email
+  change, marked verified. An address that already has an account gets the same answer (no enumeration); only
+  that address is told, and it can never be confirmed. Links are 32 random bytes, stored as sha256
+  (`account_tokens`); a new request replaces the old link.
+- **Password**: at least `PASSWORD_MIN_LENGTH` (12) characters, at most `PASSWORD_MAX_LENGTH`, any characters
+  (passphrases welcome, no composition rules); common and guessable passwords and the account's own email are
+  refused, on sign-up, reset and change alike (a Better Auth `before` hook). `PASSWORD_BREACH_CHECK` (on in
+  production) also refuses passwords from data breaches through Have I Been Pwned; only the first 5 characters
+  of the password's SHA-1 leave the server. Changing it needs the current password, can sign out other devices
+  while keeping this one, and emails a notice. Existing shorter passwords still sign in. Accounts without a
+  password get a "set a password" link (the forgot-password email).
+- **Devices**: lists the account's sessions (device, last active, IP; never tokens) and signs out one or all
+  others. Sessions live only in the `session` table (no cookie cache), so a removed one stops working at once.
+- **Privacy**: there are no public profiles; shared notes don't show the owner. Students can turn on sign-in
+  alerts (an email per sign-in). Notices about email or password changes and deletion are always sent.
+- **Deleting the account**: type `DELETE` and re-authenticate in the app → a single-use link (1 hour) to
+  `/account/delete-account`, whose button deletes. Stored files (attachments, imported pages, photos) are removed
+  from storage, then the user row, which removes everything else through `ON DELETE CASCADE`. The audit log
+  (`account_audit_log`, `ACCOUNT_AUDIT_DAYS`) keeps that it happened (no email or content), and any storage keys
+  that couldn't be removed, for clean-up by hand.
+- **Limits**: `ACCOUNT_SENSITIVE_PER_HOUR` email/password/deletion requests and `AVATAR_UPLOADS_PER_HOUR` photos
+  per user per hour (in memory, like `AI_PER_MINUTE`). Better Auth's own rate limit covers `/api/auth/*`.
+- **Audit**: every change (name, photo, email, password, sessions, deletion) is written to `account_audit_log`,
+  with ids and counts only, never passwords, tokens or addresses.
+
+**Deploying it**: migration `0011_account` adds four tables (safe while the old version runs). Set
+`RESEND_API_KEY`/`EMAIL_FROM` (the flows depend on email), an AI key (or `OPENAI_MODERATION_API_KEY` with
+`MODERATION_PROVIDER=openai`) for photo uploads to work, and check that the vision model takes images. The
+in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
+
 ## API
 
 | Route | What it does |
 | --- | --- |
 | `GET /health` | `{ ok: true }` |
-| `GET /api/config` | `{ providers: ['google', 'microsoft', 'facebook'] }`, the sign-in providers that are set up |
+| `GET /api/config` | `{ providers: ['google', 'microsoft', 'facebook'], passwordMinLength }`, the sign-in providers that are set up |
 | `/api/auth/*` | Better Auth: `sign-up/email`, `sign-in/email`, `sign-in/social`, `get-session`, `sign-out`, … |
 | `POST /api/sync` | Signed-in only. Body `{ cursor, changes[] }` → `{ cursor, changes[], more }` |
 | `POST /api/files/uploads` | Signed-in only. `{ id, size, mimeType }` → `{ key, url }`: PUT the file to `url` |
@@ -105,6 +173,19 @@ Until your own domain is verified in Resend, `onboarding@resend.dev` can only se
 | `/api/auth/oauth2/*` | OAuth: `register` (dynamic client registration), `authorize`, `consent`, `token`, … |
 | `GET /oauth/sign-in`, `/oauth/consent` | The pages a user sees while connecting an AI app |
 | `GET /account/reset-password` | Choose a new password (from a forgot-password email) |
+| `GET`, `PATCH /api/account/profile` | Signed-in only. The profile (name, email, photo links, sign-in methods, choices); `{ name }` changes the display name |
+| `PATCH /api/account/privacy` | Signed-in only. `{ signInAlerts }` |
+| `POST`, `DELETE /api/account/avatar` | Signed-in only. POST the photo's bytes, `?x=&y=&size=` the crop (fractions) → `200 approved`, `202 review` or `422 rejected` with a message. DELETE removes it |
+| `POST /api/account/email/change` | Signed-in only. `{ newEmail, password? }` → emails a confirmation link |
+| `POST /api/account/email/verify` | `{ token }` from the email (no session) → the new email is the account's |
+| `POST /api/account/email/cancel` | `{ token }` from the old address's notice, or signed in with no token |
+| `POST /api/account/password/change` | Signed-in only. `{ currentPassword, newPassword, confirmPassword, signOutOtherDevices }` |
+| `POST /api/account/password/reset` | Signed-in only. Emails the user a link to set or reset their password |
+| `GET /api/account/security` | Signed-in only. Sign-in methods, devices, a waiting deletion |
+| `GET /api/account/sessions`, `DELETE /api/account/sessions/<id>`, `POST /api/account/sessions/revoke-others` | Signed-in only. Devices signed in to the account |
+| `POST /api/account/delete/request`, `/delete/cancel` | Signed-in only. `{ confirmation: "DELETE", password? }` → emails a deletion link |
+| `POST /api/account/delete/confirm` | `{ token }` from the email (no session) → deletes the account |
+| `GET /account/verify-email`, `/account/cancel-email-change`, `/account/delete-account` | The pages account emails link to; a button on each does the change |
 | `GET`, `POST /upload/<token>` | One-time page to upload an image an AI app asked for (see "Images in notes") |
 | `GET /api/shares/<note id>` | Signed-in only. `{ link }`: the note's share link, or `null` (see "Shared notes") |
 | `POST /api/shares` | Signed-in only. `{ noteId }` → `{ link }`, made the first time. `409 { error: 'not_synced' }` until the note has synced |
@@ -527,6 +608,8 @@ server starts. A new table also needs row-level security (see `0003`; `test/data
 - `0010_handwriting_imports`: the `handwriting_imports`, `handwriting_import_files` and
   `handwriting_import_pages` tables (see "Importing handwritten notes"). New tables only, so it is safe while
   the old version still runs; the file says how to undo it.
+- `0011_account`: `user_profiles`, `avatar_moderation`, `account_tokens` and `account_audit_log` (see "Account &
+  profile"). New tables only, so it is safe while the old version still runs; the file says how to undo it.
 
 Auth tables (including the OAuth ones) live in `src/db/auth-schema.ts`, generated by `npx auth@latest generate --config auth.config.ts --output src/db/auth-schema.ts` when Better Auth plugins change.
 
@@ -538,6 +621,10 @@ on to the app downloading it (only downloading image links is faked); `test/imag
 `test/handwriting-import.test.ts` imports photos and PDFs end to end with a fake AI, a fake Wikimedia Commons
 and a fake downloader (billing, other users, retries, cancelling, recovery, saving, limits);
 `test/handwriting-import-parts.test.ts` covers the file checks, photo clean-up, answer parsing and checks.
+`test/account.test.ts` covers account & profile management: names, photos (types, damaged files, sizes, crops,
+EXIF, sexual and violent content, review, moderation down, replacing, removing, other users), email changes
+(confirmation, enumeration, expiry, cancelling, races), passwords (rules, wrong password, other devices),
+devices, sign-in alerts and deleting the account (data and files gone, audit kept).
 `npm run typecheck` checks types.
 
 `R2_INTEGRATION=1 npx vitest run test/r2-live.test.ts` stores, reads back and deletes one tiny image in the real

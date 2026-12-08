@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -14,6 +15,7 @@ import {
   type ThemePreference,
 } from '@/data/settings';
 import { PHONE_FONT } from '@/lib/react-native-app-font';
+import { useOptionalAccount } from '@/providers/account-context';
 import { useAppTextSetting } from '@/providers/app-text';
 import { FONT_FAMILIES, useReadingSizeSetting } from '@/providers/reading-size';
 import { useThemePreference } from '@/providers/theme';
@@ -60,6 +62,7 @@ const PREVIEW = '## Photosynthesis\nPlants turn **light**, water and carbon diox
 export default function SettingsScreen() {
   return (
     <ScrollView className="flex-1 bg-page" contentContainerClassName="w-full max-w-xl self-center p-5 gap-6">
+      <AccountSection />
       <ThemeSection />
       <AppTextSection />
       <TextSizeSection />
@@ -71,6 +74,35 @@ export default function SettingsScreen() {
 
 function SectionTitle({ children }: { children: string }) {
   return <Text className="px-1 text-xs font-bold uppercase tracking-wider text-muted">{children}</Text>;
+}
+
+/** The account's own settings: profile, security, privacy and account management (app/account/*). */
+function AccountSection() {
+  const colors = useColors();
+  const account = useOptionalAccount();
+  const signedIn = Boolean(account?.user);
+  return (
+    <View className="gap-2">
+      <SectionTitle>Account</SectionTitle>
+      <Pressable
+        onPress={() => router.push('/account')}
+        accessibilityRole="button"
+        accessibilityLabel="Account"
+        className="flex-row items-center gap-4 rounded-3xl bg-surface p-4 active:bg-line"
+      >
+        <View className="h-11 w-11 items-center justify-center rounded-xl bg-card">
+          <Icon name="person-circle-outline" size={22} color={colors.primary} />
+        </View>
+        <View className="flex-1">
+          <Text className="text-base font-bold text-ink">{signedIn ? account?.user?.name || 'Your account' : 'Sign in'}</Text>
+          <Text className="text-sm text-muted">
+            {signedIn ? 'Profile, security, privacy and account management' : 'Back up and sync your decks and notes'}
+          </Text>
+        </View>
+        <Icon name="chevron-forward" size={18} color={colors.faint} />
+      </Pressable>
+    </View>
+  );
 }
 
 function ThemeSection() {

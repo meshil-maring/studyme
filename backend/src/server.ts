@@ -1,5 +1,8 @@
 import { serve } from '@hono/node-server';
 
+import { pruneAudit } from './account/audit.ts';
+import { expireReviews } from './account/avatar.ts';
+import { pruneTokens } from './account/tokens.ts';
 import { removeOldAnswers } from './ai/log.ts';
 import { createModel } from './ai/model.ts';
 import { createApp, createStorage } from './app.ts';
@@ -37,14 +40,26 @@ const sweepImports = () =>
   removeExpiredImports(db)
     .then((n) => n > 0 && console.log(`Removed ${n} old handwriting imports.`))
     .catch((error: unknown) => console.error('Could not remove old handwriting imports:', error));
+// And account records: used or expired email links, profile photos left unreviewed for
+// MODERATION_REVIEW_DAYS (never shown), and audit entries older than ACCOUNT_AUDIT_DAYS.
+const sweepAccounts = () =>
+  Promise.all([
+    pruneTokens(db),
+    expireReviews({ db, storage: files.storage }, env.account.moderation.reviewDays).then(
+      (n) => n > 0 && console.log(`Dropped ${n} profile photos left unreviewed.`),
+    ),
+    pruneAudit(db, env.account.auditDays),
+  ]).catch((error: unknown) => console.error('Could not tidy account records:', error));
 setInterval(() => {
   void sweepImports().then(sweep);
   void sweepAnswers();
   void sweepMcp();
+  void sweepAccounts();
 }, 60 * 60 * 1000).unref();
 void sweepImports().then(sweep);
 void sweepAnswers();
 void sweepMcp();
+void sweepAccounts();
 
 // Handwriting imports a stopped server was reading (a restart, a deploy) are picked up again, and
 // queued ones started; checked every minute.

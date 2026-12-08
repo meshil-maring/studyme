@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { Moderator } from '../src/account/moderation.ts';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
 import { openDatabase } from '../src/db/client.ts';
@@ -22,6 +23,8 @@ export type TestServerOptions = {
   aiModel?: AiModel;
   /** Stands in for Wikimedia Commons when imported handwriting has drawings; none by default. */
   searchDiagrams?: DiagramSearch;
+  /** Checks profile photos instead of the AI model. */
+  moderator?: Moderator;
 };
 
 /** Tests never download anything unless they say how. */
@@ -41,7 +44,8 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
   const database = await openDatabase('memory://');
   /** Emails the server sent (password reset links), newest last. */
   const emails: Email[] = [];
-  const auth = createAuth(database.db, env, { send: async (email) => void emails.push(email) });
+  const mailer = { send: async (email: Email) => void emails.push(email) };
+  const auth = createAuth(database.db, env, mailer);
   const created = createStorage(env);
   const files = { ...created, storage: options.wrapStorage ? options.wrapStorage(created.storage) : created.storage };
   const aiModel = options.aiModel ?? createModel(env.ai, env.baseURL);
@@ -54,7 +58,17 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
     search: options.searchDiagrams ?? null,
     fetchImage: options.fetchImage ?? noDownloads,
   });
-  const app = createApp({ db: database.db, auth, env, files, fetchImage: options.fetchImage, aiModel, importWorker: imports });
+  const app = createApp({
+    db: database.db,
+    auth,
+    env,
+    files,
+    fetchImage: options.fetchImage,
+    aiModel,
+    importWorker: imports,
+    mailer,
+    moderator: options.moderator,
+  });
 
   const request = (path: string, init: RequestInit = {}) =>
     app.request(`http://localhost:4000${path}`, {

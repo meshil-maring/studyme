@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MyAvatar } from '@/components/account/avatar';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { DeckBadge, Icon, plural, scaled, SectionHeader, useColors } from '@/components/ui';
 import { ActivityHeatmap } from '@/components/study/activity-heatmap';
@@ -118,7 +119,8 @@ export default function HomeScreen() {
           accessibilityLabel="Account"
           className="h-12 w-12 items-center justify-center rounded-full bg-primary"
         >
-          <Icon name="person-outline" size={24} color={colors.white} />
+          {/* Signed in: their photo, or initials; a guest: the person icon. */}
+          {account?.user ? <MyAvatar size={48} /> : <Icon name="person-outline" size={24} color={colors.white} />}
         </Pressable>
       </View>
 

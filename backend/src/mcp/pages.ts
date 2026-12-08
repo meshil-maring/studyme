@@ -90,7 +90,7 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const email = form.email.value.trim(), password = form.password.value, name = form.name.value.trim();
   if (!email || !password || (mode === 'sign-up' && !name)) return showError('Please fill in every field.');
-  if (mode === 'sign-up' && password.length < 8) return showError('Use at least 8 characters for your password.');
+  if (mode === 'sign-up' && password.length < ${env.account.passwordMinLength}) return showError('Use at least ${env.account.passwordMinLength} characters for your password.');
   busy(form, true); showError('');
   try {
     follow(mode === 'sign-in'

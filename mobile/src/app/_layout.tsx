@@ -124,6 +124,10 @@ function RootStack() {
         <Stack.Screen name="card-editor" options={{ title: '', presentation: 'modal' }} />
         <Stack.Screen name="coming-soon" options={{ title: '' }} />
         <Stack.Screen name="account" options={{ title: 'Account' }} />
+        <Stack.Screen name="account/profile" options={{ title: 'Profile' }} />
+        <Stack.Screen name="account/security" options={{ title: 'Security' }} />
+        <Stack.Screen name="account/privacy" options={{ title: 'Privacy & notifications' }} />
+        <Stack.Screen name="account/manage" options={{ title: 'Account management' }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
         <Stack.Screen name="connect-ai" options={{ title: 'Connect AI' }} />
         <Stack.Screen name="ai-note" options={{ title: 'Make a note with AI', presentation: 'modal' }} />

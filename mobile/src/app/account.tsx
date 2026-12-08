@@ -1,9 +1,9 @@
-import { router } from "expo-router";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import {
   ActivityIndicator,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   TextInput,
@@ -12,14 +12,27 @@ import {
   type TextStyle,
 } from "react-native";
 
+import {
+  AccountNotices,
+  ProfileHeader,
+  ProgressCard,
+  SignOutButton,
+} from "@/components/account/account-home";
+import { SectionTitle } from "@/components/account/account-ui";
+import { AccountSettingsLinks } from "@/components/account/settings-links";
+import { useDashboardColors } from "@/components/stats/dashboard-theme";
 import { ProfileSummary } from "@/components/stats/profile-summary";
+import { useSignOut } from "@/hooks/use-sign-out";
+import { useProfile } from "@/services/account-api";
 import { Button, Icon, type IconName, useColors } from "@/components/ui";
 import { useAccount } from "@/providers/account";
 import { authClient } from "@/services/auth-client";
-import { confirm } from "@/lib/confirm";
 import { syncedAgo } from "@/lib/dates";
 import { useServerConfig } from "@/services/queries";
-import type { SocialProvider } from "@/services/sync-api";
+import {
+  DEFAULT_PASSWORD_MIN,
+  type SocialProvider,
+} from "@/services/sync-api";
 
 const NO_WEB_FOCUS_RING = { outlineStyle: "none" } as unknown as TextStyle;
 
@@ -46,139 +59,66 @@ export default function AccountScreen() {
 // --- signed in ---------------------------------------------------------------------
 
 function SignedIn() {
-  const colors = useColors();
-  const { user, syncStatus, syncError, lastSyncedAt, syncNow, signOut } =
-    useAccount();
-  const [signingOut, setSigningOut] = useState(false);
+  const colors = useDashboardColors();
+  const { user, syncStatus, syncError, lastSyncedAt, syncNow } = useAccount();
+  const { signingOut, signOut: onSignOut } = useSignOut();
+  const profile = useProfile(user?.id ?? null);
+  const [refreshing, setRefreshing] = useState(false);
   if (!user) return null;
-
-  async function onSignOut() {
-    const ok = await confirm(
-      "Sign out?",
-      "Your decks and notes stay in your account and are removed from this device.",
-      "Sign out",
-    );
-    if (!ok) return;
-    setSigningOut(true);
-    try {
-      let result = await signOut();
-      if (result) {
-        const force = await confirm(
-          "Some changes are not saved",
-          `${result.unsynced} change(s) could not reach your account (are you offline?). Sign out anyway and lose them?`,
-          "Sign out anyway",
-        );
-        if (!force) return;
-        result = await signOut({ force: true });
-      }
-      router.back();
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
-  const status =
-    syncStatus === "syncing"
-      ? "Syncing…"
-      : syncStatus === "error"
-        ? (syncError ?? "Sync failed.")
-        : lastSyncedAt
-          ? `Synced ${syncedAgo(lastSyncedAt)}`
-          : "Not synced yet";
 
   const failed = syncStatus === "error";
   const syncing = syncStatus === "syncing";
-  const tone = failed ? colors.alert : syncing ? colors.primary : colors.calm;
+  const status = syncing
+    ? "Syncing…"
+    : failed
+      ? (syncError ?? "Sync failed.")
+      : lastSyncedAt
+        ? `Synced ${syncedAgo(lastSyncedAt)}`
+        : "Not synced yet";
+
+  /** Pull to refresh: the profile again, and a sync. */
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      await Promise.allSettled([profile.refetch(), syncNow()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   return (
     <ScrollView
-      className="flex-1 bg-page"
-      contentContainerClassName="w-full max-w-xl self-center p-5 gap-6"
+      className="flex-1"
+      style={{ backgroundColor: colors.page }}
+      contentContainerClassName="w-full max-w-xl self-center p-5 pb-10 gap-6"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void refresh()}
+          tintColor={colors.accent}
+          colors={[colors.accent]}
+        />
+      }
     >
-      {/* Who is signed in, and whether their work is backed up. */}
-      <View className="flex-row items-center gap-4 rounded-3xl bg-surface p-5">
-        <View className="h-16 w-16 items-center justify-center rounded-full bg-primary">
-          <Text className="text-2xl font-extrabold text-white">
-            {(user.name || user.email).charAt(0).toUpperCase()}
-          </Text>
-        </View>
-        <View className="flex-1 gap-1">
-          <Text className="text-xl font-extrabold text-ink" numberOfLines={1}>
-            {user.name || user.email}
-          </Text>
-          <Text className="text-sm text-muted" numberOfLines={1}>
-            {user.email}
-          </Text>
-          <View className="mt-1 flex-row items-center gap-1.5 self-start rounded-full bg-card px-2.5 py-1">
-            <View
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: tone }}
-            />
-            <Text className="text-xs font-semibold text-ink">
-              {failed ? "Not backed up" : syncing ? "Backing up…" : "Backed up"}
-            </Text>
-          </View>
-        </View>
+      <View className="gap-3">
+        <ProfileHeader
+          profile={profile.data}
+          name={user.name}
+          email={user.email}
+          sync={{ status, failed, syncing, onSync: () => void syncNow() }}
+        />
+        <AccountNotices profile={profile.data} />
       </View>
 
       <Section title="Your progress">
-        <ProfileSummary />
+        <ProgressCard />
       </Section>
 
-      <Section title="Backup & sync">
-        <View className="gap-4 rounded-3xl bg-surface p-5">
-          <View className="flex-row items-center gap-3">
-            <View
-              className={`h-11 w-11 items-center justify-center rounded-full ${failed ? "bg-card" : "bg-calm-soft"}`}
-            >
-              <Icon
-                name={failed ? "cloud-offline-outline" : "cloud-done-outline"}
-                size={22}
-                color={tone}
-              />
-            </View>
-            <View className="flex-1">
-              <Text
-                accessibilityLiveRegion="polite"
-                className={`text-base font-bold ${failed ? "text-alert" : "text-ink"}`}
-              >
-                {status}
-              </Text>
-              <Text className="text-sm text-muted">
-                {failed
-                  ? "Your changes are safe on this device and will be sent next time."
-                  : "Decks, cards, notes, tags and files stay the same on every device."}
-              </Text>
-            </View>
-          </View>
-          <Button
-            label={syncing ? "Syncing…" : failed ? "Try again" : "Sync now"}
-            icon="sync-outline"
-            variant="secondary"
-            onPress={() => void syncNow()}
-            disabled={syncing}
-          />
-        </View>
+      <Section title="Account settings">
+        <AccountSettingsLinks profile={profile.data} />
       </Section>
 
-      <Section title="Account">
-        <Pressable
-          onPress={onSignOut}
-          disabled={signingOut}
-          accessibilityRole="button"
-          className="flex-row items-center gap-3 rounded-3xl bg-surface px-5 py-4 active:bg-line"
-        >
-          <Icon name="log-out-outline" size={22} color={colors.alert} />
-          <View className="flex-1">
-            <Text className="text-base font-semibold text-alert">
-              {signingOut ? "Signing out…" : "Sign out"}
-            </Text>
-            <Text className="text-xs text-muted">
-              Your work stays in your account.
-            </Text>
-          </View>
-        </Pressable>
-      </Section>
+      <SignOutButton signingOut={signingOut} onPress={onSignOut} />
     </ScrollView>
   );
 }
@@ -186,12 +126,7 @@ function SignedIn() {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View className="gap-2">
-      <Text
-        accessibilityRole="header"
-        className="px-1 text-xs font-bold uppercase tracking-wider text-muted"
-      >
-        {title}
-      </Text>
+      <SectionTitle>{title}</SectionTitle>
       {children}
     </View>
   );
@@ -292,6 +227,8 @@ function SignInForm() {
   // (with a retry) rather than quietly leaving out Google and the others.
   const serverConfig = useServerConfig();
   const providers = serverConfig.data?.providers ?? [];
+  const passwordMin =
+    serverConfig.data?.passwordMinLength ?? DEFAULT_PASSWORD_MIN;
   const configFailed = serverConfig.isError && !serverConfig.isFetching;
 
   function switchMode(next: Mode) {
@@ -332,8 +269,8 @@ function SignInForm() {
       setError("Please fill in every field.");
       return;
     }
-    if (mode === "sign-up" && password.length < 8) {
-      setError("Use at least 8 characters for your password.");
+    if (mode === "sign-up" && password.length < passwordMin) {
+      setError(`Use at least ${passwordMin} characters for your password.`);
       return;
     }
     setBusy(true);
@@ -498,7 +435,9 @@ function SignInForm() {
           onChangeText={setPassword}
           secure
           autoComplete={mode === "sign-up" ? "new-password" : "password"}
-          placeholder={mode === "sign-up" ? "At least 8 characters" : undefined}
+          placeholder={
+            mode === "sign-up" ? `At least ${passwordMin} characters` : undefined
+          }
           inputRef={passwordRef}
           returnKeyType="go"
           onSubmitEditing={() => void submit()}
