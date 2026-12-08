@@ -13,7 +13,8 @@ import { listChats, type Chat } from '@/data/assistant';
 import { scopeLabel } from '@/lib/assistant';
 import { useOptionalAccount } from '@/providers/account-context';
 
-type Tool = { icon: IconName; title: string; detail: string; open: Href | 'summarize' };
+// 'summarize' and 'handwriting' ask which note (or folder) first.
+type Tool = { icon: IconName; title: string; detail: string; open: Href | 'summarize' | 'handwriting' };
 
 /** The AI tools, by what they help with. Each also has a shortcut where it is used (a note, a deck…). */
 const GROUPS: { title: string; tools: Tool[] }[] = [
@@ -43,6 +44,7 @@ const GROUPS: { title: string; tools: Tool[] }[] = [
     tools: [
       { icon: 'map-outline', title: 'Learning paths', detail: 'A roadmap, schedule and practice for any goal', open: '/paths' },
       { icon: 'create-outline', title: 'Make a note with AI', detail: 'From a topic or text you paste', open: '/ai-note' },
+      { icon: 'brush-outline', title: 'Type your handwriting', detail: 'A handwritten note typed out, to check and keep', open: 'handwriting' },
       { icon: 'analytics-outline', title: 'Learning insights', detail: 'Strong and weak topics, what to revise next', open: '/progress/insights' },
     ],
   },
@@ -56,7 +58,7 @@ export default function AiHubScreen() {
   const account = useOptionalAccount();
   const signedIn = Boolean(account?.user);
   const [chats, setChats] = useState<Chat[]>([]);
-  const [choosing, setChoosing] = useState<'menu' | 'note' | 'folder' | null>(null);
+  const [choosing, setChoosing] = useState<'menu' | 'note' | 'folder' | 'handwriting' | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -66,6 +68,7 @@ export default function AiHubScreen() {
 
   function open(tool: Tool) {
     if (tool.open === 'summarize') setChoosing('menu');
+    else if (tool.open === 'handwriting') setChoosing('handwriting');
     else router.push(tool.open);
   }
 
@@ -168,6 +171,17 @@ export default function AiHubScreen() {
         onPick={(note) => {
           setChoosing(null);
           router.push({ pathname: '/summarize', params: { noteId: note.id } });
+        }}
+      />
+      <NotePicker
+        visible={choosing === 'handwriting'}
+        title="Type a handwritten note"
+        only={(note) => note.style === 'handwritten'}
+        empty="No handwritten notes yet. To make one, choose Handwritten when you write a new note."
+        onClose={() => setChoosing(null)}
+        onPick={(note) => {
+          setChoosing(null);
+          router.push({ pathname: '/handwriting-ai', params: { noteId: note.id, from: 'ai' } });
         }}
       />
       <FolderPicker

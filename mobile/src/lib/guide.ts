@@ -299,6 +299,15 @@ To **zoom**, pinch the page with two fingers, or use the magnifying glass button
 
 To read the note, open it and **tap the page** to see it full screen. Pinch to zoom in.
 
+## Type it out with AI
+The AI can read your handwriting and type it out. Then you can search it, read it aloud, make flashcards from it and use the other AI tools on it. You need to be signed in.
+1. Open the note and tap the **sparkles** next to **Edit** (or **⋮** › **Type it with AI**).
+2. Choose **Tidy study note** (headings and bullet points, spelling fixed) or **Word for word**. Under **Anything else?** you can add, for example, which language it's in.
+3. Check the text. Tap **My handwriting** to look at your pages again. **[?]** marks a word the AI couldn't read.
+4. Tap **Make this a typed note**. Your handwriting stays with the note, at the end under **My handwriting**. Or tap **Save as a new note** to keep the handwritten note as it is.
+
+A long note is read a few pages at a time. Each part uses AI tokens.
+
 ## A page for each heading or question
 In any typed note, **tap a heading** (like "1 Learning objectives"), a **question** (a line starting "Q1.") or an **exercise**, or the **pen** next to it. It opens a page just for that heading or question, so you can work it out by hand. Every heading and question has its own page.
 
@@ -308,7 +317,7 @@ What you write then shows **with the note**, in both the standard and textbook v
 - A **filled pen** means that page has your writing on it.
 - **Previous** and **Next** at the bottom go to the pages of the headings around it.
 
-==Tip:== your handwriting is a drawing, so it can't be searched, read aloud or turned into flashcards. Search finds the note by its title.`,
+==Tip:== your handwriting is a drawing, so it can't be searched, read aloud or turned into flashcards until it's typed out (see **Type it out with AI**). Search finds the note by its title.`,
   },
   {
     id: 'voice-typing',
@@ -618,8 +627,9 @@ Open **More → Account** and sign in. Everything you made as a guest moves into
 - **Quizzes**: multiple choice, true or false, fill in the blanks and written answers. Retry the ones you missed until you get them right.
 - **Flashcard coach** (on each deck): the cards you keep rating Hard, explained another way, plus new related cards.
 - **Learning insights**: your strong and weak topics and what to revise next. **Explain with AI** puts your numbers into words without making up new ones.
+- **Type your handwriting**: the AI reads a handwritten note and types it out, as a tidy study note or word for word. Check it, then make it a typed note. Your handwriting stays with it.
 
-On a note, they are under **⋮ → AI tools**. Select a note or folder in Notes and tap **More** for them too.
+On a note, they are under **⋮ → AI tools** (on a handwritten note, **⋮ → Type it with AI**). Select a note or folder in Notes and tap **More** for them too.
 
 ## You stay in control
 Everything the AI makes is shown to you first. You can change it, remove parts, or not save it. It never changes your cards' progress.

@@ -118,10 +118,20 @@ describe('Summarize', () => {
     expect(screen.queryByText('Add as a tab on this note')).toBeNull();
   });
 
-  it("explains that a handwritten note can't be summarized", async () => {
+  it('offers to type a handwritten note out before summarizing it', async () => {
     const drawn = await createNote(mockDb, null, { title: 'Sketch', style: 'handwritten', body: '{"strokes":[]}' });
     mockRouter.useLocalSearchParams.mockReturnValue({ noteId: drawn });
     await render(wrap(<SummarizeScreen />));
+    expect(await screen.findByText('Type it out first')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Type it with AI'));
+    expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/handwriting-ai', params: { noteId: drawn, from: 'ai' } });
+  });
+
+  it('says when a note is empty', async () => {
+    const empty = await createNote(mockDb, folder, { title: 'Later', style: 'plain', body: '' });
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: empty });
+    await render(wrap(<SummarizeScreen />));
     expect(await screen.findByText('Nothing to summarize yet')).toBeTruthy();
+    expect(screen.queryByText('Type it with AI')).toBeNull();
   });
 });

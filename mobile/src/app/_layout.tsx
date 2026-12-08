@@ -130,6 +130,7 @@ function RootStack() {
         <Stack.Screen name="note-ai" options={{ title: 'AI assistant', presentation: 'modal' }} />
         <Stack.Screen name="ai" options={{ title: 'AI tools' }} />
         <Stack.Screen name="summarize" options={{ title: 'Summarize', presentation: 'modal' }} />
+        <Stack.Screen name="handwriting-ai" options={{ title: 'Type with AI', presentation: 'modal' }} />
         <Stack.Screen name="card-coach" options={{ title: 'Flashcard coach' }} />
         <Stack.Screen name="ai-cards" options={{ title: 'Cards with AI', presentation: 'modal' }} />
         <Stack.Screen name="quizzes" options={{ title: 'Quizzes' }} />

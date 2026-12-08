@@ -50,7 +50,7 @@ describe('AI hub', () => {
 
     expect(await screen.findByText('What is speedup?')).toBeTruthy();
     expect(await screen.findByText('26 of 30 AI tokens left today')).toBeTruthy();
-    for (const tool of ['Study assistant', 'Summarize', 'Make a quiz', 'Your quizzes', 'Flashcard coach', 'Cards on a topic', 'Make a note with AI', 'Learning insights']) {
+    for (const tool of ['Study assistant', 'Summarize', 'Make a quiz', 'Your quizzes', 'Flashcard coach', 'Cards on a topic', 'Make a note with AI', 'Type your handwriting', 'Learning insights']) {
       expect(screen.getByText(tool)).toBeTruthy();
     }
 
@@ -69,6 +69,24 @@ describe('AI hub', () => {
     await fireEvent.press(screen.getByText('One note…'));
     await fireEvent.press(await screen.findByText('Photosynthesis'));
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/summarize', params: { noteId } });
+  });
+
+  it('lists only handwritten notes to type out, then opens the note to type', async () => {
+    await createNote(mockDb, null, { title: 'Photosynthesis', style: 'plain', body: 'Light to sugar.' });
+    const drawn = await createNote(mockDb, null, { title: 'Cell diagram', style: 'handwritten', body: '{"strokes":[]}' });
+    await render(wrap(<AiHubScreen />));
+    await fireEvent.press(await screen.findByText('Type your handwriting'));
+    expect(await screen.findByText('Cell diagram')).toBeTruthy();
+    expect(screen.queryByText('Photosynthesis')).toBeNull();
+    await fireEvent.press(screen.getByText('Cell diagram'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/handwriting-ai', params: { noteId: drawn, from: 'ai' } });
+  });
+
+  it('says when there is no handwritten note to type out', async () => {
+    await createNote(mockDb, null, { title: 'Photosynthesis', style: 'plain', body: 'Light to sugar.' });
+    await render(wrap(<AiHubScreen />));
+    await fireEvent.press(await screen.findByText('Type your handwriting'));
+    expect(await screen.findByText(/No handwritten notes yet/)).toBeTruthy();
   });
 
   it('asks a guest to sign in, still showing what the tools are', async () => {

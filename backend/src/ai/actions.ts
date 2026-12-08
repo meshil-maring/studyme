@@ -27,7 +27,15 @@ export type Action<I> = {
    * For jobs whose answer depends only on the input, like summaries.
    */
   cache?: boolean;
-  messages: (input: I) => ChatMessage[];
+  /**
+   * The action sends pictures (ContentPart image_url): it uses the model that reads them
+   * (AI_VISION_MODEL, by default AI_MODEL), and costs AI tokens like the smart model.
+   */
+  vision?: boolean;
+  /** The largest request body it takes, in bytes; 1 MB if not given. */
+  maxBodyBytes?: number;
+  /** The prompt. Async for actions that have work to do first, like drawing pictures. */
+  messages: (input: I) => ChatMessage[] | Promise<ChatMessage[]>;
   parse: (answer: string, input: I) => unknown;
 };
 

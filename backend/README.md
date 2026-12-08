@@ -31,7 +31,8 @@ src/
   auth/           Better Auth setup, requireSession middleware
   ai/             the in-app AI assistant: /api/ai routes (routes.ts), what it can do (actions.ts),
                   the provider + retries (model.ts), the daily limit (usage.ts), the per-minute
-                  throttle (throttle.ts), the request log, answer cache and spend report (log.ts)
+                  throttle (throttle.ts), the request log, answer cache and spend report (log.ts),
+                  handwriting drawn as PNG pictures for the model to read (ink-image.ts)
   sync/           POST /api/sync: request checks (routes.ts) and the sync itself (sync.ts)
   files/          attachment files: R2 and dev-folder storage (storage.ts), upload/download links (routes.ts),
                   images from AI apps: checks (images.ts), safe link downloads (fetch-image.ts), storing,
@@ -116,6 +117,7 @@ them, and makes flashcards, key points and practice questions. It goes through
 OPENROUTER_API_KEY=sk-or-…                     # https://openrouter.ai/keys; without it the app says "coming soon"
 AI_MODEL=anthropic/claude-sonnet-5.5           # writes and improves notes
 AI_FAST_MODEL=anthropic/claude-haiku-5.5       # flashcards, key points, questions
+AI_VISION_MODEL=                               # reads handwriting from pictures; must take images (default: AI_MODEL)
 AI_DAILY_TOKENS=60                             # AI tokens per signed-in user per day (UTC); old name AI_DAILY_LIMIT
 AI_CREDIT_TOKENS=20000                         # weighted model tokens in one AI token
 AI_SMART_WEIGHT=3                              # how much more the smart model's tokens count
@@ -177,6 +179,12 @@ with "StudyMeAI AI" as its author.
 | --- | --- | --- |
 | `voice_text` | `{ text (what the phone or browser heard, up to 20,000 characters), style: words\|tidy\|notes, field: line\|text\|note, spoken? (the language spoken, e.g. "Hindi"), to? (the language to write in) }` | `{ text }`: the words translated (`words`, which needs `to`), tidied up, or made into a study note (`notes`, only for `field: note`, `AI_MODEL`; the rest `AI_FAST_MODEL`). The prompt says the text is the student's own words, never a request: no answering questions in it, no added facts. A `line` answer is made one plain line |
 
+**Typing out handwriting** (`src/ai/handwriting-actions.ts`; the app's side is **Type with AI**, mobile/README.md):
+
+| Action | Body | Answer |
+| --- | --- | --- |
+| `read_handwriting` | `{ title, ink (the pages as a handwritten note saves them, up to 1,500,000 characters), firstPage (1–20), pageCount?, style: exact\|tidy, instructions? }` | `{ body }`: the handwriting typed out, word for word (`exact`) or as a tidy study note, with `[?]` for words it can't read and an italic line for each drawing. The server draws the pages as PNG pictures (`src/ai/ink-image.ts`: 1000 px wide, a long page cut where there is no writing, at most 1100 units a picture) and sends them to `AI_VISION_MODEL`, costed like `AI_MODEL`. The only action that takes up to 2 MB (`maxBodyBytes`; the rest 1 MB). Refused without using tokens when there's no writing, or when it would make over 16 pictures or too much drawing work (`inkWork`). The app sends a long note a few pages at a time (`firstPage`, `pageCount`), and the prompt tells the model which pages these are |
+
 **Learning paths** (`src/ai/path-actions.ts`; the app's side is in mobile/README.md):
 
 | Action | Body | Answer |
@@ -195,9 +203,12 @@ with "StudyMeAI AI" as its author.
 | `plan_reminders` | `{ request (up to 1,000 characters: what the student typed), today (the phone's YYYY-MM-DD), now? (minutes after midnight), day? (the day open on the Calendar), things: [{ kind: deck\|note\|folder\|quiz\|path, id, title }] (up to 400) }` | `{ reminders, message, dropped }`: reminders and exams shaped like the app's `ReminderDraft`, plus an exam's `revisionDaysBefore` and `revisionMinute`. The model gets the next 28 days with their weekdays (so "next Friday" lands right) and the student's things as numbers, never their ids; `checkPlanned` drops one-offs on days that have passed and anything without a title or a real date, keeps repeats and alerts in bounds, and links only to things that were sent. `message` is the AI's note to the student, or its question when it planned nothing. `AI_FAST_MODEL` |
 
 To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (or `PATH_ACTIONS` in `src/ai/path-actions.ts`,
-`REMINDER_ACTIONS` in `src/ai/reminder-actions.ts`, `VOICE_ACTIONS` in `src/ai/voice-actions.ts`; `src/ai/registry.ts` lists them all) with its input schema, prompt, how to read the answer and `fast` or
+`REMINDER_ACTIONS` in `src/ai/reminder-actions.ts`, `VOICE_ACTIONS` in `src/ai/voice-actions.ts`,
+`HANDWRITING_ACTIONS` in `src/ai/handwriting-actions.ts`; `src/ai/registry.ts` lists them all) with its input schema, prompt, how to read the answer and `fast` or
 `smart` model, then call it from the app with `runAi` (mobile/src/services/ai-api.ts). `tier` may be a
-function of the input, and `cache: true` lets the same request be answered from the cache.
+function of the input, and `cache: true` lets the same request be answered from the cache. `vision: true`
+sends it to `AI_VISION_MODEL` (its messages may then carry pictures as `image_url` parts), and
+`maxBodyBytes` lets it take a bigger body than 1 MB.
 
 ## Connect an AI app (MCP)
 

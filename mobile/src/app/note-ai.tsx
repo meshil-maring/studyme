@@ -225,11 +225,20 @@ function NoteAi() {
 
   const text = noteForAi(note);
   if (note.style === 'handwritten') {
+    // These tools read typed text: the AI types the handwriting out first, then the note opens typed.
+    const handwritten = note;
     return (
       <EmptyState
-        icon="pencil-outline"
-        title="Handwritten notes aren't supported yet"
-        text="The AI assistant reads typed text. Use it on a typed or Cornell note."
+        icon="brush-outline"
+        title="Type it out first"
+        text="These AI tools read typed text, and this note is handwritten. The AI can type out your handwriting for you."
+        action={
+          <Button
+            label="Type it with AI"
+            icon="sparkles"
+            onPress={() => router.replace({ pathname: '/handwriting-ai', params: { noteId: handwritten.id, from: 'ai' } })}
+          />
+        }
       />
     );
   }

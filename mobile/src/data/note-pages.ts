@@ -30,6 +30,56 @@ export async function listNotePages(
 }
 
 /**
+ * The page a handwritten note's own writing is kept on once it has been typed out with AI
+ * (app/handwriting-ai.tsx). Headings, questions and words never have a "hw:" key (theirs start
+ * h:, q:, ex: or s:), so it shows after the note's text, under "My handwriting". A note switched
+ * back to handwriting and typed out again keeps that writing too, on "hw:original-2" and so on.
+ */
+export const ORIGINAL_HANDWRITING = { page: 'hw:original', title: 'Original handwriting' } as const;
+
+/** The first original-handwriting page of the note that has nothing kept on it. */
+async function freeOriginalPage(db: SQLiteDatabase, noteId: string): Promise<{ page: string; title: string }> {
+  const rows = await db.getAllAsync<{ page: string }>(
+    "SELECT page FROM note_pages WHERE note_id = ? AND deleted_at IS NULL AND page LIKE 'hw:original%'",
+    noteId,
+  );
+  const taken = new Set(rows.map((r) => r.page));
+  for (let n = 1; ; n++) {
+    const page = n === 1 ? ORIGINAL_HANDWRITING.page : `${ORIGINAL_HANDWRITING.page}-${n}`;
+    if (!taken.has(page)) return { page, title: n === 1 ? ORIGINAL_HANDWRITING.title : `${ORIGINAL_HANDWRITING.title} (${n})` };
+  }
+}
+
+/**
+ * Makes a handwritten note a typed one: `body` becomes its text, and its handwriting stays with it,
+ * as a page, so nothing written is lost. False when the note is gone or isn't handwritten any more
+ * (typed out already, maybe on another device), and then nothing changes.
+ */
+export async function typeOutNote(db: SQLiteDatabase, noteId: string, body: string): Promise<boolean> {
+  let typed = false;
+  await db.withTransactionAsync(async () => {
+    const note = await db.getFirstAsync<{ style: string; body: string }>(
+      'SELECT style, body FROM notes WHERE id = ? AND deleted_at IS NULL',
+      noteId,
+    );
+    if (note?.style !== 'handwritten') return;
+    const sheets = parseSheets(note.body);
+    if (sheetsHaveInk(sheets)) {
+      const kept = await freeOriginalPage(db, noteId);
+      await saveNotePage(db, noteId, kept.page, kept.title, sheets);
+    }
+    await db.runAsync(
+      "UPDATE notes SET style = 'plain', body = ?, updated_at = ? WHERE id = ?",
+      body.trim(),
+      new Date().toISOString(),
+      noteId,
+    );
+    typed = true;
+  });
+  return typed;
+}
+
+/**
  * Saves a heading's pages. When none has anything written on it, they are removed (so it no longer shows as written),
  * and one that never had anything isn't made at all.
  */

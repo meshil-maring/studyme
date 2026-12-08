@@ -43,6 +43,8 @@ export type AiConfig = {
   model: string;
   /** For quick jobs: flashcards, key points, questions. */
   fastModel: string;
+  /** For reading pictures (typing out handwritten notes): it must take images. AI_MODEL if not set. */
+  visionModel: string;
   /** AI tokens one user may spend in a day (UTC). Each request costs what it used (src/ai/usage.ts). */
   dailyLimit: number;
   /** Model tokens (input + 4 × output, × the model's weight) that make one AI token. */
@@ -122,12 +124,14 @@ function readAi(source: NodeJS.ProcessEnv): AiConfig {
     const n = Number(value || fallback);
     return Number.isFinite(n) && n >= 0 ? n : fallback;
   };
+  const model = source.AI_MODEL || 'anthropic/claude-sonnet-5.5';
   return {
     provider,
     apiKey: source.AI_API_KEY || source.OPENROUTER_API_KEY || undefined,
     baseURL: (source.AI_BASE_URL || source.OPENROUTER_BASE_URL || defaultURL).replace(/\/+$/, ''),
-    model: source.AI_MODEL || 'anthropic/claude-sonnet-5.5',
+    model,
     fastModel: source.AI_FAST_MODEL || 'anthropic/claude-haiku-5.5',
+    visionModel: source.AI_VISION_MODEL || model,
     // AI_DAILY_LIMIT is the older name, from when the limit counted requests.
     dailyLimit: number(source.AI_DAILY_TOKENS || source.AI_DAILY_LIMIT, 60),
     creditTokens: Math.max(1, number(source.AI_CREDIT_TOKENS, 20000)),

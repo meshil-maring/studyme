@@ -28,6 +28,8 @@ type Source = {
   total?: number;
   /** Notes: how many tabs it has (at most MAX_TABS_PER_NOTE). */
   tabs?: number;
+  /** Notes: handwritten, so the AI types it out before it can be summarized. */
+  handwritten?: boolean;
 };
 
 type Result = { format: SummaryFormat; length: SummaryLength; body: string; cached: boolean };
@@ -71,7 +73,15 @@ function Summarize() {
         const note = await getNote(db, params.noteId);
         if (!note) return null;
         const tabs = await listNoteTabs(db, note.id);
-        return { kind: 'note', id: note.id, title: note.title, text: noteForAi(note), folderId: note.folderId, tabs: tabs.length };
+        return {
+          kind: 'note',
+          id: note.id,
+          title: note.title,
+          text: noteForAi(note),
+          folderId: note.folderId,
+          tabs: tabs.length,
+          handwritten: note.style === 'handwritten',
+        };
       }
       if (params.folderId) {
         const folder = await getFolder(db, params.folderId);
@@ -91,11 +101,25 @@ function Summarize() {
   if (source === undefined) return null;
   if (source === null) return <EmptyState icon="document-outline" title="Nothing to summarize" text="The note or folder may have been deleted." />;
   if (!source.text) {
-    return (
+    const { id, handwritten } = source;
+    return handwritten ? (
+      <EmptyState
+        icon="brush-outline"
+        title="Type it out first"
+        text="The summarizer reads typed text, and this note is handwritten. The AI can type out your handwriting for you."
+        action={
+          <Button
+            label="Type it with AI"
+            icon="sparkles"
+            onPress={() => router.replace({ pathname: '/handwriting-ai', params: { noteId: id, from: 'ai' } })}
+          />
+        }
+      />
+    ) : (
       <EmptyState
         icon="document-text-outline"
         title={source.kind === 'folder' ? 'No typed notes here' : 'Nothing to summarize yet'}
-        text="The summarizer reads typed text. Handwritten notes and empty notes can't be summarized."
+        text="The summarizer reads typed text. To use a handwritten note, type it out with AI first: it's in the note's ⋮ menu."
       />
     );
   }
