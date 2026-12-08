@@ -13,7 +13,8 @@ const EXPIRED = `
   to get a new one.</p>
 </div>`;
 
-export function accountPages() {
+/** `minLength`: the shortest new password (PASSWORD_MIN_LENGTH). */
+export function accountPages(minLength: number) {
   const app = new Hono();
 
   app.get('/reset-password', (c) => {
@@ -25,9 +26,9 @@ export function accountPages() {
     const body = `
 <h1>Choose a new password</h1>
 <form id="form" class="card" novalidate>
-  <p class="small">Use at least 8 characters. You'll be signed out on your other devices.</p>
-  ${passwordField('New password', 'password', 'new-password')}
-  ${passwordField('Type it again', 'confirm', 'new-password')}
+  <p class="small">Use at least ${minLength} characters: a few words together work well. You'll be signed out on your other devices.</p>
+  ${passwordField('New password', 'password', 'new-password', minLength)}
+  ${passwordField('Type it again', 'confirm', 'new-password', minLength)}
   <div id="error" class="error" role="alert"></div>
   <button type="submit" class="primary">Save new password</button>
 </form>`;
@@ -39,7 +40,7 @@ const errorBox = document.getElementById('error');
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const password = form.password.value, confirm = form.confirm.value;
-  if (password.length < 8) return (errorBox.textContent = 'Use at least 8 characters.');
+  if (password.length < ${minLength}) return (errorBox.textContent = 'Use at least ${minLength} characters.');
   if (password !== confirm) return (errorBox.textContent = "The two passwords don't match.");
   errorBox.textContent = '';
   form.querySelector('button[type=submit]').disabled = true;

@@ -29,6 +29,10 @@ src/
   app.ts          the Hono app: CORS, health, mounts the routes below
   env.ts          settings from environment variables
   auth/           Better Auth setup, requireSession middleware
+  account/        account & profile management: /api/account routes (routes.ts), profile and display names
+                  (profile.ts), profile photos (avatar.ts) and their moderation (moderation.ts), email changes
+                  (email-change.ts), passwords (password.ts), devices (sessions.ts), deleting the account
+                  (deletion.ts), emailed links (tokens.ts, pages.ts, emails.ts), the audit log (audit.ts)
   ai/             the in-app AI assistant: /api/ai routes (routes.ts), what it can do (actions.ts),
                   the provider + retries (model.ts), the daily limit (usage.ts), the per-minute
                   throttle (throttle.ts), the request log, answer cache and spend report (log.ts),
@@ -43,6 +47,10 @@ src/
                   pages AI apps open (pages.ts)
   share/          links to notes: /api/shares, /api/shared and /s routes (routes.ts), what a link shows
                   (shared-note.ts), the page it opens (page.ts), and copies of the app's note renderer (app/)
+  handwriting/    importing handwritten notes (photos, PDFs): /api/handwriting routes (routes.ts), imports in
+                  the database (jobs.ts), the background reader (worker.ts), file checks and PDF pages
+                  (files.ts), photo clean-up (images.ts), the AI steps (reading.ts, organize.ts, extras.ts,
+                  diagrams.ts), checks (checks.ts), AI tokens (ai.ts, estimate.ts)
   db/             Drizzle: connection + migrations (client.ts), tables (schema.ts, auth-schema.ts)
 drizzle/          generated SQL migrations
 test/             API tests (Vitest, in-memory Postgres)
@@ -81,12 +89,76 @@ Emails are sent with [Resend](https://resend.com): set `RESEND_API_KEY` (Resend 
 Until your own domain is verified in Resend, `onboarding@resend.dev` can only send to your Resend account's email.
 **Without a key, while developing, the email is printed in the server's terminal**: open the link from there.
 
+## Account & profile
+
+Signed-in students manage their own account in the app (**Account → Profile / Security / Privacy & notifications /
+Account management**). The rules live in `src/account/` (one service per job: `profile.ts`, `avatar.ts`,
+`moderation.ts`, `email-change.ts`, `password.ts`, `sessions.ts`, `deletion.ts`); `routes.ts` only checks request
+shapes. Better Auth stays the owner of sign-in: names and emails are written through its adapter, passwords through
+its `change-password`, and its own `update-user`, `change-password`, `change-email`, `delete-user` and session
+routes are closed over HTTP (`ACCOUNT_SERVICE_PATHS` in `src/auth/auth.ts`) so their checks can't be skipped.
+
+- **Display name**: 2–50 characters after trimming, letters of any language, apostrophes, hyphens and full
+  stops; names that pretend to be StudyMeAI or its staff ("StudyMe Support", "Adm1n", Cyrillic look-alikes) are
+  refused. There are no usernames. Changing it changes the session, so the app and AI apps see it at once.
+- **Profile photo**: JPG, PNG or WebP, judged by the file's bytes; up to `AVATAR_MAX_MB`, at least
+  `AVATAR_MIN_SIDE` pixels. The server decodes it fully (damaged files are refused), turns it upright, crops it to
+  the circle the student chose (sent as fractions, so it can't fall outside the photo), and re-encodes it as a
+  512 px WebP plus a 128 px copy, which drops EXIF and anything hidden in the file. Photos are stored at
+  `a/<user id>/<photo id>` (not in `files`, so no other route hands out links to them); the app gets 15-minute
+  links to its own photo only. Old files are removed when a photo is replaced or removed.
+- **Moderation** (`src/account/moderation.ts`): every photo is checked before it is stored, for sexual content,
+  sexual content involving minors (stricter threshold), graphic violence, self-harm, hate symbols, threats and
+  abuse. A category at or above `MODERATION_REJECT_AT` rejects it (nothing is kept; the student sees a short,
+  respectful reason, never scores); at or above `MODERATION_REVIEW_AT` a second model (`MODERATION_SECOND_MODEL`)
+  looks again, and if it is unsure too the photo waits, hidden, for a person. When moderation can't run (no AI
+  key, provider down) photos are refused, never let through. Prompts tell the model not to identify anyone.
+  Decisions and scores go to `avatar_moderation`, which no API reads.
+  - `MODERATION_PROVIDER=ai` (default) uses the vision model through `AI_PROVIDER` (logged in `ai_requests` as
+    `avatar-moderation`, not charged to the student). `openai` uses OpenAI's free moderation API
+    (`OPENAI_MODERATION_API_KEY`); `ai+openai` uses both and keeps the higher score.
+  - **Human review**: only people with the server's `.env` can review. `npm run avatar:review` lists photos
+    waiting; `-- save <id>` writes one to `./review/` to look at; `-- approve <id> "<your name>"` publishes it;
+    `-- reject <id> "<your name>"` throws it away. Unreviewed photos are dropped after `MODERATION_REVIEW_DAYS`.
+- **Email change**: needs the current password (or, for Google/Microsoft/Facebook-only accounts, a sign-in in
+  the last day). The new address gets a single-use link (1 hour) to `/account/verify-email`, a page whose button
+  confirms it (mail scanners that open links can't use it up); the old address gets a notice with a link to stop
+  the change (`/account/cancel-email-change`), and is told once it is done. Only then does the account's email
+  change, marked verified. An address that already has an account gets the same answer (no enumeration); only
+  that address is told, and it can never be confirmed. Links are 32 random bytes, stored as sha256
+  (`account_tokens`); a new request replaces the old link.
+- **Password**: at least `PASSWORD_MIN_LENGTH` (12) characters, at most `PASSWORD_MAX_LENGTH`, any characters
+  (passphrases welcome, no composition rules); common and guessable passwords and the account's own email are
+  refused, on sign-up, reset and change alike (a Better Auth `before` hook). `PASSWORD_BREACH_CHECK` (on in
+  production) also refuses passwords from data breaches through Have I Been Pwned; only the first 5 characters
+  of the password's SHA-1 leave the server. Changing it needs the current password, can sign out other devices
+  while keeping this one, and emails a notice. Existing shorter passwords still sign in. Accounts without a
+  password get a "set a password" link (the forgot-password email).
+- **Devices**: lists the account's sessions (device, last active, IP; never tokens) and signs out one or all
+  others. Sessions live only in the `session` table (no cookie cache), so a removed one stops working at once.
+- **Privacy**: there are no public profiles; shared notes don't show the owner. Students can turn on sign-in
+  alerts (an email per sign-in). Notices about email or password changes and deletion are always sent.
+- **Deleting the account**: type `DELETE` and re-authenticate in the app → a single-use link (1 hour) to
+  `/account/delete-account`, whose button deletes. Stored files (attachments, imported pages, photos) are removed
+  from storage, then the user row, which removes everything else through `ON DELETE CASCADE`. The audit log
+  (`account_audit_log`, `ACCOUNT_AUDIT_DAYS`) keeps that it happened (no email or content), and any storage keys
+  that couldn't be removed, for clean-up by hand.
+- **Limits**: `ACCOUNT_SENSITIVE_PER_HOUR` email/password/deletion requests and `AVATAR_UPLOADS_PER_HOUR` photos
+  per user per hour (in memory, like `AI_PER_MINUTE`). Better Auth's own rate limit covers `/api/auth/*`.
+- **Audit**: every change (name, photo, email, password, sessions, deletion) is written to `account_audit_log`,
+  with ids and counts only, never passwords, tokens or addresses.
+
+**Deploying it**: migration `0011_account` adds four tables (safe while the old version runs). Set
+`RESEND_API_KEY`/`EMAIL_FROM` (the flows depend on email), an AI key (or `OPENAI_MODERATION_API_KEY` with
+`MODERATION_PROVIDER=openai`) for photo uploads to work, and check that the vision model takes images. The
+in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
+
 ## API
 
 | Route | What it does |
 | --- | --- |
 | `GET /health` | `{ ok: true }` |
-| `GET /api/config` | `{ providers: ['google', 'microsoft', 'facebook'] }`, the sign-in providers that are set up |
+| `GET /api/config` | `{ providers: ['google', 'microsoft', 'facebook'], passwordMinLength }`, the sign-in providers that are set up |
 | `/api/auth/*` | Better Auth: `sign-up/email`, `sign-in/email`, `sign-in/social`, `get-session`, `sign-out`, … |
 | `POST /api/sync` | Signed-in only. Body `{ cursor, changes[] }` → `{ cursor, changes[], more }` |
 | `POST /api/files/uploads` | Signed-in only. `{ id, size, mimeType }` → `{ key, url }`: PUT the file to `url` |
@@ -94,12 +166,26 @@ Until your own domain is verified in Resend, `onboarding@resend.dev` can only se
 | `POST /api/files/download-urls` | Signed-in only. `{ keys[] }` → `{ urls: { key: url } }`, for the user's own files |
 | `GET /api/ai` | Signed-in only. `{ enabled, actions[], usage: { used, limit, left } }` (see "AI assistant") |
 | `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage` (and `cached: true` for a kept answer), or `{ error }` to show the student. `?fresh=1` skips kept answers |
+| `/api/handwriting/*` | Signed-in only. Importing handwritten notes from photos and PDFs (see "Importing handwritten notes") |
 | `POST /mcp` | MCP (Streamable HTTP, stateless). Needs an OAuth access token from the flow below |
 | `GET /.well-known/oauth-protected-resource/mcp` | Where AI apps find the authorization server (RFC 9728) |
 | `GET /.well-known/oauth-authorization-server/api/auth` | Authorization server metadata (RFC 8414) |
 | `/api/auth/oauth2/*` | OAuth: `register` (dynamic client registration), `authorize`, `consent`, `token`, … |
 | `GET /oauth/sign-in`, `/oauth/consent` | The pages a user sees while connecting an AI app |
 | `GET /account/reset-password` | Choose a new password (from a forgot-password email) |
+| `GET`, `PATCH /api/account/profile` | Signed-in only. The profile (name, email, photo links, sign-in methods, choices); `{ name }` changes the display name |
+| `PATCH /api/account/privacy` | Signed-in only. `{ signInAlerts }` |
+| `POST`, `DELETE /api/account/avatar` | Signed-in only. POST the photo's bytes, `?x=&y=&size=` the crop (fractions) → `200 approved`, `202 review` or `422 rejected` with a message. DELETE removes it |
+| `POST /api/account/email/change` | Signed-in only. `{ newEmail, password? }` → emails a confirmation link |
+| `POST /api/account/email/verify` | `{ token }` from the email (no session) → the new email is the account's |
+| `POST /api/account/email/cancel` | `{ token }` from the old address's notice, or signed in with no token |
+| `POST /api/account/password/change` | Signed-in only. `{ currentPassword, newPassword, confirmPassword, signOutOtherDevices }` |
+| `POST /api/account/password/reset` | Signed-in only. Emails the user a link to set or reset their password |
+| `GET /api/account/security` | Signed-in only. Sign-in methods, devices, a waiting deletion |
+| `GET /api/account/sessions`, `DELETE /api/account/sessions/<id>`, `POST /api/account/sessions/revoke-others` | Signed-in only. Devices signed in to the account |
+| `POST /api/account/delete/request`, `/delete/cancel` | Signed-in only. `{ confirmation: "DELETE", password? }` → emails a deletion link |
+| `POST /api/account/delete/confirm` | `{ token }` from the email (no session) → deletes the account |
+| `GET /account/verify-email`, `/account/cancel-email-change`, `/account/delete-account` | The pages account emails link to; a button on each does the change |
 | `GET`, `POST /upload/<token>` | One-time page to upload an image an AI app asked for (see "Images in notes") |
 | `GET /api/shares/<note id>` | Signed-in only. `{ link }`: the note's share link, or `null` (see "Shared notes") |
 | `POST /api/shares` | Signed-in only. `{ noteId }` → `{ link }`, made the first time. `409 { error: 'not_synced' }` until the note has synced |
@@ -209,6 +295,103 @@ To add an action, add it to `ACTIONS` in `src/ai/actions.ts` (or `PATH_ACTIONS` 
 function of the input, and `cache: true` lets the same request be answered from the cache. `vision: true`
 sends it to `AI_VISION_MODEL` (its messages may then carry pictures as `image_url` parts), and
 `maxBodyBytes` lets it take a bigger body than 1 MB.
+
+## Importing handwritten notes
+
+In the app: **Create → Import handwritten notes**. The student picks photos (or takes them with the camera)
+and PDFs, puts the pages in order, chooses how they become a note, and the server reads them in the
+background. The app shows each page next to what was read, with the words the AI wasn't sure of
+highlighted; the student checks and corrects it, then saves it like any other note (on the device, then
+sync), into the folder they chose, with the extra tabs and, if they want, the original pages attached.
+
+```
+HANDWRITING_MAX_PAGES=20          # pages in one import
+HANDWRITING_MAX_FILES=20          # files in one import
+HANDWRITING_IMPORTS_PER_HOUR=10   # imports one user may start an hour
+HANDWRITING_ACTIVE_IMPORTS=2      # imports one user may have being read at once
+HANDWRITING_CONCURRENCY=2         # imports this server reads at the same time (3 pages each at once)
+HANDWRITING_KEEP_DAYS=7           # days an unsaved import and its files are kept
+HANDWRITING_WEB_DIAGRAMS=1        # reference pictures of drawings from Wikimedia Commons (0 = off)
+AI_VISION_FALLBACK_MODEL=         # optional: tried once when AI_VISION_MODEL can't read a page
+```
+
+Photos (JPG, PNG, WebP) can be up to `MAX_IMAGE_MB`, PDFs up to `MAX_FILE_MB` (and 300 pages), and
+both count towards the user's `FILE_QUOTA_MB`, like attachments.
+
+**The steps.** Each import is a row in `handwriting_imports`; its files are in `handwriting_import_files`
+and its pages, in the student's order, in `handwriting_import_pages`.
+
+1. *Upload.* Files go straight to storage through a 15-minute link, as attachments do, under
+   `u/<user>/<file id>`, with a `files` row (so they count towards the quota and are cleaned up). When
+   the app says one is uploaded, the server reads it and checks what it really is, never trusting its
+   name or type (`files.ts`): a JPEG, PNG or WebP that opens, or a PDF that opens without a password;
+   anything else is removed and refused (`415`).
+2. *Preparing.* A photo is turned upright (from its orientation tag), cut to the sheet of paper when it
+   clearly lies on a darker background (`findPageBox`), its contrast stretched, and made at most 2000 px
+   (`images.ts`, with sharp). A PDF page is taken out as a one-page PDF (pdf-lib) and sent as a PDF
+   (OpenRouter passes it to the model, which reads it itself).
+3. *Reading* (`reading.ts`, `AI_VISION_MODEL`, a few pages at once): the model types out exactly what is on
+   the page, with LaTeX for formulas (`\ce{}` for chemistry), marks `[[?guess]]` where it isn't sure, `[?]`
+   where it can't read, and `[[DIAGRAM n]]` where a drawing is, which it describes (and boxes) in a JSON part
+   of its answer. The answer is in sections (`===META===`, `===TEXT===`), so LaTeX never has to survive
+   JSON escaping; the JSON is checked with a schema.
+4. *Organizing* (`organize.ts`, `AI_MODEL`, 4 pages a request): the pages become a note in the chosen mode —
+   `exact` (no AI here: the note is the transcription), `structured` (headings, lists, definitions,
+   examples, tables, Q&A, in the student's words), `clean` (spelling, shorthand and grammar fixed) or `exam`
+   (definitions, key points, formulas and worked examples set out for revision). Its marks must be kept:
+   guesses it wrote out without their brackets are marked again (`keepMarks`).
+5. *Checking* (`checks.ts`, no AI): each page's note is compared with what was read — guesses that lost
+   their mark, unreadable parts or content that went missing, numbers that weren't on the page — and
+   formulas with a guess in them or that look broken are listed. With the AI's own notes (smudged,
+   cut off, hard to read) these are what the student is asked to check.
+6. *Finishing*: in one request (`extras.ts`, `AI_MODEL`, JSON) a title, a short revision summary, and the
+   note's tabs when the note has enough for them — Key points, Questions & answers, and a Quiz (multiple
+   choice, true or false, fill in the blank; checked by `checkQuestions`). Nothing in them may use an
+   uncertain part. Then each drawing (`diagrams.ts`, up to 4): the student's own drawing is cut out of the
+   photo and kept in its place, and next to it goes a reference picture from Wikimedia Commons whose title
+   fits, credited ("Provided by Wikimedia Commons (author, licence)", with its page as the image's source
+   link; only pictures on `upload.wikimedia.org` whose page is an https link on wikimedia.org are used) — or,
+   if none fits, the AI redraws the student's drawing as SVG, captioned as redrawn by AI.
+   Nothing is made up: a drawing with neither keeps the student's drawing or its description.
+
+**Background work** (`worker.ts`). Starting an import only queues it (`202`); the server reads up to
+`HANDWRITING_CONCURRENCY` imports at a time, each taken with `FOR UPDATE SKIP LOCKED`. Everything is saved as
+it is done, so an import that stops — cancelled, out of AI tokens, the AI down, or the server restarted —
+carries on from there when retried, and no page is read or paid for twice. A running import updates
+`heartbeat_at`; every minute the server queues again imports whose heartbeat stopped two minutes before (a
+restart or deploy). A page the AI can't read after two tries is reported and the rest of the note is kept;
+when no page can be read, or the AI is down, the import fails with a message and `errorCode`
+(`out_of_tokens`, `ai_unavailable`, `unreadable`, `internal`). Cancelling aborts its AI requests.
+
+**AI tokens.** Each AI request is paid for like the assistant's (`ai.ts`): one AI token held first, the rest
+charged once the answer has been read and checked, given back if it fails, never past the daily limit, and
+logged in `ai_requests` as `handwriting-import:read`, `:organize`, `:extras` or `:draw`. Before starting
+(and retrying), the server estimates the cost from the page count, mode and options (`estimate.ts`: at least
+one AI token a page) and refuses with `429` and the estimate when the student has fewer left today. The
+import's `tokensUsed` adds up what its requests cost.
+
+**Security.** Every route needs a signed-in user and finds only that user's imports and files (another
+user's import is "not found"); ids are the app's UUIDs, and one already used by someone else is refused.
+Files are reached only through short-lived signed links; the AI key and storage keys never leave the
+server. Limits: pages and files per import, imports an hour and at once, file sizes, the storage quota, the
+daily AI tokens, 64 KB request bodies. Unsaved imports, and their files, are removed after
+`HANDWRITING_KEEP_DAYS`; saving keeps the files the note uses for good and removes the rest.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /api/handwriting` | | `{ enabled, modes, limits: { maxPages, maxFiles, maxImageBytes, maxPdfBytes, webDiagrams }, usage }` |
+| `POST /api/handwriting/estimate` | `{ pages, mode, options }` | `{ estimate: { low, high }, usage }` |
+| `GET /api/handwriting/imports` | | `{ imports }`: the user's recent unsaved imports, newest first, to pick one up again: `{ id, status, stage, mode, title, folderId, pageCount, pagesDone, error, createdAt, updatedAt }` |
+| `POST /api/handwriting/imports` | `{ id, title?, folderId? }` | the import (the same one when asked again with its id). `429` over `HANDWRITING_IMPORTS_PER_HOUR` |
+| `GET /api/handwriting/imports/<id>` | | the import: `status` (`draft`, `queued`, `processing`, `ready`, `failed`, `cancelled`, `saved`), `stage` (`preparing`, `reading`, `organizing`, `checking`, `finishing`), `pagesDone`/`pageCount`, `error`, `errorCode`, `tokensUsed`, `files`, `pages`, and once ready `result`: `{ title, summary, tabs, diagrams, checks, pages: [{ number, fileId, pdfPage, text, … }], originals }` |
+| `POST /api/handwriting/imports/<id>/files` | `{ id, name, size, mimeType }` | `{ file, upload: { key, url } }`: PUT the file to `url`. Draft imports only |
+| `POST /api/handwriting/imports/<id>/files/<fileId>/complete` | | `{ file }` with `kind` (`image`, `pdf`), size or `pageCount`; `415` when it isn't a photo or PDF |
+| `POST /api/handwriting/imports/<id>/files/<fileId>/remove` | | `{ ok }` |
+| `POST /api/handwriting/imports/<id>/start` | `{ pages: [{ fileId, pdfPage? }], mode, options: { summary, keyPoints, qa, quiz, formulas, diagrams, keepPages }, title?, folderId? }` | the import, `202` (or `200` when it had started already). `429` when the AI tokens left or imports at once don't allow it, `503` when the AI isn't set up |
+| `POST /api/handwriting/imports/<id>/cancel` | | the import |
+| `POST /api/handwriting/imports/<id>/retry` | | the import, queued again from where it stopped (failed or cancelled ones) |
+| `POST /api/handwriting/imports/<id>/saved` | `{ noteId, keepFiles: [file ids] }` | the import, `saved`. Keeps the listed files for good (pages, drawings, pictures), removes the rest |
+| `POST /api/handwriting/imports/<id>/discard` | | `{ ok }`: the import and its files are removed (a saved import's files stay with its note) |
 
 ## Connect an AI app (MCP)
 
@@ -422,6 +605,11 @@ server starts. A new table also needs row-level security (see `0003`; `test/data
   nullable columns, so it is safe while the old version still runs; the file says how to undo it.
 - `0008_note_shares`: the `note_shares` table for share links (see "Shared notes"). A new table only, so it is
   safe while the old version still runs.
+- `0010_handwriting_imports`: the `handwriting_imports`, `handwriting_import_files` and
+  `handwriting_import_pages` tables (see "Importing handwritten notes"). New tables only, so it is safe while
+  the old version still runs; the file says how to undo it.
+- `0011_account`: `user_profiles`, `avatar_moderation`, `account_tokens` and `account_audit_log` (see "Account &
+  profile"). New tables only, so it is safe while the old version still runs; the file says how to undo it.
 
 Auth tables (including the OAuth ones) live in `src/db/auth-schema.ts`, generated by `npx auth@latest generate --config auth.config.ts --output src/db/auth-schema.ts` when Better Auth plugins change.
 
@@ -430,6 +618,13 @@ Auth tables (including the OAuth ones) live in `src/db/auth-schema.ts`, generate
 `npm test` runs the API against an in-memory Postgres, including the whole AI-app path (`test/mcp.test.ts`):
 register → sign in → allow → token → tool calls → sync. `test/mcp-images.test.ts` follows an image the same way,
 on to the app downloading it (only downloading image links is faked); `test/images.test.ts` covers the checks.
+`test/handwriting-import.test.ts` imports photos and PDFs end to end with a fake AI, a fake Wikimedia Commons
+and a fake downloader (billing, other users, retries, cancelling, recovery, saving, limits);
+`test/handwriting-import-parts.test.ts` covers the file checks, photo clean-up, answer parsing and checks.
+`test/account.test.ts` covers account & profile management: names, photos (types, damaged files, sizes, crops,
+EXIF, sexual and violent content, review, moderation down, replacing, removing, other users), email changes
+(confirmation, enumeration, expiry, cancelling, races), passwords (rules, wrong password, other devices),
+devices, sign-in alerts and deleting the account (data and files gone, audit kept).
 `npm run typecheck` checks types.
 
 `R2_INTEGRATION=1 npx vitest run test/r2-live.test.ts` stores, reads back and deletes one tiny image in the real

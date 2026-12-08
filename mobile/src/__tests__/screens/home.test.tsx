@@ -27,6 +27,11 @@ jest.mock('@/data/decks', () => ({
   listDecks: jest.fn(),
 }));
 
+// The header shows the profile photo (components/account/avatar); no one is signed in here.
+jest.mock('@/services/auth-client', () => ({
+  authClient: { useSession: () => ({ data: null, isPending: false }), $store: { notify: jest.fn() } },
+  authFetchOptions: async () => ({ credentials: 'omit', headers: {} }),
+}));
 jest.mock('@/data/activity', () => ({ listActivity: jest.fn() }));
 jest.mock('@/data/notes', () => ({ getLastReadNote: jest.fn() }));
 jest.mock('@/data/goals', () => ({ listGoals: jest.fn(async () => []) }));

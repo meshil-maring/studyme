@@ -2,14 +2,21 @@ import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import { cors } from 'hono/cors';
 
+import { accountLinkPages } from './account/pages.ts';
+import { accountRoutes } from './account/routes.ts';
+import type { Moderator } from './account/moderation.ts';
 import { createModel, type AiModel } from './ai/model.ts';
 import { aiRoutes } from './ai/routes.ts';
 import type { Auth } from './auth/auth.ts';
 import { accountPages } from './auth/pages.ts';
 import type { Db } from './db/client.ts';
+import { createMailer, type Mailer } from './email.ts';
 import { SOCIAL_PROVIDERS, type Env } from './env.ts';
 import { fileRoutes, localFileRoutes } from './files/routes.ts';
-import type { ImageFetcher } from './files/fetch-image.ts';
+import { fetchImage as defaultFetchImage, type ImageFetcher } from './files/fetch-image.ts';
+import { defaultDiagramSearch } from './handwriting/diagrams.ts';
+import { handwritingRoutes } from './handwriting/routes.ts';
+import { createImportWorker, type ImportWorker } from './handwriting/worker.ts';
 import { diskStorage, LOCAL_FILES_PATH, r2Storage, type FileStorage } from './files/storage.ts';
 import { uploadPageRoutes } from './files/upload-page.ts';
 import { UPLOAD_PAGE_PATH } from './files/uploads.ts';
@@ -54,6 +61,9 @@ export function createApp({
   files = createStorage(env),
   fetchImage,
   aiModel = createModel(env.ai, env.baseURL),
+  importWorker,
+  mailer = createMailer(env),
+  moderator,
 }: {
   db: Db;
   auth: Auth;
@@ -63,15 +73,31 @@ export function createApp({
   fetchImage?: ImageFetcher;
   /** Answers the in-app AI assistant's requests; tests pass a fake one. */
   aiModel?: AiModel;
+  /** Reads handwriting imports in the background; the server passes its own to pick up stopped ones. */
+  importWorker?: ImportWorker;
+  /** Sends account emails (the same one Better Auth was given); tests pass one that keeps them. */
+  mailer?: Mailer;
+  /** Checks profile photos; by default the one MODERATION_PROVIDER sets up (src/account/moderation.ts). */
+  moderator?: Moderator;
 }) {
   const app = new Hono();
+  const imports =
+    importWorker ??
+    createImportWorker({
+      db,
+      storage: files.storage,
+      model: aiModel,
+      env,
+      search: defaultDiagramSearch(env),
+      fetchImage: fetchImage ?? defaultFetchImage,
+    });
 
   // The app (web build) calls the API with its session cookie, so only its own origins may.
   const appCors = cors({
     origin: env.corsOrigins,
     credentials: true,
     allowHeaders: ['Content-Type', 'Authorization', 'Cookie', 'expo-origin'],
-    allowMethods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     // The web app is on another subdomain: let the browser remember the answer to its
     // preflight check, instead of asking again before every sync.
     maxAge: 24 * 60 * 60,
@@ -90,6 +116,7 @@ export function createApp({
   // Sync answers are repetitive JSON (notes, cards), so they shrink a lot.
   app.use('/api/sync', compress());
   app.use('/api/ai/*', compress());
+  app.use('/api/handwriting/*', compress());
 
   // Shows what is running, to check that a deploy went out: the commit Railway built
   // (it sets RAILWAY_GIT_COMMIT_SHA; the Dockerfile keeps it as GIT_COMMIT), when this
@@ -105,7 +132,10 @@ export function createApp({
 
   /** What the sign-in screen should offer. */
   app.get('/api/config', (c) =>
-    c.json({ providers: SOCIAL_PROVIDERS.filter((provider) => env.social[provider] !== undefined) }),
+    c.json({
+      providers: SOCIAL_PROVIDERS.filter((provider) => env.social[provider] !== undefined),
+      passwordMinLength: env.account.passwordMinLength,
+    }),
   );
 
   // Asking an AI app's sign-in for the MCP server's token works even when the app leaves out
@@ -125,6 +155,7 @@ export function createApp({
   if (files.disk) app.route(LOCAL_FILES_PATH, localFileRoutes(files.disk, env.files));
   app.route('/api/files', fileRoutes(db, auth, files.storage, env.files));
   app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel));
+  app.route('/api/handwriting', handwritingRoutes({ db, storage: files.storage, env, auth, worker: imports }));
   const imageDeps = { db, storage: files.storage, config: env.files };
   app.route('/api/connections', connectionRoutes(db, auth));
   app.route(
@@ -145,7 +176,9 @@ export function createApp({
   app.route('/api/shared', sharedNoteRoutes(shareDeps));
   app.route(SHARE_PAGE_PATH, sharePageRoutes(shareDeps));
   app.route('/oauth', oauthPages(db, auth, env));
-  app.route('/account', accountPages());
+  app.route('/api/account', accountRoutes({ db, auth, env, storage: files.storage, mailer, model: aiModel, moderator }));
+  app.route('/account', accountPages(env.account.passwordMinLength));
+  app.route('/account', accountLinkPages());
 
   return app;
 }

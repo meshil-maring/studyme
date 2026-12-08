@@ -11,7 +11,7 @@ import { achievements } from '@/lib/achievements';
 
 type Summary = ReturnType<typeof achievements>;
 
-const hours = (seconds: number) => {
+export const hours = (seconds: number) => {
   const h = seconds / 3600;
   return h >= 10 ? `${Math.round(h).toLocaleString()} h` : `${Math.round(h * 10) / 10} h`;
 };
@@ -23,9 +23,9 @@ const hours = (seconds: number) => {
  * `compact`: a short card for the sign-in screen — the guest's progress on this device (level and
  * four headline numbers), which moves into the account when they sign in.
  */
-export function ProfileSummary({ compact = false }: { compact?: boolean } = {}) {
+/** The student's level, totals and badges from this device's study data; null until loaded. */
+export function useProgressSummary(): Summary | null {
   const db = useSQLiteContext();
-  const colors = useColors();
   const [summary, setSummary] = useState<Summary | null>(null);
 
   const load = useCallback(() => {
@@ -40,6 +40,12 @@ export function ProfileSummary({ compact = false }: { compact?: boolean } = {}) 
   }, [db]);
   useFocusEffect(load);
   useReloadAfterSync(load);
+  return summary;
+}
+
+export function ProfileSummary({ compact = false }: { compact?: boolean } = {}) {
+  const colors = useColors();
+  const summary = useProgressSummary();
   if (!summary) return null;
 
   const { level, totals, list, earned } = summary;

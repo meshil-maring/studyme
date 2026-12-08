@@ -71,6 +71,20 @@
       "when": 1796579499417,
       "tag": "0009_image_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796708686435,
+      "tag": "0010_handwriting_imports",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796732299844,
+      "tag": "0011_account",
+      "breakpoints": true
     }
   ]
 }

@@ -19,6 +19,11 @@ export type FileStorage = {
   downloadUrl(key: string, mimeType: string): Promise<string>;
   /** Stores bytes the server already has (images AI apps send through MCP). */
   put(key: string, bytes: Uint8Array, mimeType: string): Promise<void>;
+  /**
+   * The stored file's bytes, or null if there is no such file. For files the server itself has to
+   * look at: checking and reading handwritten pages a student uploaded (src/handwriting).
+   */
+  read(key: string): Promise<Uint8Array | null>;
   /** The stored file's size in bytes, or null if there is no such file. */
   size(key: string): Promise<number | null>;
   /** Removes a file. A missing file is fine. */
@@ -64,6 +69,13 @@ export function r2Storage(config: R2Config): FileStorage {
       });
       if (!res.ok) throw new Error(`R2 PUT failed: ${res.status}`);
     },
+    async read(key) {
+      if (!isValidKey(key)) throw new Error('Bad file key.');
+      const res = await client.fetch(objectUrl(key), { method: 'GET' });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`R2 GET failed: ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    },
     async size(key) {
       const res = await client.fetch(objectUrl(key), { method: 'HEAD' });
       if (res.status === 404) return null;
@@ -85,7 +97,6 @@ export const LOCAL_FILES_PATH = '/api/local-files';
 export type DiskStorage = FileStorage & {
   /** Checks a link's signature; true if it is valid and not expired. */
   verify(method: 'GET' | 'PUT', key: string, expires: string, signature: string): boolean;
-  read(key: string): Promise<Buffer | null>;
   write(key: string, bytes: Uint8Array): Promise<void>;
 };
 

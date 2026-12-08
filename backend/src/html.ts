@@ -5,10 +5,10 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
-/** A password box with a Show/Hide button; the page needs PASSWORD_TOGGLE_SCRIPT. */
-export function passwordField(label: string, name: string, autocomplete: string): string {
+/** A password box with a Show/Hide button; the page needs PASSWORD_TOGGLE_SCRIPT. `minLength` for new passwords. */
+export function passwordField(label: string, name: string, autocomplete: string, minLength?: number): string {
   return `<label>${escapeHtml(label)}
-    <span class="password"><input name="${name}" type="password" autocomplete="${autocomplete}" required minlength="8">
+    <span class="password"><input name="${name}" type="password" autocomplete="${autocomplete}" required${minLength ? ` minlength="${minLength}"` : ''}>
     <button type="button" class="toggle" aria-label="Show password" data-toggle-password>Show</button></span>
   </label>`;
 }

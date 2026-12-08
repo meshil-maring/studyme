@@ -320,6 +320,39 @@ What you write then shows **with the note**, in both the standard and textbook v
 ==Tip:== your handwriting is a drawing, so it can't be searched, read aloud or turned into flashcards until it's typed out (see **Type it out with AI**). Search finds the note by its title.`,
   },
   {
+    id: 'import-handwriting',
+    section: 'Basics',
+    icon: 'camera-outline',
+    title: 'Import handwritten notes',
+    summary: 'Photos or PDFs of notes written on paper, typed into a note by AI.',
+    body: `Notes you wrote **on paper** can become a typed note: take photos of the pages, or choose photos (JPG, PNG, WEBP) and PDFs. You need to be signed in.
+
+## Import them
+1. In **Notes**, tap **Create** › **Import handwritten notes** (or the **+** button).
+2. Tap **Take a photo**, **Choose photos** or **Choose PDFs**. Add as many pages as you need, up to 20 at a time.
+3. Put the pages in order with the **arrows**, and remove any you don't want.
+4. Choose how it is typed:
+- **Exact transcription**: word for word, as you wrote it
+- **Structured notes**: your words, with headings, lists, definitions and tables
+- **Clean notes**: spelling fixed and shorthand written out
+- **Exam-ready notes**: definitions, key points and formulas laid out to revise from
+5. Choose what else to make: a **summary**, **Key points**, **Questions & answers** and **Quiz** tabs, formulas, and pictures of your drawings. Choose the folder under **Save in**.
+6. Tap **Import**. It says how many AI tokens it uses before it starts.
+
+You can leave the screen while it is being read. It shows at the top of **Notes**, above **New** (and in the folder it goes into), with how far it has got: tap it to open it. It's also under **Pick up where you left off** when you open **Import handwritten notes** again.
+
+## Check it
+- Compare each page with **Original page** (on a big screen they are side by side).
+- **Highlighted** words are ones the AI wasn't sure of, and **[?]** a word it couldn't read. Tap **Looks right**, or **Change it** to type the right word. **Edit**, beside **Save note**, changes anything else on the page.
+- **Drawings**: your own drawing is cut from the page. Next to it there may be a matching picture from **Wikimedia Commons** (who made it is shown under it), or one **redrawn by AI**: check its labels.
+- **Refine** (optional, beside **Save note**): have AI **Improve**, **Simplify**, **Expand**, **Shorten**, **Fix mistakes**, **Add examples**, or change it **Your own** way. You see the new version next to **Before**, and **Save the AI version** chooses which one is saved. While it is, **Edit** changes the AI version. Your drawings stay where they are, and words still marked keep their **[?]**.
+- Tap **Save note**. Words you didn't check are saved with **[?]** after them, so you can fix them later.
+
+The note is then like any other: open it, edit it, search it and move it. The tabs are at the top of the note. With **Keep the original pages** on, your photos and PDFs are attached to it.
+
+==Tip:== bright, flat photos with the whole page in them read best. AI can make mistakes, so check names, numbers and formulas against your pages.`,
+  },
+  {
     id: 'voice-typing',
     section: 'Basics',
     icon: 'mic-outline',
@@ -628,6 +661,7 @@ Open **More → Account** and sign in. Everything you made as a guest moves into
 - **Flashcard coach** (on each deck): the cards you keep rating Hard, explained another way, plus new related cards.
 - **Learning insights**: your strong and weak topics and what to revise next. **Explain with AI** puts your numbers into words without making up new ones.
 - **Type your handwriting**: the AI reads a handwritten note and types it out, as a tidy study note or word for word. Check it, then make it a typed note. Your handwriting stays with it.
+- **Import handwritten notes**: photos or PDFs of notes written on paper, typed into a note with tabs for key points, questions and a quiz. Check the words the AI wasn't sure of, then save it in a folder.
 
 On a note, they are under **⋮ → AI tools** (on a handwritten note, **⋮ → Type it with AI**). Select a note or folder in Notes and tap **More** for them too.
 

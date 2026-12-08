@@ -10,6 +10,7 @@
     "db:studio": "drizzle-kit studio",
     "typecheck": "tsc --noEmit",
     "ai:costs": "tsx --env-file-if-exists=.env scripts/ai-costs.ts",
+    "avatar:review": "tsx --env-file-if-exists=.env scripts/avatar-review.ts",
     "share:copy": "tsx scripts/copy-app-files.ts",
     "test": "vitest run"
   },
@@ -28,8 +29,10 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.22",
     "katex": "^0.19.1",
+    "pdf-lib": "^1.17.1",
     "perfect-freehand": "^1.2.3",
     "pg": "^8.23.1",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },

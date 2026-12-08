@@ -2056,6 +2056,23 @@ describe('Sharing and importing', () => {
     expect(screen.getByText('StudyMe file')).toBeOnTheScreen();
   });
 
+  it('opens the handwritten notes import from the Create menu, saving into the folder it is opened from', async () => {
+    await render(<NotesScreen />);
+    await fireEvent.press(await screen.findByLabelText('Create'));
+    await fireEvent.press(screen.getByText('Import handwritten notes'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/handwriting-import', params: {} });
+
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'f-1' });
+    jest.mocked(folders.getFolder).mockResolvedValue(folder({ name: 'History' }));
+    jest.mocked(folders.getFolderPath).mockResolvedValue([{ id: 'f-1', name: 'History' }]);
+    jest.mocked(folders.listFolders).mockResolvedValue([]);
+    jest.mocked(notes.listNotes).mockResolvedValue([]);
+    await render(<FolderScreen />);
+    await fireEvent.press(await screen.findByLabelText('Create'));
+    await fireEvent.press(screen.getByText('Import handwritten notes'));
+    expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/handwriting-import', params: { folderId: 'f-1' } });
+  });
+
   it('imports a StudyMe, Markdown or text file from the Create menu, and opens a single note', async () => {
     jest.spyOn(noteShare, 'pickImportFile').mockResolvedValue({ name: 'cells.md', text: '# Cells\nSmall.' });
     const imported = jest.spyOn(noteImport, 'importIntoFolder').mockResolvedValue({ noteIds: ['n-new'], folderIds: [], skippedFiles: 0 });

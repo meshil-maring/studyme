@@ -4,6 +4,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 
+import { ImportsInProgress } from '@/components/handwriting-import/imports-banner';
 import { FolderPicker } from '@/components/notes/folder-picker';
 import { ShareSheet, type ShareTarget } from '@/components/notes/share-sheet';
 import { ActionSheet } from '@/components/ui/action-sheet';
@@ -632,6 +633,10 @@ export function FolderBrowser({
           </View>
         ) : null}
 
+        {/* Handwritten notes being imported (or ready to check), above New: at the top level all of
+            them, inside a folder the ones that will be saved in it. */}
+        {!selecting ? <ImportsInProgress folderId={folderId} /> : null}
+
         {clip?.type === 'notes' && !selecting ? (
           <PasteBar
             what={plural(clip.folderIds.length + clip.noteIds.length, 'item')}
@@ -819,10 +824,16 @@ export function FolderBrowser({
             onPress: () => router.push({ pathname: '/ai-note', params: folderId ? { folderId } : {} }),
           },
           {
+            icon: 'camera-outline',
+            label: 'Import handwritten notes',
+            tint: 'calm',
+            heading: 'Import notes',
+            onPress: () => router.push({ pathname: '/handwriting-import', params: folderId ? { folderId } : {} }),
+          },
+          {
             icon: 'download-outline',
             label: 'Import a file',
             tint: 'calm',
-            heading: 'Import notes',
             onPress: () => afterSheet(() => void importFromFile()),
           },
           {

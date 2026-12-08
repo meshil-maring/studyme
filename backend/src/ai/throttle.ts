@@ -11,10 +11,11 @@ export type Throttle = {
 
 const WINDOW_MS = 60_000;
 
-export function createThrottle(perMinute: number): Throttle {
+/** `perMinute` requests per `windowMs` (a minute unless given: account changes count per hour). */
+export function createThrottle(perMinute: number, windowMs = WINDOW_MS): Throttle {
   const recent = new Map<string, number[]>();
   const fresh = (userId: string, now: number) => {
-    const times = (recent.get(userId) ?? []).filter((t) => now - t < WINDOW_MS);
+    const times = (recent.get(userId) ?? []).filter((t) => now - t < windowMs);
     if (times.length > 0) recent.set(userId, times);
     else recent.delete(userId);
     return times;
@@ -30,7 +31,7 @@ export function createThrottle(perMinute: number): Throttle {
     waitSeconds(userId, now = Date.now()) {
       const times = fresh(userId, now);
       if (perMinute <= 0 || times.length < perMinute) return 0;
-      return Math.max(1, Math.ceil((times[0] + WINDOW_MS - now) / 1000));
+      return Math.max(1, Math.ceil((times[0] + windowMs - now) / 1000));
     },
   };
 }

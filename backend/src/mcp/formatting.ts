@@ -15,6 +15,19 @@ export const MATHS =
   'Use \\sum, \\sqrt{}, x_{i}, x^{2}, \\times, \\le, \\ge, and \\text{…} for words inside a formula. Chemistry with ' +
   '\\ce{2H2 + O2 -> 2H2O}. Write a dollar sign in text as \\$.';
 
+/**
+ * How an SVG diagram in a note is drawn: part of NOTE_EXTRAS, and on its own for redrawing a drawing
+ * from a student's handwritten pages (src/handwriting/diagrams.ts).
+ */
+export const DIAGRAM_STYLE =
+  'Draw it so it reads well on a phone: viewBox about 400 wide (e.g. "0 0 400 300"), font-family="sans-serif", ' +
+  'font-size 14 to 18, every label spelled out in full, at most about 10 labels, nothing tiny. Style it like ' +
+  'hand-made study notes: dark grey (#374151) outlines 2 to 3 wide, soft fills (green #dcfce7, lavender #ede9fe, ' +
+  'yellow #fef3c7), labels in rounded lavender boxes with a thin line or arrow to what they name, purple ' +
+  '(#7c5cd6) arrows for movement or flow (use <marker> for arrowheads), round corners (rx). Plain SVG only: ' +
+  'shapes, paths, text, markers, gradients. Scripts, event handlers, <foreignObject>, images, links, CSS and ' +
+  'filters are removed or not drawn. Keep each diagram under 60,000 characters. ';
+
 /** Boxes and diagrams, for notes only (they'd crowd a flashcard). */
 export const NOTE_EXTRAS =
   'Notes can also have boxes, each on its own lines and closed by a line with only ":::": ' +
@@ -23,13 +36,7 @@ export const NOTE_EXTRAS =
   "one (or the other way round) sits beside it on wide screens. " +
   'DIAGRAMS: when the topic has a shape (a layout, structure, parts of something, a process, a cycle, a flow), ' +
   'add one labelled diagram where it belongs, written as SVG between ":::diagram <caption>" and ":::". ' +
-  'Draw it so it reads well on a phone: viewBox about 400 wide (e.g. "0 0 400 300"), font-family="sans-serif", ' +
-  'font-size 14 to 18, every label spelled out in full, at most about 10 labels, nothing tiny. Style it like ' +
-  'hand-made study notes: dark grey (#374151) outlines 2 to 3 wide, soft fills (green #dcfce7, lavender #ede9fe, ' +
-  'yellow #fef3c7), labels in rounded lavender boxes with a thin line or arrow to what they name, purple ' +
-  '(#7c5cd6) arrows for movement or flow (use <marker> for arrowheads), round corners (rx). Plain SVG only: ' +
-  'shapes, paths, text, markers, gradients. Scripts, event handlers, <foreignObject>, images, links, CSS and ' +
-  'filters are removed or not drawn. Keep each diagram under 60,000 characters. ' +
+  DIAGRAM_STYLE +
   `MATHS AND TEXTBOOK NOTES (maths, physics, chemistry, engineering, computer science): ${MATHS} ` +
   'Code goes in ``` fences with the language. ' +
   'The app then shows the note like a textbook chapter: numbered sections (use "## " for sections, "### " for ' +

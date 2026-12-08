@@ -1,0 +1,27 @@
+import type { Profile } from '@/services/account-api';
+
+import { securityDetail } from './account-home';
+import { Card, LinkRow } from './account-ui';
+
+/**
+ * The Account settings sections: Profile, Security, Privacy & notifications, Account management.
+ * With the profile, each row says where things stand (photo, password, alerts).
+ */
+export function AccountSettingsLinks({ profile }: { profile?: Profile }) {
+  const photo = !profile ? 'Name and profile photo' : profile.avatarReview ? 'New photo waiting for review' : profile.avatar ? 'Name and profile photo' : 'Add a profile photo';
+  const alerts = !profile ? 'Who sees what, and security alerts' : `Sign-in alerts ${profile.privacy.signInAlerts ? 'on' : 'off'}`;
+  return (
+    <Card className="gap-0 py-2">
+      <LinkRow first icon="person-circle-outline" title="Profile" detail={photo} href="/account/profile" />
+      <LinkRow
+        icon="shield-checkmark-outline"
+        title="Security"
+        detail={securityDetail(profile)}
+        badge={profile?.pendingEmail ? 'Email pending' : undefined}
+        href="/account/security"
+      />
+      <LinkRow icon="notifications-outline" title="Privacy & notifications" detail={alerts} href="/account/privacy" />
+      <LinkRow icon="settings-outline" title="Account management" detail="Sign out, or delete your account" href="/account/manage" />
+    </Card>
+  );
+}

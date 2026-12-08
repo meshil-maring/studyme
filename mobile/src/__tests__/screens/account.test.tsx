@@ -24,11 +24,13 @@ jest.mock('@/services/auth-client', () => ({
     signUp: { email: jest.fn() },
     signOut: jest.fn(async () => ({})),
     requestPasswordReset: jest.fn(),
+    $store: { notify: jest.fn() },
   },
+  authFetchOptions: async () => ({ credentials: 'omit', headers: {} }),
 }));
 jest.mock('@/services/sync-api', () => ({
   postSync: jest.fn(async () => ({ cursor: 1, changes: [], more: false })),
-  fetchServerConfig: jest.fn(async () => ({ providers: [] })),
+  fetchServerConfig: jest.fn(async () => ({ providers: [], passwordMinLength: 12 })),
 }));
 jest.mock('@/lib/confirm', () => ({ confirm: jest.fn(async () => true) }));
 
@@ -120,7 +122,7 @@ describe('Account screen, signed out', () => {
     await fireEvent.changeText(screen.getByLabelText('Password'), 'short');
     await fireEvent.press(screen.getAllByText('Create account')[1]);
 
-    expect(screen.getByText('Use at least 8 characters for your password.')).toBeOnTheScreen();
+    expect(screen.getByText('Use at least 12 characters for your password.')).toBeOnTheScreen();
     expect(authClient.signUp.email).not.toHaveBeenCalled();
   });
 
@@ -128,7 +130,7 @@ describe('Account screen, signed out', () => {
     await renderAccount();
     expect(screen.queryByText('Continue with Google')).toBeNull();
 
-    jest.mocked(fetchServerConfig).mockResolvedValueOnce({ providers: ['google', 'facebook'] });
+    jest.mocked(fetchServerConfig).mockResolvedValueOnce({ providers: ['google', 'facebook'], passwordMinLength: 12 });
     await screen.unmount();
     await renderAccount();
     expect(await screen.findByText('Continue with Google')).toBeOnTheScreen();
@@ -141,14 +143,14 @@ describe('Account screen, signed out', () => {
     await renderAccount();
     expect(await screen.findByText(/Google sign-in is unavailable right now/)).toBeOnTheScreen();
 
-    jest.mocked(fetchServerConfig).mockResolvedValueOnce({ providers: ['google'] });
+    jest.mocked(fetchServerConfig).mockResolvedValueOnce({ providers: ['google'], passwordMinLength: 12 });
     await fireEvent.press(screen.getByText('Retry'));
     expect(await screen.findByText('Continue with Google')).toBeOnTheScreen();
     expect(screen.queryByText(/Couldn't reach the server/)).toBeNull();
   });
 
   it('starts sign-in with the provider you tap', async () => {
-    jest.mocked(fetchServerConfig).mockResolvedValueOnce({ providers: ['microsoft'] });
+    jest.mocked(fetchServerConfig).mockResolvedValueOnce({ providers: ['microsoft'], passwordMinLength: 12 });
     jest.mocked(authClient.signIn.social).mockResolvedValueOnce({ error: { message: 'Cancelled.' } } as never);
     await renderAccount();
 
@@ -179,6 +181,10 @@ describe('Account screen, signed in', () => {
     jest.mocked(postSync).mockRejectedValueOnce(new Error('Network request failed'));
     await renderAccount();
     expect(await screen.findByText('Network request failed')).toBeOnTheScreen();
+
+    // The status in the header is also the button that tries again.
+    await fireEvent.press(screen.getByLabelText('Network request failed. Try again'));
+    expect(await screen.findByText('Synced just now')).toBeOnTheScreen();
   });
 
   it('signs out and removes the data from this device', async () => {
@@ -204,5 +210,77 @@ describe('Account screen, signed in', () => {
     expect(jest.mocked(confirm).mock.calls[1][0]).toBe('Some changes are not saved');
     expect(authClient.signOut).not.toHaveBeenCalled();
     expect((await listDecks(mockDb)).map((d) => d.name)).toEqual(['Made offline']);
+  });
+});
+
+describe('Account screen, the profile', () => {
+  const profile = {
+    id: 'user-1',
+    name: 'Asha Rao',
+    email: 'asha@example.com',
+    emailVerified: true,
+    createdAt: '2026-03-04T10:00:00Z',
+    profileUpdatedAt: null,
+    avatar: null,
+    avatarReview: null,
+    pendingEmail: null,
+    signIn: { password: true, providers: ['google'], lastPasswordChange: '2026-06-01T10:00:00Z' },
+    privacy: { signInAlerts: true },
+    limits: { avatarMaxBytes: 5_000_000, avatarMinSide: 128, passwordMinLength: 12, passwordMaxLength: 128, nameMax: 50 },
+  };
+  const realFetch = global.fetch;
+  function serve(body: object) {
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch;
+  }
+
+  beforeEach(() => {
+    mockSession = { user: { id: 'user-1', name: 'Asha', email: 'asha@example.com' } };
+  });
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('shows who is signed in, how, and where each setting stands', async () => {
+    serve(profile);
+    await renderAccount();
+
+    expect(await screen.findByText('Asha Rao')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Verified email')).toBeOnTheScreen();
+    expect(screen.getByText('Email & Google')).toBeOnTheScreen();
+    expect(screen.getByText(/^Member since/)).toBeOnTheScreen();
+    expect(screen.getByText('Add a profile photo')).toBeOnTheScreen();
+    expect(screen.getByText(/^Password changed/)).toBeOnTheScreen();
+    expect(screen.getByText('Sign-in alerts on')).toBeOnTheScreen();
+    // Nothing is waiting, so no notices.
+    expect(screen.queryByText('Confirm your new email')).toBeNull();
+
+    expect(screen.queryByText('Edit profile')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Change your profile photo'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/account/profile');
+  });
+
+  it('points out a new email to confirm and a photo waiting for review', async () => {
+    serve({
+      ...profile,
+      pendingEmail: { email: 'new@example.com', expiresAt: '2026-12-08T12:00:00Z' },
+      avatarReview: { submittedAt: '2026-12-08T10:00:00Z' },
+    });
+    await renderAccount();
+
+    expect(await screen.findByText('Confirm your new email')).toBeOnTheScreen();
+    expect(screen.getByText(/new@example\.com/)).toBeOnTheScreen();
+    expect(screen.getByText('Your new photo is being reviewed')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Security, Email pending')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('Confirm your new email'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/account/security');
+  });
+
+  it('says how an account without a password signs in', async () => {
+    serve({ ...profile, signIn: { password: false, providers: ['microsoft'], lastPasswordChange: null } });
+    await renderAccount();
+
+    expect(await screen.findByText('Signs in with Microsoft · no password')).toBeOnTheScreen();
+    expect(screen.getByText('Microsoft')).toBeOnTheScreen();
   });
 });

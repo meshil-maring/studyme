@@ -45,6 +45,11 @@ export type AiConfig = {
   fastModel: string;
   /** For reading pictures (typing out handwritten notes): it must take images. AI_MODEL if not set. */
   visionModel: string;
+  /**
+   * Asked instead when the vision model fails with a provider error while importing handwritten
+   * pages (AI_VISION_FALLBACK_MODEL); none if not set. It must take images (and PDFs, for PDF pages).
+   */
+  visionFallbackModel?: string;
   /** AI tokens one user may spend in a day (UTC). Each request costs what it used (src/ai/usage.ts). */
   dailyLimit: number;
   /** Model tokens (input + 4 × output, × the model's weight) that make one AI token. */
@@ -77,8 +82,138 @@ export type Env = {
   email: { resendApiKey?: string; from: string };
   ai: AiConfig;
   mcp: McpConfig;
+  handwriting: HandwritingConfig;
+  account: AccountConfig;
   isDev: boolean;
 };
+
+/** Where profile photos are checked for content that isn't allowed (src/account/moderation.ts). */
+export type ModerationProvider = 'ai' | 'openai' | 'ai+openai';
+
+/** Account & profile management (src/account): profile photos, their moderation, passwords, emails. */
+export type AccountConfig = {
+  /** Largest profile photo upload, in bytes (AVATAR_MAX_MB). */
+  avatarMaxBytes: number;
+  /** Widest or tallest photo taken, in pixels (AVATAR_MAX_SIDE). */
+  avatarMaxSide: number;
+  /** Narrowest photo taken, in pixels (AVATAR_MIN_SIDE): the cropped circle must be at least this big. */
+  avatarMinSide: number;
+  /** The stored photo's side in pixels (AVATAR_SIZE); the small copy is AVATAR_THUMB_SIZE. */
+  avatarSize: number;
+  avatarThumbSize: number;
+  /** Profile photos one user may upload in an hour (AVATAR_UPLOADS_PER_HOUR). */
+  avatarUploadsPerHour: number;
+  moderation: {
+    /** ai: the vision model through AI_PROVIDER; openai: OpenAI's moderation API; ai+openai: both. */
+    provider: ModerationProvider;
+    /** The vision model that checks photos (MODERATION_MODEL, default AI_VISION_MODEL). */
+    model: string;
+    /** Asked again when the first check is unsure (MODERATION_SECOND_MODEL, default AI_MODEL); empty = none. */
+    secondModel: string;
+    /** OPENAI_MODERATION_API_KEY, for provider openai. */
+    openaiApiKey?: string;
+    openaiModel: string;
+    /** A category score at or above this rejects the photo (MODERATION_REJECT_AT, 0..1). */
+    rejectAt: number;
+    /** At or above this (and below rejectAt) the photo waits for review (MODERATION_REVIEW_AT, 0..1). */
+    reviewAt: number;
+    /** Days a photo waiting for review is kept before it is dropped (MODERATION_REVIEW_DAYS). */
+    reviewDays: number;
+  };
+  /** Shortest new password (PASSWORD_MIN_LENGTH, at least 8; default 12). */
+  passwordMinLength: number;
+  /** Longest password (PASSWORD_MAX_LENGTH, default 128). */
+  passwordMaxLength: number;
+  /**
+   * Refuse new passwords found in data breaches (PASSWORD_BREACH_CHECK): only the first 5 characters
+   * of the password's SHA-1 go to Have I Been Pwned. On by default in production.
+   */
+  passwordBreachCheck: boolean;
+  /** Email-change, password-change and deletion requests one user may make in an hour. */
+  sensitivePerHour: number;
+  /** Days the account audit log is kept (ACCOUNT_AUDIT_DAYS). */
+  auditDays: number;
+};
+
+function readAccount(source: NodeJS.ProcessEnv, ai: AiConfig, isDev: boolean): AccountConfig {
+  const number = (value: string | undefined, fallback: number, min = 0) => {
+    const n = Number(value || fallback);
+    return Number.isFinite(n) && n >= min ? n : fallback;
+  };
+  const fraction = (value: string | undefined, fallback: number) => {
+    const n = Number(value || fallback);
+    return Number.isFinite(n) && n > 0 && n <= 1 ? n : fallback;
+  };
+  const provider = (source.MODERATION_PROVIDER || 'ai') as ModerationProvider;
+  if (!['ai', 'openai', 'ai+openai'].includes(provider)) {
+    throw new Error(`MODERATION_PROVIDER must be "ai", "openai" or "ai+openai", not "${provider}".`);
+  }
+  const openaiApiKey = source.OPENAI_MODERATION_API_KEY || undefined;
+  if (provider !== 'ai' && !openaiApiKey) throw new Error(`MODERATION_PROVIDER=${provider} needs OPENAI_MODERATION_API_KEY.`);
+  const rejectAt = fraction(source.MODERATION_REJECT_AT, 0.8);
+  const reviewAt = Math.min(fraction(source.MODERATION_REVIEW_AT, 0.4), rejectAt);
+  const breach = source.PASSWORD_BREACH_CHECK;
+  return {
+    avatarMaxBytes: number(source.AVATAR_MAX_MB, 10, 0.1) * MB,
+    avatarMaxSide: Math.floor(number(source.AVATAR_MAX_SIDE, 8000, 256)),
+    avatarMinSide: Math.floor(number(source.AVATAR_MIN_SIDE, 128, 16)),
+    avatarSize: Math.floor(number(source.AVATAR_SIZE, 512, 64)),
+    avatarThumbSize: Math.floor(number(source.AVATAR_THUMB_SIZE, 128, 32)),
+    avatarUploadsPerHour: Math.floor(number(source.AVATAR_UPLOADS_PER_HOUR, 10, 1)),
+    moderation: {
+      provider,
+      model: source.MODERATION_MODEL || ai.visionModel,
+      secondModel: source.MODERATION_SECOND_MODEL ?? ai.model,
+      openaiApiKey,
+      openaiModel: source.OPENAI_MODERATION_MODEL || 'omni-moderation-latest',
+      rejectAt,
+      reviewAt,
+      reviewDays: Math.floor(number(source.MODERATION_REVIEW_DAYS, 14, 1)),
+    },
+    passwordMinLength: Math.floor(number(source.PASSWORD_MIN_LENGTH, 12, 8)),
+    passwordMaxLength: Math.floor(number(source.PASSWORD_MAX_LENGTH, 128, 32)),
+    passwordBreachCheck: breach ? !/^(0|false|off|no)$/i.test(breach) : !isDev,
+    sensitivePerHour: Math.floor(number(source.ACCOUNT_SENSITIVE_PER_HOUR, 5, 1)),
+    auditDays: Math.floor(number(source.ACCOUNT_AUDIT_DAYS, 365, 1)),
+  };
+}
+
+/**
+ * Importing handwritten pages (photos and PDFs) as notes (src/handwriting). Photos are limited by
+ * MAX_IMAGE_MB and PDFs by MAX_FILE_MB, and both count towards FILE_QUOTA_MB.
+ */
+export type HandwritingConfig = {
+  /** Most pages one import reads: photos plus the PDF pages picked (HANDWRITING_MAX_PAGES). */
+  maxPages: number;
+  /** Most files one import takes (HANDWRITING_MAX_FILES). */
+  maxFiles: number;
+  /** Imports one user may start in an hour (HANDWRITING_IMPORTS_PER_HOUR). */
+  importsPerHour: number;
+  /** Imports one user may have waiting or being read at once (HANDWRITING_ACTIVE_IMPORTS). */
+  activeImports: number;
+  /** Imports this server reads at once, for everyone together (HANDWRITING_CONCURRENCY). */
+  concurrency: number;
+  /** Days an import that isn't saved as a note is kept, with its files (HANDWRITING_KEEP_DAYS). */
+  keepDays: number;
+  /** Look for a reference picture of a textbook diagram on Wikimedia Commons (HANDWRITING_WEB_DIAGRAMS). */
+  webDiagrams: boolean;
+};
+
+function readHandwriting(source: NodeJS.ProcessEnv): HandwritingConfig {
+  const count = (value: string | undefined, fallback: number, min = 1) => {
+    const n = Number(value || fallback);
+    return Number.isFinite(n) && n >= min ? Math.floor(n) : fallback;
+  };
+  return {
+    maxPages: count(source.HANDWRITING_MAX_PAGES, 20),
+    maxFiles: count(source.HANDWRITING_MAX_FILES, 20),
+    importsPerHour: count(source.HANDWRITING_IMPORTS_PER_HOUR, 10),
+    activeImports: count(source.HANDWRITING_ACTIVE_IMPORTS, 2),
+    concurrency: count(source.HANDWRITING_CONCURRENCY, 2),
+    keepDays: count(source.HANDWRITING_KEEP_DAYS, 7),
+    webDiagrams: !/^(0|false|off|no)$/i.test(source.HANDWRITING_WEB_DIAGRAMS ?? ''),
+  };
+}
 
 /** The MCP server's limits and links (src/mcp). */
 export type McpConfig = {
@@ -132,6 +267,7 @@ function readAi(source: NodeJS.ProcessEnv): AiConfig {
     model,
     fastModel: source.AI_FAST_MODEL || 'anthropic/claude-haiku-5.5',
     visionModel: source.AI_VISION_MODEL || model,
+    visionFallbackModel: source.AI_VISION_FALLBACK_MODEL || undefined,
     // AI_DAILY_LIMIT is the older name, from when the limit counted requests.
     dailyLimit: number(source.AI_DAILY_TOKENS || source.AI_DAILY_LIMIT, 60),
     creditTokens: Math.max(1, number(source.AI_CREDIT_TOKENS, 20000)),
@@ -180,6 +316,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (clientId && clientSecret) social[provider] = { clientId, clientSecret };
   }
   const corsOrigins = list(source.CORS_ORIGINS ?? 'http://localhost:8081');
+  const ai = readAi(source);
   const baseURL = (source.BETTER_AUTH_URL || `http://localhost:${source.PORT ?? 4000}`).replace(/\/+$/, '');
   return {
     port: Number(source.PORT ?? 4000),
@@ -197,8 +334,10 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
       resendApiKey: source.RESEND_API_KEY || undefined,
       from: source.EMAIL_FROM || 'StudyMeAI <onboarding@resend.dev>',
     },
-    ai: readAi(source),
+    ai,
     mcp: readMcp(source, corsOrigins),
+    handwriting: readHandwriting(source),
+    account: readAccount(source, ai, isDev),
     isDev,
   };
 }

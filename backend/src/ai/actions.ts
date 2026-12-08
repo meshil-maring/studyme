@@ -58,7 +58,8 @@ export const NOTE_FORMAT = `${FORMATTING} ${NOTE_EXTRAS}`;
 /** Keeps the student's own pieces of a note when it is rewritten. */
 const KEEP_PARTS =
   'Keep every ":::image <id>" line exactly as it is (it shows one of the student\'s pictures), near the text it ' +
-  'belongs to. Keep existing diagrams unless asked to change them.';
+  'belongs to. Keep existing diagrams unless asked to change them. Keep every "[?]" where it is: it marks a word ' +
+  'the student still has to read from their handwritten page, so never guess what it says.';
 
 /** Extra wishes the student typed, if any. */
 export const wishes = (text: string | undefined) => (text ? `\n\nThe student also asked: ${text}` : '');

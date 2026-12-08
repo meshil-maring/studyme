@@ -2,12 +2,40 @@ import { expo } from '@better-auth/expo';
 import { mcp } from '@better-auth/mcp';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { jwt } from 'better-auth/plugins';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { haveIBeenPwned, jwt } from 'better-auth/plugins';
+import { eq } from 'drizzle-orm';
 
+import { signInAlert } from '../account/emails.ts';
+import { passwordProblem } from '../account/password.ts';
+import { describeDevice } from '../account/sessions.ts';
 import type { Db } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createMailer, passwordResetEmail, type Mailer } from '../email.ts';
 import type { Env } from '../env.ts';
+
+/** Better Auth routes that take a new password, and the body field it is in. */
+const NEW_PASSWORD_FIELDS: Record<string, string> = {
+  '/sign-up/email': 'password',
+  '/reset-password': 'newPassword',
+  '/change-password': 'newPassword',
+};
+
+/**
+ * Better Auth routes the app doesn't call directly: the account service (src/account) does these
+ * through auth.api, with its own checks, rate limits, notices and audit log. Closing them over HTTP
+ * means those checks can't be skipped (e.g. setting the profile picture to any URL with /update-user).
+ */
+const ACCOUNT_SERVICE_PATHS = [
+  '/update-user',
+  '/change-password',
+  '/change-email',
+  '/delete-user',
+  '/list-sessions',
+  '/revoke-session',
+  '/revoke-sessions',
+  '/revoke-other-sessions',
+];
 
 /** Where the sign-in and allow-access pages for AI apps are served (see src/mcp/pages.ts). */
 export const OAUTH_SIGN_IN_PAGE = '/oauth/sign-in';
@@ -34,7 +62,10 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
     trustedOrigins,
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 8,
+      // Every new password follows the rules in account/password.ts (the hook below). Existing shorter
+      // passwords still sign in: signing in doesn't check the length.
+      minPasswordLength: env.account.passwordMinLength,
+      maxPasswordLength: env.account.passwordMaxLength,
       // Forgot password: the email's link checks the token, then opens our page to choose a new
       // password (always ours, whatever the app asked for). The link works once, for an hour.
       resetPasswordTokenExpiresIn: 60 * 60,
@@ -61,8 +92,49 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
     // so a Facebook sign-in for an email that already has an account is refused.
     account: { accountLinking: { enabled: true, trustedProviders: ['google', 'microsoft'] } },
     // The JWT plugin's own /token route would clash with OAuth; OAuth tokens come from /oauth2/token.
-    disabledPaths: ['/token'],
+    disabledPaths: ['/token', ...ACCOUNT_SERVICE_PATHS],
+    hooks: {
+      // New passwords: long enough and not one everybody tries first (account/password.ts).
+      before: createAuthMiddleware(async (ctx) => {
+        const field = NEW_PASSWORD_FIELDS[ctx.path];
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        const value = field ? body[field] : undefined;
+        if (typeof value !== 'string') return;
+        const about = ctx.path === '/sign-up/email' ? { email: String(body.email ?? ''), name: String(body.name ?? '') } : {};
+        const problem = passwordProblem(value, { min: env.account.passwordMinLength, max: env.account.passwordMaxLength }, about);
+        if (problem) throw new APIError('BAD_REQUEST', { message: problem, code: 'WEAK_PASSWORD' });
+      }),
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          // Sign-in alerts, for students who turned them on (Account → Privacy & notifications).
+          after: async (session) => {
+            try {
+              const [profile] = await db
+                .select({ alerts: schema.userProfiles.signInAlerts })
+                .from(schema.userProfiles)
+                .where(eq(schema.userProfiles.userId, session.userId));
+              if (!profile?.alerts) return;
+              const [owner] = await db
+                .select({ email: schema.user.email, name: schema.user.name })
+                .from(schema.user)
+                .where(eq(schema.user.id, session.userId));
+              if (!owner) return;
+              void mailer
+                .send(signInAlert(owner.email, owner.name, describeDevice(session.userAgent), new Date(session.createdAt)))
+                .catch((error: unknown) => console.error('Could not send a sign-in alert:', error));
+            } catch (error) {
+              console.error('Could not check sign-in alerts:', error);
+            }
+          },
+        },
+      },
+    },
     plugins: [
+      // Refuses new passwords found in data breaches (PASSWORD_BREACH_CHECK). Only the first 5
+      // characters of the password's SHA-1 hash leave the server (k-anonymity).
+      haveIBeenPwned({ enabled: env.account.passwordBreachCheck }),
       expo(),
       // Signs the access tokens AI apps get, so the MCP route can check them without a database read.
       jwt({ disableSettingJwtHeader: true }),
