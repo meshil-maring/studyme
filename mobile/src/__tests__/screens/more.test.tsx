@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import HelpMenuScreen from '@/app/help-menu';
-import MoreToolsScreen from '@/app/more-tools';
 import MoreScreen from '@/app/(tabs)/more';
 import { mockRouter } from '@/test-utils/mock-router';
 
@@ -47,15 +46,8 @@ describe('More', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/coming-soon', params: { feature } });
   });
 
-  it('opens the other tools from the More tile', async () => {
+  it('has no "More" tile any more', async () => {
     await render(<MoreScreen />);
-    await fireEvent.press(screen.getByText('Explore more tools'));
-    expect(mockRouter.router.push).toHaveBeenCalledWith('/more-tools');
-  });
-
-  it('opens Notifications from the other tools', async () => {
-    await render(<MoreToolsScreen />);
-    await fireEvent.press(screen.getByText('Notifications'));
-    expect(mockRouter.router.push).toHaveBeenCalledWith('/notifications');
+    expect(screen.queryByText('Explore more tools')).toBeNull();
   });
 });

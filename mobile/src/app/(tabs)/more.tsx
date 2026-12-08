@@ -6,7 +6,7 @@ import { ActionTiles, type ActionTile } from '@/components/ui/action-tiles';
 import { MenuList, type MenuItem } from '@/components/ui/menu-list';
 import { comingSoonHref } from '@/lib/coming-soon';
 
-// The More tab. New study tools go under Actions, or in more-tools.tsx (the "More" tile).
+// The More tab. New study tools go under Actions.
 const ACTIONS: ActionTile[] = [
   {
     icon: 'creation',
@@ -70,13 +70,6 @@ const ACTIONS: ActionTile[] = [
     title: 'Study Sessions',
     subtitle: 'Plan when to study each subject',
     href: '/study-sessions',
-  },
-  {
-    icon: 'view-grid-outline',
-    tint: '#6b7280',
-    title: 'More',
-    subtitle: 'Explore more tools',
-    href: '/more-tools',
   },
 ];
 

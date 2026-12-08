@@ -96,7 +96,6 @@ function RootStack() {
           options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }}
         />
         <Stack.Screen name="help-menu" options={{ title: 'Help' }} />
-        <Stack.Screen name="more-tools" options={{ title: 'More tools' }} />
         <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="notifications/settings" options={{ title: 'Notification settings' }} />
         <Stack.Screen name="help" options={{ title: 'Help & guide' }} />
