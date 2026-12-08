@@ -11,7 +11,7 @@ import { parseExtras } from '../src/handwriting/extras.ts';
 import { checkImportFile, ImportFileError, importType, loadPdf, pdfPage } from '../src/handwriting/files.ts';
 import { cutOut, findPageBox, otsuThreshold, preparePhoto, READ_SIDE } from '../src/handwriting/images.ts';
 import { importOptions, type PageDiagram, type PageReading } from '../src/handwriting/modes.ts';
-import { keepMarks, organizeBatches, parseOrganized } from '../src/handwriting/organize.ts';
+import { keepMarks, organizeBatches, organizeMessages, parseOrganized } from '../src/handwriting/organize.ts';
 import { parseReading, readingMessages } from '../src/handwriting/reading.ts';
 import { cleanModelText, guessesIn, mendLatexEscapes, numbersIn, readAnswerJson, readSections, unreadableCount } from '../src/handwriting/text.ts';
 import { z } from 'zod';
@@ -215,6 +215,20 @@ describe('organising the pages', () => {
     // At most 4 pages, and about 16,000 characters: a long page starts a batch of its own.
     const pages = Array.from({ length: 9 }, (_, i) => ({ number: i + 1, text: 'x'.repeat(i === 6 ? 16_000 : 100) }));
     expect(organizeBatches(pages).map((b) => b.map((p) => p.number))).toEqual([[1, 2, 3, 4], [5, 6], [7], [8, 9]]);
+  });
+
+  it("writes the student's questions once, as they numbered them, never as a heading and again below it", () => {
+    for (const mode of ['structured', 'clean', 'exam'] as const) {
+      const [system] = organizeMessages(mode, OPTIONS, [{ number: 1, text: 'Q15. How would you copy a list? Ans: b = a.copy()' }], {
+        title: 'Lists',
+        pageCount: 1,
+        before: '',
+      });
+      expect(system.content).toContain('A question is never both a heading and a line under it');
+    }
+    const [structured] = organizeMessages('structured', OPTIONS, [{ number: 1, text: 'Q1. Why?' }], { title: '', pageCount: 1, before: '' });
+    expect(structured.content).toContain('"**Q15. How would you …?**"');
+    expect(structured.content).not.toContain('"**Q:** …"');
   });
 
   it("reads each page's part of the answer", () => {

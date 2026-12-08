@@ -9,7 +9,7 @@ import { getNote, listNoteAttachments } from '@/data/notes';
 import { pickImages, pickPdfs, putFile } from '@/lib/attachment-files';
 import { DEFAULT_OPTIONS } from '@/lib/handwriting-import';
 import { useAccount, useOptionalAccount } from '@/providers/account-context';
-import { fetchAiStatus } from '@/services/ai-api';
+import { fetchAiStatus, runAi } from '@/services/ai-api';
 import { filesApi } from '@/services/files-api';
 import {
   importApi,
@@ -39,6 +39,7 @@ jest.mock('@/services/ai-api', () => {
   return {
     ...actual,
     fetchAiStatus,
+    runAi: jest.fn(),
     useAiStatus: (userId: string | null) =>
       useQuery({ queryKey: actual.aiStatusKey(userId), queryFn: () => fetchAiStatus(), enabled: userId !== null }),
   };
@@ -380,5 +381,128 @@ describe('Import handwritten notes', () => {
     await fireEvent.press(screen.getByText('Original page'));
     await waitFor(() => expect(filesApi.downloadUrls).toHaveBeenCalledWith(expect.arrayContaining(['u/u1/f-1', 'u/u1/web-1'])));
     expect(await screen.findByLabelText('Page 1 as you wrote it')).toBeTruthy();
+  });
+
+  describe('refining it with AI before saving', () => {
+    const refinedAnswer = '## Simply put\n- The chloroplast [?] makes sugar.\n:::image drawing-1-1\n- Cells have walls.';
+
+    async function openReady() {
+      mockRouter.useLocalSearchParams.mockReturnValue({ importId: 'imp-7' });
+      jest.mocked(importApi.get).mockResolvedValue(
+        readyView('imp-7', { pages: [{ fileId: 'f-1' }, { fileId: 'f-2' }], mode: 'clean', options: DEFAULT_OPTIONS, folderId: null }, ['a.jpg', 'b.jpg']),
+      );
+      jest.mocked(runAi).mockResolvedValue({ body: refinedAnswer, usage: { ...usage, cost: 2 } } as never);
+      await render(wrap(<HandwritingImportScreen />));
+      expect(await screen.findByText('Words to check on this page (2)')).toBeTruthy();
+    }
+
+    /** Refine beside Save note, then the way chosen. */
+    async function refine(way?: string) {
+      await fireEvent.press(screen.getByLabelText('Refine with AI'));
+      if (way) await fireEvent.press(screen.getByText(way));
+      await fireEvent.press(screen.getByText('Refine the note'));
+    }
+
+    async function savedNote() {
+      await fireEvent.press(screen.getByText('Save note'));
+      await waitFor(() => expect(mockRouter.router.replace).toHaveBeenCalled());
+      const noteId = jest.mocked(mockRouter.router.replace).mock.calls[0][0].params.id as string;
+      return { noteId, note: await getNote(mockDb, noteId) };
+    }
+
+    it('refines the checked note the way chosen, shows it, and saves it with its drawings put back', async () => {
+      await openReady();
+      await fireEvent.press(screen.getByLabelText('Refine with AI'));
+      await fireEvent.press(screen.getByText('Simplify'));
+      expect(screen.getByText('2 words are still marked: the AI keeps them marked [?]. Check them first to have them refined too.')).toBeTruthy();
+      await fireEvent.press(screen.getByText('Refine the note'));
+
+      // The drawing goes as one line, so the AI never copies a picture.
+      expect(runAi).toHaveBeenCalledWith('enhance_note', {
+        title: 'Plant cells',
+        body: 'The chloroplast [?] makes sugar from [?].\n\n:::image drawing-1-1\n\nCells have walls.',
+        mode: 'simplify',
+        instructions: undefined,
+      });
+      expect(await screen.findByText('Simplify: this is what is saved')).toBeTruthy();
+      expect(screen.getByText('Simply put')).toBeTruthy();
+      await fireEvent.press(screen.getByText('Done'));
+      // Refine beside Save note says the AI version is the one saved.
+      expect(screen.getByLabelText('Refined with AI: change it')).toBeTruthy();
+
+      const { noteId, note } = await savedNote();
+      expect(note?.body).toBe(
+        '## Simply put\n- The chloroplast [?] makes sugar.\n\n:::image web-1\n\n- Cells have walls.\n\n:::summary Summary\nChloroplasts make sugar from light.\n:::',
+      );
+      expect((await listNoteTabs(mockDb, noteId)).map((t) => t.title)).toEqual(['Key points', 'Questions & answers']);
+      expect(importApi.saved).toHaveBeenCalledWith('imp-7', { noteId, keepFiles: ['web-1', 'f-1', 'f-2'] });
+    });
+
+    it('edits the page, or the AI version once it is the one saved, from Edit beside Save note', async () => {
+      await openReady();
+      await fireEvent.press(screen.getByLabelText('Edit the text of this page'));
+      await fireEvent.changeText(screen.getByLabelText('Text of page 1'), 'The [[?chloroplast]] makes sugar from light.\n[[DIAGRAM 1.1]]');
+      await fireEvent.press(screen.getByLabelText('Done editing this page'));
+      expect(screen.queryByLabelText('Text of page 1')).toBeNull();
+
+      await refine();
+      expect(runAi).toHaveBeenCalledWith('enhance_note', expect.objectContaining({ mode: 'improve', body: expect.stringContaining('from light.') }));
+      await fireEvent.press(await screen.findByText('Done'));
+
+      await fireEvent.press(screen.getByLabelText('Edit the AI version'));
+      await fireEvent.changeText(screen.getByLabelText('Text of the AI version'), `${refinedAnswer}\n- Walls are made of cellulose.`);
+      await fireEvent.press(screen.getByText('Done editing'));
+      await fireEvent.press(screen.getByText('Done'));
+
+      const { note } = await savedNote();
+      expect(note?.body).toMatch(/^## Simply put\n[\s\S]*:::image web-1[\s\S]*- Walls are made of cellulose\.\n\n:::summary Summary/);
+    });
+
+    it('saves the pages instead when the student turns the AI version off', async () => {
+      await openReady();
+      await refine();
+      await fireEvent(await screen.findByLabelText('Save the AI version'), 'valueChange', false);
+      expect(screen.getByText('Off: your checked pages are saved as they are')).toBeTruthy();
+      await fireEvent.press(screen.getByText('Done'));
+      expect(screen.getByLabelText('Refine with AI')).toBeTruthy();
+
+      const { note } = await savedNote();
+      expect(note?.body).toBe(
+        'The chloroplast [?] makes sugar from [?].\n\n:::image web-1\n\nCells have walls.\n\n:::summary Summary\nChloroplasts make sugar from light.\n:::',
+      );
+    });
+
+    it('saves the pages when they change after refining, unless the student keeps the AI version', async () => {
+      await openReady();
+      await refine();
+      await fireEvent.press(await screen.findByText('Done'));
+
+      await fireEvent.press(screen.getByLabelText('chloroplast looks right'));
+      expect(screen.getByLabelText('Refine with AI')).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText('Refine with AI'));
+      expect(screen.getByText(/You changed your pages after the AI refined them/)).toBeTruthy();
+
+      await fireEvent.press(screen.getByText('Save the earlier AI version anyway'));
+      await fireEvent.press(screen.getByText('Done'));
+      expect(screen.getByLabelText('Refined with AI: change it')).toBeTruthy();
+      const { note } = await savedNote();
+      expect(note?.body).toMatch(/^## Simply put\n/);
+    });
+
+    it('needs to be told what to change for "Your own", and says when the AI fails', async () => {
+      await openReady();
+      await refine('Your own');
+      expect(runAi).not.toHaveBeenCalled();
+
+      jest.mocked(runAi).mockRejectedValue(new Error('No AI tokens left today.'));
+      await fireEvent.changeText(screen.getByLabelText('What should change?'), 'Make a table');
+      await fireEvent.press(screen.getByText('Refine the note'));
+      expect(runAi).toHaveBeenCalledWith('enhance_note', expect.objectContaining({ mode: 'custom', instructions: 'Make a table' }));
+      expect(await screen.findByText('No AI tokens left today.')).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText('Close'));
+
+      const { note } = await savedNote();
+      expect(note?.body).toMatch(/^The chloroplast \[\?\] makes sugar/);
+    });
   });
 });

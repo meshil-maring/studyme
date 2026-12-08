@@ -343,8 +343,9 @@ You can leave the screen while it is being read. It shows at the top of **Notes*
 
 ## Check it
 - Compare each page with **Original page** (on a big screen they are side by side).
-- **Highlighted** words are ones the AI wasn't sure of, and **[?]** a word it couldn't read. Tap **Looks right**, or **Change it** to type the right word. **Edit the text of this page** changes anything else.
+- **Highlighted** words are ones the AI wasn't sure of, and **[?]** a word it couldn't read. Tap **Looks right**, or **Change it** to type the right word. **Edit**, beside **Save note**, changes anything else on the page.
 - **Drawings**: your own drawing is cut from the page. Next to it there may be a matching picture from **Wikimedia Commons** (who made it is shown under it), or one **redrawn by AI**: check its labels.
+- **Refine** (optional, beside **Save note**): have AI **Improve**, **Simplify**, **Expand**, **Shorten**, **Fix mistakes**, **Add examples**, or change it **Your own** way. You see the new version next to **Before**, and **Save the AI version** chooses which one is saved. While it is, **Edit** changes the AI version. Your drawings stay where they are, and words still marked keep their **[?]**.
 - Tap **Save note**. Words you didn't check are saved with **[?]** after them, so you can fix them later.
 
 The note is then like any other: open it, edit it, search it and move it. The tabs are at the top of the note. With **Keep the original pages** on, your photos and PDFs are attached to it.

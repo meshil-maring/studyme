@@ -1,5 +1,5 @@
 import type { AttachmentKind } from '@/data/types';
-import { bodyWithoutTitle } from '@/lib/rich-text';
+import { bodyWithoutTitle, imageRefs, removeImageRefs } from '@/lib/rich-text';
 import type {
   DiagramResult,
   HandwritingImport,
@@ -19,6 +19,10 @@ import type {
 //   [?]               a word it couldn't read
 //   [[DIAGRAM 2.1]]   a drawing (the first on page 2), shown as a picture in the saved note
 // A guess left unchecked is saved as "word [?]", so the note never shows it as certain.
+//
+// Before saving, the student can have AI refine the note (enhance_note, as for any note): it is sent
+// with each drawing as one ":::image drawing-2-1" line, which the AI keeps like the note's pictures,
+// and the drawings are put back in its answer (refineSource, refinedNoteBody).
 
 export const IMPORT_MODES: { mode: ImportMode; label: string; hint: string }[] = [
   { mode: 'exact', label: 'Exact transcription', hint: 'Word for word, as you wrote it' },
@@ -330,24 +334,57 @@ export function noteBody(input: { title: string; pages: EditedPage[]; diagrams: 
         .join(''),
     );
   }
-  let body = bodyWithoutTitle(tidy(parts.join('\n\n')), input.title);
-  const summary = input.summary.trim();
-  if (summary) body = `${body}\n\n:::summary Summary\n${summary}\n:::`;
-  return tidy(body);
+  return withSummary(bodyWithoutTitle(tidy(parts.join('\n\n')), input.title), input.summary);
 }
 
-/** The drawings the pages still show (the student may have deleted some marks). */
-export function drawingsShown(texts: string[]): Set<string> {
-  const ids = new Set<string>();
-  for (const text of texts) for (const piece of markPieces(text)) if (piece.kind === 'diagram' && piece.id) ids.add(piece.id);
-  return ids;
+/** The note's text with the summary at the end, when there is one. */
+function withSummary(body: string, summary: string): string {
+  const text = summary.trim();
+  return tidy(text ? `${body}\n\n:::summary Summary\n${text}\n:::` : body);
 }
+
+// --- refining it with AI --------------------------------------------------------------------------
+
+/** The most the AI refines at once (backend/src/ai/actions.ts MAX_NOTE_CHARS). */
+export const MAX_REFINE_CHARS = 100_000;
+
+/** "drawing-2-1": a drawing as the text sent to the AI names it, on a ":::image" line. */
+const drawingRef = (id: string) => `drawing-${id.replace(/[^A-Za-z0-9]+/g, '-')}`;
+
+/** A ":::image drawing-…" line. */
+const DRAWING_LINE = /^[ \t]*:::[ \t]*image[ \t]+(drawing-[A-Za-z0-9-]+)[ \t]*$/gim;
+
+/**
+ * What the AI refines: the note as the pages make it, without the summary (added when it is saved),
+ * each drawing one line so the AI never has to copy a picture or a redrawing.
+ */
+export function refineSource(input: { title: string; pages: EditedPage[]; diagrams: DiagramResult[] }): string {
+  const diagrams = input.diagrams.map((d) => ({ ...d, markup: `:::image ${drawingRef(d.id)}` }));
+  return noteBody({ title: input.title, pages: input.pages, diagrams, summary: '' });
+}
+
+/**
+ * The note's text from what the AI refined (or from refineSource, to show it as it was): the
+ * drawings put back as they are now, pictures it doesn't have left out, and the summary at the end.
+ */
+export function refinedNoteBody(input: { title: string; text: string; diagrams: DiagramResult[]; summary: string }): string {
+  const markup = new Map(input.diagrams.map((d) => [drawingRef(d.id).toLowerCase(), d.markup.trim()]));
+  const text = input.text.replace(DRAWING_LINE, (_line, ref: string) => `\n${markup.get(ref.toLowerCase()) ?? ''}\n`);
+  const known = new Set(input.diagrams.flatMap((d) => d.files.map((f) => f.fileId)));
+  const body = removeImageRefs(text, imageRefs(text).filter((ref) => !known.has(ref)));
+  return withSummary(bodyWithoutTitle(tidy(body), input.title), input.summary);
+}
+
+// --- its files ------------------------------------------------------------------------------------
 
 export type NoteFile = ResultFile & { kind: AttachmentKind };
 
-/** The files the saved note has: the pictures of the drawings it shows, then (if kept) the original pages. */
-export function noteFiles(result: Pick<ImportResult, 'diagrams' | 'originals'>, texts: string[], keepOriginals: boolean): NoteFile[] {
-  const shown = drawingsShown(texts);
+/**
+ * The files the saved note has: the pictures of the drawings its text shows (the student may have
+ * deleted a drawing's mark, or the AI left one out), then (if kept) the original pages.
+ */
+export function noteFiles(result: Pick<ImportResult, 'diagrams' | 'originals'>, body: string, keepOriginals: boolean): NoteFile[] {
+  const shown = new Set(imageRefs(body));
   const files: NoteFile[] = [];
   const seen = new Set<string>();
   const add = (file: ResultFile, kind: AttachmentKind) => {
@@ -355,7 +392,7 @@ export function noteFiles(result: Pick<ImportResult, 'diagrams' | 'originals'>, 
     seen.add(file.fileId);
     files.push({ ...file, kind });
   };
-  for (const diagram of result.diagrams) if (shown.has(diagram.id)) for (const file of diagram.files) add(file, 'image');
+  for (const diagram of result.diagrams) for (const file of diagram.files) if (shown.has(file.fileId)) add(file, 'image');
   if (keepOriginals) for (const file of result.originals) add(file, file.mimeType === 'application/pdf' ? 'pdf' : 'image');
   return files;
 }

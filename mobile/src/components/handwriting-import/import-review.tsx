@@ -1,9 +1,19 @@
 import { useSQLiteContext } from 'expo-sqlite';
-import { useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View, type TextStyle } from 'react-native';
+import { useRef, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance, type TextStyle } from 'react-native';
 
 import { AiErrorBox, AiField, Chips } from '@/components/ai/ai-parts';
-import { ImportFrame, OptionRow, PartTitle, PdfPageCard, Picture, SaveInRow, useFileUrls } from '@/components/handwriting-import/import-parts';
+import {
+  FooterAction,
+  ImportFrame,
+  OptionRow,
+  PartTitle,
+  PdfPageCard,
+  Picture,
+  SaveInRow,
+  useFileUrls,
+} from '@/components/handwriting-import/import-parts';
+import { RefineSheet, type Refined } from '@/components/handwriting-import/import-refine';
 import { FolderPicker } from '@/components/notes/folder-picker';
 import { openImageSource } from '@/components/notes/note-images';
 import { Button, Icon, type IconName, useColors } from '@/components/ui';
@@ -18,6 +28,8 @@ import {
   IMPORT_MODES,
   noteBody,
   noteFiles,
+  refinedNoteBody,
+  refineSource,
   reviewText,
   settleMark,
   wordsToCheck,
@@ -37,8 +49,9 @@ import {
   type ReviewKind,
 } from '@/services/handwriting-import-api';
 
-// Checking what the AI read from a handwritten notes import, then saving it as a note
-// (app/handwriting-import.tsx). Nothing is saved until the student taps Save.
+// Checking what the AI read from a handwritten notes import, optionally having AI refine it
+// (import-refine.tsx), then saving it as a note (app/handwriting-import.tsx). Nothing is saved until
+// the student taps Save.
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
@@ -134,8 +147,15 @@ export function ImportReview({
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   const [folderId, setFolderId] = useState(job.folderId);
   const [pickingFolder, setPickingFolder] = useState(false);
+  const [refined, setRefined] = useState<Refined | null>(null);
+  const [refining, setRefining] = useState(false);
+  const [refineOpen, setRefineOpen] = useState(false);
+  const [aiEditing, setAiEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  // Where the page's text is on the screen, to bring it into view for Edit.
+  const pageTop = useRef(0);
 
   const files = [...result.originals, ...result.diagrams.flatMap((d) => d.files)];
   const urls = useFileUrls(files.filter((f) => !picked.has(f.fileId)).map((f) => f.key));
@@ -153,6 +173,11 @@ export function ImportReview({
   const file = job.files.find((f) => f.id === page.fileId);
   const local = picked.get(page.fileId)?.uri;
   const modeLabel = IMPORT_MODES.find((m) => m.mode === job.mode)?.label ?? 'Notes';
+  const edited = pages.map((p, i) => ({ number: p.number, status: p.status, text: texts[i] ?? '' }));
+  // What the AI refines, and the pages it was refined from: changed since, the pages are saved instead.
+  const refineFrom = refineSource({ title, pages: edited, diagrams });
+  const basis = JSON.stringify(texts);
+  const usingAi = refined !== null && refined.use && refined.basis === basis;
 
   const byId = new Map(files.map((f) => [f.fileId, f]));
   const renderImage = (ref: string) => {
@@ -176,16 +201,37 @@ export function ImportReview({
     setFixing(null);
   }
 
+  /** Edit beside Save note: edits what is saved, the AI version when it is the one saved, else this page. */
+  function edit() {
+    if (usingAi) {
+      setEditing(false);
+      setAiEditing(true);
+      setRefineOpen(true);
+      return;
+    }
+    if (editing) {
+      setEditing(false);
+      return;
+    }
+    setShown('typed');
+    setEditing(true);
+    setFixing(null);
+    scrollRef.current?.scrollTo({ y: Math.max(0, pageTop.current - 12), animated: true });
+  }
+
   async function save() {
-    if (saving) return;
+    if (saving || refining) return;
     setSaving(true);
     setError(null);
     try {
       // A folder deleted since the import started: the note goes at the top level.
       const folder = folderId ? await getFolder(db, folderId) : null;
-      const edited = pages.map((p, i) => ({ number: p.number, status: p.status, text: texts[i] }));
-      const body = noteBody({ title, pages: edited, diagrams, summary: withSummary ? result.summary : '' });
-      const kept = noteFiles({ diagrams, originals: result.originals }, texts, keepOriginals);
+      const summary = withSummary ? result.summary : '';
+      const body =
+        usingAi && refined
+          ? refinedNoteBody({ title, text: refined.text, diagrams, summary })
+          : noteBody({ title, pages: edited, diagrams, summary });
+      const kept = noteFiles({ diagrams, originals: result.originals }, body, keepOriginals);
       const copies = await copyImportFiles(kept, picked, filesApi, keepFile);
       const noteId = await saveImportedNote(db, {
         folderId: folder?.id ?? null,
@@ -236,44 +282,60 @@ export function ImportReview({
         style={NO_WEB_FOCUS_RING}
         className="min-h-64 rounded-xl border border-line bg-card px-3 py-2.5 text-base text-ink"
       />
-      <Button label="Done" icon="checkmark" variant="secondary" onPress={() => setEditing(false)} />
     </View>
   ) : (
-    <View className="gap-1">
-      <View className="rounded-3xl border border-line bg-card p-4">
-        {text.trim() ? (
-          <NoteImageProvider render={renderImage}>
-            <RichText text={reviewText(text, diagrams)} />
-          </NoteImageProvider>
-        ) : (
-          <Text className="text-sm leading-5 text-muted">
-            {page.status === 'failed'
-              ? "This page couldn't be read. Type it in from the page, or leave it: the note will say it is missing."
-              : 'Nothing was found on this page.'}
-          </Text>
-        )}
-      </View>
-      <Pressable onPress={() => setEditing(true)} accessibilityRole="button" className="flex-row items-center justify-center gap-2 py-2">
-        <Icon name="create-outline" size={18} color={colors.primary} />
-        <Text className="text-sm font-semibold text-primary">Edit the text of this page</Text>
-      </Pressable>
+    <View className="rounded-3xl border border-line bg-card p-4">
+      {text.trim() ? (
+        <NoteImageProvider render={renderImage}>
+          <RichText text={reviewText(text, diagrams)} />
+        </NoteImageProvider>
+      ) : (
+        <Text className="text-sm leading-5 text-muted">
+          {page.status === 'failed'
+            ? "This page couldn't be read. Tap Edit to type it in from the page, or leave it: the note will say it is missing."
+            : 'Nothing was found on this page.'}
+        </Text>
+      )}
     </View>
   );
 
+  // One row along the bottom: Edit and Refine beside Save note, so they take little room.
   const footer = (
     <>
       {remaining > 0 ? (
-        <Text className="text-center text-xs leading-4 text-muted">
-          {remaining === 1 ? '1 word is' : `${remaining} words are`} still marked. Saved as they are, they show [?] in your note, so
-          you can fix them later.
+        <Text className="text-center text-xs text-muted">
+          {remaining === 1 ? '1 word' : `${remaining} words`} still marked: saved with [?] to fix later
         </Text>
       ) : null}
-      <Button label={saving ? 'Saving…' : 'Save note'} icon="checkmark" variant="cta" disabled={saving} onPress={() => void save()} />
+      <View className="flex-row gap-2">
+        <FooterAction
+          icon={editing && !usingAi ? 'checkmark' : 'create-outline'}
+          label={editing && !usingAi ? 'Done' : 'Edit'}
+          accessibilityLabel={usingAi ? 'Edit the AI version' : editing ? 'Done editing this page' : 'Edit the text of this page'}
+          onPress={edit}
+        />
+        <FooterAction
+          icon={usingAi ? 'checkmark-circle' : 'sparkles-outline'}
+          label={refining ? 'Refining…' : usingAi ? 'Refined' : 'Refine'}
+          accessibilityLabel={refining ? 'Refining with AI' : usingAi ? 'Refined with AI: change it' : 'Refine with AI'}
+          active={usingAi || refining}
+          disabled={!refineFrom.trim()}
+          onPress={() => setRefineOpen(true)}
+        />
+        <Button
+          label={saving ? 'Saving…' : 'Save note'}
+          icon="checkmark"
+          variant="cta"
+          className="flex-1"
+          disabled={saving || refining}
+          onPress={() => void save()}
+        />
+      </View>
     </>
   );
 
   return (
-    <ImportFrame footer={footer} wide={wide}>
+    <ImportFrame footer={footer} wide={wide} scrollRef={scrollRef}>
       <View className="flex-row items-start gap-3 rounded-2xl bg-calm-soft p-4">
         <Icon name="eye-outline" size={22} color={colors.calm} />
         <Text className="flex-1 text-sm leading-5 text-ink">
@@ -315,7 +377,7 @@ export function ImportReview({
       </View>
 
       {wide ? (
-        <View className="flex-row items-start gap-4">
+        <View className="flex-row items-start gap-4" onLayout={(e) => (pageTop.current = e.nativeEvent.layout.y)}>
           <View className="flex-1 gap-2">
             <Text className="px-1 text-sm font-bold text-muted">As you wrote it</Text>
             {original}
@@ -336,7 +398,7 @@ export function ImportReview({
             value={shown}
             onChange={setShown}
           />
-          {shown === 'typed' ? typed : original}
+          <View onLayout={(e) => (pageTop.current = e.nativeEvent.layout.y)}>{shown === 'typed' ? typed : original}</View>
         </>
       )}
 
@@ -450,6 +512,24 @@ export function ImportReview({
           setPickingFolder(false);
         }}
         onClose={() => setPickingFolder(false)}
+      />
+      <RefineSheet
+        visible={refineOpen}
+        onClose={() => {
+          setRefineOpen(false);
+          setAiEditing(false);
+        }}
+        editing={aiEditing}
+        onEditing={setAiEditing}
+        title={title}
+        source={refineFrom}
+        basis={basis}
+        refined={refined}
+        unchecked={remaining}
+        preview={(text) => refinedNoteBody({ title, text, diagrams, summary: '' })}
+        renderImage={renderImage}
+        onRefined={setRefined}
+        onBusy={setRefining}
       />
     </ImportFrame>
   );

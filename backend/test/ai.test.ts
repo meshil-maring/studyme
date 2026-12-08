@@ -77,6 +77,8 @@ describe('AI assistant', () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { body: string }).body).toBe('## Photosynthesis\nPlants **make glucose**.\n:::image abc-123');
     expect(asked.at(-1)!.messages[1].content).toContain('simpler words');
+    // Words still to check on a handwritten page stay marked, never guessed.
+    expect(asked.at(-1)!.messages[0].content).toContain('Keep every "[?]" where it is');
 
     expect((await post(cookie, 'enhance_note', { ...NOTE, mode: 'custom' })).status).toBe(400);
     expect((await post(cookie, 'enhance_note', { ...NOTE, mode: 'nonsense' })).status).toBe(400);

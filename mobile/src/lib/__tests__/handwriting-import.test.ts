@@ -10,6 +10,8 @@ import {
   noteBody,
   noteFiles,
   pageKey,
+  refinedNoteBody,
+  refineSource,
   reviewText,
   settleMark,
   stepsFor,
@@ -178,7 +180,7 @@ describe('the saved note', () => {
 
   it("keeps the pictures of the drawings the note shows, and the original pages when they're kept", () => {
     const originals = [file('photo-1'), file('scan', { mimeType: 'application/pdf', name: 'scan.pdf' })];
-    const kept = noteFiles({ diagrams: [webDiagram], originals }, ['Text [[DIAGRAM 1.1]]'], true);
+    const kept = noteFiles({ diagrams: [webDiagram], originals }, 'Text\n\n:::image crop-1\n:::image web-1', true);
     expect(kept.map((f) => [f.fileId, f.kind])).toEqual([
       ['crop-1', 'image'],
       ['web-1', 'image'],
@@ -186,6 +188,65 @@ describe('the saved note', () => {
       ['scan', 'pdf'],
     ]);
     // The drawing's mark was deleted while checking, and the pages aren't kept.
-    expect(noteFiles({ diagrams: [webDiagram], originals }, ['Text only'], false)).toEqual([]);
+    expect(noteFiles({ diagrams: [webDiagram], originals }, 'Text only', false)).toEqual([]);
+    // Refined by AI, which kept only the reference picture.
+    expect(noteFiles({ diagrams: [webDiagram], originals }, 'Text\n\n:::image web-1', false).map((f) => f.fileId)).toEqual(['web-1']);
+  });
+});
+
+describe('refining it with AI', () => {
+  const svgDiagram: DiagramResult = {
+    id: '2.1',
+    page: 2,
+    description: 'A graph',
+    source: 'svg',
+    markup: ':::diagram Redrawn by AI from the drawing on page 2: check it against the page\n<svg viewBox="0 0 10 10"></svg>\n:::',
+    files: [],
+    credit: null,
+  };
+  const pages = [
+    { number: 1, status: 'done' as const, text: '# Cells\n\nThe [[?nucleus]] holds DNA.\n[[DIAGRAM 1.1]]' },
+    { number: 2, status: 'done' as const, text: 'Growth [?] over time.\n[[DIAGRAM 2.1]]' },
+  ];
+
+  it('sends the note without its summary, each drawing one line, guesses still marked', () => {
+    expect(refineSource({ title: 'Cells', pages, diagrams: [webDiagram, svgDiagram] })).toBe(
+      'The nucleus [?] holds DNA.\n\n:::image drawing-1-1\n\nGrowth [?] over time.\n\n:::image drawing-2-1',
+    );
+  });
+
+  it("puts the drawings back in the AI's version, drops lines it made up, and ends with the summary", () => {
+    const body = refinedNoteBody({
+      title: 'Cells',
+      text: '# Cells\n\n## The nucleus\n- Holds **DNA** [?]\n:::image drawing-1-1\n:::image not-ours\n\n## Growth\n:::image DRAWING-2-1\n:::image drawing-9-9',
+      diagrams: [webDiagram, svgDiagram],
+      summary: 'Cells hold DNA.',
+    });
+    expect(body).toBe(
+      [
+        '## The nucleus',
+        '- Holds **DNA** [?]',
+        '',
+        ':::image crop-1',
+        ':::image web-1',
+        '',
+        '## Growth',
+        '',
+        ':::diagram Redrawn by AI from the drawing on page 2: check it against the page',
+        '<svg viewBox="0 0 10 10"></svg>',
+        ':::',
+        '',
+        ':::summary Summary',
+        'Cells hold DNA.',
+        ':::',
+      ].join('\n'),
+    );
+  });
+
+  it('shows a drawing left out as it is now, not as it was when the AI refined the note', () => {
+    const leftOut = { ...webDiagram, markup: '*[Drawing on page 1: A plant cell]*', files: [] };
+    expect(refinedNoteBody({ title: 'Cells', text: 'Text\n:::image drawing-1-1', diagrams: [leftOut], summary: '' })).toBe(
+      'Text\n\n*[Drawing on page 1: A plant cell]*',
+    );
   });
 });

@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Switch, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiUsageLine } from '@/components/ai/ai-parts';
 import { openImageSource } from '@/components/notes/note-images';
-import { Button, Icon, useColors } from '@/components/ui';
+import { Button, Icon, type IconName, useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
 import { getFolderPath } from '@/data/folders';
 import { openFile } from '@/lib/attachment-files';
@@ -20,12 +20,23 @@ import type { ImportMode } from '@/services/handwriting-import-api';
 const TOP_LEVEL = 'Notes (top level)';
 
 /** The screen: what scrolls, and the buttons along the bottom with the AI tokens left today. */
-export function ImportFrame({ children, footer, wide = false }: { children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function ImportFrame({
+  children,
+  footer,
+  wide = false,
+  scrollRef,
+}: {
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+  scrollRef?: Ref<ScrollViewInstance>;
+}) {
   const insets = useSafeAreaInsets();
   const width = wide ? 'max-w-6xl' : 'max-w-2xl';
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
       <ScrollView
+        ref={scrollRef}
         className="flex-1"
         contentContainerClassName={`w-full ${width} self-center gap-3 px-4 pb-8 pt-2`}
         keyboardShouldPersistTaps="handled"
@@ -39,6 +50,41 @@ export function ImportFrame({ children, footer, wide = false }: { children: Reac
         </View>
       </View>
     </KeyboardAvoidingView>
+  );
+}
+
+/** A small button beside the main one along the bottom: an icon over a short word, e.g. Edit. */
+export function FooterAction({
+  icon,
+  label,
+  accessibilityLabel,
+  active = false,
+  disabled = false,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  accessibilityLabel: string;
+  /** Shown as on, e.g. Refine once the AI version is the one saved. */
+  active?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled, selected: active }}
+      className={`min-w-16 items-center justify-center gap-0.5 rounded-2xl border px-2.5 ${
+        active ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'
+      }`}
+    >
+      <Icon name={icon} size={20} color={disabled ? colors.faint : colors.primary} />
+      <Text className={`text-xs font-semibold ${disabled ? 'text-muted' : active ? 'text-primary' : 'text-ink'}`}>{label}</Text>
+    </Pressable>
   );
 }
 
