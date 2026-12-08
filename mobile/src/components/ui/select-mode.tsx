@@ -2,12 +2,13 @@ import { Pressable, Text, View } from 'react-native';
 
 import { Icon, type IconName, useColors } from '@/components/ui';
 
-/** The tick circle on a row in select mode. */
-export function Tick({ picked }: { picked: boolean }) {
+/** The tick circle on a row in select mode. `some`: part of what it stands for is picked (e.g. a group). */
+export function Tick({ picked, some = false }: { picked: boolean; some?: boolean }) {
   const colors = useColors();
+  const name: IconName = picked ? 'checkmark-circle' : some ? 'remove-circle' : 'ellipse-outline';
   return (
     <View className="h-11 w-11 items-center justify-center">
-      <Icon name={picked ? 'checkmark-circle' : 'ellipse-outline'} size={30} color={picked ? colors.primary : colors.faint} />
+      <Icon name={name} size={30} color={picked || some ? colors.primary : colors.faint} />
     </View>
   );
 }

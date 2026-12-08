@@ -44,7 +44,7 @@ import {
 } from '@/data/settings';
 import type { Attachment, AttachmentKind, Card, CardGroup, Deck, DeckWithCount } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
-import { sectionCards, type CardSection } from '@/lib/card-groups';
+import { cardsInGroup, sectionCards, type CardSection } from '@/lib/card-groups';
 import { confirm } from '@/lib/confirm';
 import { setClip, useClip, type ClipMode } from '@/lib/clipboard';
 import { fullDate } from '@/lib/details';
@@ -182,6 +182,8 @@ export default function DeckScreen() {
       { icon: 'add-circle-outline', label: 'Add card to this group', tint: 'cta', onPress: () => openEditor(undefined, group.id) },
       { icon: 'create-outline', label: 'Rename group', tint: 'primary', onPress: () => setGroupForm(group) },
     ];
+    if (cards.some((card) => card.groupId === group.id))
+      actions.push({ icon: 'checkmark-circle-outline', label: 'Select its cards', tint: 'primary', onPress: () => selectGroup(group.id) });
     // Reordering is its own group.
     if (index > 0)
       actions.push({ icon: 'arrow-up', label: 'Move up', divider: true, onPress: () => moveGroup(db, group.id, -1).then(refresh) });
@@ -222,6 +224,25 @@ export default function DeckScreen() {
       else next.add(cardId);
       return next;
     });
+  }
+
+  /** Ticks every card in a group, or clears them all when they're all ticked already. */
+  function togglePickedGroup(groupCards: Card[]) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      const all = groupCards.every((card) => next.has(card.id));
+      for (const card of groupCards) {
+        if (all) next.delete(card.id);
+        else next.add(card.id);
+      }
+      return next;
+    });
+  }
+
+  /** Select mode with one group's cards ticked, ready to study, move or delete just them. */
+  function selectGroup(groupId: string | null) {
+    setPicked(new Set(cardsInGroup(groups, cards, groupId).map((card) => card.id)));
+    setSelecting(true);
   }
 
   // Android's back button leaves select mode before it leaves the screen.
@@ -566,6 +587,22 @@ export default function DeckScreen() {
                   </>
                 ) : null}
                 <View className="flex-1" />
+                {cards.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      setPicked(new Set());
+                      setSelecting(true);
+                    }}
+                    hitSlop={{ top: 6, bottom: 6 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Select cards"
+                    accessibilityHint={grouped ? 'Tick cards or whole groups to study, move or delete them' : 'Tick cards to study, move or delete them'}
+                    className="h-9 flex-row items-center gap-1.5 rounded-full bg-primary-soft px-3 active:bg-primary/20"
+                  >
+                    <Icon name="checkmark-circle-outline" size={16} color={colors.primary} />
+                    <Text className="text-sm font-semibold text-primary">Select</Text>
+                  </Pressable>
+                ) : null}
                 <Pressable
                   onPress={() => setGroupForm('new')}
                   hitSlop={{ top: 6, bottom: 6 }}
@@ -643,12 +680,22 @@ export default function DeckScreen() {
               section={section}
               collapsed={collapsed.has(section.key)}
               onToggle={() => toggleCollapsed(section.key)}
+              pick={
+                selecting && section.cards.length > 0
+                  ? section.cards.every((card) => picked.has(card.id))
+                    ? 'all'
+                    : section.cards.some((card) => picked.has(card.id))
+                      ? 'some'
+                      : 'none'
+                  : undefined
+              }
+              onPick={() => togglePickedGroup(section.cards)}
               onStudy={
-                section.group && section.cards.length > 0
+                !selecting && section.group && section.cards.length > 0
                   ? () => router.push({ pathname: '/study/[id]', params: { id, groupId: section.group!.id } })
                   : undefined
               }
-              onMenu={section.group ? () => setGroupMenu(section.group) : undefined}
+              onMenu={!selecting && section.group ? () => setGroupMenu(section.group) : undefined}
             />
           ) : null
         }
@@ -922,17 +969,24 @@ function cardDetails(card: Card, deckName: string, groups: CardGroup[]): Detail[
   ];
 }
 
-/** The heading over a group of cards: tap to fold it, with Study and a menu for the group. */
+/**
+ * The heading over a group of cards: tap to fold it, with Study and a menu for the group.
+ * In select mode (pick set) a tick in front selects or clears all the group's cards.
+ */
 function GroupHeader({
   section,
   collapsed,
   onToggle,
+  pick,
+  onPick,
   onStudy,
   onMenu,
 }: {
   section: CardSection;
   collapsed: boolean;
   onToggle: () => void;
+  pick?: 'all' | 'some' | 'none';
+  onPick?: () => void;
   onStudy?: () => void;
   onMenu?: () => void;
 }) {
@@ -940,6 +994,17 @@ function GroupHeader({
   const name = section.group?.name ?? 'Other cards';
   return (
     <View className="mt-3 flex-row items-center gap-1 rounded-2xl bg-primary-soft p-1">
+      {pick ? (
+        <Pressable
+          onPress={onPick}
+          accessibilityRole="checkbox"
+          accessibilityLabel={`Select all of ${name}`}
+          accessibilityState={{ checked: pick === 'all' ? true : pick === 'some' ? 'mixed' : false }}
+          className="rounded-full active:bg-primary/10"
+        >
+          <Tick picked={pick === 'all'} some={pick === 'some'} />
+        </Pressable>
+      ) : null}
       <Pressable
         onPress={onToggle}
         accessibilityRole="button"
