@@ -22,7 +22,9 @@ import {
   WEB_PROVIDER,
   type DiagramSearch,
 } from './diagrams.ts';
-import { EXTRAS_MAX_TOKENS, extrasMessages, parseExtras, wantsExtras } from './extras.ts';
+import { hasFeature } from '../plans/features.ts';
+import { planOf } from '../plans/service.ts';
+import { EXTRAS_MAX_TOKENS, extrasMessages, outOfMemories, parseExtras, wantsExtras } from './extras.ts';
 import { loadPdf, pdfPage } from './files.ts';
 import { cutOut, preparePhoto } from './images.ts';
 import { partsOf, readingOf, type ImportFileRow, type ImportPageRow, type ImportRow } from './jobs.ts';
@@ -472,7 +474,9 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
           request: { model: ai.model, messages: extrasMessages(job.mode, job.options, note, job.row.title), maxTokens: EXTRAS_MAX_TOKENS, json: true },
           parse: (text) => parseExtras(text, job.options, job.mode),
         });
-        next = { ...next, title: value.title, summary: value.summary, tabs: value.tabs };
+        // Its quiz goes into Memories only on a plan with Memories (src/plans/features.ts).
+        const memories = hasFeature((await planOf(db, job.row.userId)).plan, 'memories');
+        next = { ...next, title: value.title, summary: value.summary, tabs: memories ? value.tabs : outOfMemories(value.tabs) };
       } catch (error) {
         if (error instanceof Cancelled || job.signal.aborted) throw new Cancelled();
         if (!(error instanceof AiError) && !(error instanceof OutOfTokens)) console.error('Could not make the extras of an import:', error);

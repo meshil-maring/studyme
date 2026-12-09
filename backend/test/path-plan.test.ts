@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { ModelRequest } from '../src/ai/model.ts';
 import { checkPlan, PLAN_LIMITS, type CheckedPlan } from '../src/ai/path-actions.ts';
+import { addSubscription } from '../src/plans/service.ts';
 import { createTestServer, flatPricing } from './helpers.ts';
 
 let answer = '';
@@ -22,6 +23,13 @@ beforeAll(async () => {
   );
 });
 afterAll(() => server.close());
+
+/** A student on Plus: a new path's roadmap needs a plan with learning paths (below it: test/features.test.ts). */
+async function onPlus(email: string) {
+  const made = await server.signUp(email);
+  await addSubscription(server.db, { userId: made.user.id, plan: 'plus', source: 'grant', startsAt: new Date(Date.now() - 60_000), endsAt: null });
+  return made;
+}
 
 const post = (cookie: string, body: unknown) =>
   server.request('/api/ai/path_plan', { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(body) });
@@ -118,7 +126,7 @@ describe('path_plan action', () => {
   const INPUT = { goal: 'Learn Python for data analysis', level: 'beginner', target: 'intermediate', weeks: 8, minutesPerWeek: 180 };
 
   it('sends the goal, level and time budget, and returns a checked plan with totals', async () => {
-    const { cookie } = await server.signUp('plan@example.com');
+    const { cookie } = await onPlus('plan@example.com');
     answer = JSON.stringify({
       title: 'Python for data',
       summary: 'You will analyse data with pandas.',
@@ -144,7 +152,7 @@ describe('path_plan action', () => {
   });
 
   it('lets the AI choose the length when the student gives none', async () => {
-    const { cookie } = await server.signUp('plan-open@example.com');
+    const { cookie } = await onPlus('plan-open@example.com');
     answer = JSON.stringify(one([topic('a', 'A')]));
     const { weeks: _weeks, ...open } = INPUT;
     expect((await post(cookie, open)).status).toBe(200);
@@ -152,7 +160,7 @@ describe('path_plan action', () => {
   });
 
   it('gives the request back when the answer is garbled', async () => {
-    const { cookie } = await server.signUp('plan-bad@example.com');
+    const { cookie } = await onPlus('plan-bad@example.com');
     answer = 'Sure! Here is a plan: step 1, learn.';
     const res = await post(cookie, INPUT);
     expect(res.status).toBe(502);

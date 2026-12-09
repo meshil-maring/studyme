@@ -263,8 +263,21 @@ The server decides everything (backend/README.md, "Plans" and "AI credits"); the
   server has no plans yet (an older server), so the app can ship before or after it. Pull to refresh reloads it;
   an AI request marks it out of date.
 - **Plans** (`app/plans.tsx`, URL `/plans`, also for guests): every plan from `GET /api/plans`, its price in
-  rupees and what it gives a day, with yours (or your free trial) marked. Features and ads aren't listed yet:
-  nothing depends on them. Nothing can be bought: a PLACEHOLDER for Google Play billing (Gate 4).
+  rupees and what it gives a day, with yours (or your free trial) marked, and New learning paths and Memories on
+  the plans that have them. Ads and the features nothing checks yet aren't listed. Nothing can be bought: a
+  PLACEHOLDER for Google Play billing (Gate 4).
+- **Feature locks** (`lib/features.ts`; the server's are in backend/README.md, "Feature locks"). Below a plan with
+  them (Plus and up at launch):
+  - **New learning path** (`app/paths/new.tsx`): says which plan it needs, with See plans, instead of both ways of
+    planning one (StudyMe AI, ChatGPT or Claude). Paths already there keep working.
+  - **Memories**: a quiz's Memories switch (`app/note-tab.tsx`) is off and can't be turned on, with what it needs
+    and See plans; a quiz already in Memories stays in and can be taken out. Saving keeps a new quiz out of
+    Memories however it was made (AI, Summarize, an import, a file: `data/note-tabs.ts`). The Memories screen says
+    the questions in it keep coming back.
+  - Which features the student has comes from `components/account/feature-keeper.tsx` (on every screen, in
+    `app/_layout.tsx`): their plan, or Free's for a guest, kept in `services/feature-locks.ts`. **While it isn't
+    known** (checking the session, offline, an older server) **nothing is locked**; the server still refuses a new
+    path's roadmap and AI apps' changes.
 - **Credits left** (`components/ai/ai-usage.tsx`) under each AI screen: "Used 2 AI credits · 8 of 10 left today",
   with what's carried over; none left links to Plans.
 - **Asking again without paying twice** (`services/ai-api.ts`): every AI request goes with an `Idempotency-Key`.

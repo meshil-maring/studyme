@@ -247,9 +247,21 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
   check your Resend plan's daily limit.** There's no way to buy a plan yet: once billing exists, the emails need a
   "keep Starter" button (marked PLACEHOLDER in `trialReminderEmail`).
 - **What reads them so far.** Storage comes from the plan (see "File storage"), and so do AI apps' daily changes
-  (see "Daily changes" under MCP) and the AI credits a day, with Pro Max's rollover (see "AI credits"). The features
-  (learning paths, Memories, advanced reminders, advanced AI) are listed but not checked. There is no billing yet;
-  plans are changed on the admin pages (see "Admin").
+  (see "Daily changes" under MCP) and the AI credits a day, with Pro Max's rollover (see "AI credits"), and two of
+  the features (below). There is no billing yet; plans are changed on the admin pages (see "Admin").
+- **Feature locks** (`src/plans/features.ts`). Two features are checked: **learning paths** and **Memories** (Plus
+  and up at launch; the admin pages can change which plans have them). Below a plan with them:
+  - **No new learning path.** The `path_plan` AI action (a new path's roadmap) answers 403
+    `{ error, code: 'feature_locked', feature: 'learning_paths' }` before anything is asked, kept or charged; AI apps'
+    `generate_learning_path` and `create_learning_path` are refused with the same message.
+  - **No questions newly put in Memories.** A quiz tab from an AI app (`add_note_tab`) or a handwriting import is
+    saved out of Memories; `in_memories: true` on a quiz that isn't in Memories is refused.
+  - **What the student already has keeps working**, so nobody loses anything on launch day (the trial is Starter,
+    which has neither): their paths go on (lessons, practice, calendar, reminders, every other path tool and action),
+    and a quiz already in Memories stays in, edited or not, until they take it out.
+  - The message names the cheapest plan that has it ("needs Plus or higher; this account is on Starter") and what
+    still works. The app checks the same (mobile README, "Plans and AI credits").
+  - Advanced reminders and advanced AI are in the plans but checked nowhere: they aren't defined yet.
 - **Undo.** Deploy the previous version (it doesn't read these tables), then run the SQL in the header of
   `drizzle/0013_plans.sql`.
 
@@ -869,6 +881,16 @@ Elsewhere new accounts get no trial unless a test sets `TRIAL_DAYS`.
   changes for everyone at once, and what is refused (bad amounts, unchanged, no note, not confirmed, out of date);
 - finding an account, giving it a plan (for some days or until ended) and ending it, with what is refused;
 - the overview (plans, AI use, flagged days, what admins did) and escaping what people typed.
+
+`test/features.test.ts` checks the feature locks:
+- a new path's roadmap refused on Free and Starter (nothing asked or charged) and made on Plus;
+- AI apps refused a new path, while a path made on Plus keeps working after the plan ends;
+- quizzes from AI apps kept out of Memories below Plus, `in_memories: true` refused, and a quiz already in Memories
+  staying there, edited or not, until taken out;
+- the message naming the cheapest plan with the feature.
+
+`test/handwriting-import.test.ts` also checks an import's quiz is kept out of Memories on Starter. Elsewhere tests
+that make learning paths or quizzes in Memories give their accounts Plus.
 `npm run typecheck` checks types.
 
 `R2_INTEGRATION=1 npx vitest run test/r2-live.test.ts` stores, reads back and deletes one tiny image in the real

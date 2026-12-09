@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 
 import { localNow } from '../src/paths/dates.ts';
 import { inTransaction, writeRows } from '../src/paths/store.ts';
+import { addSubscription } from '../src/plans/service.ts';
 import type { Change, SyncResponse } from '../src/sync/sync.ts';
 import { createTestServer } from './helpers.ts';
 import { callTool, connect, mcp, registerClient, useServer } from './mcp-client.ts';
@@ -28,8 +29,10 @@ async function sync(cookie: string, changes: Change[] = []) {
   return (table: string) => body.changes.filter((c) => c.table === table && !c.data.deleted_at).map((c) => c.data as Record<string, unknown> & { id: string });
 }
 
+/** A student on Plus: making a new path needs a plan with learning paths (below it: test/features.test.ts). */
 async function student(email: string) {
   const { cookie, user } = await server.signUp(email);
+  await addSubscription(server.db, { userId: user.id, plan: 'plus', source: 'grant', startsAt: new Date(Date.now() - 60_000), endsAt: null });
   const clientId = await registerClient('ChatGPT');
   const token = await connect(cookie, clientId);
   return { cookie, user, clientId, token };

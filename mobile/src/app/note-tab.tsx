@@ -10,6 +10,7 @@ import { RichTextInput } from '@/components/ui/rich-text-input';
 import { VoiceButton } from '@/components/ui/voice-input';
 import { createNoteTab, deleteNoteTab, listNoteTabs, updateNoteTab } from '@/data/note-tabs';
 import { confirm } from '@/lib/confirm';
+import { useFeature } from '@/services/feature-locks';
 import { appendSpoken } from '@/lib/dictation';
 import {
   defaultTabTitle,
@@ -79,6 +80,10 @@ export default function NoteTabScreen() {
   const [quiz, setQuiz] = useState<QuizQuestion[]>(() => [given ?? emptyQuestion('fill_blank', newQuestionId())]);
   const [inQuizzes, setInQuizzes] = useState(true);
   const [inMemories, setInMemories] = useState(true);
+  // On a plan without Memories a quiz can't be put in (one already in stays): lib/features.ts.
+  const memories = useFeature('memories');
+  const [wasInMemories, setWasInMemories] = useState(false);
+  const memoriesLocked = memories.state === 'off' && !wasInMemories;
   // What each question still needs, shown once Save has been tried.
   const [showProblems, setShowProblems] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -104,6 +109,7 @@ export default function NoteTabScreen() {
           const saved = parseTabQuiz(found.body);
           setInQuizzes(saved.inQuizzes);
           setInMemories(saved.inMemories);
+          setWasInMemories(saved.inMemories);
           // A question made from selected text, or a new empty one, goes at the end.
           const extra = given ?? (add === '1' || saved.questions.length === 0 ? emptyQuestion('fill_blank', newQuestionId()) : null);
           setQuiz(extra ? [...saved.questions, extra] : saved.questions);
@@ -149,7 +155,7 @@ export default function NoteTabScreen() {
     kind === 'qa'
       ? formatQuestions(questions)
       : kind === 'quiz'
-        ? formatTabQuiz({ questions: quizKept.map(finishQuestion), inQuizzes, inMemories })
+        ? formatTabQuiz({ questions: quizKept.map(finishQuestion), inQuizzes, inMemories: inMemories && !memoriesLocked })
         : body;
   const canSave = title.trim().length > 0 && !saving;
 
@@ -251,10 +257,16 @@ export default function NoteTabScreen() {
               />
               <SwitchRow
                 label="Memories"
-                hint="They come back just before you'd forget them"
-                value={inMemories}
+                hint={memoriesLocked ? `Needs ${memories.needs}. Questions already in Memories stay there.` : "They come back just before you'd forget them"}
+                value={inMemories && !memoriesLocked}
                 onChange={setInMemories}
+                disabled={memoriesLocked}
               />
+              {memoriesLocked ? (
+                <Pressable onPress={() => router.push('/plans')} accessibilityRole="link" className="self-start py-1">
+                  <Text className="text-sm font-semibold text-primary">See plans</Text>
+                </Pressable>
+              ) : null}
             </View>
             {quiz.map((q, i) => (
               <QuizQuestionEditor
@@ -362,7 +374,19 @@ export default function NoteTabScreen() {
   );
 }
 
-function SwitchRow({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (on: boolean) => void }) {
+function SwitchRow({
+  label,
+  hint,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  hint: string;
+  value: boolean;
+  onChange: (on: boolean) => void;
+  disabled?: boolean;
+}) {
   const colors = useColors();
   return (
     <View className="flex-row items-center gap-3">
@@ -370,7 +394,7 @@ function SwitchRow({ label, hint, value, onChange }: { label: string; hint: stri
         <Text className="text-base font-semibold text-ink">{label}</Text>
         <Text className="text-xs text-muted">{hint}</Text>
       </View>
-      <Switch accessibilityLabel={`Show in ${label}`} value={value} onValueChange={onChange} trackColor={{ true: colors.primary }} />
+      <Switch accessibilityLabel={`Show in ${label}`} value={value} onValueChange={onChange} disabled={disabled} trackColor={{ true: colors.primary }} />
     </View>
   );
 }

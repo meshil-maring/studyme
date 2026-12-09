@@ -295,22 +295,34 @@ function checkFields(kind: TabKind, text: TabText) {
   }
 }
 
+/**
+ * Whether the student's plan lets questions go into Memories (src/plans/features.ts), and what to say
+ * when it doesn't. Without it a new quiz stays out of Memories, and one already in stays in.
+ */
+export type MemoriesRule = { allowed: true } | { allowed: false; message: string };
+
+const MEMORIES_ALLOWED: MemoriesRule = { allowed: true };
+
 /** A Quiz tab's text: the questions and switches given, the rest as they were (`before`). */
-function quizBody(text: TabText, before: TabQuiz | null): string {
+function quizBody(text: TabText, before: TabQuiz | null, memories: MemoriesRule): string {
   if (!before && !text.quizQuestions?.length) throw new ToolError('A "quiz" tab needs `quiz_questions`.');
+  const wasIn = before?.inMemories ?? false;
+  if (!memories.allowed && text.inMemories === true && !wasIn) {
+    throw new ToolError(`${memories.message} Leave \`in_memories\` out (or false), and tell the student.`);
+  }
   return formatTabQuiz({
     questions: text.quizQuestions ? quizQuestions(text.quizQuestions, before?.questions ?? []) : (before?.questions ?? []),
     inQuizzes: text.inQuizzes ?? before?.inQuizzes ?? true,
-    inMemories: text.inMemories ?? before?.inMemories ?? true,
+    inMemories: text.inMemories ?? (before ? wasIn : memories.allowed),
   });
 }
 
-function tabBody(kind: TabKind, text: TabText): string {
+function tabBody(kind: TabKind, text: TabText, memories: MemoriesRule = MEMORIES_ALLOWED): string {
   if (kind === 'qa') {
     if (!text.questions?.length) throw new ToolError('A questions & answers tab needs `questions`.');
     return formatQuestions(text.questions);
   }
-  if (kind === 'quiz') return quizBody(text, null);
+  if (kind === 'quiz') return quizBody(text, null, memories);
   if (!text.content?.trim()) throw new ToolError('This tab needs `content`.');
   return text.content.trim();
 }
@@ -320,6 +332,7 @@ export async function addTab(
   userId: string,
   input: { noteId: string; kind: TabKind; title?: string } & TabText,
   createdBy: string,
+  memories: MemoriesRule = MEMORIES_ALLOWED,
 ) {
   const note = await liveRow<NoteRow>(db, userId, 'notes', input.noteId);
   if (!note) throw new ToolError(`No note with id ${input.noteId}. Use list_notes to find notes.`);
@@ -336,7 +349,7 @@ export async function addTab(
     note_id: note.id,
     kind: input.kind,
     title,
-    body: tabBody(input.kind, input),
+    body: tabBody(input.kind, input, memories),
     position: existing.reduce((max, t) => Math.max(max, t.position), -1) + 1,
     created_by: createdBy,
     created_at: now,
@@ -347,14 +360,20 @@ export async function addTab(
   return { tabId: row.id, note: note.title, title: row.title };
 }
 
-export async function updateTab(db: Db, userId: string, tabId: string, change: { title?: string } & TabText) {
+export async function updateTab(
+  db: Db,
+  userId: string,
+  tabId: string,
+  change: { title?: string } & TabText,
+  memories: MemoriesRule = MEMORIES_ALLOWED,
+) {
   const tab = await liveRow<NoteTabRow>(db, userId, 'note_tabs', tabId);
   if (!tab) throw new ToolError(`No tab with id ${tabId}. get_note lists a note's tabs.`);
   checkFields(tab.kind, change);
   const body =
     tab.kind === 'quiz'
       ? change.quizQuestions !== undefined || change.inQuizzes !== undefined || change.inMemories !== undefined
-        ? quizBody(change, parseTabQuiz(tab.body))
+        ? quizBody(change, parseTabQuiz(tab.body), memories)
         : tab.body
       : (tab.kind === 'qa' ? change.questions !== undefined : change.content !== undefined)
         ? tabBody(tab.kind, change)

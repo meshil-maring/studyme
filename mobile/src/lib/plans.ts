@@ -87,5 +87,8 @@ export function planLines(plan: Plan): { icon: IconName; text: string }[] {
     },
   ];
   if (plan.rolloverCap > 0) lines.push({ icon: 'repeat-outline', text: `Unused AI credits carry over, up to ${plan.rolloverCap.toLocaleString()}` });
+  // The features the app checks (lib/features.ts); the others aren't defined yet, so they aren't shown.
+  if (plan.features.includes('learning_paths')) lines.push({ icon: 'map-outline', text: 'New learning paths' });
+  if (plan.features.includes('memories')) lines.push({ icon: 'repeat-outline', text: 'Memories: questions that come back in time' });
   return lines;
 }

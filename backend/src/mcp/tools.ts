@@ -6,6 +6,7 @@ import type { Db } from '../db/client.ts';
 import { fetchImage as defaultFetchImage, type ImageFetcher } from '../files/fetch-image.ts';
 import { ImageError, mb } from '../files/images.ts';
 import { createUploadLink, storeImage, UNATTACHED_HOURS, UPLOAD_LINK_MINUTES, type ImageDeps } from '../files/uploads.ts';
+import { featureCheck } from '../plans/features.ts';
 import { planOf, type Plan } from '../plans/service.ts';
 import { audit, auditDetail, type AuditEntry } from './audit.ts';
 import { cleanDiagrams } from './diagrams.ts';
@@ -263,6 +264,11 @@ function decodeBase64(value: string): { bytes: Uint8Array; type: string | null }
 export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): McpServer {
   const { userId } = caller;
   const fetchImage = images.fetchImage ?? defaultFetchImage;
+  /** Whether this student's plan lets questions go into Memories now (src/plans/features.ts). */
+  const memoriesRule = async (): Promise<tabs.MemoriesRule> => {
+    const check = await featureCheck(db, userId, 'memories');
+    return check.ok ? { allowed: true } : { allowed: false, message: check.message };
+  };
   const server = new McpServer(
     { name: 'studyme', title: 'StudyMeAI', version: '1.0.0' },
     {
@@ -286,7 +292,9 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         "and times are the student's local ones: ask for their time zone once, and for the day or time if they didn't " +
         'say. Read list_reminders before changing or deleting reminders. ' +
         'DAILY CHANGES: on some plans the changes you can make a day are limited (reading never is). A change refused ' +
-        'for that says so: tell the student, and do not try it again today. Every tool that changes something takes an ' +
+        'for that says so: tell the student, and do not try it again today. ' +
+        'PLANS: making a new learning path and putting questions in Memories need a plan that has them; a tool refused ' +
+        'for that says which plan, and what the student keeps: tell them. Every tool that changes something takes an ' +
         'optional idempotency_key: use a new random one for each change, and the same one only to retry that change.',
     },
   );
@@ -581,7 +589,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
       .optional()
       .describe(
         '"quiz": also put the questions in the app\'s Memories (spaced repetition: each comes back just before it would ' +
-          'be forgotten). Default true.',
+          'be forgotten). Default true on plans with Memories, else false (and true is refused).',
       ),
   };
 
@@ -612,7 +620,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
       annotations: ADDS,
     },
     ({ note_id, kind, title, content, questions, quiz_questions, in_quizzes, in_memories }) =>
-      run(() =>
+      run(async () =>
         tabs.addTab(
           db,
           userId,
@@ -627,6 +635,7 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
             inMemories: in_memories,
           },
           caller.appName,
+          kind === 'quiz' ? await memoriesRule() : undefined,
         ),
       ),
   );
@@ -652,15 +661,22 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
       annotations: CHANGES,
     },
     ({ tab_id, title, content, questions, quiz_questions, in_quizzes, in_memories }) =>
-      run(() =>
-        tabs.updateTab(db, userId, tab_id, {
-          title,
-          content: cleanDiagrams(content, 'content'),
-          questions,
-          quizQuestions: quiz_questions,
-          inQuizzes: in_quizzes,
-          inMemories: in_memories,
-        }),
+      run(async () =>
+        tabs.updateTab(
+          db,
+          userId,
+          tab_id,
+          {
+            title,
+            content: cleanDiagrams(content, 'content'),
+            questions,
+            quizQuestions: quiz_questions,
+            inQuizzes: in_quizzes,
+            inMemories: in_memories,
+          },
+          // Only turning Memories on is checked: a quiz already in Memories stays in, edited or not.
+          in_memories === true ? await memoriesRule() : undefined,
+        ),
       ),
   );
 

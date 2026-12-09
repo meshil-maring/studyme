@@ -692,6 +692,9 @@ Pictures, PDFs and other files you add count towards your plan's storage. If you
 ## ChatGPT and Claude
 Changes ChatGPT or Claude make in StudyMeAI (a new deck, a note, a reminder) count towards a daily limit on some plans. Reading your notes doesn't count, and neither uses your AI credits.
 
+## Learning paths and Memories
+Making a new learning path and putting questions in Memories come with some plans (**Plans** shows which). On a plan without them, what you already have keeps working: your learning paths go on, and the questions already in Memories keep coming back.
+
 Paid plans can't be bought in the app yet.`,
   },
   {

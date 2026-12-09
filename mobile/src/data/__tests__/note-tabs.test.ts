@@ -3,6 +3,9 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { createNoteTab, deleteNoteTab, listNoteTabs, updateNoteTab } from '@/data/note-tabs';
 import { createNote, deleteNote } from '@/data/notes';
 import { formatQuestions, parseQuestions } from '@/lib/note-tabs';
+import type { QuizQuestion } from '@/lib/quiz';
+import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
+import { setKnownFeatures } from '@/services/feature-locks';
 import { createTestDb } from '@/test-utils/test-db';
 
 let db: SQLiteDatabase;
@@ -54,5 +57,56 @@ describe('questions and answers as text', () => {
       { question: 'What is SIMD?', answer: 'Single\ninstruction' },
       { question: 'Next?', answer: '' },
     ]);
+  });
+});
+
+describe('quiz tabs and Memories (services/feature-locks.ts)', () => {
+  const QUESTIONS: QuizQuestion[] = [{ id: 'a', type: 'true_false', question: 'The heart pumps blood.', answer: true, explanation: '' }];
+  const quiz = (inMemories: boolean) => formatTabQuiz({ questions: QUESTIONS, inQuizzes: true, inMemories });
+  const memoriesOf = async (id: string) => parseTabQuiz((await listNoteTabs(db, note)).find((t) => t.id === id)!.body).inMemories;
+  const withoutMemories = () => setKnownFeatures({ features: ['learning_paths'], plans: null });
+  let note: string;
+  beforeEach(async () => {
+    note = await createNote(db, null, { title: 'The heart', style: 'plain', body: 'x' });
+  });
+  afterEach(() => setKnownFeatures(null));
+
+  it('saves a new quiz out of Memories on a plan without it, whoever made it', async () => {
+    withoutMemories();
+    const id = (await createNoteTab(db, note, { kind: 'quiz', title: 'Quiz', body: quiz(true), createdBy: 'StudyMe AI' }))!;
+    expect(await memoriesOf(id)).toBe(false);
+    expect(parseTabQuiz((await listNoteTabs(db, note))[0].body)).toMatchObject({ inQuizzes: true, questions: [expect.objectContaining({ id: 'a' })] });
+    // A quiz's text without the switch counts as in Memories: kept out too.
+    const plain = (await createNoteTab(db, note, { kind: 'quiz', title: 'Old', body: JSON.stringify({ questions: QUESTIONS }) }))!;
+    expect(await memoriesOf(plain)).toBe(false);
+    // Other kinds of tab are saved as they are.
+    const key = (await createNoteTab(db, note, { kind: 'key_points', title: 'Key points', body: '- One' }))!;
+    expect((await listNoteTabs(db, note)).find((t) => t.id === key)!.body).toBe('- One');
+  });
+
+  it("doesn't put a quiz into Memories on a plan without it, but leaves one that is in there", async () => {
+    const inside = (await createNoteTab(db, note, { kind: 'quiz', title: 'In', body: quiz(true) }))!;
+    const outside = (await createNoteTab(db, note, { kind: 'quiz', title: 'Out', body: quiz(false) }))!;
+    withoutMemories();
+
+    await updateNoteTab(db, outside, { body: quiz(true) });
+    expect(await memoriesOf(outside)).toBe(false);
+    await updateNoteTab(db, inside, { body: quiz(true) });
+    expect(await memoriesOf(inside)).toBe(true);
+    await updateNoteTab(db, inside, { body: quiz(false) });
+    expect(await memoriesOf(inside)).toBe(false);
+    await updateNoteTab(db, inside, { body: quiz(true) });
+    expect(await memoriesOf(inside)).toBe(false);
+  });
+
+  it('changes nothing on a plan with Memories, or while the plan is not known', async () => {
+    for (const known of [{ features: ['memories'], plans: null }, null]) {
+      setKnownFeatures(known);
+      const id = (await createNoteTab(db, note, { kind: 'quiz', title: 'Quiz', body: quiz(false) }))!;
+      await updateNoteTab(db, id, { body: quiz(true) });
+      expect(await memoriesOf(id)).toBe(true);
+      const made = (await createNoteTab(db, note, { kind: 'quiz', title: 'Quiz', body: quiz(true) }))!;
+      expect(await memoriesOf(made)).toBe(true);
+    }
   });
 });

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { checkQuestions, ROLE } from '../ai/actions.ts';
 import type { ChatMessage } from '../ai/model.ts';
-import { DEFAULT_TAB_TITLES, formatQuestions, formatTabQuiz } from '../mcp/tabs.ts';
+import { DEFAULT_TAB_TITLES, formatQuestions, formatTabQuiz, parseTabQuiz } from '../mcp/tabs.ts';
 import { MATHS } from '../mcp/formatting.ts';
 import type { ImportMode, ImportOptions, ResultTab } from './modes.ts';
 import { readAnswerJson, UNREADABLE, UNSURE } from './text.ts';
@@ -133,4 +133,9 @@ export function parseExtras(answer: string, options: ImportOptions, mode: Import
   }
 
   return { title: oneLine(raw.title.replace(/[#*_=]/g, ''), 80), summary: uncertain(summary) ? '' : summary, tabs };
+}
+
+/** The tabs with the quiz kept out of Memories, for a plan without Memories (src/plans/features.ts). */
+export function outOfMemories(tabs: ResultTab[]): ResultTab[] {
+  return tabs.map((tab) => (tab.kind === 'quiz' ? { ...tab, body: formatTabQuiz({ ...parseTabQuiz(tab.body), inMemories: false }) } : tab));
 }

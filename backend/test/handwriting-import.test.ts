@@ -316,6 +316,8 @@ describe('importing handwritten notes', () => {
     expect(result.pages[0].text).toContain('[[DIAGRAM 1.1]]');
     expect(result.summary).toBe('Cells are the unit of life.');
     expect(result.tabs.map((t) => t.kind)).toEqual(['key_points', 'qa', 'quiz']);
+    // On Pro, which has Memories, the quiz goes into Memories too.
+    expect(JSON.parse(result.tabs.find((t) => t.kind === 'quiz')!.body)).toMatchObject({ quizzes: true, memories: true });
     // Formulas with a guess in them are listed to check.
     expect(result.checks.filter((c) => c.kind === 'formula').map((c) => c.page)).toEqual([1, 2, 3]);
     expect(result.originals.map((f) => f.fileId).sort()).toEqual([photoId, pdfId].sort());
@@ -366,6 +368,20 @@ describe('importing handwritten notes', () => {
     await server.imports.drain();
     expect(calls).toHaveLength(5);
     expect(await creditsUsed(user.id)).toBe(13);
+  });
+
+  it("keeps the quiz out of Memories on a plan without Memories (Starter's)", async () => {
+    const { cookie, user } = await server.signUp('hw-starter@example.com');
+    await addSubscription(server.db, { userId: user.id, plan: 'starter', source: 'grant', startsAt: new Date(Date.now() - 60_000), endsAt: null });
+    const { importId, photoId } = await readyToStart(cookie);
+    // One page with only a quiz: within Starter's 10 AI credits a day.
+    expect((await start(cookie, importId, [{ fileId: photoId }], { options: { ...NO_EXTRAS, quiz: true } })).status).toBe(202);
+    await server.imports.drain();
+    const done = await view(cookie, importId);
+    expect(done.status).toBe('ready');
+    const quiz = JSON.parse(done.result!.tabs.find((t) => t.kind === 'quiz')!.body) as { quizzes: boolean; memories: boolean; questions: unknown[] };
+    expect(quiz).toMatchObject({ quizzes: true, memories: false });
+    expect(quiz.questions.length).toBeGreaterThan(0);
   });
 
   it('cuts drawings out of photos, and has the AI redraw them when no picture fits', async () => {

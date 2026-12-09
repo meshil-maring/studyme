@@ -7,6 +7,7 @@ import type { Auth } from '../auth/auth.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import type { Db } from '../db/client.ts';
 import type { AiConfig } from '../env.ts';
+import { ACTION_FEATURES, featureCheck } from '../plans/features.ts';
 import { requestCredits } from './credit-prices.ts';
 import { balanceOf, charge, outOfCreditsMessage, refund, settle, spendable, usageView } from './credits.ts';
 import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
@@ -82,6 +83,12 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
       if (retryKey === false) return c.json({ error: 'The Idempotency-Key header must be 1 to 100 characters.' }, 400);
 
       const userId = c.get('session').user.id;
+      // A plan feature it needs (a new learning path): refused before anything is kept, asked or charged.
+      const feature = Object.hasOwn(ACTION_FEATURES, name) ? ACTION_FEATURES[name] : undefined;
+      if (feature) {
+        const check = await featureCheck(db, userId, feature);
+        if (!check.ok) return c.json({ error: check.message, code: 'feature_locked', feature }, 403);
+      }
       if (!throttle.take(userId)) {
         const wait = throttle.waitSeconds(userId);
         c.header('Retry-After', String(wait));

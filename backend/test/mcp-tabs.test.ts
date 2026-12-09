@@ -189,7 +189,9 @@ describe('quiz tabs', () => {
   });
 
   it("keeps each question's id when the questions change, so its scores and review schedule stay with it", async () => {
-    const { token } = await signIn();
+    const { token, userId } = await signIn();
+    // On a plan with Memories, where a new quiz goes in by default (below it: test/features.test.ts).
+    await addSubscription(server.db, { userId, plan: 'plus', source: 'grant', startsAt: new Date(Date.now() - 60_000), endsAt: null });
     const noteId = await quizNote(token);
     const { tabId } = (
       await callTool(token, 'add_note_tab', {

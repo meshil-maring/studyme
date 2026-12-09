@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tile, Tiles } from '@/components/stats/parts';
 import { Button, EmptyState, Icon, plural, useColors } from '@/components/ui';
 import { loadMemories } from '@/data/memories';
+import { useFeature } from '@/services/feature-locks';
 import { whenDue, type MemoryItem, type MemoryPlan } from '@/lib/memories';
 
 /** Each Quiz tab that feeds Memories, with how many of its questions are to answer today. */
@@ -32,6 +33,9 @@ export default function MemoriesScreen() {
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<{ items: MemoryItem[]; plan: MemoryPlan } | null>(null);
+  // Below a plan with Memories nothing new goes in; what is in keeps coming back (lib/features.ts).
+  const memories = useFeature('memories');
+  const locked = memories.state === 'off';
 
   useFocusEffect(
     useCallback(() => {
@@ -46,6 +50,20 @@ export default function MemoriesScreen() {
   );
 
   if (data === null) return <Stack.Screen options={{ title: 'Memories' }} />;
+
+  if (data.items.length === 0 && locked) {
+    return (
+      <View className="flex-1 bg-page">
+        <Stack.Screen options={{ title: 'Memories' }} />
+        <EmptyState
+          icon="lock-closed-outline"
+          title={`Memories needs ${memories.needs}`}
+          text="Questions in Memories come back just before you'd forget them. Quizzes in your notes still work on every plan."
+          action={<Button label="See plans" icon="pricetags-outline" onPress={() => router.push('/plans')} />}
+        />
+      </View>
+    );
+  }
 
   if (data.items.length === 0) {
     return (
@@ -99,6 +117,20 @@ export default function MemoriesScreen() {
             </>
           )}
         </View>
+
+        {locked ? (
+          <Pressable
+            onPress={() => router.push('/plans')}
+            accessibilityRole="link"
+            className="gap-1 rounded-2xl border border-line bg-card p-4 active:bg-surface"
+            testID="memories-locked"
+          >
+            <Text className="text-sm text-ink">
+              {`These questions keep coming back. Putting new ones in Memories needs ${memories.needs}.`}
+            </Text>
+            <Text className="text-sm font-semibold text-primary">See plans</Text>
+          </Pressable>
+        ) : null}
 
         <Tiles>
           <Tile icon="cards-outline" label="Questions" value={String(items.length)} />

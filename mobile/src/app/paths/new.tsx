@@ -11,7 +11,7 @@ import { FolderTrail } from '@/components/notes/folder-trail';
 import { NotePicker } from '@/components/notes/note-picker';
 import { Card, CardTitle, ChoiceCards, StepHeader, TimeWindowsEditor, WeekdayPicker } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
-import { Button, Icon, IconButton, Pill, useColors } from '@/components/ui';
+import { Button, EmptyState, Icon, IconButton, Pill, useColors } from '@/components/ui';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { startPath } from '@/data/path-calendar';
 import { getFolderPath } from '@/data/folders';
@@ -35,6 +35,7 @@ import {
 import { timeClashes, type TimeClash } from '@/lib/path-schedule';
 import { clashWhen, duration } from '@/lib/path-view';
 import { DEFAULT_AVAILABILITY, windowsTotal, type Availability, type Level, type TargetLevel } from '@/lib/paths';
+import { useFeature } from '@/services/feature-locks';
 import { clearPlanJob, getPlanJob, startPlanning, updatePlanJob, usePlanJob, type PlanDraft } from '@/services/path-planner';
 
 const STEPS: Step[] = ['goal', 'time', 'more', 'preview'];
@@ -54,6 +55,22 @@ export default function NewPathScreen() {
   const colors = useColors();
   const { via } = useLocalSearchParams<{ via?: string }>();
   const [tab, setTab] = useState<'studyme' | 'external'>(via === 'external' ? 'external' : 'studyme');
+  // A new path needs a plan with learning paths, whichever AI plans it (lib/features.ts).
+  const paths = useFeature('learning_paths');
+
+  if (paths.state === 'off') {
+    return (
+      <View className="flex-1 bg-page">
+        <Stack.Screen options={{ title: 'New learning path' }} />
+        <EmptyState
+          icon="lock-closed-outline"
+          title={`New learning paths need ${paths.needs}`}
+          text="The learning paths you already have keep working: their lessons, practice, calendar and reminders."
+          action={<Button label="See plans" icon="pricetags-outline" onPress={() => router.push('/plans')} />}
+        />
+      </View>
+    );
+  }
 
   const tabs = [
     { id: 'studyme', label: 'StudyMe AI', icon: 'sparkles' },

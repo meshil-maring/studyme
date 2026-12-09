@@ -8,6 +8,7 @@ import { createExercises, MAX_EXERCISES_PER_CALL } from '../paths/exercises.ts';
 import { learningProgress } from '../paths/progress.ts';
 import { createFromDraft, createSchedule, learningPreferences, previewDraft, resolveTimeZone, saveDraft, type Caller, type Links } from '../paths/service.ts';
 import { updatePath } from '../paths/update.ts';
+import { featureCheck } from '../plans/features.ts';
 import { ToolError } from './store.ts';
 
 // The learning path tools (the ChatGPT / Claude connector). The handlers only check and convert
@@ -30,6 +31,12 @@ export const PATH_READ_TOOLS = new Set<string>(['get_user_learning_preferences',
 
 export type PathToolOptions = { links: Links; draftHours: number };
 type Run = (work: () => Promise<unknown>) => Promise<CallToolResult>;
+
+/** A new path needs a plan with learning paths (src/plans/features.ts); paths the student has work on any plan. */
+async function needPathsFeature(db: Db, userId: string) {
+  const check = await featureCheck(db, userId, 'learning_paths');
+  if (!check.ok) throw new ToolError(`${check.message} Tell the student; don't draft or save the path.`);
+}
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
 /** Saves new things, never deletes; repeating it gives the same result. */
@@ -195,8 +202,9 @@ export function registerPathTools(server: McpServer, db: Db, caller: Caller, opt
       annotations: READ_ONLY,
     },
     (args) =>
-      run(() =>
-        saveDraft(
+      run(async () => {
+        await needPathsFeature(db, caller.userId);
+        return saveDraft(
           db,
           caller,
           {
@@ -218,8 +226,8 @@ export function registerPathTools(server: McpServer, db: Db, caller: Caller, opt
             roadmap: { ...args.roadmap, language: args.roadmap.programming_language ?? null },
           },
           options.draftHours,
-        ),
-      ),
+        );
+      }),
   );
 
   server.registerTool(
@@ -249,7 +257,11 @@ export function registerPathTools(server: McpServer, db: Db, caller: Caller, opt
       inputSchema: { draft_id: id('The draft the student approved.') },
       annotations: SAVES,
     },
-    ({ draft_id }) => run(() => createFromDraft(db, caller, draft_id, links)),
+    ({ draft_id }) =>
+      run(async () => {
+        await needPathsFeature(db, caller.userId);
+        return createFromDraft(db, caller, draft_id, links);
+      }),
   );
 
   server.registerTool(

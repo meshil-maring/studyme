@@ -2,8 +2,15 @@ import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { MAX_TABS_PER_NOTE, type NoteTab, type TabKind } from '@/lib/note-tabs';
+import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
+import { isLocked } from '@/services/feature-locks';
 
 // A note's extra tabs (see lib/note-tabs.ts). Deleting a note deletes its tabs (db.ts, v19).
+// On a plan without Memories (services/feature-locks.ts) a new quiz is saved out of Memories, and
+// one that is out can't be put in; one already in stays in. Every way the app saves tabs comes here.
+
+/** A quiz tab's text kept out of Memories. */
+const outOfMemories = (body: string) => formatTabQuiz({ ...parseTabQuiz(body), inMemories: false });
 
 type TabRow = {
   id: string;
@@ -52,6 +59,7 @@ export async function createNoteTab(
   if (existing.length >= MAX_TABS_PER_NOTE) return null;
   const id = randomUUID();
   const now = new Date().toISOString();
+  const body = input.kind === 'quiz' && isLocked('memories') ? outOfMemories(input.body) : input.body;
   await db.runAsync(
     `INSERT INTO note_tabs (id, note_id, kind, title, body, position, created_by, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -59,7 +67,7 @@ export async function createNoteTab(
     noteId,
     input.kind,
     input.title.trim(),
-    input.body,
+    body,
     existing.reduce((max, t) => Math.max(max, t.position), -1) + 1,
     input.createdBy?.trim() || null,
     now,
@@ -74,7 +82,12 @@ export async function updateNoteTab(db: SQLiteDatabase, id: string, change: { ti
     await db.runAsync('UPDATE note_tabs SET title = ?, updated_at = ? WHERE id = ?', change.title.trim(), now, id);
   }
   if (change.body !== undefined) {
-    await db.runAsync('UPDATE note_tabs SET body = ?, updated_at = ? WHERE id = ?', change.body, now, id);
+    let body = change.body;
+    if (isLocked('memories')) {
+      const before = await getNoteTab(db, id);
+      if (before?.kind === 'quiz' && !parseTabQuiz(before.body).inMemories && parseTabQuiz(body).inMemories) body = outOfMemories(body);
+    }
+    await db.runAsync('UPDATE note_tabs SET body = ?, updated_at = ? WHERE id = ?', body, now, id);
   }
 }
 

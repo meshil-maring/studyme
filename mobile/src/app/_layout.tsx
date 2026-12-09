@@ -4,6 +4,7 @@ import { Stack, useCanGoBack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useUniwind } from 'uniwind';
 
+import { FeatureKeeper } from '@/components/account/feature-keeper';
 import { DatabaseGate } from '@/components/database-gate';
 import { LevelUpWatcher } from '@/components/stats/level-up';
 import { NotificationKeeper } from '@/components/notifications/notification-keeper';
@@ -78,6 +79,8 @@ function RootStack() {
       <PathCalendarKeeper />
       {/* Phone notifications: opening what's tapped, planning the streak saver and the rest (components/notifications/notification-keeper.tsx). */}
       <NotificationKeeper />
+      {/* Which plan features the student has, for the screens that lock some (components/account/feature-keeper.tsx). */}
+      <FeatureKeeper />
       {/* Celebrates reaching a new XP level, wherever the student is (components/stats/level-up.tsx). */}
       <LevelUpWatcher />
       <Stack

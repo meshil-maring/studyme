@@ -77,5 +77,10 @@ describe('plans as the app shows them', () => {
       'No daily limit on changes by ChatGPT or Claude',
       'Unused AI credits carry over, up to 5,000',
     ]);
+    // The features the app checks, when the plan has them; the others aren't shown.
+    expect(planLines(plan({ features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'] })).slice(3)).toEqual([
+      { icon: 'map-outline', text: 'New learning paths' },
+      { icon: 'repeat-outline', text: 'Memories: questions that come back in time' },
+    ]);
   });
 });
