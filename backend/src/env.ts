@@ -90,6 +90,11 @@ export type Env = {
    * default 7; 0 = no new trials).
    */
   plans: { trialDays: number };
+  /**
+   * The admin pages (src/admin/): who may open them (ADMIN_EMAILS, lowercased; their accounts' emails
+   * must be verified). None: the pages are off.
+   */
+  admin: { emails: string[] };
   ai: AiConfig;
   mcp: McpConfig;
   handwriting: HandwritingConfig;
@@ -329,6 +334,14 @@ function readTrialDays(value: string | undefined): number {
   return days;
 }
 
+/** ADMIN_EMAILS: email addresses separated by commas, compared without case. Anything else is refused. */
+function readAdminEmails(value: string | undefined): string[] {
+  const emails = list(value).map((email) => email.toLowerCase());
+  const wrong = emails.find((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+  if (wrong !== undefined) throw new Error(`ADMIN_EMAILS must be email addresses separated by commas; "${wrong}" isn't one.`);
+  return [...new Set(emails)];
+}
+
 function readFiles(source: NodeJS.ProcessEnv, isDev: boolean): FilesConfig {
   const r2Values = {
     accountId: source.R2_ACCOUNT_ID ?? '',
@@ -386,6 +399,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
       from: source.EMAIL_FROM || 'StudyMeAI <onboarding@resend.dev>',
     },
     plans: { trialDays: readTrialDays(source.TRIAL_DAYS) },
+    admin: { emails: readAdminEmails(source.ADMIN_EMAILS) },
     ai,
     mcp: readMcp(source, corsOrigins),
     handwriting: readHandwriting(source),

@@ -1,5 +1,5 @@
 // The look shared by the pages the server shows in a browser: signing in for an AI app
-// (mcp/pages.ts) and choosing a new password (auth/pages.ts).
+// (mcp/pages.ts), choosing a new password (auth/pages.ts) and the admin pages (admin/pages.ts).
 
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -24,7 +24,8 @@ for (const button of document.querySelectorAll('[data-toggle-password]')) {
   });
 }`;
 
-export function page(title: string, body: string, script = ''): string {
+/** A page in the shared look; `wide` for tables (the admin pages), else a narrow column. */
+export function page(title: string, body: string, script = '', { wide = false }: { wide?: boolean } = {}): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -64,9 +65,20 @@ export function page(title: string, body: string, script = ''): string {
   .toggle { position:absolute; right:6px; top:50%; transform:translateY(-50%); background:none; color:var(--primary);
             padding:6px 10px; font-size:14px; font-weight:600; }
   .done { color:var(--ink); }
+  main.wide { max-width:1100px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .scroll { overflow-x:auto; }
+  select, textarea { font:inherit; padding:10px 12px; border:1.5px solid var(--line); border-radius:12px; background:var(--surface); color:var(--ink); }
+  .check { flex-direction:row; align-items:center; gap:8px; font-weight:500; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:14px; }
+  .notice { background:#e8f5ee; color:#1d6b45; border-radius:12px; padding:10px 14px; }
+  nav { display:flex; gap:14px; flex-wrap:wrap; font-size:14px; } a { color:var(--primary); }
+  h2 { margin:0; font-size:19px; }
 </style>
 </head>
-<body><main>
+<body><main${wide ? ' class="wide"' : ''}>
 <div class="brand">StudyMeAI</div>
 ${body}
 </main>

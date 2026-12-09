@@ -538,6 +538,27 @@ export const subscriptionEmails = pgTable(
 );
 
 /**
+ * What admins did on the admin pages (src/admin/): a plan's new version published, a plan given to
+ * someone, a subscription ended early. `details` has what was changed and the admin's note. Rows about
+ * a user go when their account is deleted; an admin's own rows keep their email if their account goes.
+ */
+export const adminActions = pgTable(
+  'admin_actions',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    adminId: text('admin_id').references(() => user.id, { onDelete: 'set null' }),
+    adminEmail: text('admin_email').notNull(),
+    /** publish_plan | grant_plan | end_subscription */
+    action: text('action').notNull(),
+    /** The user it was about, if any. */
+    userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [index('admin_actions_created_idx').on(t.createdAt), index('admin_actions_user_idx').on(t.userId, t.createdAt)],
+);
+
+/**
  * Changes each user's AI apps made through MCP on each day (India time), for the plans' daily limits
  * (src/mcp/quota.ts). `flaggedAt` is set the first time a paid plan's day goes over
  * MCP_FLAG_WRITES_PER_DAY, for someone to look at; it never blocks anything.

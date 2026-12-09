@@ -198,3 +198,17 @@ export async function publishPlanVersion(
     .returning();
   return toPlan(row);
 }
+
+/**
+ * Ends a subscription now (sets `revokedAt`): from this moment it no longer counts, and the user is on
+ * their next best plan, else Free. Only one still in force can be ended; null when it isn't.
+ */
+export async function endSubscription(db: Db, id: string, now = new Date()): Promise<{ userId: string; source: string } | null> {
+  const at = now.toISOString();
+  const [ended] = await db
+    .update(subscriptions)
+    .set({ revokedAt: at })
+    .where(and(eq(subscriptions.id, id), isNull(subscriptions.revokedAt), or(isNull(subscriptions.endsAt), gt(subscriptions.endsAt, at))))
+    .returning({ userId: subscriptions.userId, source: subscriptions.source });
+  return ended ?? null;
+}

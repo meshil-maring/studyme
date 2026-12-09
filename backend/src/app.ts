@@ -3,6 +3,7 @@ import { compress } from 'hono/compress';
 import { cors } from 'hono/cors';
 
 import { accountLinkPages } from './account/pages.ts';
+import { adminPages } from './admin/pages.ts';
 import { accountRoutes } from './account/routes.ts';
 import type { Moderator } from './account/moderation.ts';
 import { createModel, type AiModel } from './ai/model.ts';
@@ -183,6 +184,8 @@ export function createApp({
   app.route('/api/account', accountRoutes({ db, auth, env, storage: files.storage, mailer, model: aiModel, moderator }));
   app.route('/account', accountPages(env.account.passwordMinLength));
   app.route('/account', accountLinkPages());
+  // Plans, giving someone a plan, accounts flagged for review: only for ADMIN_EMAILS (src/admin/).
+  app.route('/admin', adminPages({ db, auth, env }));
 
   return app;
 }
