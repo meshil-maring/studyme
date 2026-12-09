@@ -96,6 +96,10 @@ Other languages are marked "AI review only", as the app does for its own.
   - `MCP_WRITES_PER_MINUTE` (default 30) covers tool calls that change the account.
   - Over the limit, the server returns `429` with `Retry-After`. Limits are counted in this server's
     memory, so each instance counts separately if there are several.
+- **Daily changes per plan.** On top of those, the user's plan sets how many changes AI apps may make
+  a day: 10 on Free, 50 on Starter, no daily limit from Plus up. Reads never count; one tool call is one
+  change; failed changes are given back; a retry with the same `idempotency_key` isn't counted twice.
+  See the backend README, "Daily changes".
 - **Audit log.** `mcp_audit_log` stores user, app, tool, status, duration, and the IDs and counts
   from the result. It never stores the student's text. Entries are kept for `MCP_AUDIT_DAYS`
   (default 90), and the student sees recent activity in Connect AI.
@@ -124,6 +128,7 @@ old audit entries.
 | `APP_URL` | first `CORS_ORIGINS` entry | StudyMe web app, for the "open it in StudyMe" links (`{APP_URL}/paths/<id>`; the phone link is `studyme://paths/<id>`). |
 | `MCP_PER_MINUTE` | 120 | Requests per user per minute (0 = no limit). |
 | `MCP_WRITES_PER_MINUTE` | 30 | Changing tool calls per user per minute. |
+| `MCP_FLAG_WRITES_PER_DAY` | 2000 | A paid plan's day with more changes is flagged for review, never blocked (0 = never). |
 | `MCP_AUDIT_DAYS` | 90 | How long audit entries are kept. |
 | `MCP_DRAFT_HOURS` | 72 | How long unsaved drafts are kept. |
 

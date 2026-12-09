@@ -1,61 +1,39 @@
-import { and, eq, sql } from 'drizzle-orm';
+// The India day that daily allowances count on: AI credits (credits.ts) and AI apps' changes
+// (src/mcp/quota.ts). It starts at midnight India time (IST, UTC+5:30, no daylight saving).
 
-import type { Db } from '../db/client.ts';
-import { aiUsage } from '../db/schema.ts';
-import type { ModelUsage } from './model.ts';
+/** India Standard Time is UTC+5:30 all year. */
+const IST_OFFSET_MS = (5 * 60 + 30) * 60_000;
+const DAY_MS = 86_400_000;
 
-// The daily allowance of AI tokens (AI_DAILY_TOKENS), counted per user per UTC day in ai_usage.count.
-// A request costs what it actually used: small jobs (flashcards, explain) about 1, writing a note
-// a few, planning a roadmap more (see tokenCost). One token is held before the AI is asked, so two
-// requests at once can't both slip past the limit; the rest is charged once the answer is in, never
-// past the limit; and a request that fails is given back.
+/** The India date (YYYY-MM-DD) at `now`: the day an allowance belongs to. */
+export const dayOf = (now = new Date()) => new Date(now.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 
-/** The AI tokens a request costs: its model tokens (output counted 4×, the smart model `smartWeight`×) over `creditTokens`, at least 1. */
-export function tokenCost(usage: ModelUsage | undefined, smart: boolean, config: { creditTokens: number; smartWeight: number }): number {
-  if (!usage) return 1;
-  const weighted = (usage.inputTokens + 4 * usage.outputTokens) * (smart ? config.smartWeight : 1);
-  return Math.max(1, Math.ceil(weighted / config.creditTokens));
+/** When the allowance next resets: the coming midnight in India. */
+export function nextReset(now = new Date()): Date {
+  const india = new Date(now.getTime() + IST_OFFSET_MS);
+  return new Date(Date.UTC(india.getUTCFullYear(), india.getUTCMonth(), india.getUTCDate() + 1) - IST_OFFSET_MS);
 }
 
-export const today = (now = new Date()) => now.toISOString().slice(0, 10);
+/** The India date `n` days after `day` (before it, for a negative `n`). */
+export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
-/** How many AI tokens the user has spent today. */
-export async function usedToday(db: Db, userId: string): Promise<number> {
-  const [row] = await db
-    .select({ count: aiUsage.count })
-    .from(aiUsage)
-    .where(and(eq(aiUsage.userId, userId), eq(aiUsage.day, today())));
-  return row?.count ?? 0;
+/** The last moment of an India day: 23:59:59.999 IST. */
+export const lastMomentOf = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS - IST_OFFSET_MS - 1);
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "Monday 15 December at 10:07 am": a moment as a clock in India shows it. */
+export function indiaTimeText(at: Date): string {
+  const india = new Date(at.getTime() + IST_OFFSET_MS);
+  const hours = india.getUTCHours();
+  const minutes = String(india.getUTCMinutes()).padStart(2, '0');
+  return `${WEEKDAYS[india.getUTCDay()]} ${india.getUTCDate()} ${MONTHS[india.getUTCMonth()]} at ${hours % 12 || 12}:${minutes} ${hours < 12 ? 'am' : 'pm'}`;
 }
 
-/** Holds one token for a request about to start. False (and nothing held) when none are left today. */
-export async function takeOne(db: Db, userId: string, limit: number): Promise<boolean> {
-  if (limit <= 0) return false;
-  const rows = await db
-    .insert(aiUsage)
-    .values({ userId, day: today(), count: 1 })
-    .onConflictDoUpdate({
-      target: [aiUsage.userId, aiUsage.day],
-      set: { count: sql`${aiUsage.count} + 1` },
-      setWhere: sql`${aiUsage.count} < ${limit}`,
-    })
-    .returning({ count: aiUsage.count });
-  return rows.length > 0;
-}
-
-/** Charges the rest of a request's cost (after the one token held), never past `limit`. */
-export async function charge(db: Db, userId: string, extra: number, limit: number): Promise<void> {
-  if (extra <= 0) return;
-  await db
-    .update(aiUsage)
-    .set({ count: sql`least(${aiUsage.count} + ${extra}, ${limit})` })
-    .where(and(eq(aiUsage.userId, userId), eq(aiUsage.day, today())));
-}
-
-/** Gives back the token held for a request that failed, so it costs nothing. */
-export async function giveBack(db: Db, userId: string): Promise<void> {
-  await db
-    .update(aiUsage)
-    .set({ count: sql`greatest(${aiUsage.count} - 1, 0)` })
-    .where(and(eq(aiUsage.userId, userId), eq(aiUsage.day, today())));
+/** "in 5 h 20 min", "in 12 min", "in 1 min": how long until `then`. */
+export function untilText(then: Date, now = new Date()): string {
+  const minutes = Math.max(1, Math.ceil((then.getTime() - now.getTime()) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours > 0 ? `in ${hours} h ${minutes % 60} min` : `in ${minutes} min`;
 }

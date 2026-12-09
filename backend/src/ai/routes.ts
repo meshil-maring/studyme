@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 
@@ -5,11 +7,16 @@ import type { Auth } from '../auth/auth.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import type { Db } from '../db/client.ts';
 import type { AiConfig } from '../env.ts';
-import { ACTION_NAMES, ACTIONS } from './registry.ts';
+import { requestCredits } from './credit-prices.ts';
+import { balanceOf, charge, outOfCreditsMessage, refund, settle, spendable, usageView } from './credits.ts';
 import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
 import { AiError, answerOf, type AiModel, type ModelAnswer, type ModelRequest } from './model.ts';
+import { outputCap } from './output-caps.ts';
+import { priceList } from './price-list.ts';
+import { answerMicroUsd, estimateInputTokens } from './pricing.ts';
+import { ACTION_NAMES, ACTIONS } from './registry.ts';
 import { createThrottle } from './throttle.ts';
-import { charge, giveBack, takeOne, tokenCost, usedToday } from './usage.ts';
+import { nextReset } from './usage.ts';
 
 /** The largest request body an action takes unless it says otherwise (Action.maxBodyBytes). */
 const DEFAULT_BODY_BYTES = 1024 * 1024;
@@ -23,26 +30,41 @@ const limitBody: MiddlewareHandler = (c, next) =>
     onError: (c) => c.json({ error: 'That is too much to send to the AI at once.' }, 413),
   })(c, next);
 
+/** An Idempotency-Key header: none, a key, or false when it is empty or longer than 100 characters. */
+function idempotencyKey(header: string | undefined): string | null | false {
+  if (header === undefined) return null;
+  const key = header.trim();
+  return key.length > 0 && key.length <= 100 ? key : false;
+}
+
+/** What makes two requests the same, for an Idempotency-Key: the action, the model asked and the input. */
+const requestHash = (action: string, model: string, input: unknown) =>
+  createHash('sha256').update(JSON.stringify({ action, model, input })).digest('hex');
+
 /**
  * The in-app AI assistant, for signed-in users (see backend/README.md, "AI assistant"):
- * - GET  /       → whether it is set up, and how many AI tokens are left today
+ * - GET  /       → whether it is set up, the actions and their prices in AI credits, and today's credits
  * - POST /:action → runs one action from actions.ts on the JSON body, and answers with its result
- *   (plus `usage` with this request's `cost` in AI tokens, and `cached: true` when it was a kept answer). `?fresh=1` skips kept answers.
- *   Errors are { error } with a message to show the student.
+ *   (plus `usage` with this request's `cost` in AI credits, and `cached: true` when it was a kept answer).
+ *   `?fresh=1` skips kept answers; `?model=fast` asks for the lighter (Haiku) version of an action
+ *   that normally uses the smart model. An Idempotency-Key header makes sending it again safe: the
+ *   same request with the same key is charged once (README "AI credits"). Errors are { error } with a
+ *   message to show the student.
  *
- * Each request: checked → per-minute throttle → kept answer (actions with `cache`, no AI tokens
- * used) → one AI token held → the AI → the rest of its cost charged → logged in ai_requests.
+ * Each request: checked → per-minute throttle → kept answer (actions with `cache`, no credits used)
+ * → its price taken (credits.ts), or refused before the AI is asked (429, code out_of_credits, with
+ * the credits needed and left, when they reset, and the lighter version's price where there is one)
+ * → the AI → charged (or refunded, if it failed) with what it really cost us → logged in ai_requests.
  */
 export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
   const enabled = Boolean(config.apiKey);
   const throttle = createThrottle(config.perMinute);
-  const usage = (used: number, cost?: number) => ({ used, limit: config.dailyLimit, left: Math.max(0, config.dailyLimit - used), ...(cost !== undefined ? { cost } : {}) });
 
   return new Hono<SessionVars>()
     .use(requireSession(auth))
     .get('/', async (c) => {
-      const used = await usedToday(db, c.get('session').user.id);
-      return c.json({ enabled, actions: ACTION_NAMES, usage: usage(used) });
+      const balance = await balanceOf(db, c.get('session').user.id);
+      return c.json({ enabled, actions: ACTION_NAMES, prices: priceList(config), usage: usageView(balance) });
     })
     .post('/:action', limitBody, async (c) => {
       const name = c.req.param('action');
@@ -56,6 +78,9 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
         return c.json({ error: message ?? 'Something in the request is missing or too long.', issues: parsed.error.issues }, 400);
       }
 
+      const retryKey = idempotencyKey(c.req.header('Idempotency-Key'));
+      if (retryKey === false) return c.json({ error: 'The Idempotency-Key header must be 1 to 100 characters.' }, 400);
+
       const userId = c.get('session').user.id;
       if (!throttle.take(userId)) {
         const wait = throttle.waitSeconds(userId);
@@ -64,43 +89,73 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
       }
 
       const input = parsed.data;
-      // Reading pictures costs like the smart model: the vision model is usually the same one.
-      const smart = Boolean(action.vision) || (typeof action.tier === 'function' ? action.tier(input) : action.tier) === 'smart';
-      const request: ModelRequest = {
-        model: action.vision ? config.visionModel : smart ? config.model : config.fastModel,
-        messages: await action.messages(input),
-        maxTokens: action.maxTokens(input),
-        json: action.json,
-      };
+      const tier = typeof action.tier === 'function' ? action.tier(input) : action.tier;
+      // Actions that read pictures use the vision model, and have no lighter version.
+      const lighter = !action.vision && tier === 'smart' && config.model !== config.fastModel;
+      const modelName = action.vision ? config.visionModel : tier === 'smart' && !(lighter && c.req.query('model') === 'fast') ? config.model : config.fastModel;
+      const messages = await action.messages(input);
+      const ownLimit = action.maxTokens(input);
+      const request: ModelRequest = { model: modelName, messages, maxTokens: outputCap(name, modelName, ownLimit), json: action.json };
       const caching = Boolean(action.cache) && config.cacheHours > 0;
-      const key = caching ? cacheKey(request) : '';
+      const keptKey = caching ? cacheKey(request) : '';
 
-      // A kept answer to the same request: no AI call, no AI tokens used.
+      // A kept answer to the same request: no AI call, no credits used.
       if (caching && c.req.query('fresh') !== '1') {
-        const kept = await cachedAnswer(db, userId, key, config.cacheHours);
+        const kept = await cachedAnswer(db, userId, keptKey, config.cacheHours);
         if (kept !== null) {
           try {
             const result = action.parse(kept, input) as Record<string, unknown>;
             await logRequest(db, { userId, action: name, model: request.model, status: 'cached', durationMs: 0 });
-            return c.json({ ...result, cached: true, usage: usage(await usedToday(db, userId), 0) });
+            return c.json({ ...result, cached: true, usage: usageView(await balanceOf(db, userId), new Date(), 0) });
           } catch {
             // Kept under older rules that no longer read it: ask the AI again.
           }
         }
       }
 
-      if (!(await takeOne(db, userId, config.dailyLimit))) {
+      // Its price is taken before the AI is asked; if it doesn't fit what is left, nothing is asked.
+      const inputTokens = estimateInputTokens(messages);
+      const credits = requestCredits(config, name, modelName, inputTokens);
+      const taken = await charge(db, {
+        userId,
+        action: name,
+        model: modelName,
+        credits,
+        key: retryKey ? { key: retryKey, hash: requestHash(name, modelName, input) } : undefined,
+      });
+      if (taken.kind === 'replayed') return c.json({ ...taken.answer, replayed: true, usage: usageView(await balanceOf(db, userId), new Date(), 0) });
+      if (taken.kind === 'running') return c.json({ error: 'This request is still being answered. Wait a moment, then try again.', code: 'still_running' }, 409);
+      if (taken.kind === 'other') return c.json({ error: 'This Idempotency-Key was already used for a different request.', code: 'key_reused' }, 422);
+      if (taken.kind === 'short') {
+        const now = new Date();
+        const left = spendable(taken.balance);
+        // The lighter version, when this request isn't already it and it would fit.
+        const fast = lighter && modelName !== config.fastModel ? requestCredits(config, name, config.fastModel, inputTokens) : null;
+        const offer = fast !== null && fast <= left ? fast : null;
         return c.json(
-          { error: `You've used all ${config.dailyLimit} AI tokens for today. They reset at midnight (UTC).`, usage: usage(config.dailyLimit) },
+          {
+            error: outOfCreditsMessage(credits, taken.balance, now, offer),
+            code: 'out_of_credits',
+            needed: credits,
+            left,
+            resetsAt: nextReset(now).toISOString(),
+            ...(offer !== null ? { lighter: { model: 'fast', needed: offer } } : {}),
+            usage: usageView(taken.balance, now),
+          },
           429,
         );
       }
 
       const started = performance.now();
       let answer: ModelAnswer | null = null;
+      let settled = false;
       try {
         answer = answerOf(await model(request));
         const result = action.parse(answer.text, input) as Record<string, unknown>;
+        // Its price stays taken; what it really cost us is kept for margins.
+        const cost = answerMicroUsd(answer.usage, answer.model ?? request.model, config.prices);
+        await settle(db, taken.charge, { costMicroUsd: cost, answer: retryKey ? result : null });
+        settled = true;
         await logRequest(db, {
           userId,
           action: name,
@@ -109,12 +164,10 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
           usage: answer.usage,
           durationMs: performance.now() - started,
         });
-        if (caching) await keepAnswer(db, userId, key, answer.text);
-        const cost = tokenCost(answer.usage, smart, config);
-        await charge(db, userId, cost - 1, config.dailyLimit);
-        return c.json({ ...result, usage: usage(await usedToday(db, userId), cost) });
+        if (caching) await keepAnswer(db, userId, keptKey, answer.text);
+        return c.json({ ...result, usage: usageView(taken.balance, new Date(), credits) });
       } catch (error) {
-        await giveBack(db, userId).catch(() => undefined);
+        if (!settled) await refund(db, taken.charge).catch(() => undefined);
         const message = error instanceof AiError ? error.message : 'Something went wrong. Please try again.';
         // An answer that couldn't be used was still paid for: its tokens are logged.
         await logRequest(db, {

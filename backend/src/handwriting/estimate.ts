@@ -1,39 +1,57 @@
-import { tokenCost } from '../ai/usage.ts';
+import { requestCredits } from '../ai/credit-prices.ts';
+import { PICTURE_TOKENS } from '../ai/pricing.ts';
 import type { AiConfig } from '../env.ts';
 import { MAX_DIAGRAMS } from './diagrams.ts';
 import { wantsExtras } from './extras.ts';
 import type { ImportMode, ImportOptions } from './modes.ts';
 import { BATCH_PAGES } from './organize.ts';
 
-// What an import will cost in AI tokens, shown before it starts and checked against what the student
-// has left. The real cost is what the requests use (ai.ts); this uses the same rules (tokenCost) on
-// typical and heavy model token counts. Every request costs at least 1 AI token.
-
-const cost = (inputTokens: number, outputTokens: number, config: AiConfig) => tokenCost({ inputTokens, outputTokens, cost: null }, true, config);
+// What an import will cost in AI credits, shown before it starts and checked against what the
+// student has left. Each of its requests costs its set price (src/ai/credit-prices.ts) on the model
+// it uses (reading and drawing: AI_VISION_MODEL; organising and the extras: AI_MODEL), so the range
+// is how many requests it may take: dense pages are organised in more batches, and drawings are made
+// only for the pages that have them.
 
 /** The work left: pages to read and organise, and whether the extras and drawings are still to do. */
 export type Work = { read: number; organize: number; extras: boolean; diagrams: boolean };
 
+/** In AI credits. */
 export type Estimate = { low: number; high: number };
 
 export function workFor(pages: number, mode: ImportMode, options: ImportOptions): Work {
   return { read: pages, organize: mode === 'exact' ? 0 : pages, extras: wantsExtras(options, mode), diagrams: options.diagrams };
 }
 
-export function estimateTokens(work: Work, config: AiConfig): Estimate {
-  // A page photo is about 1,500 model tokens, the instructions about 1,500 more.
-  const read = { low: cost(3_000, 700, config), high: cost(4_000, 2_200, config) };
-  const batches = Math.ceil(work.organize / BATCH_PAGES);
+/** Input tokens of the requests, on the high side: a page photo and the instructions; a page's text when organising. */
+const READ_INPUT = PICTURE_TOKENS + 2_000;
+const ORGANIZE_INPUT = (pages: number) => 1_500 + 2_200 * pages;
+const EXTRAS_INPUT = (pages: number) => 2_000 + 1_800 * pages;
+const DRAW_INPUT = PICTURE_TOKENS + 3_000;
+
+export function estimateCredits(work: Work, config: AiConfig): Estimate {
+  const { visionModel: vision, model } = config;
+  const price = (action: string, name: string, inputTokens: number) => requestCredits(config, action, name, inputTokens);
+  const read = work.read * price('handwriting-import:read', vision, READ_INPUT);
   const organize = {
-    low: batches > 0 ? batches * cost(1_500 + 900 * BATCH_PAGES, 900 * BATCH_PAGES, config) : 0,
-    // Heavy: dense pages, each in a batch of its own.
-    high: work.organize * cost(1_500 + 2_200, 2_400, config),
+    low: Math.ceil(work.organize / BATCH_PAGES) * price('handwriting-import:organize', model, ORGANIZE_INPUT(BATCH_PAGES)),
+    // Dense pages: each in a batch of its own.
+    high: work.organize * price('handwriting-import:organize', model, ORGANIZE_INPUT(1)),
   };
-  const pages = Math.max(work.read, work.organize, 1);
-  const extras = work.extras ? { low: cost(1_500 + 600 * pages, 1_200, config), high: cost(2_000 + 1_800 * pages, 4_000, config) } : { low: 0, high: 0 };
-  const draw = work.diagrams ? MAX_DIAGRAMS * cost(3_000, 5_000, config) : 0;
-  return {
-    low: work.read * read.low + organize.low + extras.low,
-    high: work.read * read.high + organize.high + extras.high + draw,
-  };
+  const extras = work.extras ? price('handwriting-import:extras', model, EXTRAS_INPUT(Math.max(work.read, work.organize, 1))) : 0;
+  const draw = work.diagrams
+    ? MAX_DIAGRAMS * Math.max(price('handwriting-import:draw', vision, DRAW_INPUT), price('handwriting-import:draw', model, DRAW_INPUT))
+    : 0;
+  return { low: read + organize.low + extras, high: read + organize.high + extras + draw };
+}
+
+/**
+ * What the import's next request costs: it can't start without that much left. Reading a page, else
+ * organising a batch, else the extras.
+ */
+export function firstCredits(work: Work, config: AiConfig): number {
+  const { visionModel: vision, model } = config;
+  if (work.read > 0) return requestCredits(config, 'handwriting-import:read', vision, READ_INPUT);
+  if (work.organize > 0) return requestCredits(config, 'handwriting-import:organize', model, ORGANIZE_INPUT(Math.min(work.organize, BATCH_PAGES)));
+  if (work.extras) return requestCredits(config, 'handwriting-import:extras', model, EXTRAS_INPUT(1));
+  return 0;
 }

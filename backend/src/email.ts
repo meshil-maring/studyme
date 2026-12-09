@@ -5,6 +5,23 @@ export type Email = { to: string; subject: string; text: string; html: string };
 /** Sends emails (password reset links). */
 export type Mailer = { send(email: Email): Promise<void> };
 
+/** The email service answered with an error: `status` is its HTTP status. */
+export class EmailRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Whether the email service will never take this email: it found something wrong with it (often the
+ * address). Anything else (the service down, a rate or daily limit, a key it doesn't accept) may
+ * pass later.
+ */
+export const refusedForGood = (error: unknown) => error instanceof EmailRefusedError && (error.status === 400 || error.status === 422);
+
 /**
  * Resend (https://resend.com) when RESEND_API_KEY is set. Otherwise, while developing, the email
  * is printed in the server's terminal so its link can be opened from there.
@@ -29,7 +46,7 @@ export function createMailer(env: Env): Mailer {
         headers: { Authorization: `Bearer ${resendApiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ from, to: [email.to], subject: email.subject, text: email.text, html: email.html }),
       });
-      if (!res.ok) throw new Error(`Resend refused the email (${res.status}): ${(await res.text()).slice(0, 300)}`);
+      if (!res.ok) throw new EmailRefusedError(`Resend refused the email (${res.status}): ${(await res.text()).slice(0, 300)}`, res.status);
     },
   };
 }

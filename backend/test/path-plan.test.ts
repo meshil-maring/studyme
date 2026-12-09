@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { ModelRequest } from '../src/ai/model.ts';
 import { checkPlan, PLAN_LIMITS, type CheckedPlan } from '../src/ai/path-actions.ts';
-import { createTestServer } from './helpers.ts';
+import { createTestServer, flatPricing } from './helpers.ts';
 
 let answer = '';
 const asked: ModelRequest[] = [];
@@ -10,8 +10,10 @@ const asked: ModelRequest[] = [];
 let server: Awaited<ReturnType<typeof createTestServer>>;
 beforeAll(async () => {
   server = await createTestServer(
-    { OPENROUTER_API_KEY: 'test-key', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model', AI_DAILY_LIMIT: '5' },
+    { OPENROUTER_API_KEY: 'test-key', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model' },
     {
+      // Each request costs 1 AI credit, so a refund shows.
+      credits: flatPricing(1),
       aiModel: async (request) => {
         asked.push(request);
         return answer;
@@ -129,8 +131,8 @@ describe('path_plan action', () => {
     expect(titles(body.plan)).toEqual(['Variables', 'Loops', 'Mini calculator']);
     expect(body.plan.stages[0].milestone).toBe('Write a script');
     expect(body.totals).toEqual({ topics: 3, minutes: 210 });
-    // A whole roadmap is one request against the daily limit.
-    expect(body.usage.used).toBe(1);
+    // A whole roadmap is one request, at one price.
+    expect(body.usage).toMatchObject({ used: 1, cost: 1 });
 
     const request = asked.at(-1)!;
     expect(request.model).toBe('smart-model');

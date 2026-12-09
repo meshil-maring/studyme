@@ -11,12 +11,8 @@ import { oauthClient, oauthConsent } from '../db/schema.ts';
 import type { Env } from '../env.ts';
 import { audit } from './audit.ts';
 import { clientName } from './pages.ts';
-import { PATH_READ_TOOLS } from './path-tools.ts';
-import { REMINDER_READ_TOOLS } from './reminder-tools.ts';
+import { isWriteTool } from './quota.ts';
 import { createMcpServer, type McpOptions } from './tools.ts';
-
-/** Tools that only read: every other tool call counts against the write limit. */
-const READ_TOOLS = new Set(['get_study_stats', 'list_decks', 'get_deck', 'list_folders', 'list_notes', 'get_note', 'list_note_attachments', ...PATH_READ_TOOLS, ...REMINDER_READ_TOOLS]);
 
 /** The tools/call names in a JSON-RPC message (or batch). */
 async function toolCalls(request: Request): Promise<string[]> {
@@ -55,7 +51,8 @@ const jsonRpcError = (status: number, message: string, headers: Record<string, s
  *
  * On top of the token check: the user must still allow the app (disconnecting it in StudyMe
  * takes effect at once, even for access tokens not yet expired), and each user's requests are
- * limited per minute (MCP_PER_MINUTE, and MCP_WRITES_PER_MINUTE for tools that change things).
+ * limited per minute (MCP_PER_MINUTE, and MCP_WRITES_PER_MINUTE for tools that change things), whatever
+ * their plan. The plans' daily changes are counted per tool call, when it has worked (tools.ts, quota.ts).
  */
 export function mcpRoutes(db: Db, auth: Auth, env: Env, options: McpOptions) {
   const requests = createThrottle(env.mcp.perMinute);
@@ -80,7 +77,7 @@ export function mcpRoutes(db: Db, auth: Auth, env: Env, options: McpOptions) {
         return jsonRpcError(429, `Too many ${what}. Try again in ${wait} seconds.`, { 'Retry-After': String(wait) });
       };
       if (!requests.take(userId)) return refuse(requests.waitSeconds(userId), 'requests');
-      const changing = calls.filter((name) => !READ_TOOLS.has(name)).length;
+      const changing = calls.filter(isWriteTool).length;
       for (let i = 0; i < changing; i++) if (!writes.take(userId)) return refuse(writes.waitSeconds(userId), 'changes');
 
       const appName = (await clientName(db, clientId)) ?? 'AI';

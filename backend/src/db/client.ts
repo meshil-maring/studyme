@@ -22,13 +22,14 @@ export type Database = { db: Db; close: () => Promise<void> };
  *   (`caCertFile`: the certificate authority to trust, e.g. Supabase's)
  * - empty → embedded Postgres (PGlite) in ./data/pglite, for local development
  * - 'memory://' → in-memory PGlite, for tests
+ * `migrate: false` leaves the tables as they are, for scripts that only read (npm run ai:caps).
  */
-export async function openDatabase(url: string, { caCertFile }: { caCertFile?: string } = {}): Promise<Database> {
+export async function openDatabase(url: string, { caCertFile, migrate = true }: { caCertFile?: string; migrate?: boolean } = {}): Promise<Database> {
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) {
     const pool = new pg.Pool(pgConnection(url, caCertFile));
     const db = drizzlePg(pool, { schema });
     try {
-      await migratePg(db, { migrationsFolder });
+      if (migrate) await migratePg(db, { migrationsFolder });
     } catch (error) {
       await pool.end().catch(() => undefined);
       throw explainTlsError(error);
@@ -37,6 +38,6 @@ export async function openDatabase(url: string, { caCertFile }: { caCertFile?: s
   }
   const client = new PGlite(url === 'memory://' ? undefined : url || './data/pglite');
   const db = drizzlePglite(client, { schema });
-  await migratePglite(db, { migrationsFolder });
+  if (migrate) await migratePglite(db, { migrationsFolder });
   return { db: db as unknown as Db, close: () => client.close() };
 }

@@ -6,6 +6,7 @@ import type { Moderator } from '../src/account/moderation.ts';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
 import { openDatabase } from '../src/db/client.ts';
+import { INPUT_BLOCK_TOKENS, type CreditPricing } from '../src/ai/credit-prices.ts';
 import { createModel, type AiModel } from '../src/ai/model.ts';
 import type { Email } from '../src/email.ts';
 import { readEnv } from '../src/env.ts';
@@ -25,6 +26,32 @@ export type TestServerOptions = {
   searchDiagrams?: DiagramSearch;
   /** Checks profile photos instead of the AI model. */
   moderator?: Moderator;
+  /** What AI requests cost in AI credits; nothing by default (FREE_AI). */
+  credits?: CreditPricing;
+};
+
+/**
+ * AI requests cost no credits, so tests about other things are never refused on Free's few credits a
+ * day. Tests of AI credits set prices of their own.
+ */
+export const FREE_AI: CreditPricing = { prices: {}, unpriced: { fast: 0, other: 0 }, blockTokens: INPUT_BLOCK_TOKENS };
+
+/** A price of `other` AI credits for every AI request, `fast` on the fast model. */
+export const flatPricing = (other: number, fast = other): CreditPricing => ({ prices: {}, unpriced: { fast, other }, blockTokens: INPUT_BLOCK_TOKENS });
+
+/**
+ * A handwriting import's requests, priced, with AI_MODEL=smart-model and AI_VISION_MODEL=vision-model:
+ * reading a page 2 AI credits, organising a batch of pages 3, the extras 4, a drawing 5.
+ */
+export const IMPORT_PRICING: CreditPricing = {
+  prices: {
+    'handwriting-import:read': { 'vision-model': 2 },
+    'handwriting-import:organize': { 'smart-model': 3 },
+    'handwriting-import:extras': { 'smart-model': 4 },
+    'handwriting-import:draw': { 'vision-model': 5, 'smart-model': 5 },
+  },
+  unpriced: { fast: 1, other: 1 },
+  blockTokens: INPUT_BLOCK_TOKENS,
 };
 
 /** Tests never download anything unless they say how. */
@@ -34,13 +61,16 @@ const noDownloads: ImageFetcher = async () => {
 
 export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options: TestServerOptions = {}) {
   const filesDir = await mkdtemp(join(tmpdir(), 'studyme-files-'));
-  const env = readEnv({
+  const read = readEnv({
     NODE_ENV: 'test',
     FILES_DIR: filesDir,
     BETTER_AUTH_URL: 'http://localhost:4000',
     CORS_ORIGINS: 'http://localhost:8081',
+    // New users start on Free, so tests of plans' limits start from Free; test/trial.test.ts turns trials on.
+    TRIAL_DAYS: '0',
     ...extraEnv,
   });
+  const env = { ...read, ai: { ...read.ai, credits: options.credits ?? FREE_AI } };
   const database = await openDatabase('memory://');
   /** Emails the server sent (password reset links), newest last. */
   const emails: Email[] = [];

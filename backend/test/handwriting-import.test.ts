@@ -1,20 +1,23 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AiError, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
+import { dayOf } from '../src/ai/usage.ts';
 import { aiRequests, aiUsage, files, handwritingImports } from '../src/db/schema.ts';
 import type { ImageFetcher } from '../src/files/fetch-image.ts';
 import type { DiagramSearch, WebImage } from '../src/handwriting/diagrams.ts';
 import { removeExpiredImports, type ImportView } from '../src/handwriting/jobs.ts';
 import { createImportWorker } from '../src/handwriting/worker.ts';
-import { createTestServer } from './helpers.ts';
+import { LAUNCH_PLANS } from '../src/plans/catalog.ts';
+import { addSubscription, publishPlanVersion } from '../src/plans/service.ts';
+import { createTestServer, IMPORT_PRICING } from './helpers.ts';
 
 // Importing handwritten notes through the API, with a fake AI, a fake Wikimedia Commons and a fake
-// downloader: files checked by their contents, pages read in the background, AI tokens charged once,
+// downloader: files checked by their contents, pages read in the background, AI credits charged once,
 // other students kept out, and stopping, retrying, saving and throwing away.
 
 type Server = Awaited<ReturnType<typeof createTestServer>>;
@@ -44,7 +47,7 @@ const fake = {
       ],
     }),
   draw: (): string | Error => ':::diagram Cell\n<svg viewBox="0 0 10 10"><circle r="4"/></svg>\n:::',
-  usage: { inputTokens: 1000, outputTokens: 500, cost: 0.001 }, // 1 AI token a request
+  usage: { inputTokens: 1000, outputTokens: 500, cost: 0.001 }, // what a request really cost us: $0.001 = 1,000 micro-dollars
   /** While set, requests wait for it (or for being stopped). */
   hold: null as Promise<void> | null,
 };
@@ -127,13 +130,14 @@ beforeAll(async () => {
       AI_MODEL: 'smart-model',
       AI_VISION_MODEL: 'vision-model',
       AI_VISION_FALLBACK_MODEL: 'fallback-model',
-      AI_DAILY_TOKENS: '60',
+      // Haiku's prices, for what requests really cost us; the student pays IMPORT_PRICING.
+      AI_MODEL_PRICES: 'smart-model=0.1/0.5,vision-model=0.1/0.5,fallback-model=0.1/0.5',
       HANDWRITING_MAX_PAGES: '5',
       HANDWRITING_IMPORTS_PER_HOUR: '100',
       MAX_IMAGE_MB: '2',
       MAX_FILE_MB: '3',
     },
-    { aiModel: fakeModel, searchDiagrams: search, fetchImage },
+    { aiModel: fakeModel, searchDiagrams: search, fetchImage, credits: IMPORT_PRICING },
   );
   // A sheet of paper with lines of writing, on a desk.
   const width = 600;
@@ -207,16 +211,31 @@ async function view(cookie: string, importId: string): Promise<ImportView> {
   return (await res.json()) as ImportView;
 }
 
-async function usedTokens(userId: string): Promise<number> {
-  const rows = await server.db.select({ count: aiUsage.count }).from(aiUsage).where(eq(aiUsage.userId, userId));
-  return rows.reduce((n, r) => n + r.count, 0);
+/** A new student on Pro (100 AI credits a day), so whole imports fit. */
+async function signUp(email: string) {
+  const signedUp = await server.signUp(email);
+  await addSubscription(server.db, { userId: signedUp.user.id, plan: 'pro', source: 'grant', startsAt: new Date(Date.now() - 60_000), endsAt: null });
+  return signedUp;
 }
 
-const setUsed = (userId: string, count: number) =>
+/** The AI credits the student has used, every day together (requests still running included). */
+async function creditsUsed(userId: string): Promise<number> {
+  const rows = await server.db.select({ credits: aiUsage.credits }).from(aiUsage).where(eq(aiUsage.userId, userId));
+  return rows.reduce((n, r) => n + r.credits, 0);
+}
+
+/** What the student's answered requests really cost us, in micro-dollars. */
+async function realCost(userId: string): Promise<number> {
+  const rows = await server.db.select({ microUsd: aiUsage.microUsd }).from(aiUsage).where(eq(aiUsage.userId, userId));
+  return rows.reduce((n, r) => n + r.microUsd, 0);
+}
+
+/** Sets the AI credits the student has used today. */
+const setUsed = (userId: string, credits: number) =>
   server.db
     .insert(aiUsage)
-    .values({ userId, day: new Date().toISOString().slice(0, 10), count })
-    .onConflictDoUpdate({ target: [aiUsage.userId, aiUsage.day], set: { count } });
+    .values({ userId, day: dayOf(), credits })
+    .onConflictDoUpdate({ target: [aiUsage.userId, aiUsage.day], set: { credits } });
 
 const callsOf = (kind: Kind) => calls.filter((c) => c.kind === kind);
 const partTypes = (request: ModelRequest) => (request.messages[1].content as { type: string }[]).map((p) => p.type);
@@ -229,22 +248,22 @@ describe('importing handwritten notes', () => {
     expect((await server.request('/api/handwriting/imports', { method: 'POST', body: JSON.stringify({ id: randomUUID() }) })).status).toBe(401);
   });
 
-  it('says it is set up, with its limits and the AI tokens left', async () => {
-    const { cookie } = await server.signUp('hw-status@example.com');
+  it('says it is set up, with its limits and the AI credits left', async () => {
+    const { cookie } = await signUp('hw-status@example.com');
     const body = (await (await get(cookie, '')).json()) as Record<string, unknown>;
     expect(body).toMatchObject({
       enabled: true,
       modes: ['exact', 'structured', 'clean', 'exam'],
       limits: { maxPages: 5, maxFiles: 20, maxImageBytes: 2 * MB, maxPdfBytes: 3 * MB, webDiagrams: true },
-      usage: { used: 0, limit: 60, left: 60 },
+      usage: { used: 0, limit: 100, left: 100, rollover: null },
     });
+    // 3 pages read (2 each), organised in one batch or one each (3 each), the extras (4) and up to 4 drawings (5 each).
     const estimate = (await (await post(cookie, '/estimate', { pages: 3, mode: 'exam' })).json()) as { estimate: { low: number; high: number } };
-    expect(estimate.estimate.low).toBeGreaterThanOrEqual(3);
-    expect(estimate.estimate.high).toBeGreaterThanOrEqual(estimate.estimate.low);
+    expect(estimate.estimate).toEqual({ low: 6 + 3 + 4, high: 6 + 9 + 4 + 20 });
   });
 
   it('checks each file by what it really is', async () => {
-    const { cookie } = await server.signUp('hw-files@example.com');
+    const { cookie } = await signUp('hw-files@example.com');
     const importId = await newImport(cookie);
     const { complete } = await addFile(cookie, importId, pdf, 'application/pdf', '../../etc/lecture notes.pdf');
     const { file } = (await complete.json()) as { file: ImportView['files'][number] };
@@ -270,7 +289,7 @@ describe('importing handwritten notes', () => {
   });
 
   it('reads photos and PDF pages into a note: organised, checked, with tabs and drawings', async () => {
-    const { cookie, user } = await server.signUp('hw-flow@example.com');
+    const { cookie, user } = await signUp('hw-flow@example.com');
     const { importId, photoId, pdfId } = await readyToStart(cookie);
 
     // The PDF's second page first, then the photo, then the PDF's first page.
@@ -327,9 +346,11 @@ describe('importing handwritten notes', () => {
     expect(stored.expiresAt).not.toBeNull();
     expect(result.checks.some((c) => c.kind === 'diagram' && /reference picture/.test(c.message))).toBe(true);
 
-    // Paid like the assistant: one AI token a request here, logged.
-    expect(done.tokensUsed).toBe(5);
-    expect(await usedTokens(user.id)).toBe(5);
+    // Paid like the assistant: each request's price (3 pages read, one batch organised, the extras),
+    // with what each really cost us ($0.001) logged.
+    expect(done.tokensUsed).toBe(3 * 2 + 3 + 4);
+    expect(await creditsUsed(user.id)).toBe(13);
+    expect(await realCost(user.id)).toBe(5000);
     const logged = await server.db.select().from(aiRequests).where(eq(aiRequests.userId, user.id));
     expect(logged.map((r) => r.action).sort()).toEqual([
       'handwriting-import:extras',
@@ -344,11 +365,11 @@ describe('importing handwritten notes', () => {
     expect(again.status).toBe(200);
     await server.imports.drain();
     expect(calls).toHaveLength(5);
-    expect(await usedTokens(user.id)).toBe(5);
+    expect(await creditsUsed(user.id)).toBe(13);
   });
 
   it('cuts drawings out of photos, and has the AI redraw them when no picture fits', async () => {
-    const { cookie } = await server.signUp('hw-draw@example.com');
+    const { cookie } = await signUp('hw-draw@example.com');
     const { importId, photoId } = await readyToStart(cookie);
     searchResults = [{ ...commons, title: 'Steam engine', description: '' }]; // about something else
     expect((await start(cookie, importId, [{ fileId: photoId }], { mode: 'exact', options: { ...NO_EXTRAS, diagrams: true } })).status).toBe(202);
@@ -373,8 +394,8 @@ describe('importing handwritten notes', () => {
   });
 
   it('keeps other students out of imports and their files', async () => {
-    const owner = await server.signUp('hw-owner@example.com');
-    const other = await server.signUp('hw-other@example.com');
+    const owner = await signUp('hw-owner@example.com');
+    const other = await signUp('hw-other@example.com');
     const { importId, photoId, photoKey } = await readyToStart(owner.cookie);
 
     expect((await get(other.cookie, `/imports/${importId}`)).status).toBe(404);
@@ -395,45 +416,62 @@ describe('importing handwritten notes', () => {
     expect(Object.keys(((await mine.json()) as { urls: Record<string, string> }).urls)).toEqual([photoKey]);
   });
 
-  it('checks the AI tokens left before starting, and carries on where it stopped without charging twice', async () => {
-    const { cookie, user } = await server.signUp('hw-tokens@example.com');
+  it('checks the AI credits left before starting, and carries on where it stopped without charging twice', async () => {
+    const { cookie, user } = await signUp('hw-tokens@example.com');
     const { importId, photoId, pdfId } = await readyToStart(cookie);
     const pages = [{ fileId: photoId }, { fileId: pdfId, pdfPage: 1 }, { fileId: pdfId, pdfPage: 2 }];
 
-    await setUsed(user.id, 58);
+    // Typing out 3 pages costs 6 credits: it can't start with 5 left.
+    await setUsed(user.id, 95);
     const refused = await start(cookie, importId, pages, { mode: 'exact', options: NO_EXTRAS });
     expect(refused.status).toBe(429);
-    expect(await refused.json()).toMatchObject({ error: expect.stringMatching(/about 3 AI tokens and you have 2 left/), estimate: { low: 3 } });
+    const why = (await refused.json()) as { error: string; resetsAt: string };
+    expect(why).toMatchObject({ code: 'out_of_credits', left: 5, needed: 6, estimate: { low: 6, high: 6 } });
+    expect(why.error).toMatch(
+      /^This needs about 6 AI credits and you have 5 left today\. Import fewer pages, or try again after midnight India time, when your credits reset \(in (\d+ h )?\d+ min\)\.$/,
+    );
+    expect(new Date(why.resetsAt).getTime()).toBeGreaterThan(Date.now());
     expect(calls).toHaveLength(0);
 
-    // Organising needs about 3 more: 6 left is enough to start…
-    await setUsed(user.id, 54);
-    const estimate = (await (await post(cookie, '/estimate', { pages: 3, mode: 'structured', options: NO_EXTRAS })).json()) as { estimate: { low: number } };
-    expect(estimate.estimate.low).toBe(6);
-    // …but the pages turn out denser than usual (2 AI tokens each), so they use it all.
-    fake.usage = { inputTokens: 4000, outputTokens: 1000, cost: 0.002 };
+    // With 9 left, reading and organising them fits…
+    await setUsed(user.id, 91);
+    const estimate = (await (await post(cookie, '/estimate', { pages: 3, mode: 'structured', options: NO_EXTRAS })).json()) as { estimate: unknown };
+    expect(estimate.estimate).toEqual({ low: 9, high: 15 });
+    // …but while the pages are being read, the student spends 2 elsewhere, so organising them no longer fits.
+    let release = () => {};
+    fake.hold = new Promise((resolve) => (release = resolve));
     expect((await start(cookie, importId, pages, { options: NO_EXTRAS })).status).toBe(202);
+    server.imports.kick();
+    for (let i = 0; i < 200 && callsOf('read').length < 3; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(callsOf('read')).toHaveLength(3);
+    await server.db
+      .update(aiUsage)
+      .set({ credits: sql`${aiUsage.credits} + 2` })
+      .where(and(eq(aiUsage.userId, user.id), eq(aiUsage.day, dayOf())));
+    fake.hold = null;
+    release();
     await server.imports.drain();
     const stopped = await view(cookie, importId);
-    expect(stopped).toMatchObject({ status: 'failed', errorCode: 'out_of_tokens', pagesDone: 3 });
-    expect(stopped.error).toMatch(/used all your AI tokens/);
-    // Never past the daily limit.
-    expect(await usedTokens(user.id)).toBe(60);
+    expect(stopped).toMatchObject({ status: 'failed', errorCode: 'out_of_tokens', pagesDone: 3, tokensUsed: 6 });
+    expect(stopped.error).toMatch(/aren't enough AI credits left today/);
+    expect(callsOf('organize')).toHaveLength(0);
+    // Each page's price, taken once.
+    expect(await creditsUsed(user.id)).toBe(91 + 2 + 6);
 
     // The next day: only what was left is done, and paid for.
     await setUsed(user.id, 0);
     expect((await post(cookie, `/imports/${importId}/retry`)).status).toBe(202);
     await server.imports.drain();
-    expect((await view(cookie, importId)).status).toBe('ready');
+    expect(await view(cookie, importId)).toMatchObject({ status: 'ready', tokensUsed: 9 });
     expect(callsOf('read')).toHaveLength(3);
     expect(callsOf('organize')).toHaveLength(1);
-    expect(await usedTokens(user.id)).toBe(2);
+    expect(await creditsUsed(user.id)).toBe(3);
     // A retry of an import that is done does nothing.
     expect((await post(cookie, `/imports/${importId}/retry`)).status).toBe(409);
   });
 
   it('tells the student about a page that could not be read, and keeps the rest', async () => {
-    const { cookie, user } = await server.signUp('hw-badpage@example.com');
+    const { cookie, user } = await signUp('hw-badpage@example.com');
     const { importId, photoId, pdfId } = await readyToStart(cookie);
     fake.read = (page) => (page === 2 ? 'Sorry, I cannot help with that.' : reading(page));
     expect((await start(cookie, importId, [{ fileId: photoId }, { fileId: pdfId, pdfPage: 1 }], { mode: 'exact', options: NO_EXTRAS })).status).toBe(202);
@@ -446,23 +484,24 @@ describe('importing handwritten notes', () => {
     expect(result!.checks).toContainEqual(expect.objectContaining({ kind: 'missing', page: 2, message: expect.stringMatching(/could not be read/) }));
     // Asked twice; the unusable answers cost nothing.
     expect(callsOf('read').filter((c) => c.page === 2)).toHaveLength(2);
-    expect(await usedTokens(user.id)).toBe(1);
+    expect(await creditsUsed(user.id)).toBe(2);
+    expect(await realCost(user.id)).toBe(1000);
   });
 
-  it('stops when the AI is down, and gives the AI tokens back', async () => {
-    const { cookie, user } = await server.signUp('hw-down@example.com');
+  it('stops when the AI is down, and gives the AI credits back', async () => {
+    const { cookie, user } = await signUp('hw-down@example.com');
     const { importId, photoId } = await readyToStart(cookie);
     fake.read = () => new AiError('The AI assistant is not available right now. Please try again later.', 503);
     expect((await start(cookie, importId, [{ fileId: photoId }])).status).toBe(202);
     await server.imports.drain();
     expect(await view(cookie, importId)).toMatchObject({ status: 'failed', errorCode: 'ai_unavailable', error: expect.stringMatching(/not available/) });
-    expect(await usedTokens(user.id)).toBe(0);
+    expect(await creditsUsed(user.id)).toBe(0);
     // It was tried on the fallback model too.
     expect(callsOf('read').map((c) => c.request.model)).toEqual(['vision-model', 'fallback-model']);
   });
 
   it('reads a page on the fallback model when the vision model fails', async () => {
-    const { cookie } = await server.signUp('hw-fallback@example.com');
+    const { cookie } = await signUp('hw-fallback@example.com');
     const { importId, pdfId } = await readyToStart(cookie);
     fake.read = (page) => (calls.at(-1)?.request.model === 'vision-model' ? new AiError('The AI service had a problem.', 502) : reading(page));
     expect((await start(cookie, importId, [{ fileId: pdfId, pdfPage: 1 }], { mode: 'exact', options: NO_EXTRAS })).status).toBe(202);
@@ -472,7 +511,7 @@ describe('importing handwritten notes', () => {
   });
 
   it('can be cancelled while it is being read, and retried later', async () => {
-    const { cookie, user } = await server.signUp('hw-cancel@example.com');
+    const { cookie, user } = await signUp('hw-cancel@example.com');
     const { importId, photoId } = await readyToStart(cookie);
     let release = () => {};
     fake.hold = new Promise((resolve) => (release = resolve));
@@ -486,7 +525,7 @@ describe('importing handwritten notes', () => {
     await server.imports.drain();
     expect(calls[0].request.signal?.aborted).toBe(true);
     expect(await view(cookie, importId)).toMatchObject({ status: 'cancelled', pagesDone: 0 });
-    expect(await usedTokens(user.id)).toBe(0);
+    expect(await creditsUsed(user.id)).toBe(0);
 
     fake.hold = null;
     release();
@@ -496,7 +535,7 @@ describe('importing handwritten notes', () => {
   });
 
   it('saves: keeps the files the note uses for good, and removes the rest', async () => {
-    const { cookie } = await server.signUp('hw-save@example.com');
+    const { cookie } = await signUp('hw-save@example.com');
     const { importId, photoId, photoKey, pdfId, pdfKey } = await readyToStart(cookie);
     expect((await post(cookie, `/imports/${importId}/saved`, { noteId: 'note-1' })).status).toBe(409); // not read yet
     expect((await start(cookie, importId, [{ fileId: photoId }, { fileId: pdfId, pdfPage: 1 }], { options: { ...NO_EXTRAS, diagrams: true } })).status).toBe(202);
@@ -525,7 +564,7 @@ describe('importing handwritten notes', () => {
   });
 
   it('throws an unsaved import away with its files', async () => {
-    const { cookie } = await server.signUp('hw-discard@example.com');
+    const { cookie } = await signUp('hw-discard@example.com');
     const { importId, photoKey, pdfKey } = await readyToStart(cookie);
     expect((await post(cookie, `/imports/${importId}/discard`)).status).toBe(200);
     expect((await get(cookie, `/imports/${importId}`)).status).toBe(404);
@@ -536,7 +575,7 @@ describe('importing handwritten notes', () => {
   });
 
   it('takes a file out of an import before it starts', async () => {
-    const { cookie } = await server.signUp('hw-remove@example.com');
+    const { cookie } = await signUp('hw-remove@example.com');
     const { importId, photoId, photoKey, pdfId } = await readyToStart(cookie);
     expect((await post(cookie, `/imports/${importId}/files/${photoId}/remove`)).status).toBe(200);
     expect(await server.storage.size(photoKey)).toBeNull();
@@ -548,7 +587,7 @@ describe('importing handwritten notes', () => {
   });
 
   it('removes imports kept past their time', async () => {
-    const { cookie } = await server.signUp('hw-expired@example.com');
+    const { cookie } = await signUp('hw-expired@example.com');
     const importId = await newImport(cookie);
     await server.db.update(handwritingImports).set({ expiresAt: new Date(Date.now() - 1000).toISOString() }).where(eq(handwritingImports.id, importId));
     expect(await removeExpiredImports(server.db)).toBeGreaterThanOrEqual(1);
@@ -557,7 +596,7 @@ describe('importing handwritten notes', () => {
 
   // Last: it stops this server's worker.
   it('picks up an import its server stopped reading', async () => {
-    const { cookie } = await server.signUp('hw-recover@example.com');
+    const { cookie } = await signUp('hw-recover@example.com');
     const { importId, photoId } = await readyToStart(cookie);
     fake.hold = new Promise(() => {}); // the AI never answers: the server goes away mid-way
     expect((await start(cookie, importId, [{ fileId: photoId }], { mode: 'exact', options: NO_EXTRAS })).status).toBe(202);
@@ -593,11 +632,12 @@ describe('import limits', () => {
         HANDWRITING_MAX_FILES: '2',
         HANDWRITING_MAX_PAGES: '2',
         HANDWRITING_ACTIVE_IMPORTS: '1',
-        FILE_QUOTA_MB: '1',
         MAX_IMAGE_MB: '2',
       },
       { aiModel: fakeModel },
     );
+    // A 1 MB Free plan, so a small file fills it.
+    await publishPlanVersion(limited.db, 'free', { ...LAUNCH_PLANS.free, storageMb: 1 }, { by: 'test' });
     // The helpers above talk to `server`.
     main = server;
     server = limited;
@@ -622,7 +662,7 @@ describe('import limits', () => {
     expect((await post(cookie, '/imports', { id: randomUUID() })).status).toBe(429);
     const big = await post(cookie, `/imports/${second}/files`, { id: randomUUID(), name: 'big.jpg', size: 1.5 * MB, mimeType: 'image/jpeg' });
     expect(big.status).toBe(413);
-    expect(await big.json()).toMatchObject({ error: expect.stringMatching(/storage is full/) });
+    expect(await big.json()).toMatchObject({ error: expect.stringMatching(/of your Free plan's 1 MB of file storage is left/), code: 'storage_full', limitBytes: MB });
 
     expect((await post(cookie, `/imports/${first.importId}/cancel`)).status).toBe(200);
     await server.imports.drain();

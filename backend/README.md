@@ -34,9 +34,11 @@ src/
                   (email-change.ts), passwords (password.ts), devices (sessions.ts), deleting the account
                   (deletion.ts), emailed links (tokens.ts, pages.ts, emails.ts), the audit log (audit.ts)
   ai/             the in-app AI assistant: /api/ai routes (routes.ts), what it can do (actions.ts),
-                  the provider + retries (model.ts), the daily limit (usage.ts), the per-minute
-                  throttle (throttle.ts), the request log, answer cache and spend report (log.ts),
-                  handwriting drawn as PNG pictures for the model to read (ink-image.ts)
+                  the provider + retries (model.ts), AI credits: prices (credit-prices.ts, price-list.ts),
+                  charges, refunds and rollover (credits.ts), the India day (usage.ts); what requests really
+                  cost us (pricing.ts), the per-minute throttle (throttle.ts), the request log, answer cache,
+                  spend and cost reports (log.ts), output caps (output-caps.ts), handwriting drawn as PNG
+                  pictures for the model to read (ink-image.ts)
   sync/           POST /api/sync: request checks (routes.ts) and the sync itself (sync.ts)
   files/          attachment files: R2 and dev-folder storage (storage.ts), upload/download links (routes.ts),
                   images from AI apps: checks (images.ts), safe link downloads (fetch-image.ts), storing,
@@ -50,7 +52,7 @@ src/
   handwriting/    importing handwritten notes (photos, PDFs): /api/handwriting routes (routes.ts), imports in
                   the database (jobs.ts), the background reader (worker.ts), file checks and PDF pages
                   (files.ts), photo clean-up (images.ts), the AI steps (reading.ts, organize.ts, extras.ts,
-                  diagrams.ts), checks (checks.ts), AI tokens (ai.ts, estimate.ts)
+                  diagrams.ts), checks (checks.ts), AI credits (ai.ts, estimate.ts)
   db/             Drizzle: connection + migrations (client.ts), tables (schema.ts, auth-schema.ts)
 drizzle/          generated SQL migrations
 test/             API tests (Vitest, in-memory Postgres)
@@ -161,12 +163,14 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | `GET /api/config` | `{ providers: ['google', 'microsoft', 'facebook'], passwordMinLength }`, the sign-in providers that are set up |
 | `/api/auth/*` | Better Auth: `sign-up/email`, `sign-in/email`, `sign-in/social`, `get-session`, `sign-out`, … |
 | `POST /api/sync` | Signed-in only. Body `{ cursor, changes[] }` → `{ cursor, changes[], more }` |
-| `POST /api/files/uploads` | Signed-in only. `{ id, size, mimeType }` → `{ key, url }`: PUT the file to `url` |
+| `POST /api/files/uploads` | Signed-in only. `{ id, size, mimeType }` → `{ key, url }`: PUT the file to `url`. `413 { error, code: 'storage_full', usedBytes, limitBytes }` when it doesn't fit in the plan's storage |
 | `POST /api/files/uploads/complete` | Signed-in only. `{ id }` → `{ key }`, once the server has checked the uploaded file |
 | `POST /api/files/download-urls` | Signed-in only. `{ keys[] }` → `{ urls: { key: url } }`, for the user's own files |
-| `GET /api/ai` | Signed-in only. `{ enabled, actions[], usage: { used, limit, left } }` (see "AI assistant") |
-| `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage` (and `cached: true` for a kept answer), or `{ error }` to show the student. `?fresh=1` skips kept answers |
+| `GET /api/ai` | Signed-in only. `{ enabled, actions[], prices, usage: { used, limit, left, rollover, resetsAt } }`, in AI credits: `prices` gives each action's price on each model it can use, `{ smart?, fast? }` (see "AI credits") |
+| `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage` (and `cached: true` for a kept answer, `replayed: true` for an answer given again for its `Idempotency-Key`), or `{ error }` to show the student. `?fresh=1` skips kept answers, `?model=fast` asks for the lighter version |
 | `/api/handwriting/*` | Signed-in only. Importing handwritten notes from photos and PDFs (see "Importing handwritten notes") |
+| `GET /api/plans` | `{ currency: 'INR', plans[] }`: every plan's current terms, cheapest first, for anyone (see "Plans") |
+| `GET /api/plans/mine` | Signed-in only. `{ plan, source, endsAt, usage }`: the plan the user has now (`source` is `free`, `trial` or `grant`), `usage.storage` = `{ usedBytes, limitBytes }`, `usage.mcp` = `{ writesToday, limit, resetsAt }` and `usage.ai` = `{ used, limit, left, rollover, resetsAt }` |
 | `POST /mcp` | MCP (Streamable HTTP, stateless). Needs an OAuth access token from the flow below |
 | `GET /.well-known/oauth-protected-resource/mcp` | Where AI apps find the authorization server (RFC 9728) |
 | `GET /.well-known/oauth-authorization-server/api/auth` | Authorization server metadata (RFC 8414) |
@@ -193,6 +197,62 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | `GET /api/shared/<token>` | The shared note as a StudyMe file (JSON), for "Save to my notes" in the app. `404` when the link is gone |
 | `GET /s/<token>` | The web page a share link opens. `/s/<token>/files/<id>` sends its pictures on to a short-lived storage link |
 
+## Plans
+
+What each plan gives, in one place (`src/plans`). Prices are in rupees, kept in paise:
+
+| Plan | Monthly | Yearly | AI credits a day | MCP changes a day | Storage | Also |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Free | ₹0 | – | 3 | 10 | 100 MB | ads (a setting only: the app has no ads) |
+| Starter | ₹79 | ₹490 | 10 | 50 | 200 MB | |
+| Plus | ₹159 | ₹1,590 | 15 | unlimited | 300 MB | learning paths, Memories, advanced reminders |
+| Pro | ₹499 | ₹4,990 | 100 | unlimited | 1 GB | Plus's, and advanced AI |
+| Pro Max | ₹1,999 | ₹19,990 | 500 | unlimited | 10 GB | Pro's; up to 5,000 unused credits carry over |
+
+All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no daily limit; the per-minute limits
+(`MCP_PER_MINUTE`, `MCP_WRITES_PER_MINUTE`) still apply to everyone.
+
+- **Versions.** The `plan_versions` table keeps every version of every plan; migration `0013_plans` put in the
+  price list above as version 1 (the same as `LAUNCH_PLANS` in `src/plans/catalog.ts`; `test/plans.test.ts` checks
+  the database, the code and `GET /api/plans` against it). A change is the plan's next version
+  (`publishPlanVersion`, which refuses terms that can't be sold); a version row is never edited or deleted.
+- **Who has which plan.** `subscriptions` holds a user's plans with a start, an optional end and a revoked time:
+  a free trial or a plan given by hand (`addSubscription`); billing will add paid ones. `planOf(db, userId)` gives the
+  highest plan in force (and of the same plan, the one that runs longest); with none, Free. A subscription keeps the
+  version it started on, so a price rise doesn't change a running period; Free users always get Free's newest version.
+- **Free trial** (`src/plans/trial.ts`). Every account gets 7 days of Starter (`TRIAL_DAYS`; 0 = no new trials)
+  once, ever, with no card: a `trial` subscription, and a unique index (`subscriptions_one_trial_idx`) refuses a
+  second one, even after the first ended or was revoked.
+  - It starts at sign-up, however the account was made (Better Auth's user-created hook). If that fails, the sign-up
+    still works and the hourly sweep starts the trial instead.
+  - The same sweep, which also runs each time the server starts, gives a trial to every user who never had one. So
+    **accounts made before trials existed start theirs the first time the new server runs**, on launch day.
+  - When it ends the account is on Free again. Nothing is deleted. What doesn't fit Free's limits stays: files
+    over 100 MB can all still be opened, but nothing new is stored until there's room.
+- **Trial reminder emails**, through Resend (see "Forgot password"). The hourly sweep sends them:
+  - "ends in 3 days" on day 5 and "ends tomorrow" on day 7, with the end time in India time and what Free gives
+    instead;
+  - not when the trial was revoked or another plan carries on when it ends;
+  - a missed one is skipped once the next is due.
+
+  A row in `subscription_emails`, written just before sending, keeps two servers from sending the same one. Each run
+  sends at most 1,000, 0.6 s apart, to stay under Resend's rate limit.
+  - An email Resend refuses for good (400/422, usually a bad address) isn't tried again; its error is kept in that
+    row.
+  - Any other failure (Resend down, its rate or daily limit, a key it doesn't accept) stops the run, and the next
+    hour tries again while the reminder is due.
+  - In production without `RESEND_API_KEY` the reminders wait: none is marked sent.
+
+  **Existing users' trials all start in the same hour, so their reminders all fall due together on day 5 and day 7:
+  check your Resend plan's daily limit.** There's no way to buy a plan yet: once billing exists, the emails need a
+  "keep Starter" button (marked PLACEHOLDER in `trialReminderEmail`).
+- **What reads them so far.** Storage comes from the plan (see "File storage"), and so do AI apps' daily changes
+  (see "Daily changes" under MCP) and the AI credits a day, with Pro Max's rollover (see "AI credits"). The features
+  (learning paths, Memories, advanced reminders, advanced AI) are listed but not checked. There is no billing or
+  admin screen yet.
+- **Undo.** Deploy the previous version (it doesn't read these tables), then run the SQL in the header of
+  `drizzle/0013_plans.sql`.
+
 ## AI assistant
 
 The app's own AI assistant (separate from connecting ChatGPT or Claude below) writes notes, improves
@@ -204,9 +264,7 @@ OPENROUTER_API_KEY=sk-or-…                     # https://openrouter.ai/keys; w
 AI_MODEL=anthropic/claude-sonnet-5.5           # writes and improves notes
 AI_FAST_MODEL=anthropic/claude-haiku-5.5       # flashcards, key points, questions
 AI_VISION_MODEL=                               # reads handwriting from pictures; must take images (default: AI_MODEL)
-AI_DAILY_TOKENS=60                             # AI tokens per signed-in user per day (UTC); old name AI_DAILY_LIMIT
-AI_CREDIT_TOKENS=20000                         # weighted model tokens in one AI token
-AI_SMART_WEIGHT=3                              # how much more the smart model's tokens count
+AI_MODEL_PRICES=                               # $ prices of models not built in, for what requests really cost us: model=input/output, ...
 AI_PER_MINUTE=10                               # requests per user per minute (0 = no cap)
 AI_CACHE_HOURS=24                              # how long kept answers are reused (0 = never)
 ```
@@ -218,28 +276,85 @@ work for OpenRouter, in place of the `OPENROUTER_` names.) Only OpenRouter repor
 provider, tokens are logged and cost is left empty. The provider is behind one function type
 (`AiModel` in `src/ai/model.ts`), so adding one that isn't OpenAI-compatible is one function there.
 
-Only signed-in users can use it (guests are asked to sign in), and each request spends AI tokens from
-a daily allowance (table `ai_usage`, column `count`). A request costs what it actually used:
-`(input + 4 × output model tokens) × weight ÷ AI_CREDIT_TOKENS`, at least 1, where the fast model's
-weight is 1 and the smart model's `AI_SMART_WEIGHT` — so flashcards cost about 1, a note about 3 and a
-roadmap about 8. One token is held before the AI is asked (so two requests at once can't both pass the
-limit), the rest is charged when the answer is in (never past the limit), and a request that fails is
-given back. Answers carry `usage: { used, limit, left, cost }`. On the way, each request:
+Only signed-in users can use it (guests are asked to sign in), and each request costs **AI credits** (see
+"AI credits" below). What a request really cost us is worked out separately, for margins only: the cost the
+provider reported (OpenRouter does), else its tokens at the model's price. Claude Haiku 5.5 and Sonnet 5.5 have
+US dollar prices built in (`src/ai/pricing.ts`, Anthropic's published rates); `AI_MODEL_PRICES` adds others, and
+a model without one is priced at the dearest (the server warns at startup). Each request's `max_tokens` is the
+action's own limit, lowered to a measured cap per action and model in `src/ai/output-caps.ts` (`npm run ai:caps`
+below). On the way, each request:
 
 1. is checked against the action's input schema (400 with a message if not);
 2. counts towards a per-minute cap kept in the server's memory (429 with `Retry-After` when over);
 3. for actions marked `cache`, is answered from `ai_cache` if the same user made the same request
-   within `AI_CACHE_HOURS` (no AI tokens used, `cached: true`; the app sends `?fresh=1` for a new
+   within `AI_CACHE_HOURS` (no AI credits used, `cached: true`; the app sends `?fresh=1` for a new
    one). Kept answers are per user, and removed hourly once older than that;
-4. counts towards the daily limit, then goes to the provider. A busy provider (429), a network
-   failure, a 5xx or an empty answer is retried once after a short wait; a timeout or a cut-off
-   answer is not;
+4. has its price in AI credits taken (or is refused, see "AI credits"), then goes to the provider. A busy
+   provider (429), a network failure, a 5xx or an empty answer is retried once after a short wait; a timeout
+   or a cut-off answer is not;
 5. is written to `ai_requests`: action, model, outcome (`ok`, `cached` or `error` with the message
    shown), tokens, cost in dollars as the provider reported it, and time taken. The student's text is
    not stored.
 
+### AI credits
+
+Each plan gives AI credits a day (see "Plans": Free 3, Starter 10, Plus 15, Pro 100, Pro Max 500), reset at
+midnight India time (IST). Every AI request, in the assistant or a handwriting import, costs a **set price in
+AI credits** for its action and model, whatever it really cost us: provider tokens and dollars are never what a
+student pays (`src/ai/credits.ts`, `src/ai/credit-prices.ts`).
+
+- **Prices.** `CREDIT_PRICES` in `src/ai/credit-prices.ts`: action → model (as named in `AI_MODEL`,
+  `AI_FAST_MODEL`, `AI_VISION_MODEL`) → whole credits. **It is empty until filled in from production with
+  `npm run ai:caps` (below), so every price is a placeholder until then:** `UNPRICED_CREDITS`, 1 credit on
+  `AI_FAST_MODEL` and 20 on any other. The server warns at startup while any request in use has no price, and
+  won't start with a price that isn't a whole number of 0 or more. A request costs its price once for every
+  started 20,000 input tokens (`INPUT_BLOCK_TOKENS`, estimated from its messages on the high side: 1 token per
+  3 plain characters, 1 per other character, 5,000 per picture or PDF page), so pasting in a book costs more
+  than a page; nearly every request is one block. Changing a price is a code change and a deploy.
+- **Charge.** Before the AI is asked, the price is taken from today's allowance, then (on Pro Max) from the
+  credits carried over. The user's `credit_balances` row is locked meanwhile, so two requests at once can't both
+  take the last credits. If it doesn't fit, the AI isn't asked: `429` with `code: "out_of_credits"`, the credits
+  `needed` and `left`, `resetsAt`, and, for an action that normally uses the smart model, `lighter: { model:
+  "fast", needed }` when its Haiku version would fit (sent again with `?model=fast`).
+- **Kept or given back.** An answered request keeps its price; one that fails, or whose answer can't be used,
+  gets all of it back, to where it came from. A charge left by a server that stopped mid-request is given back
+  by the hourly sweep after 30 minutes. A request running past midnight counts on the day it started.
+- **Ledger.** Every movement is a row in `credit_ledger`: each charge (`held` while it runs, then `charged` or
+  `refunded`) with its action, model and what the request really cost us (`cost_micro_usd`, for margins and the
+  AI spending limit, never charged to anyone), and each day's credits carried over. `ai_usage` keeps each user's
+  India day: requests answered (`count`), credits taken (`credits`, running requests included) and real cost
+  (`micro_usd`).
+- **Retries.** A request sent with an `Idempotency-Key` header (1 to 100 characters, made by the app once per
+  request) is charged once: sent again with the same key, action, model and input within a day, it gets the
+  first answer back (`replayed: true`, nothing charged), `409` (`code: "still_running"`) while the first is
+  still being answered, and `422` (`code: "key_reused"`) for a different request. A key whose request failed is
+  free again; keys, and the answers kept with them, are let go after a day. The app doesn't send one yet.
+- **Rollover (Pro Max).** Each finished day's unused credits on a plan with rollover are carried over, up to the
+  plan's `rolloverCap` (5,000); today's credits are spent first. Credits carried over can be spent only on a plan
+  with rollover: moving to another plan keeps them, unspendable, until the user is back on one. Days are carried
+  over the next time the user's credits are looked at (a year back at most), each by the plan the user had at
+  the day's end.
+
+Answers carry `usage: { used, limit, left, rollover, cost, resetsAt }`: credits used and left of today's
+allowance (`limit`), credits carried over (`null` on a plan without rollover), this request's price, and when
+the allowance resets. `GET /api/ai` gives `usage` without `cost`, and `prices`: each action's price on each
+model it can use (`smart`, its normal model; `fast`, its lighter version or only model), for input up to one
+block.
+
 **What it costs.** `npm run ai:costs` (or `npm run ai:costs -- 7` for the last 7 days) prints each
-user's requests, tokens and cost from `ai_requests`, most expensive first, and the total. The server only returns text: the
+user's requests, tokens and cost from `ai_requests`, most expensive first, and the total.
+
+**Output caps and credit prices.** `npm run ai:caps` (or `-- 7` for 7 days) prints, from `ai_requests`, each
+action's output tokens by model (50th and 99th percentile, most) with a suggested cap (25% over the 99th
+percentile, in steps of 500), as lines for `OUTPUT_CAPS` in `src/ai/output-caps.ts`; and what a request really
+cost us, by action and model (mean, 90th percentile, most; the provider's reported cost, else the tokens at the
+model's price), with a suggested price in AI credits, as lines for `CREDIT_PRICES`. A suggested price covers the
+answered and failed requests' cost over the blocks of input charged, at $0.0003 a credit (`CREDIT_MICRO_USD`),
+rounded up, at least 1. It has no margin: the margin is what a credit sells for in each plan. It only reads:
+unlike the server and `ai:costs`, it doesn't bring the tables up to date, and it makes no AI requests. A cap
+lowers what a request may write, and so what it can cost us; an answer that would run past it is cut off, which
+is an error the student isn't charged for. Answers cut off this way are logged without their tokens or cost, so
+they don't show in these numbers. The server only returns text: the
 app shows it to the student to check, then saves it on the device and syncs it like anything else,
 with "StudyMeAI AI" as its author.
 
@@ -316,13 +431,13 @@ AI_VISION_FALLBACK_MODEL=         # optional: tried once when AI_VISION_MODEL ca
 ```
 
 Photos (JPG, PNG, WebP) can be up to `MAX_IMAGE_MB`, PDFs up to `MAX_FILE_MB` (and 300 pages), and
-both count towards the user's `FILE_QUOTA_MB`, like attachments.
+both count towards the user's plan storage, like attachments.
 
 **The steps.** Each import is a row in `handwriting_imports`; its files are in `handwriting_import_files`
 and its pages, in the student's order, in `handwriting_import_pages`.
 
 1. *Upload.* Files go straight to storage through a 15-minute link, as attachments do, under
-   `u/<user>/<file id>`, with a `files` row (so they count towards the quota and are cleaned up). When
+   `u/<user>/<file id>`, with a `files` row (so they count towards plan storage and are cleaned up). When
    the app says one is uploaded, the server reads it and checks what it really is, never trusting its
    name or type (`files.ts`): a JPEG, PNG or WebP that opens, or a PDF that opens without a password;
    anything else is removed and refused (`415`).
@@ -356,25 +471,30 @@ and its pages, in the student's order, in `handwriting_import_pages`.
 
 **Background work** (`worker.ts`). Starting an import only queues it (`202`); the server reads up to
 `HANDWRITING_CONCURRENCY` imports at a time, each taken with `FOR UPDATE SKIP LOCKED`. Everything is saved as
-it is done, so an import that stops — cancelled, out of AI tokens, the AI down, or the server restarted —
+it is done, so an import that stops — cancelled, out of AI credits, the AI down, or the server restarted —
 carries on from there when retried, and no page is read or paid for twice. A running import updates
 `heartbeat_at`; every minute the server queues again imports whose heartbeat stopped two minutes before (a
 restart or deploy). A page the AI can't read after two tries is reported and the rest of the note is kept;
 when no page can be read, or the AI is down, the import fails with a message and `errorCode`
 (`out_of_tokens`, `ai_unavailable`, `unreadable`, `internal`). Cancelling aborts its AI requests.
 
-**AI tokens.** Each AI request is paid for like the assistant's (`ai.ts`): one AI token held first, the rest
-charged once the answer has been read and checked, given back if it fails, never past the daily limit, and
-logged in `ai_requests` as `handwriting-import:read`, `:organize`, `:extras` or `:draw`. Before starting
-(and retrying), the server estimates the cost from the page count, mode and options (`estimate.ts`: at least
-one AI token a page) and refuses with `429` and the estimate when the student has fewer left today. The
-import's `tokensUsed` adds up what its requests cost.
+**AI credits.** Each AI request is paid for like the assistant's (`ai.ts`, see "AI credits"): its set price
+taken first (the import stops, `out_of_tokens`, when the next request's price doesn't fit; a page whose price
+doesn't fit while other pages are being read waits for them instead, in case one fails and gives its credits
+back), kept once the answer has been read and checked, given back if it fails, and logged in `ai_requests` as
+`handwriting-import:read`, `:organize`, `:extras` or `:draw` (also their keys in `OUTPUT_CAPS` and
+`CREDIT_PRICES`). A page read on `AI_VISION_FALLBACK_MODEL` costs the vision model's price. Before starting (and
+retrying), the server estimates the cost in credits from the page count, mode and options (`estimate.ts`: pages
+read; batches organised, one per 4 pages or, for dense pages, one per page; the extras; up to 4 drawings) and
+refuses with `429` (`code: "out_of_credits"`, the estimate, `needed`, `left`, `resetsAt`) when the student has
+less left today than the low estimate or the first request's price. The import's `tokensUsed` is what its
+requests cost, in AI credits (column `credits`; `cost_micro_usd` is what they really cost us).
 
 **Security.** Every route needs a signed-in user and finds only that user's imports and files (another
 user's import is "not found"); ids are the app's UUIDs, and one already used by someone else is refused.
 Files are reached only through short-lived signed links; the AI key and storage keys never leave the
-server. Limits: pages and files per import, imports an hour and at once, file sizes, the storage quota, the
-daily AI tokens, 64 KB request bodies. Unsaved imports, and their files, are removed after
+server. Limits: pages and files per import, imports an hour and at once, file sizes, the plan's storage, the
+daily AI credits, 64 KB request bodies. Unsaved imports, and their files, are removed after
 `HANDWRITING_KEEP_DAYS`; saving keeps the files the note uses for good and removes the rest.
 
 | Request | Body | Answer |
@@ -387,7 +507,7 @@ daily AI tokens, 64 KB request bodies. Unsaved imports, and their files, are rem
 | `POST /api/handwriting/imports/<id>/files` | `{ id, name, size, mimeType }` | `{ file, upload: { key, url } }`: PUT the file to `url`. Draft imports only |
 | `POST /api/handwriting/imports/<id>/files/<fileId>/complete` | | `{ file }` with `kind` (`image`, `pdf`), size or `pageCount`; `415` when it isn't a photo or PDF |
 | `POST /api/handwriting/imports/<id>/files/<fileId>/remove` | | `{ ok }` |
-| `POST /api/handwriting/imports/<id>/start` | `{ pages: [{ fileId, pdfPage? }], mode, options: { summary, keyPoints, qa, quiz, formulas, diagrams, keepPages }, title?, folderId? }` | the import, `202` (or `200` when it had started already). `429` when the AI tokens left or imports at once don't allow it, `503` when the AI isn't set up |
+| `POST /api/handwriting/imports/<id>/start` | `{ pages: [{ fileId, pdfPage? }], mode, options: { summary, keyPoints, qa, quiz, formulas, diagrams, keepPages }, title?, folderId? }` | the import, `202` (or `200` when it had started already). `429` when the AI credits left or imports at once don't allow it, `503` when the AI isn't set up |
 | `POST /api/handwriting/imports/<id>/cancel` | | the import |
 | `POST /api/handwriting/imports/<id>/retry` | | the import, queued again from where it stopped (failed or cancelled ones) |
 | `POST /api/handwriting/imports/<id>/saved` | `{ noteId, keepFiles: [file ids] }` | the import, `saved`. Keeps the listed files for good (pages, drawings, pictures), removes the rest |
@@ -439,6 +559,35 @@ has passed ("check the year"), and don't add the same reminder twice when an AI 
 - "Move my chemistry exam to the 20th and plan the revision again."
 - "I did today's Biology session, tick it off."
 - "Delete the reminder to read my Photosynthesis note."
+
+### Daily changes
+
+How many changes AI apps may make in a day is the plan's `mcpWritesPerDay`: 10 on Free, 50 on Starter, no daily
+limit from Plus up (see "Plans"). The rules are in `src/mcp/quota.ts`, counted in `mcp_usage`:
+
+- **Reads never count.** These 12 tools only read: `get_study_stats`, `list_decks`, `get_deck`, `list_folders`,
+  `list_notes`, `get_note`, `list_note_attachments`, `get_user_learning_preferences`, `generate_learning_path` (its
+  draft is not saved to the account), `preview_learning_path`, `get_learning_progress`, `list_reminders`. The other
+  29 change something and count: creating, editing, moving and deleting decks, cards, notes, tabs, attachments,
+  folders, learning paths and reminders, and `upload_image`.
+- **One call is one change**, however many records it touches: `add_cards` with 200 cards, or `delete_notes` with 50,
+  counts once. Each call in a JSON-RPC batch counts on its own.
+- **Only changes that work count.** A change is counted before it runs, so two at once can't both take the last one,
+  and given back when it fails (an error answer or an exception).
+- **Retries.** Every changing tool takes an optional `idempotency_key`. Sent again with the same key (for a day), a
+  change gets its first answer back without being made or counted again, even when the day's changes are used up;
+  the same key with other arguments, or for another tool, is refused. A change that failed lets its key go, so it
+  can be tried again. Sent again while the first is still being made, it is told so; a key whose answer was never
+  saved (the server stopped mid-change, or saving the answer failed after the change was made) is free again after
+  10 minutes. Keys live in `mcp_idempotency` and are removed after a day by the hourly sweep.
+- **When the day's changes are used up** the tool answers with an error the AI app can relay: "Today's 10 changes
+  from AI apps on the Free plan are used up, so this change was not made. Reading still works, and changes can be
+  made again after midnight India time (in …)." It is logged as `refused` with `{ reason: 'daily_limit' }`.
+- **Days start at midnight India time**, like AI credits. `GET /api/plans/mine` gives `usage.mcp` =
+  `{ writesToday, limit, resetsAt }` (`limit: null` = no daily limit).
+- **No daily limit is not no limit.** `MCP_PER_MINUTE` and `MCP_WRITES_PER_MINUTE` apply on every plan. A paid
+  plan's day with more than `MCP_FLAG_WRITES_PER_DAY` changes (default 2,000) is flagged for review
+  (`mcp_usage.flagged_at`, and a line in the server log); nothing is blocked.
 
 ### Try it with ChatGPT or Claude on your computer
 
@@ -500,7 +649,7 @@ app writes the line in `body` itself. `create_note_with_images` refuses a line f
 Every image is checked from its bytes (signature and header, not its name or stated type), stored under the
 user's own key `u/<user id>/<attachment id>`, and recorded in `files` with an `expires_at` 24 hours ahead.
 Attaching clears `expires_at`; the server removes unattached uploads every hour. Each user's AI apps may upload
-`IMAGE_UPLOADS_PER_HOUR` images (default 60), within the user's `FILE_QUOTA_MB`.
+`IMAGE_UPLOADS_PER_HOUR` images (default 60), within the user's plan storage.
 
 An attached image is a `note_attachments` row like the app's own, with `remote_key`, `caption`, `alt_text`
 and `position`, saved in the same transaction as the note for `create_note_with_images` (no note without its
@@ -534,18 +683,27 @@ nothing and open the `upload_url`; then `attach_image_to_note` with a note id fr
 ## File storage
 
 Images, PDFs and audio attached to cards and notes are kept in **Cloudflare R2**. The server never handles file
-bytes: it checks the user and their quota, then hands the app a link valid for 15 minutes to upload to (or
-download from) R2 directly.
+bytes: it checks the user and their plan's storage, then hands the app a link valid for 15 minutes to upload to
+(or download from) R2 directly.
 
 1. The app asks `POST /api/files/uploads` for a link. The key is `u/<user id>/<attachment id>`, so retrying an upload
    replaces the earlier try instead of storing it twice.
 2. The app PUTs the file to the link, then calls `POST /api/files/uploads/complete`. The server looks at the stored
-   file's real size (a link can't limit it) and deletes it if it is over `MAX_FILE_MB` or the user's `FILE_QUOTA_MB`.
+   file's real size (a link can't limit it) and deletes it if it is over `MAX_FILE_MB` or doesn't fit in the user's
+   plan storage (checked again, in case the plan got smaller meanwhile).
 3. The app sets the attachment's `remote_key` and syncs. Other devices ask `POST /api/files/download-urls` and keep
    a copy, so attachments still open offline. An attachment shows up once its file has arrived.
 4. When a deleted attachment syncs (deleting its card, note, deck or folder deletes it too), the server removes the
    file, unless another live attachment still uses it (an AI app attached one image to two notes). A deletion
    that loses to a newer edit removes nothing.
+
+**How much each user may store** is their plan's storage (see "Plans"; `src/files/quota.ts`). Everything in
+`files` counts: attachments, AI apps' images, handwriting imports and the drawings they keep (profile photos don't).
+A file that doesn't fit is refused with `413 { error, code: 'storage_full', usedBytes, limitBytes }`; `error` says
+how much is left, and the app shows it on the attachment ("Not uploaded yet: …"). After moving to a smaller plan,
+nothing is deleted: while the files are over the plan's storage, new files are refused (with a message saying
+everything is kept) until deleting some brings them back under. `GET /api/plans/mine` gives `usage.storage`.
+`FILE_QUOTA_MB` no longer does anything; the server warns at start if it is still set.
 
 The `files` table records who owns each stored file and its size; for images from AI apps also their `name` and,
 until attached, `expires_at`. Images from AI apps are the one case where the server writes to storage itself
@@ -610,6 +768,18 @@ server starts. A new table also needs row-level security (see `0003`; `test/data
   the old version still runs; the file says how to undo it.
 - `0011_account`: `user_profiles`, `avatar_moderation`, `account_tokens` and `account_audit_log` (see "Account &
   profile"). New tables only, so it is safe while the old version still runs; the file says how to undo it.
+- `0012_ai_credits`: `ai_usage.micro_usd` and the handwriting imports' `cost_micro_usd` (see "AI assistant"). New
+  columns with defaults only, so it is safe while the old version still runs; the file says how to undo it.
+- `0013_plans`: the `plan_versions` and `subscriptions` tables, and the launch price list as version 1 of each plan
+  (see "Plans"). New tables only, so it is safe while the old version still runs; the file says how to undo it.
+- `0014_mcp_quota`: the `mcp_usage` and `mcp_idempotency` tables (see "Daily changes"). New tables only, so it is
+  safe while the old version still runs; the file says how to undo it.
+- `0015_credit_ledger`: the `credit_ledger` and `credit_balances` tables, `ai_usage.credits` and the handwriting
+  imports' `credits` (see "AI credits"). New tables, and new columns with defaults, so it is safe while the old
+  version still runs (for that moment the two count AI credits differently); the file says how to undo it.
+- `0016_trial`: the `subscription_emails` table and the one-trial-per-account index on `subscriptions` (see "Free
+  trial" under "Plans"). It adds no trials: the server does that when it starts. A new table and an index on a table
+  only this release fills, so it is safe while the old version still runs; the file says how to undo it.
 
 Auth tables (including the OAuth ones) live in `src/db/auth-schema.ts`, generated by `npx auth@latest generate --config auth.config.ts --output src/db/auth-schema.ts` when Better Auth plugins change.
 
@@ -625,6 +795,37 @@ and a fake downloader (billing, other users, retries, cancelling, recovery, savi
 EXIF, sexual and violent content, review, moderation down, replacing, removing, other users), email changes
 (confirmation, enumeration, expiry, cancelling, races), passwords (rules, wrong password, other devices),
 devices, sign-in alerts and deleting the account (data and files gone, audit kept).
+`test/mcp-quota.test.ts` checks AI apps' daily changes: which of the 41 tools count, Free's 10 and Starter's 50, no
+daily limit from Plus up (still counted, flagged when busy, per-minute limit kept), failed changes, bulk changes,
+two at once, retries with an `idempotency_key` and the day starting at midnight India time.
+`test/storage.test.ts` checks each plan's storage at every place files are stored (attachments, uploads finished
+after the plan shrank, AI apps' images, handwriting imports, kept drawings), moving between plans (files kept, nothing
+new while over, room again after deleting) and the messages.
+`test/credits.test.ts` checks AI credits: set prices per action and model (placeholders, blocks of input, prices
+refused), the price list and startup warnings, each plan's credits a day typed out (3, 10, 15, 100, 500), charging
+only what fits, many requests at once, keeping the real cost, refunds (once, past midnight, by the sweep),
+`Idempotency-Key` retries, Pro Max's rollover (the 5,000 cap, today's first, kept but unspendable on other plans,
+refunds into the right place) and the `npm run ai:caps` cost report; `test/ai.test.ts` checks the same through the
+API. Elsewhere AI costs nothing unless a test sets prices (`FREE_AI` in `test/helpers.ts`).
+`test/plans.test.ts` checks the price list in the database, the code and `GET /api/plans` against the typed-out
+table, which plan a user has (Free, trials, plans given by hand, ends, revoking, several at once), new versions
+of a plan (running subscriptions keep theirs) and terms that are refused.
+`test/trial.test.ts` checks the free trial:
+- 7 days of Starter from sign-up, once per account, ever;
+- a sign-up whose trial can't start still works, and the sweep starts it later;
+- the trial ends on its own and the account goes back to Free with nothing deleted;
+- accounts made before trials existed get theirs from the sweep;
+- `TRIAL_DAYS`;
+- the reminder emails:
+  - when they're due, and not sent twice;
+  - only the latest when runs were missed;
+  - none after a revoke or when another plan carries on;
+  - addresses refused for good vs. failures that stop a run;
+  - two runs at once;
+  - the per-run limit and spacing;
+  - India dates and escaped names.
+
+Elsewhere new accounts get no trial unless a test sets `TRIAL_DAYS`.
 `npm run typecheck` checks types.
 
 `R2_INTEGRATION=1 npx vitest run test/r2-live.test.ts` stores, reads back and deletes one tiny image in the real

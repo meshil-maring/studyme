@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { formatQuestions, parseQuestions } from '../src/mcp/tabs.ts';
+import { addSubscription } from '../src/plans/service.ts';
 import { createTestServer } from './helpers.ts';
 import { callTool, connect, registerClient, useServer } from './mcp-client.ts';
 
@@ -16,8 +17,8 @@ afterAll(() => server.close());
 let n = 0;
 async function signIn() {
   const clientId = await registerClient('Claude');
-  const { cookie } = await server.signUp(`tabs-${++n}@example.com`);
-  return { cookie, token: await connect(cookie, clientId) };
+  const { cookie, user } = await server.signUp(`tabs-${++n}@example.com`);
+  return { cookie, userId: user.id, token: await connect(cookie, clientId) };
 }
 
 describe('note tabs', () => {
@@ -76,7 +77,9 @@ describe('note tabs', () => {
   });
 
   it('only adds tabs to notes that exist, up to ten', async () => {
-    const { token } = await signIn();
+    const { token, userId } = await signIn();
+    // More changes than Free's 10 a day: this test is about the tab limit, so a plan without a daily one.
+    await addSubscription(server.db, { userId, plan: 'plus', source: 'grant', startsAt: new Date(Date.now() - 60_000), endsAt: null });
     expect((await callTool(token, 'add_note_tab', { note_id: 'nope', kind: 'key_points', content: 'x' })).text).toContain(
       'No note with id nope',
     );

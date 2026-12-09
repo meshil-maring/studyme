@@ -4,6 +4,7 @@ import { NOTE_FORMAT } from '../src/ai/actions.ts';
 import type { FetchOptions } from '../src/files/fetch-image.ts';
 import { ImageError } from '../src/files/images.ts';
 import { removeExpiredUploads } from '../src/files/uploads.ts';
+import { addSubscription } from '../src/plans/service.ts';
 import type { SyncResponse } from '../src/sync/sync.ts';
 import { createTestServer } from './helpers.ts';
 import { b64, jpeg, PNG_1X1, WEBP_1X1 } from './image-fixtures.ts';
@@ -359,7 +360,9 @@ describe('what upload_image turns away', () => {
   });
 
   it('too many uploads in an hour', async () => {
-    const { token } = await student('rate@example.com');
+    const { token, userId } = await student('rate@example.com');
+    // More changes than Free's 10 a day: this test is about the hourly image limit, so a plan without a daily one.
+    await addSubscription(server.db, { userId, plan: 'plus', source: 'grant', startsAt: new Date(Date.now() - 60_000), endsAt: null });
     for (let i = 0; i < 20; i++) await uploadPng(token);
     const res = await callTool(token, 'upload_image', { image_base64: b64(PNG_1X1) });
     expect(res.isError).toBe(true);

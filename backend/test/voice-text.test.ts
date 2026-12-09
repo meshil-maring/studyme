@@ -32,7 +32,7 @@ describe('voice_text', () => {
     answer = 'Photosynthesis is how plants make glucose from carbon dioxide and water, using light.';
     const res = await post(cookie, { text: HEARD, style: 'tidy', field: 'text', spoken: 'English (India)' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ text: answer, usage: { used: 1 } });
+    expect(await res.json()).toMatchObject({ text: answer, usage: { used: expect.any(Number) } });
 
     const request = asked.at(-1)!;
     expect(request.model).toBe('fast-model');

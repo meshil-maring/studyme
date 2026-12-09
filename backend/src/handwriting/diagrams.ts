@@ -7,7 +7,8 @@ import { files } from '../db/schema.ts';
 import type { Env } from '../env.ts';
 import type { ImageFetcher } from '../files/fetch-image.ts';
 import { checkImage } from '../files/images.ts';
-import { fileKey, usedBytes } from '../files/routes.ts';
+import { storageRefusal } from '../files/quota.ts';
+import { fileKey } from '../files/routes.ts';
 import type { FileStorage } from '../files/storage.ts';
 import { DIAGRAM_STYLE } from '../mcp/formatting.ts';
 import type { DiagramResult, PageDiagram, ResultFile } from './modes.ts';
@@ -150,15 +151,15 @@ export function fitsSearch(query: string, image: WebImage): boolean {
   return words.filter((w) => haystack.includes(w)).length >= Math.min(2, words.length);
 }
 
-export type StoreDeps = { db: Db; storage: FileStorage; quotaBytes: number };
+export type StoreDeps = { db: Db; storage: FileStorage };
 
 /**
  * Stores bytes an import made (a drawing cut from a page, a reference picture) as one of the
- * user's files, like an upload, removed at `expiresAt` unless a note keeps it. Null when the
- * account's storage is full: the import goes on without it.
+ * user's files, like an upload, removed at `expiresAt` unless a note keeps it. Null when it doesn't
+ * fit in the user's plan storage: the import goes on without it.
  */
 export async function storeImportFile(
-  { db, storage, quotaBytes }: StoreDeps,
+  { db, storage }: StoreDeps,
   userId: string,
   bytes: Uint8Array,
   mimeType: string,
@@ -166,7 +167,7 @@ export async function storeImportFile(
 ): Promise<{ fileId: string; key: string } | null> {
   const fileId = randomUUID();
   const key = fileKey(userId, fileId);
-  if (bytes.length + (await usedBytes(db, userId, key)) > quotaBytes) return null;
+  if (await storageRefusal(db, userId, bytes.length, key)) return null;
   await storage.put(key, bytes, mimeType);
   try {
     await db.insert(files).values({ key, userId, size: bytes.length, mimeType, uploadedAt: new Date().toISOString(), expiresAt, sourceUrl });

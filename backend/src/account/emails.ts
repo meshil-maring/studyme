@@ -36,6 +36,9 @@ function email(to: string, subject: string, name: string, paragraphs: string[], 
   return { to, subject, text: text(greeting, paragraphs, button?.url, footer), html: html(greeting, paragraphs, button, footer) };
 }
 
+/** An email in StudyMeAI's look (greeting, paragraphs, an optional button and footer), for other parts of the server. */
+export { email as composeEmail };
+
 /** To the new address: the link that makes it the account's email. */
 export const confirmNewEmail = (to: string, name: string, url: string) =>
   email(

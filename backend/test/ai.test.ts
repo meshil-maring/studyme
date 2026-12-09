@@ -1,9 +1,15 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { tidyDiagrams } from '../src/ai/actions.ts';
+import { INPUT_BLOCK_TOKENS, type CreditPricing } from '../src/ai/credit-prices.ts';
 import { AiError, chatCompletionsModel, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
-import { tokenCost } from '../src/ai/usage.ts';
-import { createTestServer } from './helpers.ts';
+import { aiUsage, creditLedger } from '../src/db/schema.ts';
+import { addSubscription } from '../src/plans/service.ts';
+import { createTestServer, FREE_AI } from './helpers.ts';
+
+/** The smart model at Sonnet 5.5's prices and the fast one at Haiku 5.5's, in US dollars per million tokens. */
+const PRICES = 'smart-model=2/10,fast-model=0.1/0.5';
 
 /** What the fake model answers next, and what it was asked. */
 let answer: string | ModelAnswer | Error = '';
@@ -12,7 +18,8 @@ const asked: ModelRequest[] = [];
 let server: Awaited<ReturnType<typeof createTestServer>>;
 beforeAll(async () => {
   server = await createTestServer(
-    { OPENROUTER_API_KEY: 'test-key', AI_DAILY_LIMIT: '3', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model' },
+    // AI requests cost no AI credits here (FREE_AI); "AI credits" below has prices.
+    { OPENROUTER_API_KEY: 'test-key', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model', AI_MODEL_PRICES: PRICES },
     {
       aiModel: async (request) => {
         asked.push(request);
@@ -35,13 +42,14 @@ describe('AI assistant', () => {
     expect((await server.request('/api/ai/flashcards', { method: 'POST', body: '{}' })).status).toBe(401);
   });
 
-  it('says it is set up, with the actions and today’s usage', async () => {
+  it('says it is set up, with the actions, their prices and today’s usage', async () => {
     const { cookie } = await server.signUp('ai-status@example.com');
     const res = await server.request('/api/ai', { headers: { Cookie: cookie } });
     expect(await res.json()).toEqual({
       enabled: true,
       actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'summarize', 'quiz', 'learning_insights', 'flashcards', 'explain_card', 'related_cards', 'topic_cards', 'key_points', 'questions', 'path_plan', 'path_lesson', 'path_exercises', 'path_code_review', 'path_review_answer', 'path_insights', 'plan_reminders', 'voice_text', 'read_handwriting'],
-      usage: { used: 0, limit: 3, left: 3 },
+      prices: expect.objectContaining({ make_note: { smart: 0, fast: 0 }, flashcards: { fast: 0 }, read_handwriting: { smart: 0 } }),
+      usage: { used: 0, limit: 3, left: 3, rollover: null, resetsAt: expect.any(String) },
     });
   });
 
@@ -52,11 +60,11 @@ describe('AI assistant', () => {
       '<svg viewBox="0 0 10 10"><script>alert(1)</script><circle r="2" onclick="x()"/></svg>\n:::';
     const res = await post(cookie, 'make_note', { topic: 'water cycle', level: 'Class 7', length: 'short' });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { title: string; body: string; usage: { used: number } };
+    const body = (await res.json()) as { title: string; body: string; usage: { cost: number } };
     expect(body.title).toBe('The Water Cycle');
     expect(body.body).toMatch(/^## Evaporation/);
     expect(body.body).not.toMatch(/script|onclick/);
-    expect(body.usage.used).toBe(1);
+    expect(body.usage).toMatchObject({ limit: 3, cost: 0 });
     const request = asked.at(-1)!;
     expect(request.model).toBe('smart-model');
     expect(request.maxTokens).toBe(8000);
@@ -135,42 +143,6 @@ describe('AI assistant', () => {
       body: 'Q: What is made?\nA: Glucose\n\nQ: What is needed?\nA: Light\nand water',
       count: 2,
     });
-  });
-
-  it('stops at the daily limit, and doesn’t count requests that failed', async () => {
-    const { cookie } = await server.signUp('ai-limit@example.com');
-    answer = new AiError('The AI is busy right now. Try again in a minute.', 429);
-    const failed = await post(cookie, 'key_points', NOTE);
-    expect(failed.status).toBe(429);
-    expect(((await failed.json()) as { error: string }).error).toMatch(/busy/);
-
-    answer = 'not json at all';
-    expect((await post(cookie, 'flashcards', NOTE)).status).toBe(502);
-
-    answer = '- point';
-    for (let i = 0; i < 3; i++) expect((await post(cookie, 'key_points', NOTE)).status).toBe(200);
-    const blocked = await post(cookie, 'key_points', NOTE);
-    expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toMatchObject({ error: expect.stringMatching(/all 3 AI tokens/), usage: { left: 0 } });
-
-    // Another user still has theirs.
-    const other = await server.signUp('ai-limit-2@example.com');
-    expect((await post(other.cookie, 'key_points', NOTE)).status).toBe(200);
-  });
-
-  it('charges what a request used, in AI tokens, never past the daily limit', async () => {
-    const { cookie } = await server.signUp('ai-cost@example.com');
-    // Fast model: 2000 in + 4 × 1000 out = 6000 → 1 token.
-    answer = { text: '- point', usage: { inputTokens: 2000, outputTokens: 1000, cost: null } };
-    const small = await post(cookie, 'key_points', NOTE);
-    expect(await small.json()).toMatchObject({ usage: { used: 1, left: 2, cost: 1 } });
-
-    // Smart model: (2000 + 4 × 4000) × 3 = 54000 → 3 tokens, but only 2 are left.
-    answer = { text: 'TITLE: Big\n\n## Body', usage: { inputTokens: 2000, outputTokens: 4000, cost: null } };
-    const big = await post(cookie, 'make_note', { topic: 'water cycle', level: 'Class 7', length: 'short' });
-    expect(big.status).toBe(200);
-    expect(await big.json()).toMatchObject({ usage: { used: 3, left: 0, cost: 3 } });
-    expect((await post(cookie, 'key_points', NOTE)).status).toBe(429);
   });
 
   it('chats about the notes sent, citing only refs it was given', async () => {
@@ -259,19 +231,20 @@ ${NOTE.body}
 
   it('gives the same summary again from the cache, and a new one with ?fresh=1', async () => {
     const { cookie } = await server.signUp('ai-summary-cache@example.com');
-    answer = '- first';
-    await post(cookie, 'summarize', { ...NOTE, format: 'key_points' });
+    answer = { text: '- first', usage: { inputTokens: 100, outputTokens: 50, cost: 0.0003 } };
+    expect((await post(cookie, 'summarize', { ...NOTE, format: 'key_points' })).status).toBe(200);
     const count = asked.length;
-    answer = '- second';
+    answer = { text: '- second', usage: { inputTokens: 100, outputTokens: 50, cost: 0.0003 } };
     const again = await post(cookie, 'summarize', { ...NOTE, format: 'key_points' });
-    expect(await again.json()).toMatchObject({ body: '- first', cached: true, usage: { used: 1 } });
+    expect(await again.json()).toMatchObject({ body: '- first', cached: true, usage: { cost: 0 } });
     expect(asked.length).toBe(count);
     const fresh = await server.request('/api/ai/summarize?fresh=1', {
       method: 'POST',
       headers: { Cookie: cookie },
       body: JSON.stringify({ ...NOTE, format: 'key_points' }),
     });
-    expect(await fresh.json()).toMatchObject({ body: '- second', usage: { used: 2 } });
+    expect(await fresh.json()).toMatchObject({ body: '- second' });
+    expect(asked.length).toBe(count + 1);
   });
 
   it('refuses an unknown summary format', async () => {
@@ -316,9 +289,8 @@ describe('chatCompletionsModel', () => {
     model: 'm',
     fastModel: 'f',
     visionModel: 'v',
-    dailyLimit: 1,
-    creditTokens: 20000,
-    smartWeight: 3,
+    credits: FREE_AI,
+    prices: {},
     perMinute: 10,
     cacheHours: 24,
   };
@@ -379,15 +351,254 @@ describe('chatCompletionsModel', () => {
   });
 });
 
-describe('tokenCost', () => {
-  const config = { creditTokens: 20000, smartWeight: 3 };
-  it('is at least 1, and 1 when the provider reports no usage', () => {
-    expect(tokenCost(undefined, true, config)).toBe(1);
-    expect(tokenCost({ inputTokens: 10, outputTokens: 5, cost: null }, false, config)).toBe(1);
+describe('AI credits', () => {
+  /** Set prices, as npm run ai:caps would suggest; the rest cost 1 on the fast model and 10 on the smart one. */
+  const PRICING: CreditPricing = {
+    prices: { related_cards: { 'smart-model': 20, 'fast-model': 2 }, key_points: { 'fast-model': 1 }, make_note: { 'smart-model': 30, 'fast-model': 5 } },
+    unpriced: { fast: 1, other: 10 },
+    blockTokens: INPUT_BLOCK_TOKENS,
+  };
+  let credits: Awaited<ReturnType<typeof createTestServer>>;
+  /** What the fake model answers, in turn ('- point' when empty), and what it was asked. */
+  let next: (string | ModelAnswer | Error)[] = [];
+  const seen: ModelRequest[] = [];
+  /** While set, the fake model waits for it before answering. */
+  let gate: Promise<void> | null = null;
+
+  beforeAll(async () => {
+    credits = await createTestServer(
+      { OPENROUTER_API_KEY: 'test-key', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model', AI_MODEL_PRICES: PRICES },
+      {
+        credits: PRICING,
+        aiModel: async (request) => {
+          seen.push(request);
+          if (gate) await gate;
+          const reply = next.shift() ?? '- point';
+          if (reply instanceof Error) throw reply;
+          return reply;
+        },
+      },
+    );
   });
-  it('counts output 4× and the smart model 3×', () => {
-    expect(tokenCost({ inputTokens: 4000, outputTokens: 4000, cost: null }, false, config)).toBe(1); // 20000
-    expect(tokenCost({ inputTokens: 4000, outputTokens: 4001, cost: null }, false, config)).toBe(2);
-    expect(tokenCost({ inputTokens: 3000, outputTokens: 12000, cost: null }, true, config)).toBe(8); // a roadmap
+  afterAll(() => credits.close());
+  afterEach(() => {
+    next = [];
+    gate = null;
+  });
+
+  type Usage = { used: number; limit: number; left: number; rollover: number | null; cost?: number; resetsAt: string };
+  const ask = (cookie: string, action: string, body: unknown, { query = '', key }: { query?: string; key?: string } = {}) =>
+    credits.request(`/api/ai/${action}${query}`, {
+      method: 'POST',
+      headers: { Cookie: cookie, ...(key !== undefined ? { 'Idempotency-Key': key } : {}) },
+      body: JSON.stringify(body),
+    });
+  const usageOf = async (cookie: string) =>
+    ((await (await credits.request('/api/ai', { headers: { Cookie: cookie } })).json()) as { usage: Usage }).usage;
+  const CARDS = { deck: 'Biology', weak: [{ front: 'What do leaves make?', back: 'Glucose' }], count: 1 };
+  /** Holds the fake model's answers until the returned function is called. */
+  const hold = () => {
+    let open = () => {};
+    gate = new Promise((resolve) => (open = resolve));
+    return () => {
+      gate = null;
+      open();
+    };
+  };
+  /** Waits until the fake model has been asked `count` times in all. */
+  async function askedTimes(count: number) {
+    for (let i = 0; i < 200 && seen.length < count; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(seen.length).toBe(count);
+  }
+
+  it("says what each action costs on each model, and what is left of today's credits", async () => {
+    const { cookie } = await credits.signUp('credits-list@example.com');
+    const body = (await (await credits.request('/api/ai', { headers: { Cookie: cookie } })).json()) as { prices: Record<string, unknown>; usage: Usage };
+    expect(body.prices).toMatchObject({
+      related_cards: { smart: 20, fast: 2 },
+      key_points: { fast: 1 },
+      make_note: { smart: 30, fast: 5 },
+      quiz: { smart: 10, fast: 1 },
+      read_handwriting: { smart: 10 },
+    });
+    expect(body.usage).toEqual({ used: 0, limit: 3, left: 3, rollover: null, resetsAt: expect.any(String) });
+  });
+
+  it('refuses before asking the AI when the price does not fit, and offers the lighter version', async () => {
+    const { cookie } = await credits.signUp('credits-refuse@example.com');
+    const before = seen.length;
+    const res = await ask(cookie, 'related_cards', CARDS);
+    expect(res.status).toBe(429);
+    expect(seen.length).toBe(before);
+    const body = (await res.json()) as { error: string; resetsAt: string };
+    expect(body).toMatchObject({ code: 'out_of_credits', needed: 20, left: 3, lighter: { model: 'fast', needed: 2 }, usage: { used: 0, left: 3 } });
+    expect(body.error).toMatch(
+      /^This needs 20 AI credits and you have 3 left today\. The lighter version \(Haiku\) needs 2: you can use that instead\. The Free plan gives 3 AI credits a day; yours reset at midnight India time \(in (\d+ h )?\d+ min\)\.$/,
+    );
+    expect(Date.parse(body.resetsAt)).toBeGreaterThan(Date.now());
+
+    // Taking the offer: the same request on the fast model, with the same output limit, at its price.
+    next = [JSON.stringify({ cards: [{ front: 'Where is glucose made?', back: 'In the leaves' }] })];
+    const lighter = await ask(cookie, 'related_cards', CARDS, { query: '?model=fast' });
+    expect(lighter.status).toBe(200);
+    expect(seen.at(-1)).toMatchObject({ model: 'fast-model', maxTokens: 3400 });
+    expect(((await lighter.json()) as { usage: Usage }).usage).toMatchObject({ used: 2, left: 1, cost: 2 });
+  });
+
+  it('offers no lighter version when it would not fit either', async () => {
+    const { cookie } = await credits.signUp('credits-no-lighter@example.com');
+    const res = await ask(cookie, 'make_note', { topic: 'water cycle', length: 'short' });
+    expect(res.status).toBe(429);
+    const body = (await res.json()) as { error: string; needed: number; lighter?: unknown };
+    expect(body.needed).toBe(30);
+    expect(body.lighter).toBeUndefined();
+    expect(body.error).not.toMatch(/lighter/);
+  });
+
+  it('charges the set price whatever the request really cost us, and keeps that cost for margins', async () => {
+    const { cookie, user } = await credits.signUp('credits-price@example.com');
+    next = [{ text: '- point', usage: { inputTokens: 900, outputTokens: 300, cost: 0.0035 } }];
+    const res = await ask(cookie, 'key_points', NOTE);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ usage: { used: 1, limit: 3, left: 2, rollover: null, cost: 1 } });
+    // No cost reported: the tokens at the model's price, 2,000 × $0.10 + 1,000 × $0.50 a million.
+    next = [{ text: '- point', usage: { inputTokens: 2000, outputTokens: 1000, cost: null } }];
+    expect(await (await ask(cookie, 'key_points', NOTE)).json()).toMatchObject({ usage: { used: 2, left: 1, cost: 1 } });
+
+    const ledger = await credits.db
+      .select({ credits: creditLedger.credits, status: creditLedger.status, cost: creditLedger.costMicroUsd, action: creditLedger.action, model: creditLedger.model })
+      .from(creditLedger)
+      .where(eq(creditLedger.userId, user.id))
+      .orderBy(creditLedger.id);
+    expect(ledger).toEqual([
+      { credits: 1, status: 'charged', cost: 3500, action: 'key_points', model: 'fast-model' },
+      { credits: 1, status: 'charged', cost: 700, action: 'key_points', model: 'fast-model' },
+    ]);
+    const [day] = await credits.db.select().from(aiUsage).where(eq(aiUsage.userId, user.id));
+    expect(day).toMatchObject({ count: 2, credits: 2, microUsd: 4200 });
+  });
+
+  it("refuses once the day's credits are used, without asking the AI, and others still have theirs", async () => {
+    const { cookie } = await credits.signUp('credits-used-up@example.com');
+    for (let i = 0; i < 3; i++) expect((await ask(cookie, 'key_points', NOTE)).status).toBe(200);
+    const before = seen.length;
+    const res = await ask(cookie, 'key_points', NOTE);
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ code: 'out_of_credits', needed: 1, left: 0, usage: { used: 3, left: 0 } });
+    expect(seen.length).toBe(before);
+
+    const other = await credits.signUp('credits-used-up-2@example.com');
+    expect((await ask(other.cookie, 'key_points', NOTE)).status).toBe(200);
+  });
+
+  it('costs the price again for every 20,000 tokens of input', async () => {
+    const { cookie } = await credits.signUp('credits-long@example.com');
+    // About 23,400 tokens in: two blocks.
+    const res = await ask(cookie, 'key_points', { ...NOTE, body: 'x'.repeat(70_000) });
+    expect(await res.json()).toMatchObject({ usage: { used: 2, cost: 2 } });
+  });
+
+  it('charges nothing for a request that failed, even when its answer was paid for', async () => {
+    const { cookie, user } = await credits.signUp('credits-failed@example.com');
+    next = [new AiError('The AI is busy right now. Try again in a minute.', 429)];
+    const busy = await ask(cookie, 'key_points', NOTE);
+    expect(busy.status).toBe(429);
+    expect(((await busy.json()) as { error: string }).error).toMatch(/busy/);
+
+    next = [{ text: 'not json at all', usage: { inputTokens: 50, outputTokens: 10, cost: 0.0001 } }];
+    expect((await ask(cookie, 'flashcards', { ...NOTE, count: 1 })).status).toBe(502);
+
+    expect(await usageOf(cookie)).toMatchObject({ used: 0, left: 3 });
+    const ledger = await credits.db.select({ status: creditLedger.status }).from(creditLedger).where(eq(creditLedger.userId, user.id));
+    expect(ledger).toEqual([{ status: 'refunded' }, { status: 'refunded' }]);
+  });
+
+  it("takes a request's price while it runs, so two at once can't both spend the last credit", async () => {
+    const { cookie } = await credits.signUp('credits-race@example.com');
+    for (let i = 0; i < 2; i++) await ask(cookie, 'key_points', NOTE);
+    const open = hold();
+    const before = seen.length;
+    const first = ask(cookie, 'key_points', NOTE);
+    await askedTimes(before + 1);
+
+    const second = await ask(cookie, 'key_points', NOTE);
+    expect(second.status).toBe(429);
+    expect(seen.length).toBe(before + 1);
+
+    open();
+    expect(await (await first).json()).toMatchObject({ usage: { used: 3, left: 0, cost: 1 } });
+  });
+
+  it('gives a kept answer for nothing', async () => {
+    const { cookie } = await credits.signUp('credits-kept@example.com');
+    const summary = { ...NOTE, format: 'key_points' };
+    expect(await (await ask(cookie, 'summarize', summary)).json()).toMatchObject({ usage: { used: 1, cost: 1 } });
+    expect(await (await ask(cookie, 'summarize', summary)).json()).toMatchObject({ cached: true, usage: { used: 1, cost: 0 } });
+    expect(await (await ask(cookie, 'summarize', summary, { query: '?fresh=1' })).json()).toMatchObject({ usage: { used: 2, cost: 1 } });
+  });
+
+  it("shows a Pro Max subscriber's credits carried over", async () => {
+    const { cookie, user } = await credits.signUp('credits-pro-max@example.com');
+    // Three finished days on Pro Max, none of their 500 a day used.
+    await addSubscription(credits.db, { userId: user.id, plan: 'pro_max', source: 'grant', startsAt: new Date(Date.now() - 3 * 86_400_000), endsAt: null });
+    expect(await usageOf(cookie)).toMatchObject({ used: 0, limit: 500, left: 500, rollover: 1500 });
+    next = [JSON.stringify({ cards: [{ front: 'Where is glucose made?', back: 'In the leaves' }] })];
+    expect(await (await ask(cookie, 'related_cards', CARDS)).json()).toMatchObject({ usage: { used: 20, left: 480, rollover: 1500, cost: 20 } });
+  });
+
+  describe('sent again with an Idempotency-Key', () => {
+    it('answers again without asking the AI or charging twice', async () => {
+      const { cookie } = await credits.signUp('credits-key@example.com');
+      next = ['- first'];
+      const first = await ask(cookie, 'key_points', NOTE, { key: 'note-1-key-points' });
+      expect(await first.json()).toMatchObject({ body: '- first', usage: { used: 1, cost: 1 } });
+      const count = seen.length;
+      const again = await ask(cookie, 'key_points', NOTE, { key: 'note-1-key-points' });
+      expect(again.status).toBe(200);
+      expect(await again.json()).toMatchObject({ body: '- first', replayed: true, usage: { used: 1, cost: 0 } });
+      expect(seen.length).toBe(count);
+    });
+
+    it('says the first is still being answered', async () => {
+      const { cookie } = await credits.signUp('credits-key-running@example.com');
+      const open = hold();
+      const before = seen.length;
+      const first = ask(cookie, 'key_points', NOTE, { key: 'k-running' });
+      await askedTimes(before + 1);
+      const again = await ask(cookie, 'key_points', NOTE, { key: 'k-running' });
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: 'This request is still being answered. Wait a moment, then try again.', code: 'still_running' });
+      open();
+      expect((await first).status).toBe(200);
+      expect(await usageOf(cookie)).toMatchObject({ used: 1 });
+    });
+
+    it('refuses the same key for a different request, and a key that is too long', async () => {
+      const { cookie } = await credits.signUp('credits-key-other@example.com');
+      expect((await ask(cookie, 'key_points', NOTE, { key: 'k-same' })).status).toBe(200);
+      const other = await ask(cookie, 'key_points', { ...NOTE, title: 'Respiration' }, { key: 'k-same' });
+      expect(other.status).toBe(422);
+      expect(await other.json()).toEqual({ error: 'This Idempotency-Key was already used for a different request.', code: 'key_reused' });
+      const long = await ask(cookie, 'key_points', NOTE, { key: 'k'.repeat(101) });
+      expect(long.status).toBe(400);
+      expect(await long.json()).toEqual({ error: 'The Idempotency-Key header must be 1 to 100 characters.' });
+      expect(await usageOf(cookie)).toMatchObject({ used: 1 });
+    });
+
+    it('asks and charges again when the first failed', async () => {
+      const { cookie } = await credits.signUp('credits-key-failed@example.com');
+      next = [new AiError('The AI is busy right now. Try again in a minute.', 429)];
+      expect((await ask(cookie, 'key_points', NOTE, { key: 'k-retry' })).status).toBe(429);
+      next = ['- point'];
+      expect(await (await ask(cookie, 'key_points', NOTE, { key: 'k-retry' })).json()).toMatchObject({ body: '- point', usage: { used: 1, cost: 1 } });
+    });
+
+    it('may be sent by the app from a browser', async () => {
+      const res = await credits.request('/api/ai/key_points', {
+        method: 'OPTIONS',
+        headers: { 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'idempotency-key' },
+      });
+      expect(res.headers.get('Access-Control-Allow-Headers')).toMatch(/Idempotency-Key/);
+    });
   });
 });

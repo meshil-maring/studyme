@@ -7,7 +7,7 @@ import { ACTIONS } from '../src/ai/registry.ts';
 import { cachedAnswer, keepAnswer, removeOldAnswers, spendByUser } from '../src/ai/log.ts';
 import { AiError, withRetry, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
 import { createThrottle } from '../src/ai/throttle.ts';
-import { aiCache, aiRequests } from '../src/db/schema.ts';
+import { aiCache, aiRequests, creditLedger } from '../src/db/schema.ts';
 import { readEnv } from '../src/env.ts';
 import { createTestServer } from './helpers.ts';
 
@@ -32,7 +32,7 @@ const echo: Action<{ text: string }> = {
 let server: Awaited<ReturnType<typeof createTestServer>>;
 beforeAll(async () => {
   server = await createTestServer(
-    { OPENROUTER_API_KEY: 'test-key', AI_DAILY_LIMIT: '20', AI_PER_MINUTE: '6', AI_FAST_MODEL: 'fast-model' },
+    { OPENROUTER_API_KEY: 'test-key', AI_PER_MINUTE: '6', AI_FAST_MODEL: 'fast-model' },
     {
       aiModel: async (request) => {
         asked.push(request);
@@ -52,6 +52,11 @@ const post = (cookie: string, action: string, body: unknown, query = '') =>
   server.request(`/api/ai/${action}${query}`, { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(body) });
 
 const logOf = (userId: string) => server.db.select().from(aiRequests).where(eq(aiRequests.userId, userId)).orderBy(aiRequests.id);
+/** The status of each of a user's AI credit charges, oldest first. */
+const ledgerOf = async (userId: string) =>
+  (await server.db.select({ status: creditLedger.status }).from(creditLedger).where(eq(creditLedger.userId, userId)).orderBy(creditLedger.id)).map(
+    (r) => r.status,
+  );
 
 describe('request log', () => {
   it('records the model, tokens and cost of each request, but not the text', async () => {
@@ -71,14 +76,13 @@ describe('request log', () => {
     expect(JSON.stringify(row)).not.toContain('secret');
   });
 
-  it('records a failure with the message shown, and gives the daily request back', async () => {
+  it('records a failure with the message shown, and gives its AI credits back', async () => {
     const { cookie, user } = await server.signUp('log-fail@example.com');
     next = [new AiError('The AI is busy right now. Try again in a minute.', 429, true)];
     const res = await post(cookie, 'key_points', { title: 'T', body: 'Text.' });
     expect(res.status).toBe(429);
     expect(await logOf(user.id)).toMatchObject([{ status: 'error', error: expect.stringMatching(/busy/) }]);
-    const status = await server.request('/api/ai', { headers: { Cookie: cookie } });
-    expect(((await status.json()) as { usage: { used: number } }).usage.used).toBe(0);
+    expect(await ledgerOf(user.id)).toEqual(['refunded']);
   });
 
   it('logs the tokens of an answer that came back but could not be used', async () => {
@@ -109,17 +113,19 @@ describe('request log', () => {
 });
 
 describe('answer cache', () => {
-  it('answers the same request again from the cache, without using a daily request', async () => {
+  it('answers the same request again from the cache, without using AI credits', async () => {
     const { cookie, user } = await server.signUp('cache-hit@example.com');
-    next = [{ text: 'first' }];
+    next = [{ text: 'first', usage: { inputTokens: 10, outputTokens: 5, cost: 0.0003 } }];
     const first = await post(cookie, 'test_echo', { text: 'hello' });
-    expect(await first.json()).toMatchObject({ echoed: 'first', usage: { used: 1 } });
+    expect(await first.json()).toMatchObject({ echoed: 'first' });
 
     const before = asked.length;
     const again = await post(cookie, 'test_echo', { text: 'hello' });
-    expect(await again.json()).toMatchObject({ echoed: 'first', cached: true, usage: { used: 1 } });
+    expect(await again.json()).toMatchObject({ echoed: 'first', cached: true, usage: { cost: 0 } });
     expect(asked.length).toBe(before);
     expect((await logOf(user.id)).map((r) => r.status)).toEqual(['ok', 'cached']);
+    // Only the first was charged.
+    expect(await ledgerOf(user.id)).toEqual(['charged']);
   });
 
   it('asks the AI again for ?fresh=1 or a different request, and keeps the newest', async () => {

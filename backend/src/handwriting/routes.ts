@@ -2,10 +2,10 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
-import { usedToday } from '../ai/usage.ts';
+import { balanceOf, usageView } from '../ai/credits.ts';
 import type { Auth } from '../auth/auth.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
-import { estimateTokens, workFor } from './estimate.ts';
+import { estimateCredits, workFor } from './estimate.ts';
 import { MAX_PDF_PAGES } from './files.ts';
 import {
   addFile,
@@ -98,7 +98,7 @@ function param(c: Context, name: string): string {
  */
 export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: ImportWorker }) {
   const { db, env, auth, worker } = deps;
-  const usage = (used: number) => ({ used, limit: env.ai.dailyLimit, left: Math.max(0, env.ai.dailyLimit - used) });
+  const usage = async (userId: string) => usageView(await balanceOf(db, userId));
 
   const handle = (work: (c: Context<SessionVars>, userId: string) => Promise<Response>) => async (c: Context<SessionVars>) => {
     try {
@@ -126,7 +126,7 @@ export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: Impor
             maxPdfBytes: env.files.maxFileBytes,
             webDiagrams: env.handwriting.webDiagrams,
           },
-          usage: usage(await usedToday(db, userId)),
+          usage: await usage(userId),
         }),
       ),
     )
@@ -134,8 +134,8 @@ export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: Impor
       '/estimate',
       handle(async (c, userId) => {
         const input = await body(c, estimateRequest);
-        const estimate = estimateTokens(workFor(input.pages, input.mode, input.options), env.ai);
-        return c.json({ estimate, usage: usage(await usedToday(db, userId)) });
+        const estimate = estimateCredits(workFor(input.pages, input.mode, input.options), env.ai);
+        return c.json({ estimate, usage: await usage(userId) });
       }),
     )
     .get(

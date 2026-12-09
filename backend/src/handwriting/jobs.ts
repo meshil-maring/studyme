@@ -1,14 +1,16 @@
 import { and, asc, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 
-import { usedToday } from '../ai/usage.ts';
+import { balanceOf, creditsText, spendable } from '../ai/credits.ts';
+import { nextReset, untilText } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
 import { files, handwritingImportFiles, handwritingImportPages, handwritingImports } from '../db/schema.ts';
 import type { Env } from '../env.ts';
 import { mb } from '../files/images.ts';
-import { fileKey, usedBytes } from '../files/routes.ts';
+import { refusalBody, storageRefusal } from '../files/quota.ts';
+import { fileKey } from '../files/routes.ts';
 import type { FileStorage } from '../files/storage.ts';
 import { removeFileIfUnused } from '../files/uploads.ts';
-import { estimateTokens, workFor, type Estimate, type Work } from './estimate.ts';
+import { estimateCredits, firstCredits, workFor, type Estimate, type Work } from './estimate.ts';
 import { wantsExtras } from './extras.ts';
 import { checkImportFile, importType, ImportFileError } from './files.ts';
 import { readResult, type ImportMode, type ImportOptions, type ImportResult, type PageReading, type ResultFile } from './modes.ts';
@@ -171,7 +173,8 @@ export function importView(row: ImportRow, fileRows: ImportFileRow[], pageRows: 
     pagesDone: row.pagesDone,
     error: row.error,
     errorCode: row.errorCode,
-    tokensUsed: row.tokensUsed,
+    // In AI credits (the name is from when they were AI tokens; the app reads it).
+    tokensUsed: row.credits,
     noteId: row.noteId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -285,8 +288,10 @@ export async function addFile(
   // The file id must be new (or this import's own, when an upload is tried again).
   const [taken] = await db.select({ key: files.key }).from(files).where(eq(files.key, key));
   if (taken && !mine) throw new ImportError('This file is already in use. Add it again.', 409);
-  if (input.size + (await usedBytes(db, userId, key)) > env.files.quotaBytes) {
-    throw new ImportError(`Your account's ${mb(env.files.quotaBytes)} of file storage is full.`, 413);
+  const full = await storageRefusal(db, userId, input.size, key);
+  if (full) {
+    const { error, ...numbers } = refusalBody(full);
+    throw new ImportError(error, 413, numbers);
   }
 
   const name = cleanName(input.name);
@@ -335,21 +340,23 @@ export async function completeFile({ db, storage, env }: ImportDeps, userId: str
   if (!file.fileKey) throw new ImportError('Add this file again.', 409);
   const key = file.fileKey;
 
-  const refuse = async (message: string, status: 400 | 413 | 415): Promise<never> => {
+  const refuse = async (message: string, status: 400 | 413 | 415, extra: Record<string, unknown> = {}): Promise<never> => {
     await storage.remove(key).catch(() => undefined);
     await db.delete(files).where(and(eq(files.key, key), eq(files.userId, userId)));
     await db
       .update(handwritingImportFiles)
       .set({ status: 'rejected', error: message, fileKey: null, updatedAt: now() })
       .where(and(eq(handwritingImportFiles.importId, importId), eq(handwritingImportFiles.id, fileId)));
-    throw new ImportError(message, status);
+    throw new ImportError(message, status, extra);
   };
 
   const size = await storage.size(key);
   if (size === null) throw new ImportError('The file has not been uploaded yet.', 409);
   if (size > Math.max(env.files.maxFileBytes, env.files.maxImageBytes)) await refuse('The file is too big.', 413);
-  if (size + (await usedBytes(db, userId, key)) > env.files.quotaBytes) {
-    await refuse(`Your account's ${mb(env.files.quotaBytes)} of file storage is full.`, 413);
+  const full = await storageRefusal(db, userId, size, key);
+  if (full) {
+    const { error, ...numbers } = refusalBody(full);
+    await refuse(error, 413, numbers);
   }
   const bytes = await storage.read(key);
   if (!bytes) throw new ImportError('The file has not been uploaded yet.', 409);
@@ -391,15 +398,19 @@ export async function removeFile({ db, storage }: ImportDeps, userId: string, im
 
 // --- starting, stopping and saving ---------------------------------------------------------------
 
-/** How many AI tokens the work costs, and whether the student has that many left today. */
-export async function checkBalance({ db, env }: ImportDeps, userId: string, work: Work): Promise<Estimate & { left: number }> {
-  const estimate = estimateTokens(work, env.ai);
-  const left = Math.max(0, env.ai.dailyLimit - (await usedToday(db, userId)));
-  if (left < estimate.low) {
+/**
+ * How many AI credits the work costs, and whether the student has enough left today (with any
+ * carried over): at least the low estimate, and the price of its first request.
+ */
+export async function checkBalance({ db, env }: ImportDeps, userId: string, work: Work, now = new Date()): Promise<Estimate & { left: number }> {
+  const estimate = estimateCredits(work, env.ai);
+  const left = spendable(await balanceOf(db, userId, now));
+  const needed = Math.max(estimate.low, firstCredits(work, env.ai));
+  if (left < needed) {
     throw new ImportError(
-      `This needs about ${estimate.low} AI tokens and you have ${left} left today. Import fewer pages, or try again after midnight (UTC).`,
+      `This needs about ${creditsText(needed)} and you have ${left} left today. Import fewer pages, or try again after midnight India time, when your credits reset (${untilText(nextReset(now), now)}).`,
       429,
-      { estimate, left },
+      { estimate, left, needed, code: 'out_of_credits', resetsAt: nextReset(now).toISOString() },
     );
   }
   return { ...estimate, left };

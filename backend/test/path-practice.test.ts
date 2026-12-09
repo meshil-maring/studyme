@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { ModelRequest } from '../src/ai/model.ts';
 import { checkExercises, checkLesson, MAX_SNIPPET_LINES, withoutSolutions } from '../src/ai/path-actions.ts';
-import { createTestServer } from './helpers.ts';
+import { createTestServer, flatPricing } from './helpers.ts';
 
 let answer = '';
 const asked: ModelRequest[] = [];
@@ -10,8 +10,10 @@ const asked: ModelRequest[] = [];
 let server: Awaited<ReturnType<typeof createTestServer>>;
 beforeAll(async () => {
   server = await createTestServer(
-    { OPENROUTER_API_KEY: 'test-key', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model', AI_DAILY_LIMIT: '50' },
+    { OPENROUTER_API_KEY: 'test-key', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model' },
     {
+      // Each request costs 1 AI credit, so a refund shows.
+      credits: flatPricing(1),
       aiModel: async (request) => {
         asked.push(request);
         return answer;

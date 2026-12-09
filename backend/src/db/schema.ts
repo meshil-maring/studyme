@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
@@ -74,7 +75,10 @@ export const files = pgTable(
   (t) => [index('files_user_idx').on(t.userId), index('files_expires_idx').on(t.expiresAt)],
 );
 
-/** How many in-app AI requests each user made each day (UTC, 'YYYY-MM-DD'), for the daily limit. */
+/**
+ * Each user's AI use each day, for the plan's daily allowance of AI credits (src/ai/credits.ts). `day`
+ * is the India date ('YYYY-MM-DD', IST) since AI credits; rows from before are UTC dates.
+ */
 export const aiUsage = pgTable(
   'ai_usage',
   {
@@ -82,7 +86,12 @@ export const aiUsage = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     day: text('day').notNull(),
+    /** Requests answered (before AI credits: the AI tokens used). */
     count: integer('count').notNull().default(0),
+    /** AI credits taken from the day's allowance, requests still running included (credit_ledger has each one). */
+    credits: integer('credits').notNull().default(0),
+    /** What the day's answered requests really cost us, in micro-dollars: for margins, not what the student pays. */
+    microUsd: bigint('micro_usd', { mode: 'number' }).notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
 );
@@ -250,8 +259,12 @@ export const handwritingImports = pgTable(
     error: text('error'),
     /** out_of_tokens | ai_unavailable | unreadable | internal */
     errorCode: text('error_code'),
-    /** AI tokens charged for its requests, all together. */
+    /** AI tokens charged for its requests, before AI credits; no longer written (see credits). */
     tokensUsed: integer('tokens_used').notNull().default(0),
+    /** What its requests really cost us, all together, in micro-dollars. */
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }).notNull().default(0),
+    /** The AI credits its requests cost the student, all together. */
+    credits: integer('credits').notNull().default(0),
     /** How many times processing started (a retry, or picking it up again after a restart). */
     attempts: integer('attempts').notNull().default(0),
     /** Set while it is being processed; an old one means the server stopped, and it is queued again. */
@@ -329,8 +342,10 @@ export const handwritingImportPages = pgTable(
     organized: text('organized'),
     error: text('error'),
     attempts: integer('attempts').notNull().default(0),
-    /** AI tokens charged for reading and organising this page. */
+    /** AI tokens charged for reading and organising this page, before AI credits; no longer written. */
     tokens: integer('tokens').notNull().default(0),
+    /** What reading and organising this page really cost us, in micro-dollars. */
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }).notNull().default(0),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
   },
   (t) => [
@@ -436,3 +451,189 @@ export const accountAuditLog = pgTable(
   },
   (t) => [index('account_audit_user_idx').on(t.userId, t.createdAt), index('account_audit_created_idx').on(t.createdAt)],
 );
+
+/**
+ * Every version of every plan's terms (src/plans): prices, AI credits, MCP changes, storage, rollover,
+ * ads and features. A row never changes: a new price or limit is the plan's next version, and each
+ * subscription points at the version it has, so past and running periods keep their terms. Migration
+ * 0013 put in the launch plans (src/plans/catalog.ts) as version 1.
+ */
+export const planVersions = pgTable(
+  'plan_versions',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    /** free | starter | plus | pro | pro_max */
+    plan: text('plan').notNull(),
+    version: integer('version').notNull(),
+    name: text('name').notNull(),
+    /** Prices in paise (₹1 = 100). No yearly price: null. */
+    monthlyPaise: integer('monthly_paise').notNull(),
+    annualPaise: integer('annual_paise'),
+    dailyCredits: integer('daily_credits').notNull(),
+    /** Changes AI apps may make through MCP a day; null = no daily limit. */
+    mcpWritesPerDay: integer('mcp_writes_per_day'),
+    storageMb: integer('storage_mb').notNull(),
+    /** Most unused AI credits that carry over; 0 = none. */
+    rolloverCap: integer('rollover_cap').notNull().default(0),
+    ads: boolean('ads').notNull(),
+    features: jsonb('features').$type<string[]>().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    /** 'launch' for the first versions, else who published it. */
+    createdBy: text('created_by').notNull(),
+    note: text('note'),
+  },
+  (t) => [uniqueIndex('plan_versions_plan_version_idx').on(t.plan, t.version)],
+);
+
+/**
+ * Who has which plan, from when until when (src/plans/service.ts): a free trial or a plan given by
+ * hand, and later paid ones (billing is not built yet). A user with none in force is on Free. Rows stay
+ * when they end, so what someone had at any time can be looked up.
+ */
+export const subscriptions = pgTable(
+  'subscriptions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** The plan version (terms) it has for as long as it runs. */
+    planVersionId: bigint('plan_version_id', { mode: 'number' })
+      .notNull()
+      .references(() => planVersions.id),
+    /** trial | grant (given by hand) */
+    source: text('source').notNull(),
+    startsAt: timestamp('starts_at', { withTimezone: true, mode: 'string' }).notNull(),
+    /** Null = until it is revoked. */
+    endsAt: timestamp('ends_at', { withTimezone: true, mode: 'string' }),
+    /** Set when it is taken away early: it stops counting at once. */
+    revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'string' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('subscriptions_user_idx').on(t.userId, t.startsAt),
+    // One free trial per account, ever: an ended or revoked one still counts (src/plans/trial.ts).
+    uniqueIndex('subscriptions_one_trial_idx').on(t.userId).where(sql`${t.source} = 'trial'`),
+  ],
+);
+
+/**
+ * Emails sent about a subscription (src/plans/trial.ts): the reminders that a free trial is ending.
+ * A row is written just before its email is sent, so two servers never send the same one. `error` is
+ * set when the email service refused it for good (a bad address); it isn't tried again.
+ */
+export const subscriptionEmails = pgTable(
+  'subscription_emails',
+  {
+    subscriptionId: text('subscription_id')
+      .notNull()
+      .references(() => subscriptions.id, { onDelete: 'cascade' }),
+    /** trial_ends_in_3_days | trial_ends_tomorrow */
+    kind: text('kind').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    /** Why the email service refused it for good; null = sent. */
+    error: text('error'),
+  },
+  (t) => [primaryKey({ columns: [t.subscriptionId, t.kind] })],
+);
+
+/**
+ * Changes each user's AI apps made through MCP on each day (India time), for the plans' daily limits
+ * (src/mcp/quota.ts). `flaggedAt` is set the first time a paid plan's day goes over
+ * MCP_FLAG_WRITES_PER_DAY, for someone to look at; it never blocks anything.
+ */
+export const mcpUsage = pgTable(
+  'mcp_usage',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    day: text('day').notNull(),
+    writes: integer('writes').notNull().default(0),
+    flaggedAt: timestamp('flagged_at', { withTimezone: true, mode: 'string' }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] }), index('mcp_usage_flagged_idx').on(t.flaggedAt)],
+);
+
+/**
+ * Changes AI apps made with an idempotency_key (src/mcp/quota.ts), with their answer, so the same
+ * change sent again (a retry) gets that answer back instead of being made and counted twice. Kept a day.
+ */
+export const mcpIdempotency = pgTable(
+  'mcp_idempotency',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    tool: text('tool').notNull(),
+    /** sha256 of the tool's arguments: the same key with other arguments is refused. */
+    argsHash: text('args_hash').notNull(),
+    /** The tool's answer once the change is made; null while it is being made. */
+    result: jsonb('result').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] }), index('mcp_idempotency_created_idx').on(t.createdAt)],
+);
+
+/**
+ * Every movement of AI credits (src/ai/credits.ts). A `charge` is one AI request's price: `held` while
+ * it runs, then `charged` (with what the request really cost us, for margins) or `refunded` when it
+ * failed. A `rollover` is a finished day's unused credits carried over, on a plan with rollover. A
+ * request sent with an Idempotency-Key keeps the key and its answer for a day, so the same request
+ * sent again gets that answer back instead of being charged twice.
+ */
+export const creditLedger = pgTable(
+  'credit_ledger',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** charge | rollover */
+    kind: text('kind').notNull(),
+    /** The India day the credits count on. */
+    day: text('day').notNull(),
+    /** A charge's price, or the credits carried over. */
+    credits: integer('credits').notNull(),
+    /** The part of a charge paid from credits carried over; the rest is from the day's allowance. */
+    fromRollover: integer('from_rollover').notNull().default(0),
+    /** A charge: held | charged | refunded. A rollover: done. */
+    status: text('status').notNull(),
+    /** A charge's action (its name in ai_requests) and model. */
+    action: text('action'),
+    model: text('model'),
+    /** What a charged request really cost us, in micro-dollars. */
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
+    /** The Idempotency-Key a request was sent with, for a day. */
+    requestKey: text('request_key'),
+    /** sha256 of that request: the same key for a different request is refused. */
+    requestHash: text('request_hash'),
+    /** The answer of a request with a key, kept for a day to give again. */
+    answer: jsonb('answer').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    /** When a charge was charged or refunded. */
+    settledAt: timestamp('settled_at', { withTimezone: true, mode: 'string' }),
+  },
+  (t) => [
+    index('credit_ledger_user_created_idx').on(t.userId, t.createdAt),
+    uniqueIndex('credit_ledger_user_key_idx').on(t.userId, t.requestKey).where(sql`${t.requestKey} IS NOT NULL`),
+    index('credit_ledger_held_idx').on(t.createdAt).where(sql`${t.status} = 'held'`),
+    index('credit_ledger_keyed_idx').on(t.createdAt).where(sql`${t.requestKey} IS NOT NULL`),
+  ],
+);
+
+/**
+ * Each user's AI credits carried over from earlier days (src/ai/credits.ts), and the last day whose
+ * unused credits have been looked at for that. A charge locks this row, so one user's charges happen
+ * one at a time.
+ */
+export const creditBalances = pgTable('credit_balances', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  rollover: integer('rollover').notNull().default(0),
+  /** The India day up to which unused credits have been carried over (or found not to carry over). */
+  rolledThrough: text('rolled_through').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+});

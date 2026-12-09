@@ -24,6 +24,7 @@ import { connectionRoutes } from './mcp/connections.ts';
 import { oauthPages } from './mcp/pages.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 import { MCP_TOOL_NAMES } from './mcp/tools.ts';
+import { planRoutes } from './plans/routes.ts';
 import { SHARE_PAGE_PATH, sharedNoteRoutes, sharePageRoutes, shareRoutes } from './share/routes.ts';
 import { syncRoutes } from './sync/routes.ts';
 
@@ -96,7 +97,8 @@ export function createApp({
   const appCors = cors({
     origin: env.corsOrigins,
     credentials: true,
-    allowHeaders: ['Content-Type', 'Authorization', 'Cookie', 'expo-origin'],
+    // Idempotency-Key: an AI request sent again with the same key is not charged twice (src/ai/credits.ts).
+    allowHeaders: ['Content-Type', 'Authorization', 'Cookie', 'expo-origin', 'Idempotency-Key'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     // The web app is on another subdomain: let the browser remember the answer to its
     // preflight check, instead of asking again before every sync.
@@ -155,6 +157,7 @@ export function createApp({
   if (files.disk) app.route(LOCAL_FILES_PATH, localFileRoutes(files.disk, env.files));
   app.route('/api/files', fileRoutes(db, auth, files.storage, env.files));
   app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel));
+  app.route('/api/plans', planRoutes(db, auth));
   app.route('/api/handwriting', handwritingRoutes({ db, storage: files.storage, env, auth, worker: imports }));
   const imageDeps = { db, storage: files.storage, config: env.files };
   app.route('/api/connections', connectionRoutes(db, auth));
@@ -167,6 +170,7 @@ export function createApp({
       fetchImage,
       links: { appURL: env.mcp.appURL, appScheme: env.appScheme },
       draftHours: env.mcp.draftHours,
+      flagWritesPerDay: env.mcp.flagWritesPerDay,
     }),
   );
   app.route(UPLOAD_PAGE_PATH, uploadPageRoutes(imageDeps, env.secret));

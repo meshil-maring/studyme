@@ -5,6 +5,7 @@ import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { aiCache, aiRequests } from '../db/schema.ts';
 import type { ModelRequest, ModelUsage } from './model.ts';
+import { CREDIT_MICRO_USD, FALLBACK_PRICE, type Prices } from './pricing.ts';
 
 // The AI request log (tokens, cost, outcome per request, never the student's text) and the
 // answer cache for actions that allow it.
@@ -73,6 +74,132 @@ export async function removeOldAnswers(db: Db, hours: number, now = new Date()):
   const removed = await db.delete(aiCache).where(lt(aiCache.createdAt, before)).returning({ key: aiCache.key });
   return removed.length;
 }
+
+export type OutputTokens = {
+  action: string;
+  model: string;
+  requests: number;
+  p50: number;
+  p99: number;
+  max: number;
+};
+
+/**
+ * Output tokens of the answers each action got from each model since `since` (status ok), for
+ * setting OUTPUT_CAPS (npm run ai:caps). Most first. Reads only.
+ */
+export async function outputTokensByAction(db: Db, since: Date): Promise<OutputTokens[]> {
+  const rows = await db.execute<{ action: string; model: string; requests: string | number; p50: string | number; p99: string | number; max: string | number }>(sql`
+    select action, model, count(*) as requests,
+      percentile_cont(0.5) within group (order by output_tokens) as p50,
+      percentile_cont(0.99) within group (order by output_tokens) as p99,
+      max(output_tokens) as max
+    from ai_requests
+    where status = 'ok' and created_at >= ${since.toISOString()}
+    group by action, model
+    order by count(*) desc, action, model`);
+  return rows.rows.map((r) => ({
+    action: r.action,
+    model: r.model,
+    requests: Number(r.requests),
+    p50: Math.ceil(Number(r.p50)),
+    p99: Math.ceil(Number(r.p99)),
+    max: Number(r.max),
+  }));
+}
+
+/** A cap with room above the 99th percentile: 25% more, rounded up to the next 500 tokens. */
+export const suggestedCap = (p99: number) => Math.max(500, Math.ceil((p99 * 1.25) / 500) * 500);
+
+export type ActionCost = {
+  action: string;
+  model: string;
+  /** Answered requests. */
+  requests: number;
+  /** How many of them the provider reported a cost for; the others are priced from their tokens. */
+  reported: number;
+  /** What an answered request really cost us, in micro-dollars: on average, the 90th percentile, the most. */
+  mean: number;
+  p90: number;
+  max: number;
+  /** The 99th percentile of their input tokens. */
+  inputP99: number;
+  /** How many had more input than one block, so cost more than one price (credit-prices.ts). */
+  long: number;
+  /** The blocks of input they count as, each request at least one. */
+  blocks: number;
+  /** What the answered requests cost us, all together, in micro-dollars. */
+  total: number;
+  /** What the failed ones cost us (the student got their credits back), in micro-dollars. */
+  failed: number;
+};
+
+/**
+ * What each action really cost us on each model since `since`, for setting prices in AI credits
+ * (npm run ai:caps). A request's cost is what the provider reported, else its tokens at the model's
+ * price in `prices` (FALLBACK_PRICE for a model without one). Dearest first. Reads only.
+ */
+export async function costByAction(db: Db, since: Date, prices: Prices, blockTokens: number): Promise<ActionCost[]> {
+  const priceRows = Object.entries(prices).map(
+    ([model, p]) =>
+      sql`(${model}::text, ${p.input}::float8, ${p.output}::float8, ${p.longAbove ?? null}::float8, ${p.longInput ?? null}::float8, ${p.longOutput ?? null}::float8)`,
+  );
+  const priceTable =
+    priceRows.length > 0
+      ? sql`values ${sql.join(priceRows, sql`, `)}`
+      : sql`select null::text, null::float8, null::float8, null::float8, null::float8, null::float8 where false`;
+  const rows = await db.execute<Record<'action' | 'model', string> & Record<Exclude<keyof ActionCost, 'action' | 'model'>, string | number | null>>(sql`
+    with prices(model, input, output, long_above, long_input, long_output) as (${priceTable}),
+    priced as (
+      select r.action, r.model, r.status, r.input_tokens, r.cost is not null as reported,
+        coalesce(r.cost * 1000000, case
+          when p.long_above is not null and r.input_tokens > p.long_above
+            then coalesce(p.long_input, p.input) * r.input_tokens + coalesce(p.long_output, p.output) * r.output_tokens
+          else coalesce(p.input, ${FALLBACK_PRICE.input}::float8) * r.input_tokens + coalesce(p.output, ${FALLBACK_PRICE.output}::float8) * r.output_tokens
+        end) as micro
+      from ai_requests r left join prices p on p.model = r.model
+      where r.status in ('ok', 'error') and r.created_at >= ${since.toISOString()}
+    )
+    select action, model,
+      count(*) filter (where status = 'ok') as requests,
+      count(*) filter (where status = 'ok' and reported) as reported,
+      avg(micro) filter (where status = 'ok') as mean,
+      percentile_cont(0.9) within group (order by micro) filter (where status = 'ok') as p90,
+      max(micro) filter (where status = 'ok') as max,
+      percentile_cont(0.99) within group (order by input_tokens) filter (where status = 'ok') as "inputP99",
+      count(*) filter (where status = 'ok' and input_tokens > ${blockTokens}) as long,
+      coalesce(sum(greatest(1, ceil(input_tokens::numeric / ${blockTokens}))) filter (where status = 'ok'), 0) as blocks,
+      coalesce(sum(micro) filter (where status = 'ok'), 0) as total,
+      coalesce(sum(micro) filter (where status = 'error'), 0) as failed
+    from priced
+    group by action, model
+    having count(*) filter (where status = 'ok') > 0
+    order by total desc, action, model`);
+  // Fractions are rounded up; float noise (300.00000000000006) is not.
+  const up = (value: string | number | null) => Math.max(0, Math.ceil(Number(value ?? 0) - 1e-6));
+  return rows.rows.map((r) => ({
+    action: r.action,
+    model: r.model,
+    requests: Number(r.requests),
+    reported: Number(r.reported),
+    mean: up(r.mean),
+    p90: up(r.p90),
+    max: up(r.max),
+    inputP99: up(r.inputP99),
+    long: Number(r.long),
+    blocks: Number(r.blocks),
+    total: up(r.total),
+    failed: up(r.failed),
+  }));
+}
+
+/**
+ * A price in AI credits (a whole number, at least 1) that covers what an action really cost us on a
+ * model at $0.0003 a credit: its answered and failed requests together, spread over the blocks of
+ * input the answered ones were charged for.
+ */
+export const suggestedCredits = (cost: Pick<ActionCost, 'total' | 'failed' | 'blocks'>) =>
+  Math.max(1, Math.ceil((cost.total + cost.failed) / (CREDIT_MICRO_USD * Math.max(cost.blocks, 1)) - 1e-9));
 
 export type UserSpend = {
   userId: string;

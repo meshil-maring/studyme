@@ -2,11 +2,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { readEnv } from '../src/env.ts';
 import { LINK_SECONDS, r2Storage } from '../src/files/storage.ts';
+import { LAUNCH_PLANS } from '../src/plans/catalog.ts';
+import { publishPlanVersion } from '../src/plans/service.ts';
 import { createTestServer } from './helpers.ts';
 
 let server: Awaited<ReturnType<typeof createTestServer>>;
 beforeAll(async () => {
-  server = await createTestServer({ MAX_FILE_MB: '1', FILE_QUOTA_MB: '2' });
+  server = await createTestServer({ MAX_FILE_MB: '1' });
+  // A 2 MB Free plan, so filling it takes only small files (test/storage.test.ts covers the plans).
+  await publishPlanVersion(server.db, 'free', { ...LAUNCH_PLANS.free, storageMb: 2 }, { by: 'test' });
 });
 afterAll(() => server.close());
 
@@ -106,6 +110,7 @@ describe('files', () => {
     expect((await upload(cookie, 'b', new Uint8Array(MB - 10))).complete.status).toBe(200);
     const res = await post(cookie, '/api/files/uploads', { id: 'c', size: 100, mimeType: 'image/png' });
     expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ code: 'storage_full', usedBytes: 2 * MB - 10, limitBytes: 2 * MB });
     // Uploading the same attachment again replaces it instead of counting twice.
     expect((await upload(cookie, 'a', new Uint8Array(MB))).complete.status).toBe(200);
   });

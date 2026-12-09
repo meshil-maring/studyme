@@ -13,6 +13,7 @@ import type { Db } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createMailer, passwordResetEmail, type Mailer } from '../email.ts';
 import type { Env } from '../env.ts';
+import { startTrial } from '../plans/trial.ts';
 
 /** Better Auth routes that take a new password, and the body field it is in. */
 const NEW_PASSWORD_FIELDS: Record<string, string> = {
@@ -106,6 +107,20 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
       }),
     },
     databaseHooks: {
+      user: {
+        create: {
+          // Every new account starts its one free trial (src/plans/trial.ts), however it signed up. This
+          // runs once the account is saved; if it fails, the sign-up still works and the hourly sweep
+          // starts the trial instead.
+          after: async (created) => {
+            try {
+              await startTrial(db, created.id, env.plans.trialDays);
+            } catch (error) {
+              console.error('Could not start a free trial:', error);
+            }
+          },
+        },
+      },
       session: {
         create: {
           // Sign-in alerts, for students who turned them on (Account → Privacy & notifications).

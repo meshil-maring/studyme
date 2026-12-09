@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
@@ -8,6 +8,7 @@ import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import type { Db } from '../db/client.ts';
 import { files } from '../db/schema.ts';
 import type { FilesConfig } from '../env.ts';
+import { refusalBody, storageRefusal } from './quota.ts';
 import { LOCAL_FILES_PATH, type DiskStorage, type FileStorage } from './storage.ts';
 import { removeFileIfUnused } from './uploads.ts';
 
@@ -35,15 +36,6 @@ const downloadRequest = z.object({ keys: z.array(z.string().max(300)).min(1).max
 
 const mb = (bytes: number) => `${Math.round(bytes / (1024 * 1024))} MB`;
 
-/** Bytes the user stores, not counting the given key (which is being replaced). */
-export async function usedBytes(db: Db, userId: string, exceptKey: string): Promise<number> {
-  const [row] = await db
-    .select({ total: sql<string | number>`coalesce(sum(${files.size}), 0)` })
-    .from(files)
-    .where(and(eq(files.userId, userId), ne(files.key, exceptKey)));
-  return Number(row?.total ?? 0);
-}
-
 /**
  * POST /uploads           { id, size, mimeType } → { key, url }   (then PUT the file to url)
  * POST /uploads/complete  { id } → { key }                        (checks what was uploaded)
@@ -63,9 +55,9 @@ export function fileRoutes(db: Db, auth: Auth, storage: FileStorage, config: Fil
         return c.json({ error: `Files can be up to ${mb(config.maxFileBytes)}.` }, 413);
       }
       const key = fileKey(userId, id);
-      if (size + (await usedBytes(db, userId, key)) > config.quotaBytes) {
-        return c.json({ error: `Your account's ${mb(config.quotaBytes)} of file storage is full.` }, 413);
-      }
+      // Same attachment id → same key, so an upload tried again doesn't count twice.
+      const full = await storageRefusal(db, userId, size, key);
+      if (full) return c.json(refusalBody(full), 413);
 
       // Same attachment id → same key, so a retried upload replaces its earlier try.
       await db
@@ -86,10 +78,12 @@ export function fileRoutes(db: Db, auth: Auth, storage: FileStorage, config: Fil
       // The upload link can't limit the size, so check the stored file itself.
       const size = await storage.size(key);
       if (size === null) return c.json({ error: 'The file has not been uploaded.' }, 409);
-      if (size > config.maxFileBytes || size + (await usedBytes(db, userId, key)) > config.quotaBytes) {
+      const tooBig = size > config.maxFileBytes;
+      const full = tooBig ? null : await storageRefusal(db, userId, size, key);
+      if (tooBig || full) {
         await storage.remove(key);
         await db.delete(files).where(eq(files.key, key));
-        return c.json({ error: 'The file is too big.' }, 413);
+        return c.json(full ? refusalBody(full) : { error: `Files can be up to ${mb(config.maxFileBytes)}.` }, 413);
       }
       await db.update(files).set({ size, uploadedAt: new Date().toISOString() }).where(eq(files.key, key));
       return c.json({ key });

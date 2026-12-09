@@ -7,7 +7,7 @@ import { drawPicture, inkWork, PICTURE_HEIGHT, pictureSpans } from '../src/ai/in
 import type { ContentPart, ModelAnswer, ModelRequest } from '../src/ai/model.ts';
 import { readEnv } from '../src/env.ts';
 import { MAX_PAGE_HEIGHT, PAGE_HEIGHT, serializeSheets, type Ink, type Stroke } from '../src/share/app/ink.ts';
-import { createTestServer } from './helpers.ts';
+import { createTestServer, flatPricing } from './helpers.ts';
 
 // Typing out handwritten notes: the pages drawn as pictures (ink-image.ts), and the
 // read_handwriting action that sends them to a model that reads pictures.
@@ -164,6 +164,8 @@ describe('read_handwriting', () => {
     server = await createTestServer(
       { OPENROUTER_API_KEY: 'test-key', AI_MODEL: 'smart-model', AI_FAST_MODEL: 'fast-model', AI_VISION_MODEL: 'vision-model' },
       {
+        // Each request costs 1 AI credit, for every started 20,000 tokens of input.
+        credits: flatPricing(1),
         aiModel: async (request) => {
           asked.push(request);
           return answer;
@@ -186,8 +188,11 @@ describe('read_handwriting', () => {
     const ink = serializeSheets([page(linesOfWriting(100, 400))]);
     const res = await post(cookie, { title: 'Leaf parts', ink, style: 'exact' });
     expect(res.status).toBe(200);
-    // Charged like the smart model: 20,000 tokens × 3 ÷ 20,000.
-    expect(await res.json()).toEqual({ body: '## Parts of a leaf\n- **Stomata** let gases in', usage: { used: 3, limit: 60, left: 57, cost: 3 } });
+    // Charged its price in AI credits, whatever it really cost us ($0.06).
+    expect(await res.json()).toEqual({
+      body: '## Parts of a leaf\n- **Stomata** let gases in',
+      usage: { used: 1, limit: 3, left: 2, rollover: null, cost: 1, resetsAt: expect.any(String) },
+    });
 
     const request = asked.at(-1)!;
     expect(request.model).toBe('vision-model');

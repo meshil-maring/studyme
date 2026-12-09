@@ -6,8 +6,9 @@ import type { Db } from '../db/client.ts';
 import { files } from '../db/schema.ts';
 import type { FilesConfig } from '../env.ts';
 import { lockUser } from '../sync/sync.ts';
-import { checkImage, ImageError, mb, safeFileName, type CheckedImage } from './images.ts';
-import { fileKey, usedBytes } from './routes.ts';
+import { checkImage, ImageError, safeFileName, type CheckedImage } from './images.ts';
+import { storageRefusal } from './quota.ts';
+import { fileKey } from './routes.ts';
 import type { FileStorage } from './storage.ts';
 
 // Images AI apps upload for a user's notes (MCP upload_image, or the upload page it links to).
@@ -62,9 +63,8 @@ export async function storeImage(
   } else {
     await checkRate(deps, userId);
   }
-  if (image.size + (await usedBytes(db, userId, key)) > config.quotaBytes) {
-    throw new ImageError(`The account's ${mb(config.quotaBytes)} of file storage is full.`, 413);
-  }
+  const full = await storageRefusal(db, userId, image.size, key);
+  if (full) throw new ImageError(full.message, 413);
 
   try {
     await storage.put(key, input.bytes, image.type);

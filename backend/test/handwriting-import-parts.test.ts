@@ -6,7 +6,7 @@ import { AiError } from '../src/ai/model.ts';
 import { readEnv } from '../src/env.ts';
 import { formulaIssues, pageChecks, type CheckedPage } from '../src/handwriting/checks.ts';
 import { commonsSearch, diagramMarkup, fitsSearch, htmlText, isWikimediaPage, parseDrawing, type WebImage } from '../src/handwriting/diagrams.ts';
-import { estimateTokens, workFor } from '../src/handwriting/estimate.ts';
+import { estimateCredits, firstCredits, workFor } from '../src/handwriting/estimate.ts';
 import { parseExtras } from '../src/handwriting/extras.ts';
 import { checkImportFile, ImportFileError, importType, loadPdf, pdfPage } from '../src/handwriting/files.ts';
 import { cutOut, findPageBox, otsuThreshold, preparePhoto, READ_SIDE } from '../src/handwriting/images.ts';
@@ -15,6 +15,8 @@ import { keepMarks, organizeBatches, organizeMessages, parseOrganized } from '..
 import { parseReading, readingMessages } from '../src/handwriting/reading.ts';
 import { cleanModelText, guessesIn, mendLatexEscapes, numbersIn, readAnswerJson, readSections, unreadableCount } from '../src/handwriting/text.ts';
 import { z } from 'zod';
+
+import { IMPORT_PRICING } from './helpers.ts';
 
 // The pieces of importing handwritten notes that need no server: checking files, getting photos
 // ready, reading the AI's answers, the checks, the extras and the drawings.
@@ -438,15 +440,26 @@ describe('drawings', () => {
 });
 
 describe('what an import costs', () => {
-  const config = readEnv({ NODE_ENV: 'test' }).ai;
+  // Reading a page costs 2 AI credits, organising a batch of pages 3, the extras 4, a drawing 5.
+  const config = { ...readEnv({ NODE_ENV: 'test', AI_MODEL: 'smart-model', AI_VISION_MODEL: 'vision-model' }).ai, credits: IMPORT_PRICING };
+  const NONE = { ...OPTIONS, summary: false, keyPoints: false, qa: false, quiz: false, diagrams: false };
 
-  it('costs more for more pages, more for organising than exact typing, and gives a range', () => {
-    const exact = estimateTokens(workFor(5, 'exact', { ...OPTIONS, summary: false, keyPoints: false, qa: false, quiz: false, diagrams: false }), config);
-    const exam = estimateTokens(workFor(5, 'exam', OPTIONS), config);
-    const more = estimateTokens(workFor(10, 'exam', OPTIONS), config);
-    expect(exact.low).toBe(5); // at least one AI token a page
-    expect(exam.low).toBeGreaterThan(exact.low);
-    expect(more.low).toBeGreaterThan(exam.low);
-    for (const e of [exact, exam, more]) expect(e.high).toBeGreaterThanOrEqual(e.low);
+  it("is each request's price, as a range: pages read, batches organised, the extras and the drawings", () => {
+    // Typed out exactly: one reading a page.
+    expect(estimateCredits(workFor(5, 'exact', NONE), config)).toEqual({ low: 10, high: 10 });
+    // Organised in batches of 4 pages (2 batches), or each page alone when they are dense (5).
+    expect(estimateCredits(workFor(5, 'structured', NONE), config)).toEqual({ low: 10 + 2 * 3, high: 10 + 5 * 3 });
+    // An exam note with everything: the extras once, and up to 4 drawings.
+    expect(estimateCredits(workFor(5, 'exam', OPTIONS), config)).toEqual({ low: 10 + 6 + 4, high: 10 + 15 + 4 + 4 * 5 });
+    // The extras of 30 pages take 56,000 tokens in: their price three times.
+    expect(estimateCredits(workFor(30, 'exam', OPTIONS), config)).toEqual({ low: 60 + 8 * 3 + 3 * 4, high: 60 + 30 * 3 + 3 * 4 + 4 * 5 });
+  });
+
+  it("needs the first request's price to start: reading a page, else organising, else the extras", () => {
+    const work = workFor(3, 'structured', OPTIONS);
+    expect(firstCredits(work, config)).toBe(2);
+    expect(firstCredits({ ...work, read: 0 }, config)).toBe(3);
+    expect(firstCredits({ read: 0, organize: 0, extras: true, diagrams: false }, config)).toBe(4);
+    expect(firstCredits({ read: 0, organize: 0, extras: false, diagrams: false }, config)).toBe(0);
   });
 });

@@ -6,11 +6,25 @@ import type { Db } from '../db/client.ts';
 import { fetchImage as defaultFetchImage, type ImageFetcher } from '../files/fetch-image.ts';
 import { ImageError, mb } from '../files/images.ts';
 import { createUploadLink, storeImage, UNATTACHED_HOURS, UPLOAD_LINK_MINUTES, type ImageDeps } from '../files/uploads.ts';
-import { audit, auditDetail } from './audit.ts';
+import { planOf, type Plan } from '../plans/service.ts';
+import { audit, auditDetail, type AuditEntry } from './audit.ts';
 import { cleanDiagrams } from './diagrams.ts';
 import * as edits from './edits.ts';
 import * as noteImages from './note-images.ts';
 import { PATH_TOOL_NAMES, registerPathTools, type PathToolOptions } from './path-tools.ts';
+import {
+  argsHash,
+  claimKey,
+  countWrite,
+  flagIfOver,
+  giveBack,
+  isWriteTool,
+  keepAnswer,
+  KEY_STILL_RUNNING,
+  KEY_USED_FOR_OTHER,
+  limitMessage,
+  releaseKey,
+} from './quota.ts';
 import { registerReminderTools, REMINDER_TOOL_NAMES } from './reminder-tools.ts';
 import { studyStats } from './stats.ts';
 import * as store from './store.ts';
@@ -22,8 +36,11 @@ export type McpCaller = { userId: string; clientId: string | null; appName: stri
 /** What the image tools need: file storage and its limits, and where upload links point. */
 export type McpImageOptions = ImageDeps & { baseURL: string; secret: string; fetchImage?: ImageFetcher };
 
+/** A paid plan's day with more changes than this is flagged for review (MCP_FLAG_WRITES_PER_DAY; 0 = never). */
+export type McpQuotaOptions = { flagWritesPerDay: number };
+
 /** Everything the tools need besides the database and the caller. */
-export type McpOptions = McpImageOptions & PathToolOptions;
+export type McpOptions = McpImageOptions & PathToolOptions & McpQuotaOptions;
 
 export { FORMATTING, NOTE_EXTRAS } from './formatting.ts';
 import { DIAGRAM_ORDER, FORMATTING, MATHS, NOTE_EXTRAS } from './formatting.ts';
@@ -72,6 +89,20 @@ export async function run(work: () => Promise<unknown>): Promise<CallToolResult>
     throw error;
   }
 }
+
+const toolError = (text: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text }] });
+
+/** Added to every tool that changes something (see quota.ts). */
+const IDEMPOTENCY_KEY = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .optional()
+  .describe(
+    'Optional: a new random string for each change. Send the same one again only to retry this change after a timeout ' +
+      'or error, so it is not made (or counted) twice.',
+  );
 
 /** Every tool this server offers, as AI apps see them (also shown by /health). */
 export const MCP_TOOL_NAMES = [
@@ -253,24 +284,108 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'or test, put it on their calendar with add_reminders (an exam can plan revision days before it), and have ' +
         'each reminder open what it is about (a deck, note, folder, quiz or learning path) where there is one. Dates ' +
         "and times are the student's local ones: ask for their time zone once, and for the day or time if they didn't " +
-        'say. Read list_reminders before changing or deleting reminders.',
+        'say. Read list_reminders before changing or deleting reminders. ' +
+        'DAILY CHANGES: on some plans the changes you can make a day are limited (reading never is). A change refused ' +
+        'for that says so: tell the student, and do not try it again today. Every tool that changes something takes an ' +
+        'optional idempotency_key: use a new random one for each change, and the same one only to retry that change.',
     },
   );
 
-  // Every tool call goes in the audit log: which tool, how it ended, the ids and counts it touched.
+  // Every tool call goes in the audit log: which tool, how it ended, the ids and counts it touched. A
+  // tool that changes something also counts against the plan's daily changes (quota.ts): once a call,
+  // only when it works, and not again when an AI app sends it again with the same idempotency_key.
   const register = server.registerTool.bind(server);
-  server.registerTool = ((name: string, config: unknown, handler: (...args: unknown[]) => Promise<CallToolResult>) =>
-    register(name, config as never, (async (...args: unknown[]) => {
+  server.registerTool = ((
+    name: string,
+    config: { inputSchema?: Record<string, z.ZodType> },
+    handler: (...args: unknown[]) => Promise<CallToolResult>,
+  ) => {
+    const log = (started: number, status: AuditEntry['status'], result: CallToolResult | null, extra?: Record<string, unknown>) => {
+      const detail = { ...(result ? auditDetail(result) : null), ...extra };
+      return audit(db, { userId, clientId: caller.clientId, tool: name, status, detail: Object.keys(detail).length ? detail : null, durationMs: Date.now() - started });
+    };
+
+    const read = async (...args: unknown[]) => {
       const started = Date.now();
       try {
         const result = await handler(...args);
-        await audit(db, { userId, clientId: caller.clientId, tool: name, status: result.isError ? 'error' : 'ok', detail: auditDetail(result), durationMs: Date.now() - started });
+        await log(started, result.isError ? 'error' : 'ok', result);
         return result;
       } catch (error) {
-        await audit(db, { userId, clientId: caller.clientId, tool: name, status: 'error', durationMs: Date.now() - started });
+        await log(started, 'error', null);
         throw error;
       }
-    }) as never)) as typeof server.registerTool;
+    };
+
+    const change = async (input: Record<string, unknown>, ...rest: unknown[]) => {
+      const started = Date.now();
+      const { idempotency_key: given, ...args } = input;
+      const key = typeof given === 'string' ? given : null;
+      if (key) {
+        const claim = await claimKey(db, userId, key, name, argsHash(name, args));
+        if (claim.kind === 'done') {
+          await log(started, 'ok', claim.result, { replayed: true });
+          return claim.result;
+        }
+        if (claim.kind !== 'new') {
+          await log(started, 'refused', null, { reason: claim.kind === 'other' ? 'key_used_for_other' : 'key_still_running' });
+          return toolError(claim.kind === 'other' ? KEY_USED_FOR_OTHER : KEY_STILL_RUNNING);
+        }
+      }
+      const letGo = async () => {
+        if (key) await releaseKey(db, userId, key);
+      };
+
+      // Until the change is made, a failure gives back what was counted and lets the key go, so sending
+      // the change again runs it. Once it is made, nothing after may undo that or report it as failed.
+      let plan: Plan;
+      let counted: Awaited<ReturnType<typeof countWrite>>;
+      try {
+        ({ plan } = await planOf(db, userId));
+        counted = await countWrite(db, userId, plan.mcpWritesPerDay);
+      } catch (error) {
+        await letGo();
+        await log(started, 'error', null);
+        throw error;
+      }
+      if (!counted) {
+        await letGo();
+        await log(started, 'refused', null, { reason: 'daily_limit' });
+        return toolError(limitMessage(plan.mcpWritesPerDay ?? 0, plan.name));
+      }
+
+      let result: CallToolResult;
+      try {
+        result = await handler(args, ...rest);
+      } catch (error) {
+        await giveBack(db, counted.counted);
+        await letGo();
+        await log(started, 'error', null);
+        throw error;
+      }
+      if (result.isError) {
+        await giveBack(db, counted.counted);
+        await letGo();
+      } else {
+        try {
+          if (key) await keepAnswer(db, userId, key, result);
+          if (plan.id !== 'free' && (await flagIfOver(db, counted.counted, counted.writes, images.flagWritesPerDay))) {
+            console.warn(`MCP: user ${userId} made more than ${images.flagWritesPerDay} changes today; flagged for review (mcp_usage).`);
+          }
+        } catch (error) {
+          // The change stands. Without its answer the key stays held, so the same change sent again in
+          // the next 10 minutes is told it is still being made instead of being made twice.
+          console.error('MCP: a change was made, but its answer or the review flag could not be saved:', error);
+        }
+      }
+      await log(started, result.isError ? 'error' : 'ok', result);
+      return result;
+    };
+
+    const changes = isWriteTool(name) && config.inputSchema !== undefined;
+    const withKey = changes ? { ...config, inputSchema: { ...config.inputSchema, idempotency_key: IDEMPOTENCY_KEY } } : config;
+    return register(name, withKey as never, (changes ? change : read) as never);
+  }) as typeof server.registerTool;
 
   server.registerTool(
     'get_study_stats',

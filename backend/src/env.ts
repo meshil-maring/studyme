@@ -1,5 +1,8 @@
 // Settings read from environment variables (see .env.example).
 
+import { DEFAULT_PRICING, pricesProblem, type CreditPricing } from './ai/credit-prices.ts';
+import { BUILT_IN_PRICES, missingPrices, parsePrices, type Prices } from './ai/pricing.ts';
+
 function list(value: string | undefined): string[] {
   return (value ?? '')
     .split(',')
@@ -20,10 +23,8 @@ export type FilesConfig = {
   /** Set → files go to R2. Unset → files go to `dir` on this machine (development). */
   r2?: R2Config;
   dir: string;
-  /** Largest single file, in bytes. */
+  /** Largest single file, in bytes. (How much one user may store comes from their plan: src/plans.) */
   maxFileBytes: number;
-  /** Most bytes one user may store in total. */
-  quotaBytes: number;
   /** Largest image an AI app may upload through MCP (upload_image), in bytes. */
   maxImageBytes: number;
   /** Most images one user's AI apps may upload in an hour. */
@@ -50,12 +51,16 @@ export type AiConfig = {
    * pages (AI_VISION_FALLBACK_MODEL); none if not set. It must take images (and PDFs, for PDF pages).
    */
   visionFallbackModel?: string;
-  /** AI tokens one user may spend in a day (UTC). Each request costs what it used (src/ai/usage.ts). */
-  dailyLimit: number;
-  /** Model tokens (input + 4 × output, × the model's weight) that make one AI token. */
-  creditTokens: number;
-  /** How much more the smart model's tokens count than the fast model's. */
-  smartWeight: number;
+  /**
+   * What AI requests cost the student in AI credits (src/ai/credit-prices.ts). How many credits a
+   * user gets a day is their plan's (src/ai/credits.ts).
+   */
+  credits: CreditPricing;
+  /**
+   * US dollars per million tokens, per model: the built-in prices plus AI_MODEL_PRICES (src/ai/pricing.ts).
+   * Only for what requests really cost us, when the provider doesn't report it.
+   */
+  prices: Prices;
   /** Most AI requests one user may make in a minute, so a stuck button or script can't burn the day's limit. */
   perMinute: number;
   /** How long answers of actions that allow it are kept for the same request (0 = no cache). */
@@ -80,6 +85,11 @@ export type Env = {
   files: FilesConfig;
   /** Sending emails (password reset). Without a Resend key they are printed while developing. */
   email: { resendApiKey?: string; from: string };
+  /**
+   * Plans (src/plans): how many days of Starter each account's one free trial gives (TRIAL_DAYS,
+   * default 7; 0 = no new trials).
+   */
+  plans: { trialDays: number };
   ai: AiConfig;
   mcp: McpConfig;
   handwriting: HandwritingConfig;
@@ -180,7 +190,7 @@ function readAccount(source: NodeJS.ProcessEnv, ai: AiConfig, isDev: boolean): A
 
 /**
  * Importing handwritten pages (photos and PDFs) as notes (src/handwriting). Photos are limited by
- * MAX_IMAGE_MB and PDFs by MAX_FILE_MB, and both count towards FILE_QUOTA_MB.
+ * MAX_IMAGE_MB and PDFs by MAX_FILE_MB, and both count towards the user's plan storage.
  */
 export type HandwritingConfig = {
   /** Most pages one import reads: photos plus the PDF pages picked (HANDWRITING_MAX_PAGES). */
@@ -223,6 +233,11 @@ export type McpConfig = {
   perMinute: number;
   /** Most tool calls that change the account one user may make in a minute (MCP_WRITES_PER_MINUTE). */
   writesPerMinute: number;
+  /**
+   * A paid plan's day with more changes than this is flagged for review, never blocked
+   * (MCP_FLAG_WRITES_PER_DAY; 0 = never). The daily limits themselves come from the plans.
+   */
+  flagWritesPerDay: number;
   /** Days the MCP audit log is kept (MCP_AUDIT_DAYS). */
   auditDays: number;
   /** Hours an unsaved roadmap draft is kept (MCP_DRAFT_HOURS). */
@@ -238,6 +253,7 @@ function readMcp(source: NodeJS.ProcessEnv, corsOrigins: string[]): McpConfig {
     appURL: (source.APP_URL || corsOrigins[0] || 'http://localhost:8081').replace(/\/+$/, ''),
     perMinute: count(source.MCP_PER_MINUTE, 120),
     writesPerMinute: count(source.MCP_WRITES_PER_MINUTE, 30),
+    flagWritesPerDay: count(source.MCP_FLAG_WRITES_PER_DAY, 2000),
     auditDays: Math.max(1, count(source.MCP_AUDIT_DAYS, 90)),
     draftHours: Math.max(1, count(source.MCP_DRAFT_HOURS, 72)),
   };
@@ -260,6 +276,8 @@ function readAi(source: NodeJS.ProcessEnv): AiConfig {
     return Number.isFinite(n) && n >= 0 ? n : fallback;
   };
   const model = source.AI_MODEL || 'anthropic/claude-sonnet-5.5';
+  const badPrice = pricesProblem(DEFAULT_PRICING.prices);
+  if (badPrice) throw new Error(`CREDIT_PRICES (src/ai/credit-prices.ts): ${badPrice}`);
   return {
     provider,
     apiKey: source.AI_API_KEY || source.OPENROUTER_API_KEY || undefined,
@@ -268,13 +286,47 @@ function readAi(source: NodeJS.ProcessEnv): AiConfig {
     fastModel: source.AI_FAST_MODEL || 'anthropic/claude-haiku-5.5',
     visionModel: source.AI_VISION_MODEL || model,
     visionFallbackModel: source.AI_VISION_FALLBACK_MODEL || undefined,
-    // AI_DAILY_LIMIT is the older name, from when the limit counted requests.
-    dailyLimit: number(source.AI_DAILY_TOKENS || source.AI_DAILY_LIMIT, 60),
-    creditTokens: Math.max(1, number(source.AI_CREDIT_TOKENS, 20000)),
-    smartWeight: number(source.AI_SMART_WEIGHT, 3),
+    credits: DEFAULT_PRICING,
+    prices: { ...BUILT_IN_PRICES, ...parsePrices(source.AI_MODEL_PRICES) },
     perMinute: number(source.AI_PER_MINUTE, 10),
     cacheHours: number(source.AI_CACHE_HOURS, 24),
   };
+}
+
+/**
+ * What the server should warn about at startup: settings from before plans that no longer do anything,
+ * and models without a price in US dollars (what their requests really cost is then worked out at the
+ * dearest price, FALLBACK_PRICE, when the provider doesn't report it).
+ */
+export function aiConfigWarnings(source: NodeJS.ProcessEnv, ai: AiConfig): string[] {
+  const warnings: string[] = [];
+  const old = ['AI_DAILY_TOKENS', 'AI_DAILY_LIMIT', 'AI_CREDIT_TOKENS', 'AI_SMART_WEIGHT', 'AI_DAILY_CREDITS'].filter((name) => source[name]);
+  if (old.length > 0) {
+    warnings.push(`${old.join(', ')} no longer ${old.length === 1 ? 'does' : 'do'} anything: each plan gives its own AI credits a day (README "Plans").`);
+  }
+  const unpriced = missingPrices([ai.model, ai.fastModel, ai.visionModel, ai.visionFallbackModel ?? ''], ai.prices);
+  if (unpriced.length > 0) {
+    warnings.push(`No price in US dollars for ${unpriced.join(', ')}: when the provider doesn't report what a request cost, it is logged at the dearest price. Set AI_MODEL_PRICES.`);
+  }
+  return warnings;
+}
+
+/** Every warning to print when the server starts: settings that no longer do anything, and gaps in the AI's. */
+export function configWarnings(source: NodeJS.ProcessEnv, env: Env): string[] {
+  const warnings = aiConfigWarnings(source, env.ai);
+  if (source.FILE_QUOTA_MB) warnings.push('FILE_QUOTA_MB no longer does anything: how much each user may store comes from their plan (README "Plans").');
+  if (!env.isDev && !env.email.resendApiKey) {
+    warnings.push('RESEND_API_KEY is not set, so no emails are sent: password resets, account notices and free trial reminders.');
+  }
+  return warnings;
+}
+
+/** TRIAL_DAYS: a whole number of days, 0 to 90 (0 = no new trials); 7 when unset. */
+function readTrialDays(value: string | undefined): number {
+  if (value === undefined || value.trim() === '') return 7;
+  const days = Number(value);
+  if (!Number.isInteger(days) || days < 0 || days > 90) throw new Error(`TRIAL_DAYS must be a whole number of days from 0 to 90, not "${value}".`);
+  return days;
 }
 
 function readFiles(source: NodeJS.ProcessEnv, isDev: boolean): FilesConfig {
@@ -296,7 +348,6 @@ function readFiles(source: NodeJS.ProcessEnv, isDev: boolean): FilesConfig {
     r2: setCount === 4 ? r2Values : undefined,
     dir: source.FILES_DIR || './data/files',
     maxFileBytes: Number(source.MAX_FILE_MB || 25) * MB,
-    quotaBytes: Number(source.FILE_QUOTA_MB || 1024) * MB,
     maxImageBytes: Number(source.MAX_IMAGE_MB || 10) * MB,
     imageUploadsPerHour: Number(source.IMAGE_UPLOADS_PER_HOUR || 60),
   };
@@ -334,6 +385,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
       resendApiKey: source.RESEND_API_KEY || undefined,
       from: source.EMAIL_FROM || 'StudyMeAI <onboarding@resend.dev>',
     },
+    plans: { trialDays: readTrialDays(source.TRIAL_DAYS) },
     ai,
     mcp: readMcp(source, corsOrigins),
     handwriting: readHandwriting(source),

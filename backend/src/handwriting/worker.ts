@@ -35,7 +35,7 @@ import { parseReading, READ_MAX_TOKENS, readingMessages, type PageInput } from '
 // through the stages the app shows: preparing → reading (page by page, a few at a time) →
 // organizing → checking → finishing (summary, tabs, drawings) → ready.
 //
-// Everything done is saved as it is done, so an import that stops (cancelled, out of AI tokens, the
+// Everything done is saved as it is done, so an import that stops (cancelled, out of AI credits, the
 // AI down, the server restarted) carries on from there when it is retried or picked up again, and
 // no page is paid for twice. While one runs it updates heartbeat_at; one whose heartbeat stops
 // (its server went away) is queued again by recover().
@@ -51,7 +51,7 @@ const TRIES = 2;
 const MAX_ATTEMPTS = 5;
 
 const OUT_OF_TOKENS =
-  "You've used all your AI tokens for today. What was read so far is kept: try again after midnight (UTC) to finish, without paying for it again.";
+  "There aren't enough AI credits left today for the next step. What was read so far is kept: try again after midnight India time, when your credits reset, to finish without paying for it again.";
 
 export type WorkerDeps = {
   db: Db;
@@ -206,10 +206,11 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
     if (row?.status !== 'processing') throw new Cancelled();
   }
 
-  const addTokens = (id: string, cost: number) =>
+  /** Adds a request's price (AI credits) and what it really cost us (micro-dollars) to its import. */
+  const addCost = (id: string, cost: number, credits: number) =>
     db
       .update(handwritingImports)
-      .set({ tokensUsed: sql`${handwritingImports.tokensUsed} + ${cost}` })
+      .set({ costMicroUsd: sql`${handwritingImports.costMicroUsd} + ${cost}`, credits: sql`${handwritingImports.credits} + ${credits}` })
       .where(eq(handwritingImports.id, id));
 
   const saveResult = (id: string, result: ImportResult) =>
@@ -222,13 +223,13 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
       .where(and(eq(handwritingImportPages.importId, page.importId), eq(handwritingImportPages.position, page.position)));
 
   /** One AI request for this import, tried again once if the answer came out garbled or the AI had a hiccup. */
-  async function askAi<T>(job: Job, request: Omit<Ask<T>, 'userId'>): Promise<{ value: T; cost: number }> {
+  async function askAi<T>(job: Job, request: Omit<Ask<T>, 'userId'>): Promise<{ value: T; cost: number; credits: number }> {
     let last: unknown;
     for (let i = 0; i < TRIES; i++) {
       await stillRunning(job);
       try {
         const answer = await ask({ db, model, config: ai }, { ...request, userId: job.row.userId, request: { ...request.request, signal: job.signal } });
-        await addTokens(job.row.id, answer.cost);
+        await addCost(job.row.id, answer.cost, answer.credits);
         return answer;
       } catch (error) {
         if (job.signal.aborted) throw new Cancelled();
@@ -295,23 +296,38 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
   async function readPages(job: Job, pending: ImportPageRow[]) {
     const queue = [...pending];
     let fatal: unknown = null;
+    /** Pages being read right now (each has its price taken, given back if it fails). */
+    let reading = 0;
     const lanes = Array.from({ length: Math.min(PAGE_PARALLEL, queue.length) }, async () => {
       while (fatal === null && queue.length > 0) {
         const page = queue.shift()!;
+        reading++;
+        let error: unknown = null;
         try {
           await readPage(job, page);
-        } catch (error) {
-          if (isFatal(error, job.signal)) {
-            fatal ??= error;
-            break;
-          }
-          if (!(error instanceof AiError)) console.error('Could not read a handwritten page:', error);
-          await updatePage(page, {
-            status: 'failed',
-            error: error instanceof AiError ? `This page could not be read: ${error.message}` : 'This page could not be read.',
-            attempts: sql`${handwritingImportPages.attempts} + 1`,
-          });
+        } catch (thrown) {
+          error = thrown ?? new Error('Unknown error');
+        } finally {
+          reading--;
         }
+        if (error === null) continue;
+        // No room for this page's price while other pages are being read: this lane stops and the
+        // page waits, in case one of them fails and gives its credits back. The import only stops
+        // when nothing else is being read.
+        if (error instanceof OutOfTokens && reading > 0) {
+          queue.unshift(page);
+          break;
+        }
+        if (isFatal(error, job.signal)) {
+          fatal ??= error;
+          break;
+        }
+        if (!(error instanceof AiError)) console.error('Could not read a handwritten page:', error);
+        await updatePage(page, {
+          status: 'failed',
+          error: error instanceof AiError ? `This page could not be read: ${error.message}` : 'This page could not be read.',
+          attempts: sql`${handwritingImportPages.attempts} + 1`,
+        });
       }
     });
     await Promise.all(lanes);
@@ -345,7 +361,6 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
     const { input, size, cropped } = await pageInput(job, page);
     const { value, cost } = await askAi(job, {
       action: 'handwriting-import:read',
-      smart: true,
       request: { model: ai.visionModel, messages: readingMessages(input, { page: number, pages: job.row.pageCount }, job.options), maxTokens: READ_MAX_TOKENS },
       parse: (text) => parseReading(text, number),
     });
@@ -358,7 +373,7 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
           const crop = await cutOut(input.jpeg, diagram.box, size);
           if (crop) {
             diagram.crop = await storeImportFile(
-              { db, storage, quotaBytes: env.files.quotaBytes },
+              { db, storage },
               job.row.userId,
               crop,
               'image/jpeg',
@@ -375,7 +390,7 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
       reading,
       error: null,
       attempts: sql`${handwritingImportPages.attempts} + 1`,
-      tokens: sql`${handwritingImportPages.tokens} + ${cost}`,
+      costMicroUsd: sql`${handwritingImportPages.costMicroUsd} + ${cost}`,
     });
     await db
       .update(handwritingImports)
@@ -407,7 +422,6 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
           const numbers = written.map((p) => p.number);
           const { value } = await askAi(job, {
             action: 'handwriting-import:organize',
-            smart: true,
             request: {
               model: ai.model,
               messages: organizeMessages(mode, job.options, written, { title: job.row.title, pageCount: job.row.pageCount, before }),
@@ -455,7 +469,6 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
       try {
         const { value } = await askAi(job, {
           action: 'handwriting-import:extras',
-          smart: true,
           request: { model: ai.model, messages: extrasMessages(job.mode, job.options, note, job.row.title), maxTokens: EXTRAS_MAX_TOKENS, json: true },
           parse: (text) => parseExtras(text, job.options, job.mode),
         });
@@ -465,7 +478,7 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
         if (!(error instanceof AiError) && !(error instanceof OutOfTokens)) console.error('Could not make the extras of an import:', error);
         next.extrasNote =
           error instanceof OutOfTokens
-            ? 'You ran out of AI tokens before the summary, key points and questions could be made.'
+            ? 'You ran out of AI credits before the summary, key points and questions could be made.'
             : 'The summary, key points and questions could not be made this time.';
       }
     }
@@ -488,7 +501,7 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
       if (job.options.diagrams && improved < MAX_DIAGRAMS) {
         if (deps.search) {
           const found = await findWebPicture(
-            { db, storage, quotaBytes: env.files.quotaBytes, search: deps.search, fetchImage: deps.fetchImage, maxImageBytes: env.files.maxImageBytes },
+            { db, storage, search: deps.search, fetchImage: deps.fetchImage, maxImageBytes: env.files.maxImageBytes },
             job.row.userId,
             diagram,
             job.row.expiresAt,
@@ -503,14 +516,13 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
             const cropBytes = diagram.crop ? await storage.read(diagram.crop.key) : null;
             const { value } = await askAi(job, {
               action: 'handwriting-import:draw',
-              smart: true,
               request: { model: cropBytes ? ai.visionModel : ai.model, messages: drawingMessages(diagram, cropBytes), maxTokens: DRAW_MAX_TOKENS },
               parse: parseDrawing,
             });
             svg = value;
           } catch (error) {
             if (error instanceof Cancelled || job.signal.aborted) throw new Cancelled();
-            // Out of AI tokens: the rest keep the student's own drawing.
+            // Out of AI credits: the rest keep the student's own drawing.
             if (error instanceof OutOfTokens) canDraw = false;
             else if (!(error instanceof AiError)) console.error('Could not redraw a drawing:', error);
           }
