@@ -265,6 +265,8 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
 - **Buying a plan** is designed, not built: Google Play billing, in [docs/billing-design.md](docs/billing-design.md),
   waits for the Play Console account and Google's fee and free-trial rules. The terms, the privacy policy and tax
   are placeholders, listed in [docs/legal/README.md](docs/legal/README.md); search the code for `PLACEHOLDER (Gate 4`.
+- **Before the pilot**: [docs/pilot-checklist.md](docs/pilot-checklist.md) (blockers, deploy order, checks by hand,
+  what to watch, rolling back) and [docs/pilot-test-report.md](docs/pilot-test-report.md) (the test results).
 - **Undo.** Deploy the previous version (it doesn't read these tables), then run the SQL in the header of
   `drizzle/0013_plans.sql`.
 

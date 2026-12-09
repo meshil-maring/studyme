@@ -1,0 +1,174 @@
+# Pilot readiness checklist (plans, AI credits, trial)
+
+For the first pilot with real students, on the branch `plans-credits-trial`. Written 2026-12-09 against
+commit `2b76c84`. The automated test results are in [pilot-test-report.md](pilot-test-report.md).
+
+**The pilot this assumes:** a small group of real students using the production server
+(`api.studymeai.com`, deployed by Railway from `main`). Each student gets a plan through the admin pages,
+because there is no billing yet ([billing-design.md](billing-design.md)).
+
+**Deploying is the launch for every account, not just the pilot's.** There is no staging server: the
+`preview` app builds in `mobile/eas.json` use `api.studymeai.com` too. On the first start, every existing
+account starts its trial and gets plan limits: storage, AI credits, AI apps' daily changes and the
+feature locks.
+
+**Where things stand:**
+- All the work is on the branch and none of it is on `main`.
+- 4 commits aren't pushed: `f4168af`, `5d86fa9`, `b24d7ed` and `2b76c84`.
+- No live AI request has been made, and the credit prices are placeholders.
+
+## 0. Rehearse on staging first (decided 2026-12-09)
+
+Before anything reaches production, run the branch on a staging server with a copy of the production
+database. This is the only way to see the migrations and the trial start run on real data, and credits
+taken on real Postgres, without changing anyone's account.
+
+- [ ] **A staging service on Railway**, deployed from `plans-credits-trial` (not `main`), with its own
+  Postgres restored from a production backup (B2).
+- [ ] **Its settings differ from production where a copy of real accounts could reach real people or
+  real files:**
+  - [ ] `RESEND_API_KEY` **unset**. The copied accounts are real students, and every one of them starts
+    a trial. Without the key, no email goes out and no reminder is marked sent.
+  - [ ] **Not the production R2 bucket.** Deleting a test account on staging would delete its real files
+    there. Use an empty bucket, or none (copied files then won't open on staging, which is fine for a
+    rehearsal).
+  - [ ] Its own `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET`. Social sign-in may need the staging address
+    added at Google, Microsoft and Facebook, or sign in with email and password only.
+  - [ ] Its own OpenRouter key with a small spending limit, for the live smoke test (section 4).
+  - [ ] `ADMIN_EMAILS`: your email.
+- [ ] **Point an app at it:** a development build or `npx expo start`, with `EXPO_PUBLIC_API_URL` set to
+  the staging address.
+- [ ] **Check on staging:**
+  - [ ] The server starts, the migrations ran, and the log has no setting warnings beyond what you expect.
+  - [ ] Every account in the copy got exactly one trial (`subscriptions` rows with `source = 'trial'`, one
+    per user).
+  - [ ] Accounts over Free's storage still open their files, and new uploads are refused.
+  - [ ] Section 4's checks by hand, including the live smoke test.
+  - [ ] Two AI requests at once on a test account with credits for only one: one is charged and the other
+    is refused. This is the real-Postgres check that the tests can't make.
+- [ ] **Afterwards, delete the staging database.** It holds a copy of real students' data, so keep it as
+  protected as production while it exists, and for no longer than the rehearsal (verify with a lawyer
+  what applies).
+
+## 1. Blockers: before any pilot student uses it
+
+- [ ] **B1. Set real AI credit prices.** Today `CREDIT_PRICES` (`src/ai/credit-prices.ts`) is empty, so
+  every request costs the placeholder: 1 credit on the fast model and 20 on any other. Free gets 3 credits
+  a day, Starter (the trial) 10 and Plus 15, so **students on those plans can't run any action on the
+  smart model.** That rules out chat, making notes, quizzes, enhancing notes, topic cards, related cards,
+  asking about a selection, every learning-path action, handwriting reading, detailed, exam and quick
+  summaries, and voice notes in note style. Only Pro (100) and Pro Max (500) can.
+  - You: run `npm run ai:caps` against production (it only reads) and send me the output.
+  - Me: fill in `CREDIT_PRICES` and `OUTPUT_CAPS`, and show what each plan's daily credits buy before
+    anything changes. The decision on prices stays yours.
+- [ ] **B2. Back up the production database** before deploying. The server applies migrations
+  `0012_ai_credits` to `0017_admin` when it starts (`src/db/client.ts`).
+- [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
+  - [ ] `ADMIN_EMAILS`: your own verified email. Without it the admin pages are off, and you can't give
+    pilot students their plans.
+  - [ ] `RESEND_API_KEY` and `EMAIL_FROM`: without them, in production, no trial reminder is sent (the
+    server warns at start).
+  - [ ] `TRIAL_DAYS`: leave unset for 7 days, or set the length you want. On the first start, every
+    existing account starts its trial.
+  - [ ] Remove settings that no longer do anything (the server names any that are left at start):
+    `FILE_QUOTA_MB`, `AI_DAILY_TOKENS`, `AI_DAILY_LIMIT`, `AI_CREDIT_TOKENS`, `AI_SMART_WEIGHT`,
+    `AI_DAILY_CREDITS`.
+  - [ ] Optional: `MCP_FLAG_WRITES_PER_DAY` (default 2000) flags heavy AI-app use for review.
+- [ ] **B4. Resend's daily limit.** Every existing account's trial starts in the same hour, so all their
+  reminders fall due together, on day 5 and on day 7. Check that the Resend plan allows that many emails
+  in a day.
+- [ ] **B5. A spending limit on the AI key.** The planned automatic ceiling (40% of revenue, with an
+  alert at 80%) isn't built. Until it is, set a credit limit on the OpenRouter key itself, if OpenRouter
+  offers one (verify), at what you can afford to lose in a bad week.
+- [ ] **B6. Legal minimum for a pilot.** Ask a lawyer whether a pilot needs the privacy policy and terms
+  published first, and consent from a parent for students under 18. Both documents are placeholders
+  ([legal/README.md](legal/README.md)). If the pilot app is handed out through a Google Play testing
+  track, Play asks for a privacy policy address (verify).
+
+## 2. Deploy, in this order
+
+- [ ] Push the branch (4 commits aren't pushed). Merge it to `main` only after B1, because Railway
+  deploys `main` to production. Steps 2 to 5 must go out together, and they will, because they are all
+  on this branch. Shipping storage limits without the trial would drop existing users from 1 GB to Free's
+  100 MB.
+- [ ] Watch Railway's log as the server starts: the migrations ran, and there are no warnings about
+  settings or AI models.
+- [ ] Ship the app. Nothing native changed on this branch (no new packages, `app.json` unchanged), so an
+  EAS update on the channel the pilot builds use is enough. `eas.json` has `development`, `preview`
+  and `production`, and `npm run update:preview` publishes to preview.
+- [ ] Older app builds keep working: the AI usage fields they read are unchanged. They still say "AI
+  tokens" and have no Memories lock (the server still refuses new paths). Check one by hand (section 4).
+
+## 3. Set up the pilot
+
+- [ ] Choose the students, and how long the pilot runs.
+- [ ] Give each a plan: Admin → the student → Give a plan. Set an end date and write "pilot" as the note,
+  so it shows in `admin_actions`. A plan given by hand wins over the trial while both run, if it is the
+  higher plan.
+- [ ] Don't publish a new plan version on production as a test: everyone on Free, and everyone given that
+  plan from then on, gets it at once.
+- [ ] Tell the students:
+  - AI credits come back every day at midnight India time.
+  - New learning paths and Memories need Plus or higher.
+  - Their files are never deleted when a plan ends.
+  - Where to report problems.
+
+## 4. Check by hand after the deploy (a phone, the admin pages)
+
+The app's manual checklist covers most of this: [mobile/TESTING.md](../../mobile/TESTING.md), sections
+"Plans and AI credits", "Feature locks", "Learning paths with ChatGPT or Claude" and "Import handwritten
+notes". Also check:
+
+- [ ] **A new test account.** It shows the Starter free trial, 7 days, on Account → Your plan.
+- [ ] **An existing account.** Its trial started on launch day.
+- [ ] **The live AI smoke test.** Give your own test account Pro on the admin pages, then run each AI
+  screen once. That makes about 26 requests (22 actions, with the variants of summaries and voice notes),
+  plus one handwriting import of 2 pages. At the model prices in `src/ai/pricing.ts`, expect about US$1;
+  if every request ran to its output limit, about US$7. Check the total with `npm run ai:costs`. These
+  are real AI calls on your key; I make none.
+- [ ] **Out of credits.** On a Starter account after B1, spending the day's credits shows the
+  out-of-credits message with the reset time. When it fits, the lighter version is offered.
+- [ ] **Admin pages.**
+  - Only `ADMIN_EMAILS` can open them: another signed-in account gets "Not an admin" (403), and someone
+    signed out is sent to sign in.
+  - Give a plan, then end it early.
+  - The AI use and flagged-account pages show the test account.
+- [ ] **Storage after a downgrade.** On an account over Free's 100 MB: its files still open, and a new
+  upload is refused.
+- [ ] **AI apps (ChatGPT or Claude) on Free.** The 11th change in a day is refused with the plan's
+  message. Reads still work.
+- [ ] **An older app build** (the one in students' hands now). Sign in, run one AI request, and open a
+  learning path.
+- [ ] **Deleting a test account** works, and its plan rows go with it.
+
+## 5. Watch during the pilot (daily)
+
+- [ ] `npm run ai:costs`: spend per student. Compare it with what their plan's price would bring in.
+- [ ] Admin pages: AI use, and flagged accounts.
+- [ ] Railway log: errors, and AI requests failing (`ai_requests.status = 'error'`).
+- [ ] Resend: bounced and refused emails (trial reminders on day 5 and day 7 of the trial).
+- [ ] When to stop or step in: spend above the B5 limit, a student charged credits for a failed request
+  (they should be refunded automatically), or a plan showing wrongly. To step in, end grants on the
+  admin pages, or roll back (section 7).
+
+## 6. Known gaps going into the pilot
+
+| Gap | Status |
+|---|---|
+| No billing: plans only by hand | designed ([billing-design.md](billing-design.md)); waits for the Play Console and the verify list |
+| Terms, privacy policy, GST | placeholders ([legal/README.md](legal/README.md)) |
+| No automatic AI spending ceiling or 80% alert | not scheduled; B5 is the stopgap |
+| No country or currency on `ai_requests` | not scheduled |
+| Ads | an on/off flag per plan only; the app shows none |
+| "Advanced reminders" and "advanced AI" | in the plans, checked nowhere until you define them |
+| Older app builds: no Memories lock in the app; offline, nothing is locked | accepted in step 8; the server still checks new paths, AI apps and imports |
+| Records of what admins did to a student go when that student deletes their account | reported in step 7; no decision yet |
+| The server's path mastery doesn't count `withSolution` like the app's | a bug from 2026-12-04, before this work (the failing `path-parity` test) |
+| Real Postgres: two requests at once taking the last credits | tested only on PGlite, which has one connection (see the test report) |
+
+## 7. Rolling back
+
+1. Redeploy the previous `main` commit. It doesn't read the new tables, so it runs with them in place.
+2. Only if the tables must go: run the "To undo" SQL in the header of each migration, newest first
+   (`0017_admin` down to `0012_ai_credits`). This deletes every trial, grant, credit record and admin
+   record made since the deploy.
