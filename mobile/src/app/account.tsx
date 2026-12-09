@@ -488,6 +488,8 @@ function SignInForm() {
         </View>
       ) : null}
 
+      {/* PLACEHOLDER (Gate 4, legal): links to the terms and the privacy policy for sign-up, and what
+          signing up says about them, once they are written (backend/docs/legal). Nothing until then. */}
       <Button
         label={
           busy

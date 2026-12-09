@@ -6,7 +6,8 @@ import { signedInFetchOptions } from '@/services/auth-fetch';
 
 // The plans (backend src/plans/routes.ts): GET /api/plans lists every plan's terms, and
 // GET /api/plans/mine says which one the signed-in student has and how much of it they use.
-// Paid plans can't be bought in the app yet (PLACEHOLDER: Gate 4, Google Play billing).
+// Paid plans can't be bought in the app yet (PLACEHOLDER (Gate 4, billing): Google Play billing, designed
+// in backend/docs/billing-design.md, not built).
 
 /** A plan's terms: prices in paise (₹1 = 100), storage in MB, `mcpWritesPerDay: null` = no daily limit. */
 export type Plan = {

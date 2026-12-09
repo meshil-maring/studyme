@@ -262,6 +262,9 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
   - The message names the cheapest plan that has it ("needs Plus or higher; this account is on Starter") and what
     still works. The app checks the same (mobile README, "Plans and AI credits").
   - Advanced reminders and advanced AI are in the plans but checked nowhere: they aren't defined yet.
+- **Buying a plan** is designed, not built: Google Play billing, in [docs/billing-design.md](docs/billing-design.md),
+  waits for the Play Console account and Google's fee and free-trial rules. The terms, the privacy policy and tax
+  are placeholders, listed in [docs/legal/README.md](docs/legal/README.md); search the code for `PLACEHOLDER (Gate 4`.
 - **Undo.** Deploy the previous version (it doesn't read these tables), then run the SQL in the header of
   `drizzle/0013_plans.sql`.
 

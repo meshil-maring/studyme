@@ -265,7 +265,8 @@ The server decides everything (backend/README.md, "Plans" and "AI credits"); the
 - **Plans** (`app/plans.tsx`, URL `/plans`, also for guests): every plan from `GET /api/plans`, its price in
   rupees and what it gives a day, with yours (or your free trial) marked, and New learning paths and Memories on
   the plans that have them. Ads and the features nothing checks yet aren't listed. Nothing can be bought: a
-  PLACEHOLDER for Google Play billing (Gate 4).
+  PLACEHOLDER for Google Play billing (Gate 4), designed in backend/docs/billing-design.md and not built. Links to
+  the terms and privacy policy are PLACEHOLDERs too (sign-up, Account settings, Plans; backend/docs/legal).
 - **Feature locks** (`lib/features.ts`; the server's are in backend/README.md, "Feature locks"). Below a plan with
   them (Plus and up at launch):
   - **New learning path** (`app/paths/new.tsx`): says which plan it needs, with See plans, instead of both ways of

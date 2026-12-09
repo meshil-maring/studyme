@@ -24,8 +24,10 @@ export default function PlansScreen() {
         </Card>
       ) : null}
 
-      {/* PLACEHOLDER (Gate 4): buying a plan through Google Play billing, and whatever the prices must
-          say about taxes. Until then no plan can be bought, and the prices are shown as they are. */}
+      {/* PLACEHOLDER (Gate 4, billing): buying a plan through Google Play billing (designed in
+          backend/docs/billing-design.md, not built), links to the terms, and whatever the prices must
+          say about taxes (backend/docs/legal). Until then no plan can be bought, and the prices are
+          shown as they are. */}
       <Message tone="info">Paid plans can&apos;t be bought in the app yet.</Message>
 
       {plans.isPending ? (

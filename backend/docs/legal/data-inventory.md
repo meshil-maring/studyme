@@ -1,0 +1,59 @@
+# What StudyMeAI does with personal data (facts from the code)
+
+**This is not a privacy policy.** It records what the code did on 2026-12-09, for whoever writes the
+privacy policy, Google Play's Data safety form and any data-protection notice. Each line was checked in
+the code (file named). "Verify" marks what the code can't show: a provider's own handling, and the
+production settings.
+
+When the code changes what it collects, where data goes or how long it is kept, update this file.
+
+## Data the server keeps
+
+| What | Where (code) | Kept for | When the account is deleted |
+|---|---|---|---|
+| Name, email, password hash; Google, Microsoft or Facebook sign-in links | Better Auth tables (`src/db/auth-schema.ts`, `src/auth/auth.ts`) | while the account exists | deleted |
+| Each signed-in device: IP address, browser/app description | `session` (`src/db/auth-schema.ts`); shown in Account → Security | until signed out or expired (verify Better Auth's expiry) | deleted |
+| Profile photo (resized) | object storage, `user_profiles` (`src/account/avatar.ts`) | while the account exists | deleted |
+| Profile photo checks: decision, scores, which check, a hash of the image (not the image) | `avatar_moderation` | indefinitely | **kept** (no link to the account; marked `account_deleted`) |
+| Everything the student makes in the app: notes, note pages and tabs, folders, tags, decks, cards, quizzes and attempts, AI chats, learning paths and exercises with answers, reminders, study days and events | `synced_rows` (the list is `SYNCED_TABLES` in `mobile/src/data/sync.ts`) | while the account exists | deleted |
+| Attached files and handwriting-import photos and PDFs | object storage (Cloudflare R2), `files` | while the account exists; an import not saved as a note: `HANDWRITING_KEEP_DAYS` (7) | deleted |
+| Notes shared by link | `note_shares`: anyone with the link sees the note (not the owner) | until the student stops sharing | deleted |
+| Each in-app AI request: action, model, tokens, cost, time, error message (not the student's text) | `ai_requests` (`src/ai/log.ts`) | no clean-up found | deleted |
+| AI answers, to answer the same request again | `ai_cache` | `AI_CACHE_HOURS` (24) | deleted |
+| AI credit use | `credit_ledger`, `credit_balances`, `ai_usage` | no clean-up found | deleted |
+| What connected AI apps did: app, tool, outcome, ids and counts (not text) | `mcp_audit_log` | `MCP_AUDIT_DAYS` (90) | deleted |
+| What AI apps learned: time zone, preferred language | `mcp_user_settings` | while the account exists | deleted |
+| Learning-path drafts from AI apps | `mcp_path_drafts` | `MCP_DRAFT_HOURS` (72) | deleted |
+| Plan, free trial, plans given by admins, trial emails sent | `subscriptions`, `subscription_emails` | while the account exists | deleted |
+| Account security events (changes of name, photo, email, password, sign-outs, deletion; never passwords, tokens or the addresses) | `account_audit_log` (`src/account/audit.ts`) | `ACCOUNT_AUDIT_DAYS` (365) | **kept** |
+| What admins did to an account: plan given or ended, with the admin's note | `admin_actions` | while the account exists | deleted |
+
+Deletion is `deleteAccount` in `src/account/deletion.ts`. It removes the stored files first, then the
+account; the database's foreign keys remove the rest.
+
+## Data sent to other services
+
+| Service | What it gets | Why (code) | Verify |
+|---|---|---|---|
+| OpenRouter, and through it the model's maker (Anthropic by default: `AI_MODEL`, `AI_FAST_MODEL`) | the text, images and notes of each AI request | in-app AI (`src/ai/`), handwriting imports, voice notes made into notes | OpenRouter's and the model maker's retention and training settings for this account; the models used in production |
+| OpenAI's moderation API (only if `OPENAI_MODERATION_API_KEY` is set) | profile photos | photo checks (`src/account/moderation.ts`) | whether it is set in production |
+| Resend | email address, name, and the email's content | account emails, sign-in alerts, trial reminders (`src/account/emails.ts`, `src/plans/trial.ts`) | region and retention |
+| Have I Been Pwned | the first 5 characters of a new password's SHA-1 hash | refusing breached passwords (`src/auth/auth.ts`) | none (no personal data leaves) |
+| Wikimedia Commons | search words taken from a handwritten diagram's labels | finding a reference diagram (`src/handwriting/diagrams.ts`; off with `HANDWRITING_WEB_DIAGRAMS`) | whether it is on in production |
+| Google, Microsoft, Facebook | the sign-in itself | social sign-in (`src/auth/auth.ts`) | which are switched on in production |
+| AI apps the student connects (ChatGPT, Claude) | name and email; the notes, cards and paths the student asks them to read or change | the MCP server (`src/mcp/`) | none: the student connects and disconnects them |
+| Cloudflare (R2 storage, the website) | stored files; website visits | `src/files/storage.ts`, `mobile/wrangler.jsonc` | region |
+| Hosting of the server and database (Railway per the project notes; the database host isn't in the code) | everything above | | provider and region |
+| Expo (app updates) | the app's update checks | `expo-updates` in `mobile/package.json` | what EAS Update logs |
+| The phone's or browser's speech service | the student's voice when they dictate | `mobile/src/services/speech.ts` | whether the audio leaves the device |
+
+## Data only on the device
+
+- A guest's data, until they sign in (`mobile/src/data/`).
+- Study reminders: local notifications, with no push service. No push-token code was found.
+
+## Not found in the code
+
+No ads, analytics or crash-reporting SDKs, and no payment code (billing is designed in
+[../billing-design.md](../billing-design.md), not built). Free's plan terms have `ads: true`, but the app
+shows no ads. Adding ads would need its own entry here, and consent wording.

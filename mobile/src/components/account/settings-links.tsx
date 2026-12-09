@@ -22,6 +22,8 @@ export function AccountSettingsLinks({ profile }: { profile?: Profile }) {
       />
       <LinkRow icon="notifications-outline" title="Privacy & notifications" detail={alerts} href="/account/privacy" />
       <LinkRow icon="settings-outline" title="Account management" detail="Sign out, or delete your account" href="/account/manage" />
+      {/* PLACEHOLDER (Gate 4, legal): rows for the terms and the privacy policy, once they are written
+          and published (backend/docs/legal). */}
     </Card>
   );
 }

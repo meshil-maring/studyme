@@ -173,7 +173,8 @@ const changesText = (n: number | null) =>
 /**
  * The email reminding a student their free trial ends at `endsAt`: when, what Free gives instead of the
  * trial's plan, and that nothing is deleted.
- * PLACEHOLDER (Gate 4, billing): once plans can be bought, add how to keep the trial's plan, with a button.
+ * PLACEHOLDER (Gate 4, billing): once plans can be bought, add how to keep the trial's plan, with a button
+ * (docs/billing-design.md).
  */
 export function trialReminderEmail({ to, name, endsAt, trial, free, now }: { to: string; name: string; endsAt: Date; trial: Plan; free: Plan; now: Date }): Email {
   const when = whenText(endsAt, now);
