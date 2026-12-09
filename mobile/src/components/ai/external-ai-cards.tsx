@@ -185,7 +185,7 @@ export function ExternalAiCards({ deckName }: { deckName: string | null }) {
       </View>
       <Text className="px-1 text-center text-sm leading-5 text-muted">
         Turn on StudyMeAI in the chat first. The cards show up here on your next
-        sync. This doesn’t use your StudyMe AI tokens.
+        sync. This doesn’t use your StudyMeAI credits.
       </Text>
     </ScrollView>
   );

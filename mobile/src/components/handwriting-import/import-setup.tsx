@@ -468,8 +468,8 @@ export function ImportSetup({
           {estimate.data ? (
             <Text className={`px-2 text-center text-sm leading-5 ${short ? 'text-alert' : 'text-muted'}`}>
               {short
-                ? `This needs about ${estimate.data.estimate.low} AI tokens and you have ${left} left today. Import fewer pages, or try again tomorrow.`
-                : `This uses about ${tokenRange(estimate.data.estimate)} AI tokens.`}
+                ? `This needs about ${estimate.data.estimate.low} AI credits and you have ${left} left today. Import fewer pages, or try again tomorrow.`
+                : `This uses about ${tokenRange(estimate.data.estimate)} AI credits.`}
             </Text>
           ) : null}
         </>

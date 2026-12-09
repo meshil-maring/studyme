@@ -44,12 +44,12 @@ beforeEach(async () => {
 });
 
 describe('AI hub', () => {
-  it('lists every AI tool, the AI tokens left, and recent chats', async () => {
+  it('lists every AI tool, the AI credits left, and recent chats', async () => {
     await createChat(mockDb, { kind: 'all' }, 'What is speedup?');
     await render(wrap(<AiHubScreen />));
 
     expect(await screen.findByText('What is speedup?')).toBeTruthy();
-    expect(await screen.findByText('26 of 30 AI tokens left today')).toBeTruthy();
+    expect(await screen.findByText('26 of 30 AI credits left today')).toBeTruthy();
     for (const tool of ['Study assistant', 'Summarize', 'Make a quiz', 'Your quizzes', 'Flashcard coach', 'Cards on a topic', 'Make a note with AI', 'Type your handwriting', 'Learning insights']) {
       expect(screen.getByText(tool)).toBeTruthy();
     }

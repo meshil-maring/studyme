@@ -252,7 +252,7 @@ describe('voice typing with StudyMe AI', () => {
       to: 'English',
     });
     expect(await screen.findByText('Made into study notes, in English')).toBeOnTheScreen();
-    expect(screen.getByText('Used 1 AI token · 29 of 30 left today')).toBeOnTheScreen();
+    expect(screen.getByText('Used 1 AI credit · 29 of 30 left today')).toBeOnTheScreen();
 
     // Their own words could still go in instead.
     expect(screen.getByText('Add my words instead')).toBeOnTheScreen();
@@ -267,7 +267,7 @@ describe('voice typing with StudyMe AI', () => {
   });
 
   it('offers to add the words as they were when StudyMe AI can’t help', async () => {
-    jest.mocked(runAi).mockRejectedValue(new AiRequestError('No AI tokens left today.', 429));
+    jest.mocked(runAi).mockRejectedValue(new AiRequestError('No AI credits left today.', 429));
     await render(wrap(<TitleBox />));
     await openAndListen('Title');
     // A title can't be made into study notes, so it's tidied up.
@@ -283,7 +283,7 @@ describe('voice typing with StudyMe AI', () => {
       field: 'line',
       spoken: 'English (UK)',
     });
-    expect(await screen.findByText('No AI tokens left today.')).toBeOnTheScreen();
+    expect(await screen.findByText('No AI credits left today.')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByText('Add my words instead'));
     expect(screen.getByTestId('title')).toHaveTextContent('The french revolution');

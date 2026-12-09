@@ -31,7 +31,7 @@ export type ImportOptions = {
  */
 export type ImportStatus = 'draft' | 'queued' | 'processing' | 'ready' | 'failed' | 'cancelled' | 'saved';
 export type ImportStage = 'preparing' | 'reading' | 'organizing' | 'checking' | 'finishing';
-/** Why an import stopped: out of AI tokens, the AI not answering, nothing readable, or something else. */
+/** Why an import stopped: out of AI credits, the AI not answering, nothing readable, or something else. */
 export type ImportErrorCode = 'out_of_tokens' | 'ai_unavailable' | 'unreadable' | 'internal';
 
 export type ImportFile = {
@@ -155,7 +155,7 @@ export type ImportLimits = {
 
 export type ImportService = { enabled: boolean; modes: ImportMode[]; limits: ImportLimits; usage: AiUsage };
 
-/** About how many AI tokens an import takes: `low` for a plain one, `high` with every drawing redrawn. */
+/** About how many AI credits an import takes: `low` for a plain one, `high` with every drawing redrawn. */
 export type TokenEstimate = { low: number; high: number };
 
 export type StartInput = {
@@ -166,7 +166,7 @@ export type StartInput = {
   folderId?: string | null;
 };
 
-/** A message to show. Not enough AI tokens left today (429) also says how many there are, and the estimate. */
+/** A message to show. Not enough AI credits left today (429) also says how many there are, and the estimate. */
 export class ImportRequestError extends AiRequestError {
   constructor(
     message: string,
@@ -210,7 +210,7 @@ const at = (importId: string) => `/imports/${encodeURIComponent(importId)}`;
 const fileAt = (importId: string, fileId: string) => `${at(importId)}/files/${encodeURIComponent(fileId)}`;
 
 export const importApi = {
-  /** Whether imports can be made, the limits, and the AI tokens left today. */
+  /** Whether imports can be made, the limits, and the AI credits left today. */
   service: () => call<ImportService>(''),
   estimate: (input: { pages: number; mode: ImportMode; options: ImportOptions }) =>
     call<{ estimate: TokenEstimate; usage: AiUsage }>('/estimate', input),

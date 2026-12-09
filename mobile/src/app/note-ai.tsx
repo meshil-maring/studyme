@@ -112,7 +112,7 @@ function McpPromptBox({ prompt }: { prompt: string }) {
       </View>
       <Text className="px-1 text-xs leading-4 text-muted">
         Connected ChatGPT, Claude or Gemini to StudyMeAI? Paste this prompt there. It names the folder, note and tab, and
-        the questions show up in the tab on your next sync. It doesn&apos;t use your AI tokens here.
+        the questions show up in the tab on your next sync. It doesn&apos;t use your AI credits here.
       </Text>
       <View className="rounded-2xl border border-line bg-card p-3">
         <Text selectable className="text-xs leading-5 text-ink">

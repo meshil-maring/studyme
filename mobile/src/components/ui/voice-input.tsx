@@ -423,7 +423,7 @@ function VoicePanel({ label, field, onClose, onAdd, ai }: PanelProps & { ai: { r
                 </Pressable>
               </View>
             )}
-            {/* Tokens left, as on the other AI screens: before choosing, and what it took after. */}
+            {/* Credits left, as on the other AI screens: before choosing, and what it took after. */}
             {aiReady ? <AiUsageLine /> : null}
           </View>
         )}

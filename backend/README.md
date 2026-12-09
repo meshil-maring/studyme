@@ -328,7 +328,8 @@ student pays (`src/ai/credits.ts`, `src/ai/credit-prices.ts`).
   request) is charged once: sent again with the same key, action, model and input within a day, it gets the
   first answer back (`replayed: true`, nothing charged), `409` (`code: "still_running"`) while the first is
   still being answered, and `422` (`code: "key_reused"`) for a different request. A key whose request failed is
-  free again; keys, and the answers kept with them, are let go after a day. The app doesn't send one yet.
+  free again; keys, and the answers kept with them, are let go after a day. The app sends one with every request
+  and keeps it for an hour when the answer never came, for its Try again (mobile/README.md, "Plans and AI credits").
 - **Rollover (Pro Max).** Each finished day's unused credits on a plan with rollover are carried over, up to the
   plan's `rolloverCap` (5,000); today's credits are spent first. Credits carried over can be spent only on a plan
   with rollover: moving to another plan keeps them, unspendable, until the user is back on one. Days are carried

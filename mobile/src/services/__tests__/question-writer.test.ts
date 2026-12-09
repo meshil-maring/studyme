@@ -29,10 +29,10 @@ describe('writing more questions for a Q&A tab in the background', () => {
   });
 
   it('says why when it fails, and asks afresh when tried again', async () => {
-    jest.mocked(runAi).mockRejectedValueOnce(new AiRequestError('No AI tokens left', 429, usage));
+    jest.mocked(runAi).mockRejectedValueOnce(new AiRequestError('No AI credits left', 429, usage));
     startWritingQuestions('tab-1', request, { shownInstructions: '' });
     await flush();
-    expect(getQuestionJob('tab-1')).toMatchObject({ status: 'failed', error: 'No AI tokens left' });
+    expect(getQuestionJob('tab-1')).toMatchObject({ status: 'failed', error: 'No AI credits left' });
 
     jest.mocked(runAi).mockResolvedValueOnce({ body: 'Q: A?\nA: B.', count: 1, usage } as never);
     startWritingQuestions('tab-1', request, { shownInstructions: '' });

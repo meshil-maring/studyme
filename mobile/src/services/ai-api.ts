@@ -1,18 +1,25 @@
 import { useQuery } from '@tanstack/react-query';
+import { randomUUID } from 'expo-crypto';
 
 import type { PlannedReminder, ReminderTarget } from '@/lib/calendar-plan';
 import type { VoiceField, VoiceStyle } from '@/lib/dictation';
 import type { HandwritingStyle } from '@/lib/handwriting-ai';
+import { confirm } from '@/lib/confirm';
 import type { PathPlan, PlanRequest } from '@/lib/path-plan';
 import type { AnswerReview, CodeReview, CodeReviewRequest, ExercisesRequest, GeneratedExercise, LessonRequest } from '@/lib/path-practice';
 import type { Difficulty, QuestionType, QuizQuestion } from '@/lib/quiz';
 import { API_URL } from '@/services/api';
+import { signedInFetchOptions } from '@/services/auth-fetch';
 
 // The AI assistant inside the app (backend/src/ai/). It only writes text: the screens show it
 // for the student to check, then save it on the device like anything they wrote themselves.
 
-/** AI tokens: spent today, the daily allowance, what's left, and what the last request cost. */
-export type AiUsage = { used: number; limit: number; left: number; cost?: number };
+/**
+ * AI credits: used today, the plan's daily allowance (`limit`), what's left of it, what the last
+ * request cost, the credits carried over from earlier days (null on a plan without rollover; missing
+ * from a server before plans) and when the next day's credits come (midnight India time).
+ */
+export type AiUsage = { used: number; limit: number; left: number; cost?: number; rollover?: number | null; resetsAt?: string };
 export type AiStatus = { enabled: boolean; actions: string[]; usage: AiUsage };
 
 export type EnhanceMode = 'improve' | 'simplify' | 'expand' | 'shorten' | 'fix' | 'examples' | 'custom';
@@ -152,61 +159,133 @@ type Actions = {
 };
 export type AiAction = keyof Actions;
 
-/** A message to show the student; `status` 429 = out of AI tokens for today (or the AI is busy). */
+/**
+ * A message to show the student. `status` 429 is not enough AI credits left today (`code`
+ * 'out_of_credits', with `lighter`: the credits the lighter version needs, when it would fit), or too
+ * many requests at once; 0 is no connection.
+ */
 export class AiRequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
     readonly usage?: AiUsage,
+    readonly code?: string,
+    readonly lighter?: number,
   ) {
     super(message);
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  // Loaded when needed, so screens that only might use the assistant don't load the sign-in client.
-  const { authFetchOptions } = await import('@/services/auth-client');
-  const { credentials, headers } = await authFetchOptions();
+type ErrorBody = { error?: string; usage?: AiUsage; code?: string; lighter?: { needed?: unknown } };
+
+async function call<T>(path: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<T> {
+  // Loaded when needed, so screens that only might use this don't load the sign-in client.
+  const { credentials, headers } = await signedInFetchOptions();
   let res: Response;
   try {
     res = await fetch(`${API_URL}/api/ai${path}`, {
       ...init,
       credentials,
-      headers: { ...headers, 'Content-Type': 'application/json' },
+      headers: { ...headers, 'Content-Type': 'application/json', ...init.headers },
     });
   } catch {
     throw new AiRequestError('Could not reach StudyMeAI. Check your internet connection and try again.', 0);
   }
-  const body = (await res.json().catch(() => null)) as (T & { error?: string; usage?: AiUsage }) | null;
+  const body = (await res.json().catch(() => null)) as (T & ErrorBody) | null;
   if (!res.ok || !body) {
     const message =
       body?.error ?? (res.status === 401 ? 'Your session ended. Please sign in again.' : `The server said ${res.status}.`);
-    throw new AiRequestError(message, res.status, body?.usage);
+    const lighter = typeof body?.lighter?.needed === 'number' ? body.lighter.needed : undefined;
+    throw new AiRequestError(message, res.status, body?.usage, body?.code, lighter);
   }
   return body;
 }
 
-/** Whether the server has the assistant set up, and how many requests are left today. */
+/** Whether the server has the assistant set up, and the AI credits left today. */
 export function fetchAiStatus(): Promise<AiStatus> {
   return call<AiStatus>('');
 }
 
+// --- asking again without paying twice ---------------------------------------------------------
+// Each request goes with an Idempotency-Key (backend README, "AI credits"). When its answer doesn't
+// arrive (no connection, or the connection dropped while the AI wrote), the server may still have
+// answered it and taken its credits. Sending the same request again with the same key then gets
+// that answer without paying again, or "still being answered". The server keeps keys for a day;
+// the app for an hour, and only for requests that may have run.
+
+const KEEP_KEYS_MS = 60 * 60 * 1000;
+const keptKeys = new Map<string, { key: string; at: number }>();
+
+/** A short fingerprint of a request: its path, its length and an FNV-1a hash of it. */
+export function requestPrint(path: string, body: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < body.length; i++) {
+    hash ^= body.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${path}#${body.length}#${(hash >>> 0).toString(36)}`;
+}
+
+/** The key kept for this request, or a new one. */
+function keyFor(print: string, now = Date.now()): string {
+  for (const [kept, { at }] of keptKeys) if (now - at > KEEP_KEYS_MS) keptKeys.delete(kept);
+  const kept = keptKeys.get(print);
+  if (kept) return kept.key;
+  const key = randomUUID();
+  keptKeys.set(print, { key, at: now });
+  return key;
+}
+
+/** Whether a request that failed like this may still have run on the server, so its key is kept. */
+const mayHaveRun = (e: unknown) =>
+  e instanceof AiRequestError && (e.status === 0 || e.status === 408 || (e.status >= 502 && e.status <= 504) || e.code === 'still_running');
+
 /**
  * Runs an AI action. Actions the server keeps answers for may answer the same request from that
- * (`cached: true`, no AI tokens used); `fresh` asks the AI for a new answer instead.
+ * (`cached: true`, no AI credits used); `fresh` asks the AI for a new answer instead. `model: 'fast'`
+ * asks for the lighter version of an action that normally uses the smart model.
+ *
+ * When there aren't enough AI credits left but the lighter version would fit, the student is asked
+ * whether to use it (unless `offerLighter` is false); no, and the server's message is thrown.
  */
-export function runAi<A extends AiAction>(
+export async function runAi<A extends AiAction>(
   action: A,
   input: Actions[A]['input'],
-  { fresh = false }: { fresh?: boolean } = {},
+  { fresh = false, model, offerLighter = true }: { fresh?: boolean; model?: 'fast'; offerLighter?: boolean } = {},
 ): Promise<Actions[A]['output'] & { usage: AiUsage; cached?: boolean }> {
-  return call(`/${action}${fresh ? '?fresh=1' : ''}`, { method: 'POST', body: JSON.stringify(input) });
+  const query = [fresh ? 'fresh=1' : '', model ? `model=${model}` : ''].filter(Boolean).join('&');
+  const path = `/${action}${query ? `?${query}` : ''}`;
+  const body = JSON.stringify(input);
+  const print = requestPrint(path, body);
+  const send = (key: string) =>
+    call<Actions[A]['output'] & { usage: AiUsage; cached?: boolean }>(path, { method: 'POST', body, headers: { 'Idempotency-Key': key } });
+  try {
+    let result;
+    try {
+      result = await send(keyFor(print));
+    } catch (e) {
+      // The key went with another request (only when two fingerprints match): this one gets its own.
+      if (!(e instanceof AiRequestError && e.code === 'key_reused')) throw e;
+      keptKeys.delete(print);
+      result = await send(keyFor(print));
+    }
+    keptKeys.delete(print);
+    return result;
+  } catch (e) {
+    if (!mayHaveRun(e)) keptKeys.delete(print);
+    if (offerLighter && model !== 'fast' && e instanceof AiRequestError && e.code === 'out_of_credits' && e.lighter !== undefined) {
+      if (await confirm('Not enough AI credits', e.message, 'Use the lighter version', 'default')) {
+        return runAi(action, input, { fresh, model: 'fast', offerLighter: false });
+      }
+    }
+    throw e;
+  }
 }
 
 /** The query key for fetchAiStatus, per signed-in user. */
 export const aiStatusKey = (userId: string | null) => ['ai-status', userId] as const;
 
-/** Whether the AI assistant is set up, and the signed-in user's AI tokens left today. Off for guests. */
+/** Whether the AI assistant is set up, and the signed-in user's AI credits left today. Off for guests. */
 export function useAiStatus(userId: string | null) {
   return useQuery({ queryKey: aiStatusKey(userId), queryFn: fetchAiStatus, enabled: userId !== null, retry: 1 });
 }

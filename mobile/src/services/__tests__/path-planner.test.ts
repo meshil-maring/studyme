@@ -41,13 +41,13 @@ describe('planning a roadmap in the background', () => {
   });
 
   it('keeps the last roadmap when planning again fails', async () => {
-    jest.mocked(runAi).mockResolvedValueOnce({ plan, usage } as never).mockRejectedValueOnce(new AiRequestError('No AI tokens left', 429, usage));
+    jest.mocked(runAi).mockResolvedValueOnce({ plan, usage } as never).mockRejectedValueOnce(new AiRequestError('No AI credits left', 429, usage));
     startPlanning(draft, request, { fresh: false });
     await flush();
     startPlanning(draft, request, { fresh: true });
     expect(getPlanJob()).toMatchObject({ status: 'planning', label: 'Planning it again…' });
     await flush();
-    expect(getPlanJob()).toMatchObject({ status: 'failed', error: 'No AI tokens left', plan });
+    expect(getPlanJob()).toMatchObject({ status: 'failed', error: 'No AI credits left', plan });
   });
 
   it('drops an answer that comes after the plan was cancelled', async () => {

@@ -215,7 +215,7 @@ function Summarize() {
               <Icon name="eye-outline" size={22} color={colors.calm} />
               <Text className="flex-1 text-sm leading-5 text-ink">
                 {result.cached
-                  ? 'The same summary you got earlier (no AI tokens used). Tap Regenerate for a new one. '
+                  ? 'The same summary you got earlier (no AI credits used). Tap Regenerate for a new one. '
                   : 'Check it before you save it. '}
                 AI can make mistakes.
               </Text>

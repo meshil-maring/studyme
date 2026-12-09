@@ -246,11 +246,35 @@ reminders need a build with expo-notifications, like the study reminder.
 ## AI tools hub
 
 `app/ai.tsx` lists every in-app AI tool by what it helps with (understand, test yourself, flashcards, write and
-plan), with the requests left today and the latest chats. It opens from Home's "Ask AI" bar and More → AI Tools.
+plan), with the AI credits left today and the latest chats. It opens from Home's "Ask AI" bar and More → AI Tools.
 Each tool also has its shortcut where it's used: a note's ⋮ → AI tools (one sheet: ask, summarize, quiz,
 improve; a handwritten note's ⋮ → Type it with AI instead), Notes → select → More, a deck's Flashcard coach,
 and Stats → Learning Insights. Help → "AI tools in
 the app" explains them (`lib/guide.ts`).
+
+## Plans and AI credits
+
+The server decides everything (backend/README.md, "Plans" and "AI credits"); the app only shows it.
+
+- **Your plan** (`components/account/plan-card.tsx`, on the Account tab between progress and settings): the
+  plan, its free trial and when it ends, and today's use as bars: AI credits used of the day's, file storage,
+  and changes ChatGPT or Claude made (no bar without a daily limit). Credits carried over show on a plan with
+  rollover (Pro Max). It comes from `GET /api/plans/mine` (`services/plans-api.ts`) and is left out when the
+  server has no plans yet (an older server), so the app can ship before or after it. Pull to refresh reloads it;
+  an AI request marks it out of date.
+- **Plans** (`app/plans.tsx`, URL `/plans`, also for guests): every plan from `GET /api/plans`, its price in
+  rupees and what it gives a day, with yours (or your free trial) marked. Features and ads aren't listed yet:
+  nothing depends on them. Nothing can be bought: a PLACEHOLDER for Google Play billing (Gate 4).
+- **Credits left** (`components/ai/ai-usage.tsx`) under each AI screen: "Used 2 AI credits · 8 of 10 left today",
+  with what's carried over; none left links to Plans.
+- **Asking again without paying twice** (`services/ai-api.ts`): every AI request goes with an `Idempotency-Key`.
+  When its answer never comes (no connection, a dropped connection, 502–504, still being answered), the key is
+  kept for an hour, so sending the same request again (Try again) gets the server's answer without paying
+  twice. A refused request, an answered one, or any other request gets a new key.
+- **The lighter version:** when there aren't enough credits for a request but the lighter (Haiku) version
+  would fit, `runAi` asks the student whether to use it (`lib/confirm.ts`) and sends it with `?model=fast`; no,
+  and the server's message shows as before. `offerLighter: false` turns the question off.
+- Help → "Your plan and AI credits" explains it to students (`lib/guide.ts`).
 
 ## Type with AI (handwriting to typed notes)
 
@@ -263,7 +287,7 @@ summarize), which offer it instead of turning the note away.
   arrows mean). `lib/handwriting-ai.ts` sends the pages' lines, lighter (no pen pressure, points that make no
   visible difference dropped), a few pages at a time (at most 4 pages, 3 pages' worth of writing or 900,000
   characters a part) to the server's `read_handwriting` action, which draws them as pictures for a model that
-  reads them (see backend/README.md). Each part shows its progress and uses AI tokens; if one fails, what is
+  reads them (see backend/README.md). Each part shows its progress and uses AI credits; if one fails, what is
   typed so far is kept and **Carry on** reads the rest.
 - **Checking:** the typed text, with a count of the `[?]` words the AI couldn't read, and **My handwriting** to
   look at the pages again.
@@ -294,7 +318,7 @@ backend/README.md); the app only sends the files and shows what the server made,
   until it is removed or tried again.
 - **Choices:** Exact transcription, Structured notes, Clean notes or Exam-ready notes, and the options (summary,
   Key points, Q&A and Quiz tabs, formulas, drawings, keep the original pages), a title and the folder. The
-  estimate of AI tokens comes from the server; with too few left today the import can't start.
+  estimate of AI credits comes from the server; with too few left today the import can't start.
 - **Reading** (`import-progress.tsx`): tapping Import waits for uploads still under way ("Uploading files"),
   then starts it. The steps (Preparing pages, Recognizing handwriting with the page, Organizing content,
   Checking recognition quality, Preparing your digital note, Completed) and a progress bar come from polling

@@ -56,7 +56,7 @@ function Importer() {
     retry: (failures, error) => !(error instanceof AiRequestError && error.status === 404) && failures < 2,
   });
 
-  // Once the import has been read, the AI tokens left today have changed. And whenever it moves on,
+  // Once the import has been read, the AI credits left today have changed. And whenever it moves on,
   // the imports shown above the notes (components/handwriting-import/imports-banner.tsx) say so.
   const status = job.data?.status;
   useEffect(() => {

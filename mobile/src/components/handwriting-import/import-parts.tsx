@@ -19,7 +19,7 @@ import type { ImportMode } from '@/services/handwriting-import-api';
 
 const TOP_LEVEL = 'Notes (top level)';
 
-/** The screen: what scrolls, and the buttons along the bottom with the AI tokens left today. */
+/** The screen: what scrolls, and the buttons along the bottom with the AI credits left today. */
 export function ImportFrame({
   children,
   footer,

@@ -205,7 +205,7 @@ lists in `askTheStudent`, so the AI app can draft straight away, and it spells o
 The tab copies the prompt or opens it in ChatGPT (`https://chatgpt.com/?q=…`) or Claude
 (`https://claude.ai/new?q=…`). It also lists follow-ups to copy: the first module's lessons, practice
 exercises, progress, moving a session, and adding a module. It works while the in-app AI is off, and it
-doesn't use the student's StudyMe AI tokens. The in-app help topic is **Learning paths with ChatGPT or
+doesn't use the student's StudyMeAI credits. The in-app help topic is **Learning paths with ChatGPT or
 Claude** (`ai-learning-paths` in `mobile/src/lib/guide.ts`).
 
 ## Example prompts

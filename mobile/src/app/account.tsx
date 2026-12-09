@@ -19,11 +19,13 @@ import {
   SignOutButton,
 } from "@/components/account/account-home";
 import { SectionTitle } from "@/components/account/account-ui";
+import { PlanCard } from "@/components/account/plan-card";
 import { AccountSettingsLinks } from "@/components/account/settings-links";
 import { useDashboardColors } from "@/components/stats/dashboard-theme";
 import { ProfileSummary } from "@/components/stats/profile-summary";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { useProfile } from "@/services/account-api";
+import { useMyPlan } from "@/services/plans-api";
 import { Button, Icon, type IconName, useColors } from "@/components/ui";
 import { useAccount } from "@/providers/account";
 import { authClient } from "@/services/auth-client";
@@ -63,6 +65,8 @@ function SignedIn() {
   const { user, syncStatus, syncError, lastSyncedAt, syncNow } = useAccount();
   const { signingOut, signOut: onSignOut } = useSignOut();
   const profile = useProfile(user?.id ?? null);
+  // Missing (hidden) on a server from before plans.
+  const plan = useMyPlan(user?.id ?? null);
   const [refreshing, setRefreshing] = useState(false);
   if (!user) return null;
 
@@ -76,11 +80,11 @@ function SignedIn() {
         ? `Synced ${syncedAgo(lastSyncedAt)}`
         : "Not synced yet";
 
-  /** Pull to refresh: the profile again, and a sync. */
+  /** Pull to refresh: the profile and plan again, and a sync. */
   async function refresh() {
     setRefreshing(true);
     try {
-      await Promise.allSettled([profile.refetch(), syncNow()]);
+      await Promise.allSettled([profile.refetch(), plan.refetch(), syncNow()]);
     } finally {
       setRefreshing(false);
     }
@@ -113,6 +117,12 @@ function SignedIn() {
       <Section title="Your progress">
         <ProgressCard />
       </Section>
+
+      {plan.data ? (
+        <Section title="Your plan">
+          <PlanCard mine={plan.data} />
+        </Section>
+      ) : null}
 
       <Section title="Account settings">
         <AccountSettingsLinks profile={profile.data} />

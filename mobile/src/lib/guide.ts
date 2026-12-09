@@ -306,7 +306,7 @@ The AI can read your handwriting and type it out. Then you can search it, read i
 3. Check the text. Tap **My handwriting** to look at your pages again. **[?]** marks a word the AI couldn't read.
 4. Tap **Make this a typed note**. Your handwriting stays with the note, at the end under **My handwriting**. Or tap **Save as a new note** to keep the handwritten note as it is.
 
-A long note is read a few pages at a time. Each part uses AI tokens.
+A long note is read a few pages at a time. Each part uses AI credits.
 
 ## A page for each heading or question
 In any typed note, **tap a heading** (like "1 Learning objectives"), a **question** (a line starting "Q1.") or an **exercise**, or the **pen** next to it. It opens a page just for that heading or question, so you can work it out by hand. Every heading and question has its own page.
@@ -337,7 +337,7 @@ What you write then shows **with the note**, in both the standard and textbook v
 - **Clean notes**: spelling fixed and shorthand written out
 - **Exam-ready notes**: definitions, key points and formulas laid out to revise from
 5. Choose what else to make: a **summary**, **Key points**, **Questions & answers** and **Quiz** tabs, formulas, and pictures of your drawings. Choose the folder under **Save in**.
-6. Tap **Import**. It says how many AI tokens it uses before it starts.
+6. Tap **Import**. It says how many AI credits it uses before it starts.
 
 You can leave the screen while it is being read. It shows at the top of **Notes**, above **New** (and in the folder it goes into), with how far it has got: tap it to open it. It's also under **Pick up where you left off** when you open **Import handwritten notes** again.
 
@@ -652,7 +652,7 @@ Open **More → Account** and sign in. Everything you made as a guest moves into
     icon: 'sparkles-outline',
     title: 'AI tools in the app',
     summary: 'Ask about your notes, summarize, make quizzes, and get help with hard cards.',
-    body: `Tap the **Ask AI** bar on Home (or **More → AI Tools**) to see them all. They need a free account, and each use counts towards a daily limit shown on the screen.
+    body: `Tap the **Ask AI** bar on Home (or **More → AI Tools**) to see them all. They need a free account. Each use costs AI credits, and the screen shows how many you have left today (see **Your plan and AI credits**).
 
 ## The tools
 - **Study assistant**: ask about a note, a folder or all your notes. Each answer says which notes it used, or that the answer **isn't in your notes**. Save any answer as a note.
@@ -669,6 +669,30 @@ On a note, they are under **⋮ → AI tools** (on a handwritten note, **⋮ →
 Everything the AI makes is shown to you first. You can change it, remove parts, or not save it. It never changes your cards' progress.
 
 ==Tip:== AI can make mistakes. Check answers against your notes.`,
+  },
+  {
+    id: 'plans',
+    section: 'Good to know',
+    icon: 'ribbon-outline',
+    title: 'Your plan and AI credits',
+    summary: 'What your plan gives you each day, and where to see what you have used.',
+    body: `Open **More → Account** and look under **Your plan**: the AI credits you have used today, your file storage, and the changes ChatGPT or Claude made today. Tap it to compare the plans.
+
+## AI credits
+Each use of an AI tool costs AI credits. The AI screens show what a request used and how many you have left today. You get your plan's credits again every day at midnight, India time.
+
+If a request needs more credits than you have left, StudyMeAI may offer a lighter version that needs fewer.
+
+## Your free trial
+A new account gets a free trial of the Starter plan. **Your plan** shows when it ends. After that you're on Free, and nothing is deleted.
+
+## File storage
+Pictures, PDFs and other files you add count towards your plan's storage. If you have more than it allows, everything you have is kept: you just can't add new files until you delete some.
+
+## ChatGPT and Claude
+Changes ChatGPT or Claude make in StudyMeAI (a new deck, a note, a reminder) count towards a daily limit on some plans. Reading your notes doesn't count, and neither uses your AI credits.
+
+Paid plans can't be bought in the app yet.`,
   },
   {
     id: 'ai-apps',
@@ -734,7 +758,7 @@ Remove StudyMeAI from the AI app's connector settings.`,
     icon: 'map-outline',
     title: 'Learning paths with ChatGPT or Claude',
     summary: 'Plan a learning path in ChatGPT or Claude, check it, then study it here.',
-    body: `ChatGPT or Claude can plan a whole **learning path** for you: a roadmap from where you are to your goal, with practice, projects and revision, fitted to your study days and times. You study it in StudyMeAI like any other path. It doesn't use your StudyMe AI tokens.
+    body: `ChatGPT or Claude can plan a whole **learning path** for you: a roadmap from where you are to your goal, with practice, projects and revision, fitted to your study days and times. You study it in StudyMeAI like any other path. It doesn't use your StudyMeAI credits.
 
 First connect the AI app once (see **AI apps (ChatGPT, Claude)**), signed in with the **same account** you use here.
 

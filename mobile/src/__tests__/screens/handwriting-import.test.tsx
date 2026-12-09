@@ -244,7 +244,7 @@ describe('Import handwritten notes', () => {
     await fireEvent.press(screen.getByLabelText('Move page 2 up'));
     await fireEvent.press(screen.getByLabelText(/^Exam-ready notes:/));
     await fireEvent(screen.getByLabelText('Quiz tab'), 'valueChange', false);
-    expect(await screen.findByText('This uses about 4–8 AI tokens.')).toBeTruthy();
+    expect(await screen.findByText('This uses about 4–8 AI credits.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Import 2 pages'));
 
     await waitFor(() => expect(importApi.start).toHaveBeenCalled());
@@ -310,13 +310,13 @@ describe('Import handwritten notes', () => {
     expect(await screen.findByText('Cancel import')).toBeTruthy();
   });
 
-  it("says when there aren't enough AI tokens left today, and doesn't start", async () => {
+  it("says when there aren't enough AI credits left today, and doesn't start", async () => {
     jest.mocked(pickImages).mockResolvedValue([photo('page.jpg')]);
     jest.mocked(importApi.estimate).mockResolvedValue({ estimate: { low: 9, high: 12 }, usage: { used: 55, limit: 60, left: 5 } });
     await render(wrap(<HandwritingImportScreen />));
 
     await fireEvent.press(await screen.findByLabelText('Choose photos'));
-    expect(await screen.findByText(/This needs about 9 AI tokens and you have 5 left today/)).toBeTruthy();
+    expect(await screen.findByText(/This needs about 9 AI credits and you have 5 left today/)).toBeTruthy();
     await fireEvent.press(screen.getByText('Import 1 page'));
     expect(importApi.start).not.toHaveBeenCalled();
   });
@@ -494,11 +494,11 @@ describe('Import handwritten notes', () => {
       await refine('Your own');
       expect(runAi).not.toHaveBeenCalled();
 
-      jest.mocked(runAi).mockRejectedValue(new Error('No AI tokens left today.'));
+      jest.mocked(runAi).mockRejectedValue(new Error('No AI credits left today.'));
       await fireEvent.changeText(screen.getByLabelText('What should change?'), 'Make a table');
       await fireEvent.press(screen.getByText('Refine the note'));
       expect(runAi).toHaveBeenCalledWith('enhance_note', expect.objectContaining({ mode: 'custom', instructions: 'Make a table' }));
-      expect(await screen.findByText('No AI tokens left today.')).toBeTruthy();
+      expect(await screen.findByText('No AI credits left today.')).toBeTruthy();
       await fireEvent.press(screen.getByLabelText('Close'));
 
       const { note } = await savedNote();

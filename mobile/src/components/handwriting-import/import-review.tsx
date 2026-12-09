@@ -344,7 +344,7 @@ export function ImportReview({
         </Text>
       </View>
       <Text className="px-1 text-xs text-muted">
-        {`${modeLabel} · ${pages.length === 1 ? '1 page' : `${pages.length} pages`} · ${job.tokensUsed} AI ${job.tokensUsed === 1 ? 'token' : 'tokens'} used`}
+        {`${modeLabel} · ${pages.length === 1 ? '1 page' : `${pages.length} pages`} · ${job.tokensUsed} AI ${job.tokensUsed === 1 ? 'credit' : 'credits'} used`}
       </Text>
 
       <View className="gap-2">

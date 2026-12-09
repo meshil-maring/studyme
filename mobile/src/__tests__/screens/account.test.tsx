@@ -28,6 +28,7 @@ jest.mock('@/services/auth-client', () => ({
   },
   authFetchOptions: async () => ({ credentials: 'omit', headers: {} }),
 }));
+jest.mock('@/services/auth-fetch', () => ({ signedInFetchOptions: async () => ({ credentials: 'omit', headers: {} }) }));
 jest.mock('@/services/sync-api', () => ({
   postSync: jest.fn(async () => ({ cursor: 1, changes: [], more: false })),
   fetchServerConfig: jest.fn(async () => ({ providers: [], passwordMinLength: 12 })),
@@ -282,5 +283,87 @@ describe('Account screen, the profile', () => {
 
     expect(await screen.findByText('Signs in with Microsoft · no password')).toBeOnTheScreen();
     expect(screen.getByText('Microsoft')).toBeOnTheScreen();
+  });
+
+  describe('your plan', () => {
+    const MB = 1024 * 1024;
+    const mine = (over: object = {}) => ({
+      plan: { id: 'starter', name: 'Starter', version: 1, monthlyPaise: 7_900, annualPaise: 49_000, dailyCredits: 10, mcpWritesPerDay: 50, storageMb: 200, rolloverCap: 0, ads: false, features: [] },
+      source: 'trial',
+      endsAt: (() => {
+        const now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 59).toISOString();
+      })(),
+      usage: {
+        ai: { used: 4, limit: 10, left: 6, rollover: null, resetsAt: new Date(2026, 11, 10, 0, 0).toISOString() },
+        storage: { usedBytes: 12.4 * MB, limitBytes: 200 * MB },
+        mcp: { writesToday: 50, limit: 50, resetsAt: new Date(2026, 11, 10, 0, 0).toISOString() },
+      },
+      ...over,
+    });
+    /** The profile, and the plan at GET /api/plans/mine. */
+    function servePlan(plan: object) {
+      global.fetch = jest.fn(async (url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => (url.endsWith('/api/plans/mine') ? plan : profile),
+      })) as unknown as typeof fetch;
+    }
+
+    it('shows the plan, its trial and what is used of it today, and opens the plans', async () => {
+      servePlan(mine());
+      await renderAccount();
+
+      expect(await screen.findByText('Starter')).toBeOnTheScreen();
+      expect(screen.getByText("Free trial. It ends tomorrow at 11:59 pm, then you're on Free. Nothing is deleted.")).toBeOnTheScreen();
+      expect(screen.getByText('AI credits used today')).toBeOnTheScreen();
+      expect(screen.getByText('4 of 10')).toBeOnTheScreen();
+      expect(screen.getByText('New credits at 12:00 am.')).toBeOnTheScreen();
+      expect(screen.getByText('12.4 MB of 200 MB')).toBeOnTheScreen();
+      expect(screen.getByText('50 of 50')).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByLabelText(/^Starter plan\./));
+      expect(mockRouter.router.push).toHaveBeenCalledWith('/plans');
+    });
+
+    it('shows credits carried over, and no bar for changes without a daily limit', async () => {
+      servePlan(
+        mine({
+          plan: { id: 'pro_max', name: 'Pro Max', version: 1, monthlyPaise: 199_900, annualPaise: 1_999_000, dailyCredits: 500, mcpWritesPerDay: null, storageMb: 10_240, rolloverCap: 5_000, ads: false, features: [] },
+          source: 'grant',
+          endsAt: null,
+          usage: {
+            ai: { used: 20, limit: 500, left: 480, rollover: 1_200, resetsAt: new Date(2026, 11, 10, 0, 0).toISOString() },
+            storage: { usedBytes: 0, limitBytes: 10_240 * MB },
+            mcp: { writesToday: 3, limit: null, resetsAt: new Date(2026, 11, 10, 0, 0).toISOString() },
+          },
+        }),
+      );
+      await renderAccount();
+
+      expect(await screen.findByText('Pro Max')).toBeOnTheScreen();
+      expect(screen.getByText('Given to you by StudyMeAI.')).toBeOnTheScreen();
+      expect(screen.getByText('1,200 carried over (up to 5,000). New credits at 12:00 am.')).toBeOnTheScreen();
+      expect(screen.getByText('0 MB of 10 GB')).toBeOnTheScreen();
+      expect(screen.getByText('3 today, no daily limit')).toBeOnTheScreen();
+    });
+
+    it('leaves the plan out when the server has none to show', async () => {
+      // A server from before plans: no such route, so here it answers with something else.
+      serve(profile);
+      await renderAccount();
+
+      expect(await screen.findByText('Asha Rao')).toBeOnTheScreen();
+      expect(screen.queryByText('Your plan')).toBeNull();
+      expect(screen.queryByText('AI credits used today')).toBeNull();
+    });
+
+    it('leaves the plan out when part of it is missing', async () => {
+      servePlan(mine({ usage: { ...mine().usage, storage: { limitBytes: 200 * MB } } }));
+      await renderAccount();
+
+      expect(await screen.findByText('Asha Rao')).toBeOnTheScreen();
+      expect(screen.queryByText('AI credits used today')).toBeNull();
+    });
   });
 });

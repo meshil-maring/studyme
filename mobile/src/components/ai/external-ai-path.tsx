@@ -261,7 +261,7 @@ export function ExternalAiPath() {
         </View>
         {missing ? <Text className="px-1 text-center text-xs text-muted">{missing}</Text> : null}
         <Text className="px-1 text-center text-sm leading-5 text-muted">
-          Turn on StudyMeAI in the chat first. Nothing is saved until you say yes. This doesn’t use your StudyMe AI tokens.
+          Turn on StudyMeAI in the chat first. Nothing is saved until you say yes. This doesn’t use your StudyMeAI credits.
         </Text>
 
         <Card>

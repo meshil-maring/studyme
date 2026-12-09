@@ -54,7 +54,7 @@ function TypeHandwriting() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [shown, setShown] = useState<'typed' | 'writing'>('typed');
-  // Leaving the screen stops the reading, so no AI tokens go on pages no one will see.
+  // Leaving the screen stops the reading, so no AI credits go on pages no one will see.
   const open = useRef(true);
   useEffect(() => {
     open.current = true;

@@ -100,7 +100,7 @@ export function ExternalAiReminders() {
       <Text className="px-1 text-center text-sm leading-5 text-muted">
         Turn on StudyMeAI in the chat first. The reminders show up on your Calendar on the next sync, and your phone
         reminds you at their times. ChatGPT and Claude can also move, tick off or delete them when you ask. This
-        doesn’t use your StudyMe AI tokens.
+        doesn’t use your StudyMeAI credits.
       </Text>
     </ScrollView>
   );
