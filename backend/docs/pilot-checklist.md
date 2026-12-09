@@ -14,7 +14,7 @@ feature locks.
 
 **Where things stand:**
 - All the work is on the branch and none of it is on `main`.
-- 4 commits aren't pushed: `f4168af`, `5d86fa9`, `b24d7ed` and `2b76c84`.
+- Only the first commit (`0457997`) is pushed; everything after it is local (`git log origin/plans-credits-trial..`).
 - No live AI request has been made, and the credit prices are placeholders.
 
 ## 0. Rehearse on staging first (decided 2026-12-09)
@@ -87,7 +87,7 @@ taken on real Postgres, without changing anyone's account.
 
 ## 2. Deploy, in this order
 
-- [ ] Push the branch (4 commits aren't pushed). Merge it to `main` only after B1, because Railway
+- [ ] Push the branch (the commits after `0457997` are local only). Merge it to `main` only after B1, because Railway
   deploys `main` to production. Steps 2 to 5 must go out together, and they will, because they are all
   on this branch. Shipping storage limits without the trial would drop existing users from 1 GB to Free's
   100 MB.
