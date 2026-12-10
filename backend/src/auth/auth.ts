@@ -88,10 +88,12 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
       }),
       ...(env.social.facebook && { facebook: env.social.facebook }),
     },
-    // Signing in with Google or Microsoft using the same (verified) email as an existing
-    // account adds that sign-in to it, instead of failing. Facebook doesn't confirm emails,
-    // so a Facebook sign-in for an email that already has an account is refused.
-    account: { accountLinking: { enabled: true, trustedProviders: ['google', 'microsoft'] } },
+    // Signing in with Google using the same email as an existing (verified) account adds that
+    // sign-in to it, instead of failing: Google only gives addresses it has confirmed. Microsoft
+    // and Facebook join an existing account only when their sign-in says the email is verified,
+    // else it is refused (account_not_linked). A work or school Microsoft account's email is
+    // whatever its organisation typed, so trusting it would let anyone sign in as anyone.
+    account: { accountLinking: { enabled: true, trustedProviders: ['google'] } },
     // The JWT plugin's own /token route would clash with OAuth; OAuth tokens come from /oauth2/token.
     disabledPaths: ['/token', ...ACCOUNT_SERVICE_PATHS],
     hooks: {

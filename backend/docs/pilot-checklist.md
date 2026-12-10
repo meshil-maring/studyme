@@ -117,6 +117,13 @@ taken on real Postgres, without changing anyone's account.
   published first, and consent from a parent for students under 18. Both documents are placeholders
   ([legal/README.md](legal/README.md)). If the pilot app is handed out through a Google Play testing
   track, Play asks for a privacy policy address (verify).
+- [ ] **B7. Microsoft sign-in can't claim someone else's email.** Since 2026-12-10 the server joins a Microsoft
+  sign-in to an existing account only when Microsoft's token says the email is verified (`src/auth/auth.ts`).
+  Also, at Microsoft's end, so a forged address never reaches the server: in the Microsoft Entra admin center →
+  App registrations → this app → Manifest, check that `authenticationBehaviors.removeUnverifiedEmailClaim` is
+  `true` (verify; Microsoft made it the default for apps registered from mid-2023), or turn Microsoft sign-in off
+  (unset `MICROSOFT_CLIENT_ID`). Before this change, a Microsoft sign-in joined any account with the same email; if
+  Microsoft sign-in has been on in production, ask me for a read-only query listing the accounts it was added to.
 
 ## 2. Deploy, in this order
 

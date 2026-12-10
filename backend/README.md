@@ -76,9 +76,11 @@ The browser sign-in page sends the phone back to the app through the `flashcards
 while developing), which the server already trusts. On a real phone, `BETTER_AUTH_URL` must be an address the
 phone can reach (your computer's LAN address, or the deployed server), and the provider must list that callback.
 
-If someone signs in with Google or Microsoft using the email of an account they already have, the sign-in is added
-to that account. Facebook doesn't confirm emails, so Facebook sign-in is refused (`account_not_linked`) for an
-email that already has an account; that person signs in the way they first did.
+If someone signs in with Google using the email of an account they already have, the sign-in is added to that
+account: Google only gives addresses it has confirmed. Microsoft and Facebook are added only when their sign-in says
+the email is verified, else they are refused (`account_not_linked`) and that person signs in the way they first did.
+A work or school Microsoft account's email is whatever its organisation typed, so trusting it would let anyone sign
+in as anyone (`test/auth.test.ts` checks); Facebook rarely says. Signing up with either works as before.
 
 ## Forgot password
 
