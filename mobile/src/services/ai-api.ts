@@ -291,7 +291,9 @@ export async function runAi<A extends AiAction>(
   } catch (e) {
     if (!mayHaveRun(e)) keptKeys.delete(print);
     if (offerLighter && model !== 'fast' && e instanceof AiRequestError && e.code === 'out_of_credits' && e.lighter !== undefined) {
-      if (await confirm('Not enough AI credits', e.message, 'Use the lighter version', 'default')) {
+      // The server's message leaves the lighter version out (older app builds show it and can't ask for it).
+      const offer = `The lighter version needs ${e.lighter} AI ${e.lighter === 1 ? 'credit' : 'credits'}. Use it instead?`;
+      if (await confirm('Not enough AI credits', `${e.message}\n\n${offer}`, 'Use the lighter version', 'default')) {
         return runAi(action, input, { fresh, model: 'fast', offerLighter: false });
       }
     }

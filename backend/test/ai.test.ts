@@ -451,8 +451,9 @@ describe('AI credits', () => {
     expect(seen.length).toBe(before);
     const body = (await res.json()) as { error: string; resetsAt: string };
     expect(body).toMatchObject({ code: 'out_of_credits', needed: 20, left: 3, lighter: { model: 'fast', needed: 2 }, usage: { used: 0, left: 3 } });
+    // The message leaves the lighter version out: every app build shows it, and older ones can't ask for it.
     expect(body.error).toMatch(
-      /^This needs 20 AI credits and you have 3 left today\. The lighter version \(Haiku\) needs 2: you can use that instead\. The Free plan gives 3 AI credits a day; yours reset at midnight India time \(in (\d+ h )?\d+ min\)\.$/,
+      /^This needs 20 AI credits and you have 3 left today\. The Free plan gives 3 AI credits a day; yours reset at midnight India time \(in (\d+ h )?\d+ min\)\.$/,
     );
     expect(Date.parse(body.resetsAt)).toBeGreaterThan(Date.now());
 

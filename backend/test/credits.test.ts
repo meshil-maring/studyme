@@ -291,14 +291,10 @@ describe('what the app is told', () => {
     expect(spendable(max)).toBe(1300);
   });
 
-  it("says what a refused request needs, what is left, the lighter version, and the plan's credits", () => {
+  it("says what a refused request needs, what is left, and the plan's credits", () => {
     const free: Balance = { plan: FREE, day: '2026-12-08', used: 2, left: 1, rollover: null };
     expect(outOfCreditsMessage(20, free, now)).toBe(
       'This needs 20 AI credits and you have 1 left today. The Free plan gives 3 AI credits a day; yours reset at midnight India time (in 5 h 20 min).',
-    );
-    expect(outOfCreditsMessage(20, free, now, 1)).toBe(
-      'This needs 20 AI credits and you have 1 left today. The lighter version (Haiku) needs 1: you can use that instead. ' +
-        'The Free plan gives 3 AI credits a day; yours reset at midnight India time (in 5 h 20 min).',
     );
     expect(outOfCreditsMessage(1, { ...free, used: 3, left: 0 }, now)).toMatch(/^This needs 1 AI credit and you have 0 left today\./);
     const max: Balance = { plan: PRO_MAX, day: '2026-12-08', used: 500, left: 0, rollover: 1300 };

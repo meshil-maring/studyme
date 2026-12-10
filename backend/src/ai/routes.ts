@@ -184,7 +184,7 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
         const offer = fast !== null && fast <= left ? fast : null;
         return c.json(
           {
-            error: outOfCreditsMessage(credits, taken.balance, now, offer),
+            error: outOfCreditsMessage(credits, taken.balance, now),
             code: 'out_of_credits',
             needed: credits,
             left,

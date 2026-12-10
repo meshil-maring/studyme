@@ -131,8 +131,21 @@ taken on real Postgres, without changing anyone's account.
 - [ ] Ship the app. Nothing native changed on this branch (no new packages, `app.json` unchanged), so an
   EAS update on the channel the pilot builds use is enough. `eas.json` has `development`, `preview`
   and `production`, and `npm run update:preview` publishes to preview.
-- [ ] Older app builds keep working: the AI usage fields they read are unchanged. They still say "AI
-  tokens" and have no Memories lock (the server still refuses new paths). Check one by hand (section 4).
+- [ ] Older app builds keep working. The deploy reaches every build at once, and the app update only reaches
+  phones bit by bit. Checked on 2026-12-10 by reading `main`'s app (`66f26d6`) against this server; the build in
+  students' hands may be older than that (verify which update the production channel has):
+  - They show the server's own message for every refusal (`error`), and read only `used`, `limit` and
+    `left` from `usage`, which are all still there. The numbers are AI credits now; they still call them
+    "AI tokens".
+  - Out of credits: the message says what the request needs, what's left and when credits reset. It doesn't
+    mention the lighter version, because these builds can't ask for it (newer builds offer it).
+  - Over the plan's storage: the rest of the sync goes through, and the sync line (Account tab, and the note)
+    says "1 attached file could not be uploaded." with the storage message. The server refuses before any
+    bytes are sent, and each sync asks again until there's room.
+  - A new learning path: the plan's message. No Memories lock (the server still checks AI apps and imports).
+  - Handwriting imports: the same fields (`estimate`, `tokensUsed`, `out_of_tokens`), now counting AI credits.
+    A stop at the AI ceiling (new) shows the server's message.
+  Check one by hand (section 4).
 
 ## 3. Set up the pilot
 
@@ -173,7 +186,8 @@ notes". Also check:
 - [ ] **AI apps (ChatGPT or Claude) on Free.** The 11th change in a day is refused with the plan's
   message. Reads still work.
 - [ ] **An older app build** (the one in students' hands now). Sign in, run one AI request, and open a
-  learning path.
+  learning path. On a Free account, run out of credits: the message says when they reset, and offers nothing
+  the build can't do.
 - [ ] **Deleting a test account** works, and its plan rows go with it.
 
 ## 5. Watch during the pilot (daily)

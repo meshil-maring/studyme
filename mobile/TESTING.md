@@ -180,7 +180,7 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Add a picture to a note: File storage goes up once it has uploaded
 - [ ] Ask ChatGPT or Claude to make a deck: the changes count goes up (no bar on a plan without a daily limit)
 - [ ] Tap **Your plan**: Plans lists every plan with its price, yours marked, and says paid plans can't be bought yet
-- [ ] Out of credits: the line says so and **See plans** opens Plans; a request that has a lighter version asks to use it
+- [ ] Out of credits: the line says so and **See plans** opens Plans; a request that has a lighter version asks to use it, saying how many credits it needs
 - [ ] Turn on airplane mode while an AI request is answering, then Try again online: no second charge
 - [ ] At the AI ceiling (a staging server only: set `AI_MONTHLY_BUDGET_USD` below the month's spend, such as `0.01`, and restart): on Free, the AI screens show the paused note in red under the credits line, and a request says AI is paused; on the free trial, the note says the AI uses its faster model, and requests still answer; reading handwriting says it is paused on both. Remove the setting afterwards
 - [ ] An older server (before plans): Account shows no plan section, and the AI screens still work

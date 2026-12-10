@@ -343,16 +343,14 @@ export function usageView(balance: Balance, now = new Date(), cost?: number) {
 export const creditsText = (n: number) => `${n} AI ${n === 1 ? 'credit' : 'credits'}`;
 
 /**
- * Why a request was refused: the credits it needs and those left, the lighter (Haiku) version's price
- * when that would fit, and the plan's daily credits and when they reset.
+ * Why a request was refused: the credits it needs and those left, and the plan's daily credits and when
+ * they reset. Every app build shows it as it is, so it doesn't mention the lighter version: builds from
+ * before 2026-12-10 can't ask for it. Newer ones offer it from the refusal's `lighter` (src/ai/routes.ts).
  */
-export function outOfCreditsMessage(needed: number, balance: Balance, now = new Date(), lighter: number | null = null): string {
+export function outOfCreditsMessage(needed: number, balance: Balance, now = new Date()): string {
   const carried = balance.rollover ? `, counting ${balance.rollover} carried over` : '';
-  return [
-    `This needs ${creditsText(needed)} and you have ${spendable(balance)} left today${carried}.`,
-    lighter !== null ? `The lighter version (Haiku) needs ${lighter}: you can use that instead.` : '',
-    `The ${balance.plan.name} plan gives ${creditsText(balance.plan.dailyCredits)} a day; yours reset at midnight India time (${untilText(nextReset(now), now)}).`,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  return (
+    `This needs ${creditsText(needed)} and you have ${spendable(balance)} left today${carried}. ` +
+    `The ${balance.plan.name} plan gives ${creditsText(balance.plan.dailyCredits)} a day; yours reset at midnight India time (${untilText(nextReset(now), now)}).`
+  );
 }

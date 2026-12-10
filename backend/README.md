@@ -391,7 +391,9 @@ student pays (`src/ai/credits.ts`, `src/ai/credit-prices.ts`).
   credits carried over. The user's `credit_balances` row is locked meanwhile, so two requests at once can't both
   take the last credits. If it doesn't fit, the AI isn't asked: `429` with `code: "out_of_credits"`, the credits
   `needed` and `left`, `resetsAt`, and, for an action that normally uses the smart model, `lighter: { model:
-  "fast", needed }` when its Haiku version would fit (sent again with `?model=fast`).
+  "fast", needed }` when its Haiku version would fit (sent again with `?model=fast`). The `error` text leaves the
+  lighter version out: every app build shows it as it is, and builds from before 2026-12-10 can't ask for it.
+  Newer builds offer it from `lighter`.
 - **Kept or given back.** An answered request keeps its price; one that fails, or whose answer can't be used,
   gets all of it back, to where it came from. A charge left by a server that stopped mid-request is given back
   by the hourly sweep after 30 minutes. A request running past midnight counts on the day it started.

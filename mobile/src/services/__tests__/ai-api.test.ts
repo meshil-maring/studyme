@@ -83,7 +83,7 @@ describe('out of AI credits', () => {
   const short = (extra: object = {}) => ({
     status: 429,
     body: {
-      error: 'This needs 20 AI credits and you have 3 left today. The lighter version (Haiku) needs 1: you can use that instead.',
+      error: 'This needs 20 AI credits and you have 3 left today.',
       code: 'out_of_credits',
       needed: 20,
       left: 3,
@@ -96,7 +96,12 @@ describe('out of AI credits', () => {
     jest.mocked(confirm).mockResolvedValueOnce(true);
     serve(short({ lighter: { model: 'fast', needed: 1 } }), ok);
     await expect(runAi('make_note', { topic: 'Cells' } as never)).resolves.toMatchObject({ usage });
-    expect(confirm).toHaveBeenCalledWith('Not enough AI credits', expect.stringContaining('The lighter version (Haiku) needs 1'), 'Use the lighter version', 'default');
+    expect(confirm).toHaveBeenCalledWith(
+      'Not enough AI credits',
+      'This needs 20 AI credits and you have 3 left today.\n\nThe lighter version needs 1 AI credit. Use it instead?',
+      'Use the lighter version',
+      'default',
+    );
     expect(sent[1].url).toMatch(/\/api\/ai\/make_note\?model=fast$/);
   });
 
