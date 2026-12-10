@@ -417,6 +417,11 @@ off", found by the message the student was shown, so older rows count too), and 
 is listed as well. Where more than 1% of an action's requests on a model were cut off, its 99th percentile
 understates what answers need, so no cap is suggested for it: it is listed apart, to find out why the answers ran
 long. A cap can only lower the action's own limit, so one that needs more room needs that limit raised in code.
+An action whose requests on a model all failed gets no suggested price, and is listed apart with what the failures
+cost. Last, it lists every request in use (the server's startup warning, `src/ai/price-list.ts`) that would still
+have no price once its lines are in, under the configured model names: those keep the placeholder until priced by
+hand or measured. Each action on the smart model can also run on the fast one (the lighter version, and the AI
+ceiling), so it needs a fast price too, even with few requests there to measure.
 
 **Requests at once.** `npm run credits:race -- --yes` checks, on a real Postgres database, that AI credits hold
 up when requests come at the same moment (`src/ai/credit-race.ts`): charges against a few credits, charges where

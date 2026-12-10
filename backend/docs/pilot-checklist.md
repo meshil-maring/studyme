@@ -65,6 +65,9 @@ taken on real Postgres, without changing anyone's account.
   - You: run `npm run ai:caps` against production (it only reads) and send me the output.
   - Me: fill in `CREDIT_PRICES` and `OUTPUT_CAPS`, and show what each plan's daily credits buy before
     anything changes. The decision on prices stays yours.
+  - Its output ends with the requests it had no answered ones to measure (likely most actions on the
+    fast model, which is also what the AI ceiling switches to). Those need a price chosen by hand, or
+    they keep the placeholder.
 - [ ] **B2. Back up the production database** before deploying. The server applies migrations
   `0012_ai_credits` to `0019_ai_request_country` when it starts (`src/db/client.ts`).
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):

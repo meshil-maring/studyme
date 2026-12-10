@@ -150,16 +150,16 @@ export const suggestedCap = (p99: number) => Math.max(500, Math.ceil((p99 * 1.25
 export type ActionCost = {
   action: string;
   model: string;
-  /** Answered requests. */
+  /** Answered requests: 0 when every one failed (cut off, say), and then only `failed` has a cost. */
   requests: number;
   /** How many of them the provider reported a cost for; the others are priced from their tokens. */
   reported: number;
-  /** What an answered request really cost us, in micro-dollars: on average, the 90th percentile, the most. */
-  mean: number;
-  p90: number;
-  max: number;
-  /** The 99th percentile of their input tokens. */
-  inputP99: number;
+  /** What an answered request really cost us, in micro-dollars: on average, the 90th percentile, the most. Null with none answered. */
+  mean: number | null;
+  p90: number | null;
+  max: number | null;
+  /** The 99th percentile of their input tokens; null with none answered. */
+  inputP99: number | null;
   /** How many had more input than one block, so cost more than one price (credit-prices.ts). */
   long: number;
   /** The blocks of input they count as, each request at least one. */
@@ -239,7 +239,8 @@ export async function spendByDay(db: Db, since: Date, prices: Prices): Promise<D
 
 /**
  * What each action really cost us on each model since `since`, for setting prices in AI credits
- * (npm run ai:caps), priced as pricedRequests says. Dearest first. Reads only.
+ * (npm run ai:caps), priced as pricedRequests says. Dearest first, and an action that only failed on
+ * a model last (with `requests` 0), so it isn't left out. Reads only.
  */
 export async function costByAction(db: Db, since: Date, prices: Prices, blockTokens: number): Promise<ActionCost[]> {
   const rows = await db.execute<Record<'action' | 'model', string> & Record<Exclude<keyof ActionCost, 'action' | 'model'>, string | number | null>>(sql`
@@ -257,18 +258,19 @@ export async function costByAction(db: Db, since: Date, prices: Prices, blockTok
       coalesce(sum(micro) filter (where status = 'error'), 0) as failed
     from priced
     group by action, model
-    having count(*) filter (where status = 'ok') > 0
-    order by total desc, action, model`);
+    order by total desc, failed desc, action, model`);
   const up = microUp;
+  /** Null stays null: there was nothing answered to measure. */
+  const upOrNull = (value: string | number | null) => (value === null ? null : up(value));
   return rows.rows.map((r) => ({
     action: r.action,
     model: r.model,
     requests: Number(r.requests),
     reported: Number(r.reported),
-    mean: up(r.mean),
-    p90: up(r.p90),
-    max: up(r.max),
-    inputP99: up(r.inputP99),
+    mean: upOrNull(r.mean),
+    p90: upOrNull(r.p90),
+    max: upOrNull(r.max),
+    inputP99: upOrNull(r.inputP99),
     long: Number(r.long),
     blocks: Number(r.blocks),
     total: up(r.total),

@@ -139,6 +139,16 @@ describe('the price list', () => {
       ),
     ]);
 
+    // Prices npm run ai:caps is about to suggest don't count, but only under the configured model's name.
+    const after = unpricedRequests(ai, [
+      { action: 'quiz', model: 'smart-model' },
+      { action: 'enhance_note', model: 'anthropic/claude-sonnet-5.5' },
+    ]);
+    expect(after).not.toContain('quiz on smart-model');
+    expect(after).toContain('quiz on fast-model');
+    expect(after).toContain('enhance_note on smart-model');
+    expect(after).toHaveLength(unpriced.length - 1);
+
     // Every request priced: no warning.
     const prices: CreditPricing['prices'] = {};
     for (const pair of unpriced) {
@@ -625,6 +635,9 @@ describe('measuring requests (npm run ai:caps)', () => {
     await log('chat', 'anthropic/claude-haiku-5.5', 120_000, 1000, null);
     // A model without a price: at the dearest one.
     await log('flashcards', 'my-model', 300, 100, null);
+    // Quizzes on Sonnet that all failed (cut off, say): listed last, with nothing answered to measure.
+    await log('quiz', 'anthropic/claude-sonnet-5.5', 1000, 8000, 0.002, 'error');
+    await log('quiz', 'anthropic/claude-sonnet-5.5', 1000, 8000, 0.002, 'error');
     // Older than asked for: left out.
     await database.db.insert(aiRequests).values({
       userId: 'caps-user',
@@ -641,10 +654,12 @@ describe('measuring requests (npm run ai:caps)', () => {
       { action: 'chat', model: 'anthropic/claude-haiku-5.5', requests: 1, reported: 0, mean: 62_500, p90: 62_500, max: 62_500, inputP99: 120_000, long: 1, blocks: 6, total: 62_500, failed: 0 },
       { action: 'key_points', model: 'anthropic/claude-haiku-5.5', requests: 10, reported: 10, mean: 290, p90: 290, max: 1100, inputP99: 22_840, long: 1, blocks: 11, total: 2900, failed: 300 },
       { action: 'flashcards', model: 'my-model', requests: 1, reported: 0, mean: 1600, p90: 1600, max: 1600, inputP99: 300, long: 0, blocks: 1, total: 1600, failed: 0 },
+      { action: 'quiz', model: 'anthropic/claude-sonnet-5.5', requests: 0, reported: 0, mean: null, p90: null, max: null, inputP99: null, long: 0, blocks: 0, total: 0, failed: 4000 },
     ]);
     // $0.0003 a credit, over the blocks charged, failed requests included; at least 1.
     expect(CREDIT_MICRO_USD).toBe(300);
-    expect(costs.map((c) => [c.action, suggestedCredits(c)])).toEqual([
+    // No price for one with nothing answered (npm run ai:caps lists it apart).
+    expect(costs.filter((c) => c.requests > 0).map((c) => [c.action, suggestedCredits(c)])).toEqual([
       ['make_note', 120], // 286,000 / (300 × 8) = 119.2
       ['chat', 35], // 62,500 / (300 × 6) = 34.7
       ['key_points', 1], // (2,900 + 300) / (300 × 11) = 0.97

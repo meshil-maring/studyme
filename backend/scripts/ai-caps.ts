@@ -3,12 +3,13 @@
 // - OUTPUT_CAPS in src/ai/output-caps.ts: output tokens, with a suggested cap for each, and how many
 //   answers were cut off at their length limit;
 // - CREDIT_PRICES in src/ai/credit-prices.ts: what a request really cost us, with a suggested price
-//   in AI credits for each.
+//   in AI credits for each, and the requests in use that would still have no price (the placeholder).
 //   npm run ai:caps            → last 30 days
 //   npm run ai:caps -- 7       → last 7 days
 // Uses the same DATABASE_URL as the server (.env). Only reads: it doesn't bring the tables up to
 // date (unlike the server and npm run ai:costs), and makes no AI requests.
 import { costByAction, cutOffShare, outputTokensByAction, suggestedCap, suggestedCredits, type OutputTokens } from '../src/ai/log.ts';
+import { unpricedRequests } from '../src/ai/price-list.ts';
 import { openDatabase } from '../src/db/client.ts';
 import { readEnv } from '../src/env.ts';
 
@@ -22,6 +23,8 @@ if (!Number.isFinite(days) || days <= 0) {
 const usd = (micro: number) => `$${(micro / 1_000_000).toFixed(6)}`;
 const requests = (n: number) => `${n} ${n === 1 ? 'request' : 'requests'}`;
 const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
+/** '-' where there was nothing answered to measure. */
+const orDash = <T>(value: T | null, show: (v: T) => string | number = String) => (value === null ? '-' : show(value));
 /** Cut off in more than 1% of requests: the 99th percentile then understates what answers need. */
 const oftenCutOff = (r: OutputTokens) => cutOffShare(r) > 0.01;
 
@@ -61,13 +64,13 @@ try {
         model: r.model,
         requests: r.requests,
         'cost reported': r.reported,
-        mean: usd(r.mean),
-        p90: usd(r.p90),
-        max: usd(r.max),
-        'p99 in': r.inputP99,
+        mean: orDash(r.mean, usd),
+        p90: orDash(r.p90, usd),
+        max: orDash(r.max, usd),
+        'p99 in': orDash(r.inputP99),
         [`over ${block} in`]: r.long,
         failed: usd(r.failed),
-        'suggested credits': suggestedCredits(r),
+        'suggested credits': r.requests === 0 ? '-' : suggestedCredits(r),
         configured: isConfigured(r.model),
       })),
     );
@@ -102,13 +105,30 @@ try {
     console.log(`\nFor CREDIT_PRICES (src/ai/credit-prices.ts), at $0.0003 a credit. These cover what the requests cost us, failed ones`);
     console.log(`included, with no margin: what a credit sells for in each plan is the margin. A request costs its price once for`);
     console.log(`every started ${block} input tokens.`);
+    const answered = costs.filter((r) => r.requests > 0);
     const priceLines = new Map<string, string[]>();
-    for (const r of costs) {
+    for (const r of answered) {
       const lines = priceLines.get(r.action) ?? [];
-      lines.push(`'${r.model}': ${suggestedCredits(r)} /* mean ${usd(r.mean)}, p90 ${usd(r.p90)}, ${requests(r.requests)}, ${r.long} long */`);
+      lines.push(`'${r.model}': ${suggestedCredits(r)} /* mean ${orDash(r.mean, usd)}, p90 ${orDash(r.p90, usd)}, ${requests(r.requests)}, ${r.long} long */`);
       priceLines.set(r.action, lines);
     }
     for (const [action, lines] of priceLines) console.log(`  '${action}': { ${lines.join(', ')} },`);
+
+    const onlyFailed = costs.filter((r) => r.requests === 0);
+    if (onlyFailed.length > 0) {
+      console.log(`\nNo price suggested, because every request failed (cut off, or another error), so none was answered to measure:`);
+      for (const r of onlyFailed) console.log(`  '${r.action}' on '${r.model}': the failed requests cost us ${usd(r.failed)}`);
+    }
+
+    // What the server would still warn about at start (price-list.ts), once the lines above are in.
+    const left = unpricedRequests(env.ai, answered);
+    if (left.length > 0) {
+      const { fast, other } = env.ai.credits.unpriced;
+      console.log(`\nStill without a price once those lines are in, so they cost the placeholder: ${fast} on the fast model, ${other} on`);
+      console.log(`any other. None was answered in these ${days} days under the model's configured name. Price them like a similar`);
+      console.log(`action, or wait for more data:`);
+      for (const pair of left) console.log(`  ${pair}`);
+    }
   }
 } finally {
   await close();

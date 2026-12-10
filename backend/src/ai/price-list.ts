@@ -43,13 +43,24 @@ export function priceList(ai: AiConfig): Record<string, Partial<Record<ModelKind
   );
 }
 
-/** "flashcards on anthropic/claude-haiku-5.5", for each request and model in use that has no set price. */
-export function unpricedRequests(ai: AiConfig): string[] {
+/**
+ * "flashcards on anthropic/claude-haiku-5.5", for each request and model in use that has no set price.
+ * `measured` are prices about to be set (npm run ai:caps suggests them): those don't count.
+ */
+export function unpricedRequests(ai: AiConfig, measured: { action: string; model: string }[] = []): string[] {
   const pairs = [
     ...Object.keys(ACTIONS).flatMap((name) => Object.values(actionModels(ai, name)).map((model) => [name, model])),
     ...IMPORT_REQUESTS.flatMap(([name, kinds]) => kinds.map((kind) => [name, kind === 'vision' ? ai.visionModel : ai.model])),
   ];
-  return [...new Set(pairs.filter(([name, model]) => setPrice(ai.credits, name, model) === null).map(([name, model]) => `${name} on ${model}`))];
+  const about = new Set(measured.map((m) => `${m.action} on ${m.model}`));
+  return [
+    ...new Set(
+      pairs
+        .filter(([name, model]) => setPrice(ai.credits, name, model) === null)
+        .map(([name, model]) => `${name} on ${model}`)
+        .filter((pair) => !about.has(pair)),
+    ),
+  ];
 }
 
 /** The startup warning when AI requests in use have no set price, so they cost the placeholder. */
