@@ -77,12 +77,31 @@ App test files added or extended by this work:
 Each change made after the AI ceiling (`3aee4e0`) was also checked by breaking it on purpose, one piece at
 a time: the tests caught every break.
 
+## `npm run credits:race` on a real Postgres
+
+Run on 2026-12-10, at `a484636`, on a throwaway PostgreSQL 17.12 in Docker on this computer (reachable
+only from it), brought up to date with migrations `0000` to `0019`, then removed. No AI requests; no
+production data.
+
+| Run | Result |
+|---|---|
+| 8 requests at once (the default), once | all 4 races pass |
+| 9 requests at once (the most), 5 times | all 4 races pass every time |
+| 9 at once, twice, with the row lock taken off (`lockBalance` in `src/ai/credits.ts`, `.for('update')`) | "9 charges of 1 credit at once, with 3 credits a day" **fails both times: all 9 taken, 9 credits used**; the other 3 pass |
+
+So the race does reach the lock on real Postgres, and the lock is what stops a day's credits being
+overspent. The `Idempotency-Key` and refund races passed without the lock too: a unique index and the
+refund's own check keep those to one. After the runs the database had no accounts, ledger rows, usage
+rows or subscriptions left: the race deletes what it makes. Production's Postgres version isn't known
+here; staging will show it.
+
 ## What the tests can't show
 
 - **Real Postgres under load.** Tests use PGlite in memory, which has a single connection. The
   "8 requests at once" test therefore can't exercise the row lock that production depends on to stop two
   requests both taking the last credits. `npm run credits:race` makes that check on a real database, with
-  no AI requests. **It hasn't been run on Postgres yet:** run it on staging (checklist, section 0).
+  no AI requests. It has been run on a local throwaway Postgres only (below); run it on staging too
+  (checklist, section 0), which has production's Postgres and setup.
 - **The migrations on production data.** `0012` to `0019` ran on empty test databases only. That
   includes the trial for every existing account, which runs on the first start. The backup in the
   checklist (B2) is the safety net.

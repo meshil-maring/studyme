@@ -195,7 +195,7 @@ notes". Also check:
 | Older app builds: no Memories lock in the app; offline, nothing is locked | accepted in step 8; the server still checks new paths, AI apps and imports |
 | Records of what admins did to a student go when that student deletes their account | reported in step 7; no decision yet |
 | The server's path mastery didn't count `withSolution` or time outside sessions like the app's | fixed 2026-12-10; the `path-parity` test passes |
-| Real Postgres: two requests at once taking the last credits | tested only on PGlite, which has one connection; `npm run credits:race` checks it on staging (section 0) |
+| Real Postgres: two requests at once taking the last credits | `npm run credits:race` passed on a local Postgres 17 on 2026-12-10, and fails without the row lock ([pilot-test-report.md](pilot-test-report.md)); run it on staging too (section 0) |
 
 ## 7. Rolling back
 
