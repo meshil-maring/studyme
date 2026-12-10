@@ -142,8 +142,38 @@ describe('Microsoft sign-in for an email that already has an account', () => {
     claims = { oid: 'attacker-oid', email: 'ms-victim@example.com', name: 'Someone else' };
     const tried = await signInWithMicrosoft();
     expect(tried.signedInAs).not.toBe(victim);
-    expect(tried.location).toContain('error=account_not_linked');
+    expect(tried.location).toBe('http://localhost:4000/account/sign-in-problem?error=account_not_linked');
     expect(await microsoftLinks(victim)).toEqual([]);
+    // Where the browser lands says what to do, in words a student can use.
+    const landing = await social.request(new URL(tried.location).pathname + new URL(tried.location).search);
+    expect(landing.status).toBe(200);
+    const html = await landing.text();
+    expect(html).toContain('This email already has an account');
+    expect(html).toContain('Sign in the way you first did');
+    expect(html).toContain('href="http://localhost:8081/account"');
+  });
+
+  it('lands on the sign-in problem page when the student cancels at Microsoft', async () => {
+    const start = await social.request('/api/auth/sign-in/social', {
+      method: 'POST',
+      body: JSON.stringify({ provider: 'microsoft', callbackURL: 'http://localhost:8081/account' }),
+    });
+    const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state') ?? '';
+    const cookies = start.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const done = await social.request(`/api/auth/callback/microsoft?error=access_denied&state=${encodeURIComponent(state)}`, { headers: { Cookie: cookies } });
+    const location = done.headers.get('location') ?? '';
+    expect(location).toMatch(/^http:\/\/localhost:4000\/account\/sign-in-problem\?error=access_denied/);
+    const landing = await social.request(new URL(location).pathname + new URL(location).search);
+    expect(await landing.text()).toContain('Sign-in cancelled');
+  });
+
+  it("is refused, even with Microsoft's word, when the account's own email was never confirmed (an email-and-password sign-up)", async () => {
+    const made = await social.signUp('ms-unconfirmed@example.com');
+    claims = { oid: 'unconfirmed-oid', email: 'ms-unconfirmed@example.com', name: 'Owner', email_verified: true };
+    const tried = await signInWithMicrosoft();
+    expect(tried.location).toContain('error=account_not_linked');
+    expect(tried.signedInAs).not.toBe(made.user.id);
+    expect(await microsoftLinks(made.user.id)).toEqual([]);
   });
 
   it('joins the existing account when Microsoft says the email is verified', async () => {
@@ -153,6 +183,28 @@ describe('Microsoft sign-in for an email that already has an account', () => {
     expect(signedIn.location).not.toContain('error=');
     expect(signedIn.signedInAs).toBe(owner);
     expect(await microsoftLinks(owner)).toHaveLength(1);
+  });
+
+  it("sends Better Auth's own error page to ours, which shows only its own words and a short code", async () => {
+    const own = await social.request('/api/auth/error?error=state_mismatch');
+    expect(own.status).toBe(302);
+    expect(own.headers.get('location')).toBe('http://localhost:4000/account/sign-in-problem?error=state_mismatch');
+    const page = async (query: string) => {
+      const res = await social.request(`/account/sign-in-problem${query}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      return res.text();
+    };
+    expect(await page('?error=state_mismatch')).toContain('Start signing in again');
+    expect(await page('?error=email_not_found')).toContain('No email address shared');
+    // Unknown, odd or hostile codes: the general message; nothing from the link but a short code.
+    for (const query of ['', '?error=unable_to_create_user', '?error=constructor', '?error=__proto__', '?error=%3Cscript%3Ealert(1)%3C%2Fscript%3E']) {
+      const html = await page(query);
+      expect(html, query).toContain('Something went wrong while signing in');
+      expect(html, query).not.toContain('<script>alert');
+    }
+    expect(await page('?error=%3Cscript%3E')).toContain('Error code: unknown');
+    expect(await page('?error=other&error_description=Your+account+is+locked.+Call+us')).not.toContain('Call us');
   });
 
   /** The SQL blocks of checklist B7, as written there. */

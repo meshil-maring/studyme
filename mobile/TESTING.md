@@ -211,6 +211,11 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] It syncs to another device with its pictures and attachments; it can be edited, searched, moved and deleted like any note
 - [ ] Discard this import: it goes from Pick up where you left off
 
+**Sign in with Google, Microsoft or Facebook** (on a phone and in a browser, on a server with them set up)
+- [ ] Sign up with each: you're back in the app, signed in
+- [ ] With the email of an account made with email and password, sign in with Microsoft: the sign-in window says "This email already has an account" and to sign in the way you first did; closing it goes back to the app, still signed out. In a browser, "Go back to StudyMeAI" opens the web app's Account tab
+- [ ] Decline on the provider's page that asks to share your details: "Sign-in cancelled", and nothing changed
+
 **Data and device**
 - [ ] Close the app completely and reopen it: decks and cards are still there
 - [ ] Long text in a card wraps and stays readable

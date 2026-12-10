@@ -187,7 +187,7 @@ export function createApp({
   app.route(SHARE_PAGE_PATH, sharePageRoutes(shareDeps));
   app.route('/oauth', oauthPages(db, auth, env));
   app.route('/api/account', accountRoutes({ db, auth, env, storage: files.storage, mailer, model: aiModel, moderator }));
-  app.route('/account', accountPages(env.account.passwordMinLength));
+  app.route('/account', accountPages(env.account.passwordMinLength, env.mcp.appURL));
   app.route('/account', accountLinkPages());
   // Plans, giving someone a plan, accounts flagged for review: only for ADMIN_EMAILS (src/admin/).
   app.route('/admin', adminPages({ db, auth, env, ceiling }));

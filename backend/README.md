@@ -76,11 +76,21 @@ The browser sign-in page sends the phone back to the app through the `flashcards
 while developing), which the server already trusts. On a real phone, `BETTER_AUTH_URL` must be an address the
 phone can reach (your computer's LAN address, or the deployed server), and the provider must list that callback.
 
-If someone signs in with Google using the email of an account they already have, the sign-in is added to that
-account: Google only gives addresses it has confirmed. Microsoft and Facebook are added only when their sign-in says
-the email is verified, else they are refused (`account_not_linked`) and that person signs in the way they first did.
-A work or school Microsoft account's email is whatever its organisation typed, so trusting it would let anyone sign
-in as anyone (`test/auth.test.ts` checks); Facebook rarely says. Signing up with either works as before.
+If someone signs in with Google, Microsoft or Facebook using the email of an account they already have, the sign-in
+is added to that account only when the email is confirmed on both sides:
+- by the provider: Google always is (it only gives addresses it has confirmed); Microsoft and Facebook only when their
+  sign-in says the email is verified. A work or school Microsoft account's email is whatever its organisation typed,
+  so trusting it would let anyone sign in as anyone; Facebook rarely says;
+- by the account: one made with Google (or another sign-in that confirmed the email), or whose email was changed
+  through the emailed link. An email-and-password sign-up never confirms its email, so no other sign-in joins it.
+
+Otherwise the sign-in is refused (`account_not_linked`) and that person signs in the way they first did
+(`test/auth.test.ts` checks each case). Signing up with any of them works as before.
+
+A sign-in with a provider that fails (refused, cancelled at the provider, too slow) ends on
+`/account/sign-in-problem` on this server (`src/auth/pages.ts`), which says why in plain words and links back to the
+web app; on a phone it shows in the sign-in window, which the student closes. Better Auth's own error page is for
+developers, and in production it sends the browser to this server's `/`, which is a 404.
 
 ## Forgot password
 

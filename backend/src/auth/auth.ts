@@ -43,6 +43,8 @@ export const OAUTH_SIGN_IN_PAGE = '/oauth/sign-in';
 export const OAUTH_CONSENT_PAGE = '/oauth/consent';
 /** Where a password reset link lands to choose the new password (see src/auth/pages.ts). */
 export const RESET_PASSWORD_PAGE = '/account/reset-password';
+/** Where a sign-in that went wrong lands, with ?error=<code> (see src/auth/pages.ts). */
+export const SIGN_IN_PROBLEM_PAGE = '/account/sign-in-problem';
 
 /**
  * Sign-in for the app: email + password, and Google / Microsoft / Facebook when they are set up.
@@ -94,6 +96,10 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
     // else it is refused (account_not_linked). A work or school Microsoft account's email is
     // whatever its organisation typed, so trusting it would let anyone sign in as anyone.
     account: { accountLinking: { enabled: true, trustedProviders: ['google'] } },
+    // A sign-in with Google, Microsoft or Facebook that fails (refused as above, cancelled, too slow)
+    // ends on our page, which says why in plain words. Better Auth's own page is for developers,
+    // and in production it sends the browser to this server's / instead, which is a 404.
+    onAPIError: { errorURL: `${env.baseURL}${SIGN_IN_PROBLEM_PAGE}` },
     // The JWT plugin's own /token route would clash with OAuth; OAuth tokens come from /oauth2/token.
     disabledPaths: ['/token', ...ACCOUNT_SERVICE_PATHS],
     hooks: {
