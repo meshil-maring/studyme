@@ -1,7 +1,8 @@
 # Pilot readiness checklist (plans, AI credits, trial)
 
 For the first pilot with real students, on the branch `plans-credits-trial`. Written 2026-12-09 against
-commit `2b76c84`. The automated test results are in [pilot-test-report.md](pilot-test-report.md).
+commit `2b76c84`, and kept up to date with the branch since. The automated test results are in
+[pilot-test-report.md](pilot-test-report.md) (last run 2026-12-10, at `5b4ddfa`).
 
 **The pilot this assumes:** a small group of real students using the production server
 (`api.studymeai.com`, deployed by Railway from `main`). Each student gets a plan through the admin pages,

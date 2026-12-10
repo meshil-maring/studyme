@@ -1,7 +1,8 @@
-# Test report: plans, AI credits, trial, admin and feature locks
+# Test report: plans, AI credits, trial, admin, feature locks and the AI ceiling
 
-Run on 2026-12-09, branch `plans-credits-trial` at commit `2b76c84`, on Windows 11 with Node v22.23.2.
-It is for the pilot checklist ([pilot-checklist.md](pilot-checklist.md)).
+Run on 2026-12-10, branch `plans-credits-trial` at commit `5b4ddfa` (as pushed to GitHub), on Windows 11
+with Node v22.23.2. It is for the pilot checklist ([pilot-checklist.md](pilot-checklist.md)). The first
+run, on 2026-12-09 at `2b76c84`, is summed up under "Earlier run" below.
 
 **No live AI calls were made.**
 - The server tests give the AI a fake key (`OPENROUTER_API_KEY: 'test-key'`) and a fake model.
@@ -13,56 +14,53 @@ It is for the pilot checklist ([pilot-checklist.md](pilot-checklist.md)).
 
 | Check | Command | Result |
 |---|---|---|
-| Server tests | `npx vitest run` (backend) | 485 passed, **1 failed**, 1 skipped, of 487; 39 files; 199 s |
-| App tests | `npx jest` (mobile) | 1,524 passed of 1,524; 157 suites; 63 s |
+| Server tests | `npx vitest run` (backend) | 530 passed, 1 skipped, of 531; 41 files; 214 s |
+| App tests | `npx jest` (mobile) | 1,526 passed of 1,526; 157 suites; 58 s |
 | Server types | `npx tsc --noEmit` (backend) | no errors |
+| Script types | `scripts/ai-caps.ts` | no errors (see below) |
 | App types | `npx tsc --noEmit` (mobile) | no errors |
 | App lint | `npx expo lint` (mobile) | no problems |
 | Server lint | none | the server has no lint script |
 
-### The failure: not from this work
+`backend/tsconfig.json` doesn't include `scripts/`, so `npm run typecheck` doesn't check the scripts.
+`scripts/ai-caps.ts` was typechecked on its own, with a temporary config that extends the server's.
 
-`test/path-parity.test.ts` › "judges the same for 300 random topics" checks that the server's
-learning-path mastery rules (`src/paths/mastery.ts`) give the same answer as the app's
-(`mobile/src/lib/path-mastery.ts`).
-
-- **The cause:** the app counts `withSolution` (exercises passed after seeing the solution), and the server
-  doesn't. The app's file gained it on 2026-12-04 (`ce5da3a`); the server's was last changed on
-  2026-12-03.
-- **This branch doesn't touch either file** (`git diff main...HEAD`), and the test failed before this
-  work began.
-- **It is a real bug:** what AI apps are told about a topic's mastery can differ from what the app shows.
-
-**Fixed afterwards (2026-12-10).**
-- **The fix:** the server's mastery rules now count `withSolution` too. They also count time studied on a
-  topic outside its sessions (`outsideSeconds`, added to the app on 2026-12-04 in `f068629`), which the
-  test didn't catch. `src/paths/progress.ts` reads that time from the student's study events, as the app
-  does.
-- **The tests:** the parity test now feeds in that time as well, and `test/mcp-paths.test.ts` checks that
-  only time outside sessions, on that path, counts.
-- **The result:** the whole server suite passes, 490 tests with the live R2 test skipped.
+The app suite was run on its own, after the server's: run together, the app's tests time out. One
+earlier full app run on 2026-12-10 had 2 failures in `__tests__/screens/deck.test.tsx`, a screen this
+work doesn't touch; that file passed alone (17 of 17), and the next two full runs passed.
 
 ### The skipped test
 
 `test/r2-live.test.ts` stores and reads back an image in the real R2 bucket. It is off by default and
 was left off: it needs the bucket's credentials from `.env`.
 
+### Earlier run (2026-12-09, `2b76c84`)
+
+485 passed, 1 failed, 1 skipped. The failure, `test/path-parity.test.ts` › "judges the same for 300 random
+topics", wasn't from this work: the server's learning-path mastery rules (`src/paths/mastery.ts`) didn't
+count `withSolution` or time studied outside sessions (`outsideSeconds`), which the app's
+(`mobile/src/lib/path-mastery.ts`) had counted since 2026-12-04. It was a real bug: AI apps could be told a
+different mastery than the app showed. Fixed on 2026-12-10 (`91628f5`); the test passes in this run.
+
 ## What the tests cover for this work
 
-Server test files added by this work. Each was also run alone, and all passed.
+Server test files added by this work:
 
 | File | Tests | Covers |
 |---|---|---|
-| `test/plans.test.ts` | 16 | the price list in code, the database and `GET /api/plans` agree; versions; best plan in force; `/api/plans/mine` |
+| `test/plans.test.ts` | 18 | the price list in code, the database and `GET /api/plans` agree; versions; best plan in force; `/api/plans/mine`; the plans `npm run ai:caps` reads, with or without `plan_versions` |
 | `test/storage.test.ts` | 8 | storage per plan on every upload; files kept over the limit after a downgrade |
 | `test/mcp-quota.test.ts` | 17 | AI apps' daily changes: reads free, failures not counted, retries with the same key counted once, a bulk call counts as 1, unlimited plans, flagging |
-| `test/credits.test.ts` | 39 | holding, charging and refunding credits; idempotent retries; 8 requests at once; India-midnight days; Pro Max rollover and its cap; the stale-charge sweep |
+| `test/credits.test.ts` | 41 | holding, charging and refunding credits; idempotent retries; 8 requests at once; India-midnight days; Pro Max rollover and its cap; the stale-charge sweep; `npm run ai:caps`'s figures (output tokens, cut-offs, real cost, suggested prices, what it can't price, what each plan's credits buy) |
 | `test/trial.test.ts` | 18 | one trial per account; trials for existing accounts; reminders at 3 days and 1 day; refused emails; no reminder when another plan follows |
-| `test/admin.test.ts` | 15 | admin access, form tokens, publishing a plan version, giving and ending plans, flagged accounts |
+| `test/admin.test.ts` | 15 | admin access, form tokens, publishing a plan version, giving and ending plans, flagged accounts, AI use and its 7-day cost |
 | `test/features.test.ts` | 5 | locks on new learning paths and Memories, and what keeps working |
+| `test/ai-ceiling.test.ts` | 25 | the month's AI spend against `AI_MONTHLY_BUDGET_USD`; at the ceiling, the free plan and reading handwriting paused, everyone else on the fast model; kept answers and answers sent again with their `Idempotency-Key` still given; what the app is told; the admins' emails at 80% and 100%; the admin pages' banner |
+| `test/credit-race.test.ts` | 4 | `npm run credits:race` itself, on PGlite: its races pass, it deletes its accounts, it picks a plan with credits, and it says to run again when midnight passes (the real check is on Postgres; see below) |
 
-Existing server tests were changed to match. AI tests now give plans and credit prices. Path tests
-give Plus, and handwriting tests check Memories by plan.
+Existing server tests were changed to match. AI tests now give plans and credit prices, and check what
+answers that couldn't be used cost us (`test/ai.test.ts`, `test/ai-infra.test.ts`). Path tests give Plus,
+and handwriting tests check Memories by plan and imports at the AI ceiling.
 
 App test files added or extended by this work:
 
@@ -73,21 +71,30 @@ App test files added or extended by this work:
 | `__tests__/screens/plans.test.tsx` | 3 | the Plans screen: every plan, its price and what it gives, the free trial marked; guests; a failed load |
 | `data/__tests__/note-tabs.test.ts` | 7 | saving keeps a new quiz out of Memories when locked |
 | `services/__tests__/ai-api.test.ts` | 8 | an Idempotency-Key with each request, the same key when the answer never came; offering the lighter version when credits are short |
-| `components/ai/__tests__/ai-usage.test.tsx` | 3 | AI credits left, used and carried over; a link to the plans when none are left |
+| `components/ai/__tests__/ai-usage.test.tsx` | 5 | AI credits left, used and carried over; a link to the plans when none are left; the AI ceiling's note (faster model, or paused) |
 | `lib/__tests__/plans.test.ts`, `lib/__tests__/features.test.ts` | 5, 2 | rupees, storage sizes, end dates and plan lines; features on or off by plan, and the cheapest plan with one |
+
+Each change made after the AI ceiling (`3aee4e0`) was also checked by breaking it on purpose, one piece at
+a time: the tests caught every break.
 
 ## What the tests can't show
 
 - **Real Postgres under load.** Tests use PGlite in memory, which has a single connection. The
   "8 requests at once" test therefore can't exercise the row lock that production depends on to stop two
-  requests both taking the last credits. `npm run credits:race` (added after this run) makes that check on a
-  real database, with no AI requests: run it on staging (checklist, section 0).
-- **The migrations on production data.** `0012` to `0017` ran on empty test databases only. That
+  requests both taking the last credits. `npm run credits:race` makes that check on a real database, with
+  no AI requests. **It hasn't been run on Postgres yet:** run it on staging (checklist, section 0).
+- **The migrations on production data.** `0012` to `0019` ran on empty test databases only. That
   includes the trial for every existing account, which runs on the first start. The backup in the
   checklist (B2) is the safety net.
 - **Real AI.** Answer quality, real cost per action, and whether the placeholder prices fit. Prices wait
-  for `npm run ai:caps` (checklist B1); the live smoke test is in checklist section 4.
-- **Real email** through Resend: delivery, limits, and how the trial reminders look in mail apps.
+  for `npm run ai:caps` on production (checklist B1). It was run only on a made-up scratch database, with
+  and without `plan_versions`. The live smoke test is in checklist section 4.
+- **The AI ceiling on real spend.** Its spend, pauses and fast model were tested on logged requests made
+  up by the tests, and its emails with a fake mailer. `AI_MONTHLY_BUDGET_USD` isn't set in production yet
+  (checklist B5).
+- **Real email** through Resend: delivery, limits, and how the trial reminders and ceiling alerts look in
+  mail apps.
 - **Real phones**, older app builds, and Google, Microsoft and Facebook sign-in. These are covered by
-  the manual checklist in `mobile/TESTING.md`.
+  the manual checklist in `mobile/TESTING.md`. The AI ceiling's note in the app was checked in the test
+  renderer only.
 - **Billing**: none exists ([billing-design.md](billing-design.md)).
