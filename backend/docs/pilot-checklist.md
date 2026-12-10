@@ -200,6 +200,11 @@ notes". Also check:
 - [ ] `npm run ai:costs`: spend per student. Compare it with what their plan's price would bring in.
 - [ ] Admin pages: AI use, and flagged accounts.
 - [ ] Railway log: errors, and AI requests failing (`ai_requests.status = 'error'`).
+- [ ] AI requests that took too long (over 3 minutes). They are logged with no cost, because the provider
+  never says, but it may still have billed them (verify with OpenRouter), so the AI ceiling and the admin cost
+  table leave them out. Count the last day's on Railway's database (it only reads):
+  `select count(*) from ai_requests where error like 'The AI took too long%' and created_at > now() - interval '1 day';`
+  More than a few a day: tell me, and look at the OpenRouter key's spend against `npm run ai:costs`.
 - [ ] Resend: bounced and refused emails (trial reminders on day 5 and day 7 of the trial).
 - [ ] When to stop or step in: the 80% email, or spend near the B5 budget, a student charged credits for a failed request
   (they should be refunded automatically), or a plan showing wrongly. To step in, end grants on the
@@ -216,7 +221,8 @@ notes". Also check:
 | Ads | an on/off flag per plan only; the app shows none |
 | "Advanced reminders" and "advanced AI" | in the plans, checked nowhere until you define them |
 | Older app builds: no Memories lock in the app; offline, nothing is locked | accepted in step 8; the server still checks new paths, AI apps and imports |
-| Records of what admins did to a student go when that student deletes their account | reported in step 7; no decision yet |
+| Records of what admins did to a student go when that student deletes their account | decided 2026-12-10: deleted with the account, as now, so nothing about a deleted student stays; records of payments come with billing |
+| AI requests that take over 3 minutes are logged with no cost, though the provider may bill them | decided 2026-12-10: watched daily during the pilot (section 5), not estimated |
 | The server's path mastery didn't count `withSolution` or time outside sessions like the app's | fixed 2026-12-10; the `path-parity` test passes |
 | Rolling back: `0012_ai_credits`'s "To undo" didn't take out its migration record, so deploying again after a full undo would have left its 3 columns out (`ai_usage.micro_usd`, the imports' `cost_micro_usd`) | fixed 2026-12-10; `test/upgrade.test.ts` runs every undo and a deploy after it |
 | Real Postgres: two requests at once taking the last credits | `npm run credits:race` passed on a local Postgres 17 on 2026-12-10, and fails without the row lock ([pilot-test-report.md](pilot-test-report.md)); run it on staging too (section 0) |

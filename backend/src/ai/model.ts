@@ -147,6 +147,7 @@ export function chatCompletionsModel(config: AiConfig, appURL: string): AiModel 
     } catch (error) {
       if (signal?.aborted) throw new AiError('Stopped.', 400);
       if (error instanceof Error && error.name === 'TimeoutError') {
+        // docs/pilot-checklist.md (section 5) counts timeouts in ai_requests by this text: change both together.
         throw new AiError('The AI took too long to answer. Try again, or ask for something shorter.', 504);
       }
       throw new AiError('Could not reach the AI service. Try again in a moment.', 502, true);
