@@ -168,7 +168,9 @@ taken on real Postgres, without changing anyone's account.
 - [x] Push the branch: done 2026-12-10 (`plans-credits-trial` on GitHub). Merge it to `main` only after B1, because Railway
   deploys `main` to production. Steps 2 to 5 must go out together, and they will, because they are all
   on this branch. Shipping storage limits without the trial would drop existing users from 1 GB to Free's
-  100 MB.
+  100 MB. On 2026-12-11 `main` was still at `66f26d6`, where this branch starts, so the merge is a
+  fast-forward with no conflicts. If `main` has moved since, merge it into this branch first and run both test
+  suites again.
 - [ ] Watch Railway's log as the server starts: the migrations ran, and there are no warnings about
   settings or AI models.
 - [ ] `npm run launch:check` against production (set `DATABASE_URL` as in B1): every check PASS or INFO.
@@ -178,9 +180,14 @@ taken on real Postgres, without changing anyone's account.
   use is enough. `eas.json` has `development`, `preview` and `production`, and `npm run update:preview`
   publishes to preview. (Checked on 2026-12-10: `package.json`, `package-lock.json`, `app.json` and `eas.json`
   are the same as on `main`. `runtimeVersion` follows the app version, so the update reaches builds made with
-  the same `version` in `app.json`.)
+  the same `version` in `app.json`.) The Android and iOS bundles build: checked on 2026-12-11 at `9f4cb63`
+  with `npx expo export --platform android --platform ios`, with the server address the update script
+  sets and no `.env`.
 - [ ] The web app (not public yet, behind a code) needs nothing: Cloudflare rebuilds it from `main` on every
-  push, so the merge updates it together with the server (mobile/README.md, "Web app").
+  push, so the merge updates it together with the server (mobile/README.md, "Web app"). It builds: checked on
+  2026-12-11 at `9f4cb63` with `npm run build:web`'s command (`expo export --platform web`), production's
+  `EXPO_PUBLIC_API_URL` and no `.env` (`_headers`, the manifest, `sw.js` and the new screens are in it). Check Cloudflare's build log after the
+  merge, and that Cloudflare's build settings give it that address too (verify).
 - [ ] Older app builds keep working. The deploy reaches every build at once, and the app update only reaches
   phones bit by bit. Checked on 2026-12-10 by reading `main`'s app (`66f26d6`) against this server; the build in
   students' hands may be older than that (verify which update the production channel has):
