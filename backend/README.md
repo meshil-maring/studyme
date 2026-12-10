@@ -279,7 +279,9 @@ and password, or Google, Microsoft or Facebook when they're set up). **Without `
 
 - **Every page** starts with this month's AI spend against the AI ceiling (see "AI ceiling"), as a warning from 80%.
 - **Overview** (`/admin`): each plan's newest version and how many accounts are on it, AI requests for the last 7
-  days (accounts, requests, credits charged and what they really cost), accounts flagged in the last 30 days for over
+  India days (accounts, requests and credits charged; what every request really cost us, failed answers and
+  profile-photo checks included, and how much of it was failed answers, counted as the AI ceiling counts it, so this
+  month's days add up to the spend at the top), accounts flagged in the last 30 days for over
   `MCP_FLAG_WRITES_PER_DAY` changes from AI apps (flagged only, never blocked), and the last 20 things admins did.
 - **A plan** (`/admin/plans/free` … `/admin/plans/pro_max`): its versions, and a form for its next one: name, monthly
   and yearly price (₹, up to 2 decimals), AI credits a day, AI apps' changes a day (blank: no daily limit), storage,
@@ -376,8 +378,8 @@ student pays (`src/ai/credits.ts`, `src/ai/credit-prices.ts`).
 - **Ledger.** Every movement is a row in `credit_ledger`: each charge (`held` while it runs, then `charged` or
   `refunded`) with its action, model and what the request really cost us (`cost_micro_usd`, for margins and the
   AI spending limit, never charged to anyone), and each day's credits carried over. `ai_usage` keeps each user's
-  India day: requests answered (`count`), credits taken (`credits`, running requests included) and real cost
-  (`micro_usd`).
+  India day: requests answered (`count`), credits taken (`credits`, running requests included) and their real cost
+  (`micro_usd`, answered requests only; the admin overview's cost comes from `ai_requests` instead).
 - **Retries.** A request sent with an `Idempotency-Key` header (1 to 100 characters, made by the app once per
   request) is charged once: sent again with the same key, action, model and input within a day, it gets the
   first answer back (`replayed: true`, nothing charged), `409` (`code: "still_running"`) while the first is

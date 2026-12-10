@@ -187,7 +187,7 @@ function pricedRequests(prices: Prices, since: Date) {
       : sql`select null::text, null::float8, null::float8, null::float8, null::float8, null::float8 where false`;
   return sql`prices(model, input, output, long_above, long_input, long_output) as (${priceTable}),
     priced as (
-      select r.action, r.model, r.status, r.input_tokens, r.cost is not null as reported,
+      select r.action, r.model, r.status, r.input_tokens, r.created_at, r.cost is not null as reported,
         coalesce(r.cost * 1000000, case
           when p.long_above is not null and r.input_tokens > p.long_above
             then coalesce(p.long_input, p.input) * r.input_tokens + coalesce(p.long_output, p.output) * r.output_tokens
@@ -210,6 +210,31 @@ export async function spentSince(db: Db, since: Date, prices: Prices): Promise<n
     with ${pricedRequests(prices, since)}
     select coalesce(sum(micro), 0) as micro from priced`);
   return microUp(rows.rows[0]?.micro ?? 0);
+}
+
+export type DaySpend = {
+  /** An India day, as dayOf gives it ('2026-12-10'). */
+  day: string;
+  /** What the day's requests really cost us, failed ones included, in micro-dollars. */
+  microUsd: number;
+  /** Of that, what the failed ones cost. */
+  failedMicroUsd: number;
+};
+
+/**
+ * spentSince per India day, newest first: the admin overview's days, which therefore add up to the AI
+ * ceiling's spend for the month. An India day is UTC plus 5:30 all year (dayOf in usage.ts).
+ */
+export async function spendByDay(db: Db, since: Date, prices: Prices): Promise<DaySpend[]> {
+  const rows = await db.execute<{ day: string; micro: string | number | null; failed: string | number | null }>(sql`
+    with ${pricedRequests(prices, since)}
+    select to_char((created_at at time zone 'UTC') + interval '5 hours 30 minutes', 'YYYY-MM-DD') as day,
+      coalesce(sum(micro), 0) as micro,
+      coalesce(sum(micro) filter (where status = 'error'), 0) as failed
+    from priced
+    group by 1
+    order by 1 desc`);
+  return rows.rows.map((r) => ({ day: r.day, microUsd: microUp(r.micro), failedMicroUsd: microUp(r.failed) }));
 }
 
 /**

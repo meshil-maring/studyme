@@ -265,7 +265,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
       subscriptionCounts(db, now),
       accountCount(db),
       subscribedCount(db, now),
-      aiDays(db, 7, now),
+      aiDays(db, env.ai.prices, 7, now),
       flaggedDays(db, 30, now),
       recentActions(db),
     ]);
@@ -295,10 +295,10 @@ for (const button of form.querySelectorAll('[data-provider]')) {
 </div>
 <div class="card">
   <h2>AI requests, last 7 days</h2>
-  <p class="small">India days. Credits are what students were charged; the cost is what the requests really cost us.</p>
+  <p class="small">India days. Accounts, requests and credits: what students were charged for. Real cost: what every request really cost us, failed answers and profile-photo checks included, counted as the AI ceiling counts it, so this month's days add up to the spend above. Failed: the part of it that went on answers no one could use.</p>
   ${table(
-    ['Day', 'Accounts', 'Requests', 'Credits', 'Real cost (US$)'],
-    days.map((d) => [e(d.day), e(count(d.users)), e(count(d.requests)), e(count(d.credits)), e(usd(d.microUsd))]),
+    ['Day', 'Accounts', 'Requests', 'Credits', 'Real cost (US$)', 'Failed (US$)'],
+    days.map((d) => [e(d.day), e(count(d.users)), e(count(d.requests)), e(count(d.credits)), e(usd(d.microUsd)), e(usd(d.failedMicroUsd))]),
     'No AI requests in the last 7 days.',
   )}
 </div>

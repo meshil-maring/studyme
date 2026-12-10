@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { paiseOf, planTermsFrom, rupeesInput, rupeesText, sameTerms, wholeOf } from '../src/admin/forms.ts';
 import { formToken, isAdmin } from '../src/admin/pages.ts';
 import { dayOf } from '../src/ai/usage.ts';
-import { adminActions, aiUsage, mcpUsage, planVersions, subscriptions, user } from '../src/db/schema.ts';
+import { adminActions, aiRequests, aiUsage, mcpUsage, planVersions, subscriptions, user } from '../src/db/schema.ts';
 import { readEnv } from '../src/env.ts';
 import { LAUNCH_PLANS } from '../src/plans/catalog.ts';
 import { addSubscription, currentPlan, planOf } from '../src/plans/service.ts';
@@ -283,6 +283,17 @@ describe('the admin pages', () => {
     const { id } = await signUpVerified(server, 'busy@example.com');
     const today = dayOf();
     await server.db.insert(aiUsage).values({ userId: id, day: today, count: 4, credits: 9, microUsd: 12_345 });
+    // What the requests really cost us, from the request log as the AI ceiling counts it: an answered one, and
+    // a failed one the provider still charged for. ai_usage's own cost (answered only) is not what's shown.
+    await server.db.insert(aiRequests).values([
+      { userId: id, action: 'make_note', model: 'm', status: 'ok', cost: 0.012345 },
+      { userId: id, action: 'make_note', model: 'm', status: 'error', cost: 0.002 },
+    ]);
+    // Yesterday, in India: only a profile-photo check, which no one is charged credits for.
+    const yesterday = new Date(Date.now() - 86_400_000);
+    await server.db
+      .insert(aiRequests)
+      .values({ userId: id, action: 'avatar-moderation', model: 'm', status: 'ok', cost: 0.001, createdAt: yesterday.toISOString() });
     await server.db.insert(mcpUsage).values({ userId: id, day: today, writes: 2_345, flaggedAt: new Date().toISOString() });
     // Not flagged, and flagged too long ago: neither is listed.
     const quiet = await signUpVerified(server, 'quiet@example.com');
@@ -294,7 +305,11 @@ describe('the admin pages', () => {
     expect(page).toContain('<a href="/admin/plans/pro_max">Pro Max</a>');
     expect(page).toContain('₹1,999');
     expect(page).toContain('₹19,990');
-    expect(page).toMatch(new RegExp(`<td>${today}</td><td>1</td><td>4</td><td>9</td><td>\\$0\\.0123</td>`));
+    expect(page).toMatch(new RegExp(`<td>${today}</td><td>1</td><td>4</td><td>9</td><td>\\$0\\.0143</td><td>\\$0\\.0020</td>`));
+    expect(page).toMatch(new RegExp(`<td>${dayOf(yesterday)}</td><td>0</td><td>0</td><td>0</td><td>\\$0\\.0010</td><td>\\$0\\.0000</td>`));
+    // This month's days add up to the AI ceiling's spend at the top of the page.
+    const thisMonth = today.slice(0, 7) === dayOf(yesterday).slice(0, 7) ? '$0.0153' : '$0.0143';
+    expect(page).toContain(`AI this month (India time): ${thisMonth}`);
     expect(page).toMatch(new RegExp(`<td>${today}</td><td><a href="/admin/users/${id}">busy@example.com</a></td><td>2,345</td>`));
     expect(page).not.toContain('quiet@example.com');
     expect(page).toContain('Published plus version');

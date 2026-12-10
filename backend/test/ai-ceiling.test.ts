@@ -5,8 +5,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { ceilingBanner } from '../src/admin/pages.ts';
 import { createCeiling, monthOf, monthStart, nextMonth, sendCeilingAlerts, type Ceiling, type CeilingState } from '../src/ai/ceiling.ts';
-import { spentSince } from '../src/ai/log.ts';
+import { spendByDay, spentSince } from '../src/ai/log.ts';
 import type { ModelRequest } from '../src/ai/model.ts';
+import { dayOf } from '../src/ai/usage.ts';
 import { aiCeilingAlerts, aiRequests, aiUsage, user } from '../src/db/schema.ts';
 import type { Email, Mailer } from '../src/email.ts';
 import { configWarnings, readEnv } from '../src/env.ts';
@@ -128,6 +129,23 @@ describe("the month's spend", () => {
       reached: false,
       resumesAt: monthStart(nextMonth(monthOf(now))),
     });
+  });
+
+  it('splits into India days, failed requests shown apart, adding up to the same spend', async () => {
+    const since = new Date('2026-12-08T18:30:00.000Z'); // midnight starting 9 December, India time
+    await spend(9, { createdAt: '2026-12-08T18:29:59.999Z' }); // 8 December in India: before `since`
+    await spend(0.004, { createdAt: '2026-12-08T18:30:00.000Z' }); // 9 December, 00:00 in India
+    await spend(0.002, { createdAt: '2026-12-09T18:29:59.999Z' }); // 9 December, 23:59:59 in India
+    await spend(0.003, { createdAt: '2026-12-09T18:30:00.000Z' }); // 10 December, 00:00 in India
+    await spend(0.001, { status: 'error', createdAt: '2026-12-10T10:00:00.000Z' }); // failed, still paid for
+    await spend(0.5, { status: 'cached', createdAt: '2026-12-10T10:00:00.000Z' }); // a kept answer costs nothing
+    const days = await spendByDay(server.db, since, server.env.ai.prices);
+    expect(days).toEqual([
+      { day: '2026-12-10', microUsd: 4000, failedMicroUsd: 1000 },
+      { day: '2026-12-09', microUsd: 6000, failedMicroUsd: 0 },
+    ]);
+    expect(days.map((d) => d.day)).toEqual([dayOf(new Date('2026-12-10T10:00:00.000Z')), dayOf(new Date('2026-12-09T18:29:59.999Z'))]);
+    expect(days.reduce((n, d) => n + d.microUsd, 0)).toBe(await spentSince(server.db, since, server.env.ai.prices));
   });
 
   it('is read at most once a minute, unless asked for afresh', async () => {

@@ -2,6 +2,8 @@
 
 import { and, desc, eq, gt, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 
+import { spendByDay, type DaySpend } from '../ai/log.ts';
+import type { Prices } from '../ai/pricing.ts';
 import { dayOf } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
 import { adminActions, aiUsage, mcpUsage, planVersions, subscriptions, user } from '../db/schema.ts';
@@ -81,22 +83,41 @@ export async function planHistory(db: Db, id: string): Promise<{ plan: Plan; cre
   return rows.map((row) => ({ plan: toPlan(row), createdAt: row.createdAt, createdBy: row.createdBy, note: row.note }));
 }
 
-/** All AI requests per India day for the last `days` days, newest first: requests, credits and real cost. */
-export async function aiDays(db: Db, days = 7, now = new Date()) {
+export type AiDay = {
+  day: string;
+  /** Accounts charged AI credits that day, their answered requests and the credits taken (ai_usage). */
+  users: number;
+  requests: number;
+  credits: number;
+} & Omit<DaySpend, 'day'>;
+
+/**
+ * AI per India day for the last `days` days, newest first. Accounts, requests and credits are what students
+ * were charged. The cost is what every request really cost us, failed ones and profile-photo checks
+ * included (spendByDay), priced like the AI ceiling's spend, so this month's days add up to it.
+ */
+export async function aiDays(db: Db, prices: Prices, days = 7, now = new Date()): Promise<AiDay[]> {
   const from = dayOf(new Date(now.getTime() - (days - 1) * 86_400_000));
-  const rows = await db
-    .select({
-      day: aiUsage.day,
-      requests: sql<number | string>`coalesce(sum(${aiUsage.count}), 0)`,
-      credits: sql<number | string>`coalesce(sum(${aiUsage.credits}), 0)`,
-      microUsd: sql<number | string>`coalesce(sum(${aiUsage.microUsd}), 0)`,
-      users: sql<number | string>`count(*)`,
-    })
-    .from(aiUsage)
-    .where(gte(aiUsage.day, from))
-    .groupBy(aiUsage.day)
-    .orderBy(desc(aiUsage.day));
-  return rows.map((r) => ({ day: r.day, requests: Number(r.requests), credits: Number(r.credits), microUsd: Number(r.microUsd), users: Number(r.users) }));
+  const [charged, spent] = await Promise.all([
+    db
+      .select({
+        day: aiUsage.day,
+        requests: sql<number | string>`coalesce(sum(${aiUsage.count}), 0)`,
+        credits: sql<number | string>`coalesce(sum(${aiUsage.credits}), 0)`,
+        users: sql<number | string>`count(*)`,
+      })
+      .from(aiUsage)
+      .where(gte(aiUsage.day, from))
+      .groupBy(aiUsage.day),
+    spendByDay(db, new Date(`${from}T00:00:00+05:30`), prices),
+  ]);
+  const byDay = new Map<string, AiDay>();
+  for (const r of charged) {
+    byDay.set(r.day, { day: r.day, users: Number(r.users), requests: Number(r.requests), credits: Number(r.credits), microUsd: 0, failedMicroUsd: 0 });
+  }
+  // A day with only failed requests or photo checks has a cost and nothing charged.
+  for (const s of spent) byDay.set(s.day, { ...(byDay.get(s.day) ?? { day: s.day, users: 0, requests: 0, credits: 0 }), ...s });
+  return [...byDay.values()].sort((a, b) => b.day.localeCompare(a.day));
 }
 
 /** Days flagged for too many changes by AI apps (src/mcp/quota.ts) in the last `days` days, newest first. */
