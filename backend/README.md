@@ -421,7 +421,10 @@ An action whose requests on a model all failed gets no suggested price, and is l
 cost. Last, it lists every request in use (the server's startup warning, `src/ai/price-list.ts`) that would still
 have no price once its lines are in, under the configured model names: those keep the placeholder until priced by
 hand or measured. Each action on the smart model can also run on the fast one (the lighter version, and the AI
-ceiling), so it needs a fast price too, even with few requests there to measure.
+ceiling), so it needs a fast price too, even with few requests there to measure. Then it shows what a day's credits
+buy on each plan at those prices (and the placeholder): how many of each request, today's credits only. The plans
+come from `plan_versions`, or from the launch plans in `src/plans/catalog.ts` on a database without that table yet
+(production before migration `0013`).
 
 **Requests at once.** `npm run credits:race -- --yes` checks, on a real Postgres database, that AI credits hold
 up when requests come at the same moment (`src/ai/credit-race.ts`): charges against a few credits, charges where

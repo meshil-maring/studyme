@@ -63,6 +63,22 @@ export function unpricedRequests(ai: AiConfig, measured: { action: string; model
   ];
 }
 
+/**
+ * What a day's AI credits buy on each plan (npm run ai:caps): for each request and its price, how many
+ * of it each plan's daily credits pay for, one block of input each, today's credits only (credits
+ * carried over aren't counted). A request priced 0 costs nothing: 'no limit'.
+ */
+export function whatPlansBuy(
+  requests: { request: string; credits: number }[],
+  plans: { name: string; dailyCredits: number }[],
+): Record<string, string | number>[] {
+  return requests.map(({ request, credits }) => ({
+    request,
+    credits,
+    ...Object.fromEntries(plans.map((p) => [p.name, credits === 0 ? 'no limit' : Math.floor(p.dailyCredits / credits)])),
+  }));
+}
+
 /** The startup warning when AI requests in use have no set price, so they cost the placeholder. */
 export function creditPriceWarnings(ai: AiConfig): string[] {
   const unpriced = unpricedRequests(ai);

@@ -4,7 +4,7 @@ import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
 import { planVersions, subscriptions } from '../db/schema.ts';
-import { FEATURES, isPlanId, PLAN_IDS, termsProblem, type Feature, type PlanId, type PlanTerms } from './catalog.ts';
+import { FEATURES, isPlanId, LAUNCH_PLANS, PLAN_IDS, termsProblem, type Feature, type PlanId, type PlanTerms } from './catalog.ts';
 
 // Which plan each user has. A user's plan is their best subscription in force (a free trial or a plan
 // given by hand; paid ones come with billing), else Free. A subscription keeps the plan version it
@@ -60,6 +60,28 @@ export async function currentPlans(db: Db): Promise<Plan[]> {
     if (!row) throw missing(id);
     return toPlan(row);
   });
+}
+
+/** A Postgres "no such table" error (42P01), as pg or PGlite throws it, or wrapped by Drizzle. */
+function noSuchTable(error: unknown): boolean {
+  for (let e = error, depth = 0; e && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === '42P01') return true;
+  }
+  return false;
+}
+
+/**
+ * Each plan's newest terms, cheapest first, for a report that may read a database from before plans
+ * (npm run ai:caps on production before migration 0013 is deployed): there, the launch plans, which
+ * 0013 puts in. `fromDatabase` says which.
+ */
+export async function plansForReport(db: Db): Promise<{ plans: (PlanTerms & { id: PlanId })[]; fromDatabase: boolean }> {
+  try {
+    return { plans: await currentPlans(db), fromDatabase: true };
+  } catch (error) {
+    if (!noSuchTable(error)) throw error;
+    return { plans: PLAN_IDS.map((id) => ({ id, ...LAUNCH_PLANS[id] })), fromDatabase: false };
+  }
 }
 
 /** The newest version of one plan. */

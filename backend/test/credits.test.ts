@@ -19,7 +19,7 @@ import {
 import { costByAction, cutOffShare, logRequest, outputTokensByAction, suggestedCap, suggestedCredits } from '../src/ai/log.ts';
 import { CUT_OFF_MESSAGE } from '../src/ai/model.ts';
 import { outputCap } from '../src/ai/output-caps.ts';
-import { actionModels, creditPriceWarnings, priceList, unpricedRequests } from '../src/ai/price-list.ts';
+import { actionModels, creditPriceWarnings, priceList, unpricedRequests, whatPlansBuy } from '../src/ai/price-list.ts';
 import {
   answerMicroUsd,
   BUILT_IN_PRICES,
@@ -124,6 +124,27 @@ describe('the price list', () => {
     expect(list.flashcards).toEqual({ fast: 2 });
     expect(list.quiz).toEqual({ smart: 20, fast: 1 });
     expect(list.read_handwriting).toEqual({ smart: 20 });
+  });
+
+  it("shows how many of each request a plan's daily credits buy", () => {
+    const plans = [
+      { name: 'Free', dailyCredits: 3 },
+      { name: 'Pro', dailyCredits: 100 },
+    ];
+    const prices = [
+      { request: 'make_note on smart-model', credits: 20 },
+      { request: 'flashcards on fast-model', credits: 1 },
+      { request: 'chat on fast-model', credits: 3 },
+      { request: 'quiz on smart-model', credits: 40 },
+      { request: 'free one', credits: 0 },
+    ];
+    expect(whatPlansBuy(prices, plans)).toEqual([
+      { request: 'make_note on smart-model', credits: 20, Free: 0, Pro: 5 },
+      { request: 'flashcards on fast-model', credits: 1, Free: 3, Pro: 100 },
+      { request: 'chat on fast-model', credits: 3, Free: 1, Pro: 33 },
+      { request: 'quiz on smart-model', credits: 40, Free: 0, Pro: 2 }, // 2.5: only whole requests
+      { request: 'free one', credits: 0, Free: 'no limit', Pro: 'no limit' },
+    ]);
   });
 
   it('warns at startup about requests with no set price, until every one has one', () => {

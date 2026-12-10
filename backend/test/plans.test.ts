@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { planVersions, subscriptions } from '../src/db/schema.ts';
 import { LAUNCH_PLANS, PLAN_IDS, termsProblem, type PlanId, type PlanTerms } from '../src/plans/catalog.ts';
-import { addSubscription, currentPlans, planOf, PlanTermsError, publishPlanVersion } from '../src/plans/service.ts';
+import { openDatabase } from '../src/db/client.ts';
+import { addSubscription, currentPlans, planOf, plansForReport, PlanTermsError, publishPlanVersion } from '../src/plans/service.ts';
 import { createTestServer } from './helpers.ts';
 
 // Plans (src/plans): the price list in the database, in the code and from GET /api/plans; which plan
@@ -122,6 +123,28 @@ describe('the price list', () => {
     const plans = await currentPlans(server.db);
     expect(plans.map((p) => [p.id, p.rank, p.version])).toEqual(PLAN_IDS.map((id, rank) => [id, rank, 1]));
     expect(plans.map(({ rank: _r, version: _v, versionId: _i, ...terms }) => terms)).toEqual(PRICE_LIST);
+  });
+
+  it("is read for reports from the database, or, before plans are in it, from the launch plans", async () => {
+    const report = await plansForReport(server.db);
+    expect(report.fromDatabase).toBe(true);
+    expect(report.plans.map((p) => [p.id, p.dailyCredits])).toEqual(PRICE_LIST.map((p) => [p.id, p.dailyCredits]));
+
+    // A database from before migration 0013, like production until this deploys: no plan_versions table.
+    const before = await openDatabase('memory://', { migrate: false });
+    try {
+      const launch = await plansForReport(before.db);
+      expect(launch.fromDatabase).toBe(false);
+      expect(launch.plans).toEqual(PRICE_LIST);
+    } finally {
+      await before.close();
+    }
+  });
+
+  it('does not hide other database errors behind the launch plans', async () => {
+    const closed = await openDatabase('memory://', { migrate: false });
+    await closed.close();
+    await expect(plansForReport(closed.db)).rejects.toThrow();
   });
 });
 

@@ -3,14 +3,17 @@
 // - OUTPUT_CAPS in src/ai/output-caps.ts: output tokens, with a suggested cap for each, and how many
 //   answers were cut off at their length limit;
 // - CREDIT_PRICES in src/ai/credit-prices.ts: what a request really cost us, with a suggested price
-//   in AI credits for each, and the requests in use that would still have no price (the placeholder).
+//   in AI credits for each, and the requests in use that would still have no price (the placeholder);
+// - then what a day's AI credits buy on each plan at those prices.
 //   npm run ai:caps            → last 30 days
 //   npm run ai:caps -- 7       → last 7 days
 // Uses the same DATABASE_URL as the server (.env). Only reads: it doesn't bring the tables up to
 // date (unlike the server and npm run ai:costs), and makes no AI requests.
 import { costByAction, cutOffShare, outputTokensByAction, suggestedCap, suggestedCredits, type OutputTokens } from '../src/ai/log.ts';
-import { unpricedRequests } from '../src/ai/price-list.ts';
+import { requestCredits } from '../src/ai/credit-prices.ts';
+import { unpricedRequests, whatPlansBuy } from '../src/ai/price-list.ts';
 import { openDatabase } from '../src/db/client.ts';
+import { plansForReport } from '../src/plans/service.ts';
 import { readEnv } from '../src/env.ts';
 
 const days = Number(process.argv[2] ?? 30);
@@ -129,6 +132,20 @@ try {
       console.log(`action, or wait for more data:`);
       for (const pair of left) console.log(`  ${pair}`);
     }
+
+    // What a student on each plan could do with a day's credits, at these prices and the placeholder.
+    const { plans, fromDatabase } = await plansForReport(db);
+    const priced = [
+      ...answered.map((r) => ({ request: `${r.action} on ${r.model}`, credits: suggestedCredits(r) })),
+      ...left.map((pair) => {
+        const [action, model] = pair.split(' on ');
+        return { request: `${pair} (placeholder)`, credits: requestCredits(env.ai, action, model, 0) };
+      }),
+    ];
+    console.log(`\nWhat a day's AI credits buy on each plan at the prices above: how many of one request a day, each with up to`);
+    console.log(`${block} input tokens. Today's credits only (credits carried over aren't counted); 0 is not even one. Plans from`);
+    console.log(fromDatabase ? 'plan_versions (the newest version of each).' : 'the launch plans (src/plans/catalog.ts): this database has no plan_versions table yet.');
+    console.table(whatPlansBuy(priced, plans.map((plan) => ({ name: plan.name, dailyCredits: plan.dailyCredits }))));
   }
 } finally {
   await close();

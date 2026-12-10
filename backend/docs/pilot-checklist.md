@@ -64,7 +64,9 @@ taken on real Postgres, without changing anyone's account.
   summaries, and voice notes in note style. Only Pro (100) and Pro Max (500) can.
   - You: run `npm run ai:caps` against production (it only reads) and send me the output.
   - Me: fill in `CREDIT_PRICES` and `OUTPUT_CAPS`, and show what each plan's daily credits buy before
-    anything changes. The decision on prices stays yours.
+    anything changes (the output ends with that table). The decision on prices stays yours. It runs on
+    production as it is today: it reads `ai_requests`, and the plans from `plan_versions`, or from the
+    code while production has no such table.
   - Its output ends with the requests it had no answered ones to measure (likely most actions on the
     fast model, which is also what the AI ceiling switches to). Those need a price chosen by hand, or
     they keep the placeholder.
