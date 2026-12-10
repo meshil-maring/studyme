@@ -16,7 +16,8 @@ import {
   type Charge,
   type ChargeResult,
 } from '../src/ai/credits.ts';
-import { costByAction, logRequest, outputTokensByAction, suggestedCap, suggestedCredits } from '../src/ai/log.ts';
+import { costByAction, cutOffShare, logRequest, outputTokensByAction, suggestedCap, suggestedCredits } from '../src/ai/log.ts';
+import { CUT_OFF_MESSAGE } from '../src/ai/model.ts';
 import { outputCap } from '../src/ai/output-caps.ts';
 import { actionModels, creditPriceWarnings, priceList, unpricedRequests } from '../src/ai/price-list.ts';
 import {
@@ -577,9 +578,38 @@ describe('measuring requests (npm run ai:caps)', () => {
     await log('key_points', 'anthropic/claude-haiku-5.5', 10, 99_999, null, 'error');
     await log('make_note', 'anthropic/claude-sonnet-5.5', 10, 4000, null);
     expect(await outputTokensByAction(database.db, since())).toEqual([
-      { action: 'key_points', model: 'anthropic/claude-haiku-5.5', requests: 100, p50: 505, p99: 991, max: 1000 },
-      { action: 'make_note', model: 'anthropic/claude-sonnet-5.5', requests: 1, p50: 4000, p99: 4000, max: 4000 },
+      { action: 'key_points', model: 'anthropic/claude-haiku-5.5', requests: 100, p50: 505, p99: 991, max: 1000, cutOff: 0 },
+      { action: 'make_note', model: 'anthropic/claude-sonnet-5.5', requests: 1, p50: 4000, p99: 4000, max: 4000, cutOff: 0 },
     ]);
+  });
+
+  it('counts answers cut off at their length limit apart from the percentiles, older rows without tokens too', async () => {
+    const cut = (action: string, model: string, outputTokens: number) =>
+      logRequest(database.db, {
+        userId: 'caps-user',
+        action,
+        model,
+        status: 'error',
+        usage: { inputTokens: 10, outputTokens, cost: null },
+        durationMs: 1,
+        error: CUT_OFF_MESSAGE,
+      });
+    for (let i = 1; i <= 98; i++) await log('key_points', 'haiku', 10, i * 10, null);
+    await cut('key_points', 'haiku', 4000);
+    await cut('key_points', 'haiku', 0); // logged before migration 0019: no tokens
+    // Other failures aren't cut-offs.
+    await logRequest(database.db, { userId: 'caps-user', action: 'key_points', model: 'haiku', status: 'error', durationMs: 1, error: 'The AI is busy right now. Try again in a minute.' });
+    // Cut off every time: still listed, with no percentiles.
+    await cut('make_note', 'sonnet', 8000);
+
+    const rows = await outputTokensByAction(database.db, since());
+    expect(rows).toEqual([
+      { action: 'key_points', model: 'haiku', requests: 98, p50: 495, p99: 971, max: 980, cutOff: 2 },
+      { action: 'make_note', model: 'sonnet', requests: 0, p50: null, p99: null, max: null, cutOff: 1 },
+    ]);
+    expect(rows.map((r) => cutOffShare(r))).toEqual([0.02, 1]);
+    expect(cutOffShare({ requests: 99, cutOff: 1 })).toBe(0.01);
+    expect(cutOffShare({ requests: 0, cutOff: 0 })).toBe(0);
   });
 
   it('gives what each action really cost per model, the reported cost else the tokens at the price, and suggests a price in credits', async () => {

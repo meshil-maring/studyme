@@ -410,7 +410,11 @@ unlike the server and `ai:costs`, it doesn't bring the tables up to date, and it
 lowers what a request may write, and so what it can cost us; an answer that would run past it is cut off, which
 is an error the student isn't charged for. Answers cut off this way are logged as errors with their tokens and
 cost: they are in the failed cost and so in the suggested prices, but not in the output tokens, which count answered
-requests only. Rows logged before migration `0019` have no tokens for them.
+requests only. Rows logged before migration `0019` have no tokens for them. The first table also counts them ("cut
+off", found by the message the student was shown, so older rows count too), and an action with cut-off answers only
+is listed as well. Where more than 1% of an action's requests on a model were cut off, its 99th percentile
+understates what answers need, so no cap is suggested for it: it is listed apart, to find out why the answers ran
+long. A cap can only lower the action's own limit, so one that needs more room needs that limit raised in code.
 
 **Requests at once.** `npm run credits:race -- --yes` checks, on a real Postgres database, that AI credits hold
 up when requests come at the same moment (`src/ai/credit-race.ts`): charges against a few credits, charges where

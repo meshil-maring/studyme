@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { tidyDiagrams } from '../src/ai/actions.ts';
 import { INPUT_BLOCK_TOKENS, type CreditPricing } from '../src/ai/credit-prices.ts';
-import { AiError, chatCompletionsModel, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
+import { AiError, chatCompletionsModel, CUT_OFF_MESSAGE, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
 import { aiUsage, creditLedger } from '../src/db/schema.ts';
 import { addSubscription } from '../src/plans/service.ts';
 import { createTestServer, FREE_AI } from './helpers.ts';
@@ -346,7 +346,8 @@ describe('chatCompletionsModel', () => {
       usage: { prompt_tokens: 30, completion_tokens: 10, cost: 0.0005 },
     });
     await expect(openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).rejects.toMatchObject({
-      message: expect.stringMatching(/cut off/),
+      // The words npm run ai:caps counts cut-off answers by.
+      message: CUT_OFF_MESSAGE,
       retryable: false,
       paid: { usage: { inputTokens: 30, outputTokens: 10, cost: 0.0005 }, model: 'anthropic/claude-haiku-5.5' },
     });

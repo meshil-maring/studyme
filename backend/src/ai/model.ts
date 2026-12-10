@@ -97,6 +97,12 @@ export function failedSpend(answer: ModelAnswer | null, error: unknown): { usage
   return {};
 }
 
+/**
+ * What a student is told when an answer stops at its length limit. npm run ai:caps finds cut-off answers in
+ * the request log by this text (outputTokensByAction), so a new wording must still count the old one.
+ */
+export const CUT_OFF_MESSAGE = "The AI's answer was cut off before the end. Try again, or ask for something shorter.";
+
 /** Long notes take a while to write; give up after this. */
 const TIMEOUT_MS = 180_000;
 
@@ -169,7 +175,7 @@ export function chatCompletionsModel(config: AiConfig, appURL: string): AiModel 
     // Hit max_tokens (thinking models spend some on reasoning first): the answer stops mid-way,
     // so it must not be shown as if it were whole.
     if (choice?.finish_reason === 'length') {
-      throw new AiError("The AI's answer was cut off before the end. Try again, or ask for something shorter.", 502, false, paid);
+      throw new AiError(CUT_OFF_MESSAGE, 502, false, paid);
     }
     const text = choice?.message?.content?.trim();
     if (!text) throw new AiError('The AI gave an empty answer. Try again.', 502, true, paid);

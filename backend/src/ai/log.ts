@@ -5,7 +5,7 @@ import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { aiCache, aiRequests } from '../db/schema.ts';
 import { CURRENCY } from '../plans/catalog.ts';
-import type { ModelRequest, ModelUsage, PaidFailure } from './model.ts';
+import { CUT_OFF_MESSAGE, type ModelRequest, type ModelUsage, type PaidFailure } from './model.ts';
 import { CREDIT_MICRO_USD, FALLBACK_PRICE, type Prices } from './pricing.ts';
 
 // The AI request log (tokens, cost, outcome per request, never the student's text) and the
@@ -95,35 +95,54 @@ export async function removeOldAnswers(db: Db, hours: number, now = new Date()):
 export type OutputTokens = {
   action: string;
   model: string;
+  /** Answered requests. */
   requests: number;
-  p50: number;
-  p99: number;
-  max: number;
+  /** Their output tokens: the 50th and 99th percentile, and the most. Null when none was answered. */
+  p50: number | null;
+  p99: number | null;
+  max: number | null;
+  /**
+   * Answers that stopped at their length limit (logged as errors with CUT_OFF_MESSAGE). They aren't in the
+   * percentiles: the most they show is the limit, not what the answer needed.
+   */
+  cutOff: number;
 };
 
 /**
- * Output tokens of the answers each action got from each model since `since` (status ok), for
- * setting OUTPUT_CAPS (npm run ai:caps). Most first. Reads only.
+ * Output tokens of the answers each action got from each model since `since`, and how many were cut off,
+ * for setting OUTPUT_CAPS (npm run ai:caps). An action and model with cut-off answers only is listed too.
+ * Most requests first. Reads only.
  */
 export async function outputTokensByAction(db: Db, since: Date): Promise<OutputTokens[]> {
-  const rows = await db.execute<{ action: string; model: string; requests: string | number; p50: string | number; p99: string | number; max: string | number }>(sql`
-    select action, model, count(*) as requests,
-      percentile_cont(0.5) within group (order by output_tokens) as p50,
-      percentile_cont(0.99) within group (order by output_tokens) as p99,
-      max(output_tokens) as max
+  type Row = { action: string; model: string; requests: string | number; cutOff: string | number } & Record<'p50' | 'p99' | 'max', string | number | null>;
+  const rows = await db.execute<Row>(sql`
+    select action, model,
+      count(*) filter (where status = 'ok') as requests,
+      percentile_cont(0.5) within group (order by output_tokens) filter (where status = 'ok') as p50,
+      percentile_cont(0.99) within group (order by output_tokens) filter (where status = 'ok') as p99,
+      max(output_tokens) filter (where status = 'ok') as max,
+      count(*) filter (where status = 'error') as "cutOff"
     from ai_requests
-    where status = 'ok' and created_at >= ${since.toISOString()}
+    where created_at >= ${since.toISOString()} and (status = 'ok' or (status = 'error' and error = ${CUT_OFF_MESSAGE}))
     group by action, model
     order by count(*) desc, action, model`);
+  const tokens = (value: string | number | null) => (value === null ? null : Math.ceil(Number(value)));
   return rows.rows.map((r) => ({
     action: r.action,
     model: r.model,
     requests: Number(r.requests),
-    p50: Math.ceil(Number(r.p50)),
-    p99: Math.ceil(Number(r.p99)),
-    max: Number(r.max),
+    p50: tokens(r.p50),
+    p99: tokens(r.p99),
+    max: tokens(r.max),
+    cutOff: Number(r.cutOff),
   }));
 }
+
+/**
+ * The share of an action's requests on a model that were cut off. Above 1%, its 99th percentile
+ * understates what answers need: some never got to finish.
+ */
+export const cutOffShare = ({ requests, cutOff }: Pick<OutputTokens, 'requests' | 'cutOff'>) => (cutOff === 0 ? 0 : cutOff / (requests + cutOff));
 
 /** A cap with room above the 99th percentile: 25% more, rounded up to the next 500 tokens. */
 export const suggestedCap = (p99: number) => Math.max(500, Math.ceil((p99 * 1.25) / 500) * 500);
