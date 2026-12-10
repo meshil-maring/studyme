@@ -193,6 +193,8 @@ export type PlayPurchase = {
   linkedPurchaseToken: string | null;
   acknowledged: boolean;
   testPurchase: boolean;      // licence testers: recorded, marked, never counted as revenue
+  regionCode: string | null;  // the buyer's billing country, ISO 3166-1 ('IN') (verify: regionCode in subscriptionsv2)
+  currency: string | null;    // the currency the buyer pays in, ISO 4217 ('INR') (verify: the base plan's price in the purchase)
 };
 
 export interface PlayClient {
@@ -224,6 +226,8 @@ CREATE TABLE play_purchases (
   linked_purchase_token text,
   subscription_id       text REFERENCES subscriptions(id) ON DELETE SET NULL,
   test_purchase         boolean NOT NULL DEFAULT false,
+  region_code           text,
+  currency              text,
   acknowledged_at       timestamptz,
   created_at            timestamptz NOT NULL DEFAULT now(),
   updated_at            timestamptz NOT NULL DEFAULT now()
@@ -282,6 +286,18 @@ column is plain text.
   into paid Starter unless cancelled, and would mean reworking the trial at sign-up, the reminders and
   the launch backfill.
 
+## Country and currency on the AI request log
+
+`ai_requests` has `country` and `currency` columns (migration `0019_ai_request_country`, `src/ai/log.ts`), so AI
+cost can be set against revenue by country. Until billing exists, `currency` is the currency every plan is priced
+in (`INR`, `CURRENCY` in `src/plans/catalog.ts`) and `country` is left empty: nothing tells the server where a
+student is, and no new location data is collected for it (decided 2026-12-10). Once billing is built:
+
+- `recordPlayPurchase` and `onPlayNotification` keep the purchase's `regionCode` and `currency` on `play_purchases`.
+- `logRequest` fills both from the student's current Play purchase, if there is one. A student on Free, a trial or
+  a plan given by hand keeps an empty `country`, and the plan's currency.
+- Rows logged before then aren't filled in afterwards.
+
 ## The AI ceiling once there is revenue (PLACEHOLDER)
 
 Today the AI ceiling is a monthly budget set by hand, `AI_MONTHLY_BUDGET_USD` (README "AI ceiling",
@@ -306,7 +322,8 @@ Google Play (in the Play Console and Google's current documentation):
 4. Whether Play Billing is required for these plans, and whether user-choice billing in India applies.
 5. The API details marked (verify) above: purchase states, the 3-day acknowledgement, replacement
    modes, legacy price cohorts, price increases for existing subscribers, the Voided Purchases API,
-   real-time developer notifications through Pub/Sub, and the push token checks.
+   real-time developer notifications through Pub/Sub, the push token checks, and where a purchase gives
+   the buyer's country and currency.
 6. The Play Billing Library version currently required, and an Expo library that supports it.
 7. Whether a subscription can be cancelled through the API when an account is deleted, and whether
    deleting the account must do so.

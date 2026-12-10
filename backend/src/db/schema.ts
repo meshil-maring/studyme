@@ -119,6 +119,16 @@ export const aiRequests = pgTable(
     durationMs: integer('duration_ms').notNull().default(0),
     /** For errors: the message the student was shown. */
     error: text('error'),
+    /**
+     * Where the student is, as an ISO 3166-1 code ('IN'). Null for now: nothing tells the server. Meant
+     * to come from the student's Google Play purchase once billing exists (docs/billing-design.md).
+     */
+    country: text('country'),
+    /**
+     * The currency the student's plan is priced in, as an ISO 4217 code: 'INR' for every plan today
+     * (plans/catalog.ts). Null on requests logged before migration 0019.
+     */
+    currency: text('currency'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
   },
   (t) => [index('ai_requests_user_created_idx').on(t.userId, t.createdAt), index('ai_requests_created_idx').on(t.createdAt)],

@@ -71,7 +71,8 @@ try {
     console.log('- few requests make a weak measure;');
     console.log('- a cap or a price only applies to a model named as in AI_MODEL / AI_FAST_MODEL / AI_VISION_MODEL ("configured: no"');
     console.log('  rows are logged under the name the provider gave, so map them to the configured name first);');
-    console.log('- answers cut off by max_tokens are logged as errors without their tokens or cost, so they are not in these numbers;');
+    console.log('- answers cut off by max_tokens (or empty) are logged as errors with their tokens and cost (rows logged before');
+    console.log('  migration 0019 have neither): "failed" and the suggested credits include them, the output tokens above leave them out;');
     console.log('- requests the provider gave no cost for ("cost reported" below "requests") are priced from their tokens at AI_MODEL_PRICES.');
 
     console.log(`\nFor OUTPUT_CAPS (src/ai/output-caps.ts):`);

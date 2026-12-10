@@ -339,9 +339,26 @@ describe('chatCompletionsModel', () => {
     expect(JSON.parse(String(spy.mock.calls[0][1]?.body)).messages).toEqual([{ role: 'user', content }]);
   });
 
-  it('refuses an answer cut off at the token limit', async () => {
-    reply({ choices: [{ message: { content: '## Key terms\n- **Force' }, finish_reason: 'length' }] });
-    await expect(openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).rejects.toThrow(/cut off/);
+  it('refuses an answer cut off at the token limit, saying what it cost', async () => {
+    reply({
+      model: 'anthropic/claude-haiku-5.5',
+      choices: [{ message: { content: '## Key terms\n- **Force' }, finish_reason: 'length' }],
+      usage: { prompt_tokens: 30, completion_tokens: 10, cost: 0.0005 },
+    });
+    await expect(openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).rejects.toMatchObject({
+      message: expect.stringMatching(/cut off/),
+      retryable: false,
+      paid: { usage: { inputTokens: 30, outputTokens: 10, cost: 0.0005 }, model: 'anthropic/claude-haiku-5.5' },
+    });
+  });
+
+  it('refuses an empty answer as worth asking again, saying what it cost', async () => {
+    reply({ choices: [{ message: { content: '  ' }, finish_reason: 'stop' }], usage: { prompt_tokens: 30, completion_tokens: 0 } });
+    await expect(openRouterModel(config, 'http://app')({ model: 'm', messages: [], maxTokens: 10 })).rejects.toMatchObject({
+      message: expect.stringMatching(/empty answer/),
+      retryable: true,
+      paid: { usage: { inputTokens: 30, outputTokens: 0, cost: null } },
+    });
   });
 
   it('says the AI is busy when OpenRouter rate-limits', async () => {

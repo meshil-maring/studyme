@@ -48,7 +48,15 @@ export type ModelAnswer = {
   usage?: ModelUsage;
   /** The model that actually answered (a router may pick another), if the provider says. */
   model?: string;
+  /**
+   * Earlier tries of this request that the provider charged for but whose answers couldn't be used
+   * (withRetry asked again): logged as failed requests, so the AI ceiling counts what they cost.
+   */
+  earlier?: PaidFailure[];
 };
+
+/** An answer the provider charged for that couldn't be used (cut off, empty), and why. */
+export type PaidFailure = { usage: ModelUsage; model?: string; error: string };
 
 /**
  * Sends the messages to a model and returns its answer. Tests pass a fake one, which may answer
@@ -60,14 +68,33 @@ export const answerOf = (answer: ModelAnswer | string): ModelAnswer => (typeof a
 
 /** Something went wrong that the student should be told about; `status` is the HTTP status to answer with. */
 export class AiError extends Error {
+  /** Earlier tries of the same request that the provider charged for, as on ModelAnswer. */
+  earlier: PaidFailure[] = [];
+
   constructor(
     message: string,
     readonly status: 400 | 429 | 502 | 503 | 504 = 502,
     /** Worth asking again in a moment (the provider was busy or had a hiccup). */
     readonly retryable = false,
+    /** What the provider charged for this answer, when one came but can't be used (cut off, empty). */
+    readonly paid?: { usage: ModelUsage; model?: string },
   ) {
     super(message);
   }
+}
+
+/** Every try an error stands for that the provider charged for: the earlier ones, then its own. */
+export const paidFailures = (error: AiError): PaidFailure[] =>
+  error.paid ? [...error.earlier, { ...error.paid, error: error.message }] : error.earlier;
+
+/**
+ * What a failed request cost us, for the log: its answer, when one came but couldn't be used (it
+ * didn't parse), else what the model's error says the provider charged. A student pays nothing for it.
+ */
+export function failedSpend(answer: ModelAnswer | null, error: unknown): { usage?: ModelUsage; model?: string; earlier?: PaidFailure[] } {
+  if (answer) return { usage: answer.usage, model: answer.model, earlier: answer.earlier };
+  if (error instanceof AiError) return { usage: error.paid?.usage, model: error.paid?.model, earlier: error.earlier };
+  return {};
 }
 
 /** Long notes take a while to write; give up after this. */
@@ -120,47 +147,55 @@ export function chatCompletionsModel(config: AiConfig, appURL: string): AiModel 
     }
 
     const body = (await res.json().catch(() => null)) as Completion | null;
+    // What the provider says this request used. An answer that can't be used was still paid for, so
+    // its error carries this too, to be logged (failedSpend).
+    const usage: ModelUsage | undefined = body?.usage
+      ? {
+          inputTokens: body.usage.prompt_tokens ?? 0,
+          outputTokens: body.usage.completion_tokens ?? 0,
+          cost: typeof body.usage.cost === 'number' ? body.usage.cost : null,
+        }
+      : undefined;
+    const paid = usage ? { usage, model: body?.model } : undefined;
     if (!res.ok || !body || body.error) {
       console.error(`AI provider error (${config.provider}):`, res.status, body?.error?.message ?? '(no message)');
-      if (res.status === 429) throw new AiError('The AI is busy right now. Try again in a minute.', 429, true);
+      if (res.status === 429) throw new AiError('The AI is busy right now. Try again in a minute.', 429, true, paid);
       if (res.status === 402 || res.status === 401 || res.status === 403) {
-        throw new AiError('The AI assistant is not available right now. Please try again later.', 503);
+        throw new AiError('The AI assistant is not available right now. Please try again later.', 503, false, paid);
       }
-      throw new AiError('The AI service had a problem. Try again in a moment.', 502, res.status >= 500 || res.ok);
+      throw new AiError('The AI service had a problem. Try again in a moment.', 502, res.status >= 500 || res.ok, paid);
     }
     const choice = body.choices?.[0];
     // Hit max_tokens (thinking models spend some on reasoning first): the answer stops mid-way,
     // so it must not be shown as if it were whole.
     if (choice?.finish_reason === 'length') {
-      throw new AiError("The AI's answer was cut off before the end. Try again, or ask for something shorter.");
+      throw new AiError("The AI's answer was cut off before the end. Try again, or ask for something shorter.", 502, false, paid);
     }
     const text = choice?.message?.content?.trim();
-    if (!text) throw new AiError('The AI gave an empty answer. Try again.', 502, true);
-    return {
-      text,
-      model: body.model,
-      usage: body.usage
-        ? {
-            inputTokens: body.usage.prompt_tokens ?? 0,
-            outputTokens: body.usage.completion_tokens ?? 0,
-            cost: typeof body.usage.cost === 'number' ? body.usage.cost : null,
-          }
-        : undefined,
-    };
+    if (!text) throw new AiError('The AI gave an empty answer. Try again.', 502, true, paid);
+    return { text, model: body.model, usage };
   };
 }
 
 /**
  * Asks once more, after a short wait, when the provider was busy or had a hiccup. Not after a
  * timeout (the student has already waited minutes) or a cut-off answer (the same would happen).
+ * A try the provider charged for (an empty answer) goes with the result, in `earlier`, to be logged.
  */
 export function withRetry(model: AiModel, { retries = 1, delayMs = 1500 } = {}): AiModel {
   return async (request) => {
+    let earlier: PaidFailure[] = [];
     for (let attempt = 0; ; attempt++) {
       try {
-        return await model(request);
+        const answer = await model(request);
+        if (earlier.length === 0) return answer;
+        const whole = answerOf(answer);
+        return { ...whole, earlier: [...earlier, ...(whole.earlier ?? [])] };
       } catch (error) {
-        if (!(error instanceof AiError) || !error.retryable || attempt >= retries || request.signal?.aborted) throw error;
+        if (!(error instanceof AiError)) throw error;
+        error.earlier = [...earlier, ...error.earlier];
+        if (!error.retryable || attempt >= retries || request.signal?.aborted) throw error;
+        earlier = paidFailures(error);
         await new Promise((resolve) => setTimeout(resolve, delayMs * (attempt + 1)));
       }
     }

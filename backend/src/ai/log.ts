@@ -4,7 +4,8 @@ import { and, eq, gte, lt, sql } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
 import { aiCache, aiRequests } from '../db/schema.ts';
-import type { ModelRequest, ModelUsage } from './model.ts';
+import { CURRENCY } from '../plans/catalog.ts';
+import type { ModelRequest, ModelUsage, PaidFailure } from './model.ts';
 import { CREDIT_MICRO_USD, FALLBACK_PRICE, type Prices } from './pricing.ts';
 
 // The AI request log (tokens, cost, outcome per request, never the student's text) and the
@@ -18,22 +19,38 @@ export type RequestRecord = {
   usage?: ModelUsage;
   durationMs: number;
   error?: string;
+  /** Earlier tries of it that were paid for but couldn't be used: each is logged as a failed request first. */
+  earlier?: PaidFailure[];
 };
 
-/** Writes one request to the log. Never fails the request it describes. */
+/**
+ * Writes one request to the log, after any earlier tries of it that were paid for. Never fails the
+ * request it describes.
+ *
+ * Currency: what the student's plan is priced in, which is INR for every plan (CURRENCY). Country:
+ * not known, so left empty. Both are meant to come from the student's Google Play purchase once
+ * billing exists (docs/billing-design.md, "Country and currency").
+ */
 export async function logRequest(db: Db, record: RequestRecord): Promise<void> {
+  const row = (status: RequestRecord['status'], usage: ModelUsage | undefined, model: string, durationMs: number, error: string | undefined) => ({
+    userId: record.userId,
+    action: record.action,
+    model,
+    status,
+    inputTokens: usage?.inputTokens ?? 0,
+    outputTokens: usage?.outputTokens ?? 0,
+    cost: usage?.cost ?? null,
+    durationMs: Math.round(durationMs),
+    error: error?.slice(0, 500) ?? null,
+    currency: CURRENCY,
+  });
   try {
-    await db.insert(aiRequests).values({
-      userId: record.userId,
-      action: record.action,
-      model: record.model,
-      status: record.status,
-      inputTokens: record.usage?.inputTokens ?? 0,
-      outputTokens: record.usage?.outputTokens ?? 0,
-      cost: record.usage?.cost ?? null,
-      durationMs: Math.round(record.durationMs),
-      error: record.error?.slice(0, 500) ?? null,
-    });
+    await db
+      .insert(aiRequests)
+      .values([
+        ...(record.earlier ?? []).map((tried) => row('error', tried.usage, tried.model ?? record.model, 0, tried.error)),
+        row(record.status, record.usage, record.model, record.durationMs, record.error),
+      ]);
   } catch (error) {
     console.error('Could not log an AI request:', error);
   }

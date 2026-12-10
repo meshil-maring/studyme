@@ -12,7 +12,7 @@ import { createCeiling, type Ceiling } from './ceiling.ts';
 import { requestCredits } from './credit-prices.ts';
 import { balanceOf, charge, outOfCreditsMessage, refund, settle, spendable, usageView } from './credits.ts';
 import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
-import { AiError, answerOf, type AiModel, type ModelAnswer, type ModelRequest } from './model.ts';
+import { AiError, answerOf, failedSpend, type AiModel, type ModelAnswer, type ModelRequest } from './model.ts';
 import { outputCap } from './output-caps.ts';
 import { priceList } from './price-list.ts';
 import { answerMicroUsd, estimateInputTokens } from './pricing.ts';
@@ -178,21 +178,25 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
           status: 'ok',
           usage: answer.usage,
           durationMs: performance.now() - started,
+          earlier: answer.earlier,
         });
         if (caching) await keepAnswer(db, userId, keptKey, answer.text);
         return c.json({ ...result, usage: usageView(taken.balance, new Date(), credits) });
       } catch (error) {
         if (!settled) await refund(db, taken.charge).catch(() => undefined);
         const message = error instanceof AiError ? error.message : 'Something went wrong. Please try again.';
-        // An answer that couldn't be used was still paid for: its tokens are logged.
+        // An answer that couldn't be used (cut off, empty, or not readable) was still paid for: its
+        // tokens and cost are logged, so the AI ceiling counts them. The student pays nothing.
+        const spent = failedSpend(answer, error);
         await logRequest(db, {
           userId,
           action: name,
-          model: answer?.model ?? request.model,
+          model: spent.model ?? request.model,
           status: 'error',
-          usage: answer?.usage,
+          usage: spent.usage,
           durationMs: performance.now() - started,
           error: message,
+          earlier: spent.earlier,
         });
         if (error instanceof AiError) return c.json({ error: message }, error.status);
         console.error('AI action failed:', error);

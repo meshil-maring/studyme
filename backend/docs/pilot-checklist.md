@@ -66,7 +66,7 @@ taken on real Postgres, without changing anyone's account.
   - Me: fill in `CREDIT_PRICES` and `OUTPUT_CAPS`, and show what each plan's daily credits buy before
     anything changes. The decision on prices stays yours.
 - [ ] **B2. Back up the production database** before deploying. The server applies migrations
-  `0012_ai_credits` to `0018_ai_ceiling` when it starts (`src/db/client.ts`).
+  `0012_ai_credits` to `0019_ai_request_country` when it starts (`src/db/client.ts`).
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
   - [ ] `ADMIN_EMAILS`: your own verified email. Without it the admin pages are off, and you can't give
     pilot students their plans.
@@ -166,7 +166,7 @@ notes". Also check:
 | No billing: plans only by hand | designed ([billing-design.md](billing-design.md)); waits for the Play Console and the verify list |
 | Terms, privacy policy, GST | placeholders ([legal/README.md](legal/README.md)) |
 | AI ceiling is a budget set by hand, not 40% of revenue | built 2026-12-10 (`AI_MONTHLY_BUDGET_USD`); the revenue rule waits for billing |
-| No country or currency on `ai_requests` | not scheduled |
+| No country on `ai_requests` | the columns exist (2026-12-10); `currency` is filled (`INR`), `country` waits for billing |
 | Ads | an on/off flag per plan only; the app shows none |
 | "Advanced reminders" and "advanced AI" | in the plans, checked nowhere until you define them |
 | Older app builds: no Memories lock in the app; offline, nothing is locked | accepted in step 8; the server still checks new paths, AI apps and imports |
@@ -178,5 +178,5 @@ notes". Also check:
 
 1. Redeploy the previous `main` commit. It doesn't read the new tables, so it runs with them in place.
 2. Only if the tables must go: run the "To undo" SQL in the header of each migration, newest first
-   (`0018_ai_ceiling` down to `0012_ai_credits`). This deletes every trial, grant, credit record, admin
+   (`0019_ai_request_country` down to `0012_ai_credits`). This deletes every trial, grant, credit record, admin
    record and AI ceiling alert made since the deploy.

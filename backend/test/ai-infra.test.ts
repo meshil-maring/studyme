@@ -4,8 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { Action } from '../src/ai/actions.ts';
 import { ACTIONS } from '../src/ai/registry.ts';
-import { cachedAnswer, keepAnswer, removeOldAnswers, spendByUser } from '../src/ai/log.ts';
-import { AiError, withRetry, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
+import { visionCheck } from '../src/account/moderation.ts';
+import { cachedAnswer, keepAnswer, removeOldAnswers, spendByUser, spentSince } from '../src/ai/log.ts';
+import { AiError, paidFailures, withRetry, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
 import { createThrottle } from '../src/ai/throttle.ts';
 import { aiCache, aiRequests, creditLedger } from '../src/db/schema.ts';
 import { readEnv } from '../src/env.ts';
@@ -72,6 +73,9 @@ describe('request log', () => {
       outputTokens: 30,
       cost: 0.0012,
       error: null,
+      // Every plan is priced in rupees; where the student is isn't known until billing exists.
+      currency: 'INR',
+      country: null,
     });
     expect(JSON.stringify(row)).not.toContain('secret');
   });
@@ -91,6 +95,65 @@ describe('request log', () => {
     const res = await post(cookie, 'flashcards', { title: 'T', body: 'Text.', count: 3 });
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(await logOf(user.id)).toMatchObject([{ status: 'error', inputTokens: 50, outputTokens: 10, cost: 0.0001 }]);
+  });
+
+  /** What a cut-off answer cost us: the provider charges for it, though it can't be shown. */
+  const CUT_OFF = { usage: { inputTokens: 80, outputTokens: 100, cost: 0.002 }, model: 'anthropic/claude-haiku-5.5' };
+  const cutOff = () => new AiError("The AI's answer was cut off before the end. Try again, or ask for something shorter.", 502, false, CUT_OFF);
+
+  it('logs what a cut-off answer cost, so the AI ceiling counts it, and gives its AI credits back', async () => {
+    const { cookie, user } = await server.signUp('log-cut-off@example.com');
+    const before = await spentSince(server.db, new Date(0), {});
+    next = [cutOff()];
+    const res = await post(cookie, 'key_points', { title: 'T', body: 'Text.' });
+    expect(res.status).toBe(502);
+    expect(await logOf(user.id)).toMatchObject([
+      { status: 'error', model: 'anthropic/claude-haiku-5.5', inputTokens: 80, outputTokens: 100, cost: 0.002, error: expect.stringMatching(/cut off/), currency: 'INR' },
+    ]);
+    // $0.002 = 2,000 micro-dollars more of this month's AI spend.
+    expect((await spentSince(server.db, new Date(0), {})) - before).toBe(2000);
+    expect(await ledgerOf(user.id)).toEqual(['refunded']);
+  });
+
+  it('logs a try that was paid for but empty, before the retry that answered, and charges once', async () => {
+    const { cookie, user } = await server.signUp('log-retried@example.com');
+    const empty = { usage: { inputTokens: 40, outputTokens: 0, cost: 0.0004 }, error: 'The AI gave an empty answer. Try again.' };
+    next = [{ text: '- point', usage: { inputTokens: 40, outputTokens: 12, cost: 0.0005 }, earlier: [empty] }];
+    expect((await post(cookie, 'key_points', { title: 'T', body: 'Text.' })).status).toBe(200);
+    expect(await logOf(user.id)).toMatchObject([
+      { status: 'error', model: 'fast-model', inputTokens: 40, outputTokens: 0, cost: 0.0004, durationMs: 0, error: empty.error, currency: 'INR' },
+      { status: 'ok', model: 'fast-model', inputTokens: 40, outputTokens: 12, cost: 0.0005, error: null, currency: 'INR' },
+    ]);
+    expect(await ledgerOf(user.id)).toEqual(['charged']);
+  });
+
+  it('logs every paid try of a request that failed in the end', async () => {
+    const { cookie, user } = await server.signUp('log-all-failed@example.com');
+    const failed = cutOff();
+    failed.earlier = [{ usage: { inputTokens: 40, outputTokens: 0, cost: 0.0004 }, error: 'The AI gave an empty answer. Try again.' }];
+    next = [failed];
+    expect((await post(cookie, 'key_points', { title: 'T', body: 'Text.' })).status).toBe(502);
+    expect(await logOf(user.id)).toMatchObject([
+      // A try whose model the provider didn't name is logged under the request's.
+      { status: 'error', model: 'anthropic/claude-haiku-5.5', inputTokens: 40, cost: 0.0004, error: expect.stringMatching(/empty/) },
+      { status: 'error', model: 'anthropic/claude-haiku-5.5', inputTokens: 80, cost: 0.002, error: expect.stringMatching(/cut off/) },
+    ]);
+    expect(await ledgerOf(user.id)).toEqual(['refunded']);
+  });
+
+  it('logs what a profile-photo check that came back cut off cost', async () => {
+    const { user } = await server.signUp('log-avatar@example.com');
+    const check = visionCheck(
+      async () => {
+        throw cutOff();
+      },
+      'vision-model',
+      server.db,
+    );
+    await expect(check(new Uint8Array([1, 2, 3]), user.id)).rejects.toThrow(/cut off/);
+    expect(await logOf(user.id)).toMatchObject([
+      { action: 'avatar-moderation', status: 'error', model: 'anthropic/claude-haiku-5.5', inputTokens: 80, outputTokens: 100, cost: 0.002 },
+    ]);
   });
 
   it('adds up spend per user, most expensive first', async () => {
@@ -220,6 +283,42 @@ describe('withRetry', () => {
     }, { delayMs: 1 });
     await expect(cutOff({ model: 'm', messages: [], maxTokens: 1 })).rejects.toThrow('cut off');
     expect(calls).toBe(1);
+  });
+
+  const request = { model: 'm', messages: [], maxTokens: 1 };
+  const EMPTY = { usage: { inputTokens: 40, outputTokens: 2, cost: 0.0004 }, model: 'm-1' };
+
+  it('passes a try the provider charged for on to the answer, to be logged', async () => {
+    let calls = 0;
+    const model = withRetry(
+      async () => {
+        calls++;
+        if (calls === 1) throw new AiError('empty', 502, true, EMPTY);
+        return 'ok';
+      },
+      { delayMs: 1 },
+    );
+    expect(await model(request)).toEqual({ text: 'ok', earlier: [{ ...EMPTY, error: 'empty' }] });
+  });
+
+  it('keeps the paid tries on the error it gives up with', async () => {
+    let calls = 0;
+    const cut = { usage: { inputTokens: 40, outputTokens: 100, cost: 0.002 } };
+    const model = withRetry(
+      async () => {
+        calls++;
+        if (calls === 1) throw new AiError('empty', 502, true, EMPTY);
+        throw new AiError('cut off', 502, false, cut);
+      },
+      { delayMs: 1 },
+    );
+    const error = (await model(request).catch((e: unknown) => e)) as AiError;
+    expect(error.message).toBe('cut off');
+    expect(error.earlier).toEqual([{ ...EMPTY, error: 'empty' }]);
+    expect(paidFailures(error)).toEqual([
+      { ...EMPTY, error: 'empty' },
+      { ...cut, error: 'cut off' },
+    ]);
   });
 });
 

@@ -590,6 +590,44 @@ describe('importing handwritten notes', () => {
     expect(callsOf('read').map((c) => c.request.model)).toEqual(['vision-model', 'fallback-model']);
   });
 
+  /** A cut-off answer: the provider charges for it, though it can't be used. */
+  const cutOff = () =>
+    new AiError("The AI's answer was cut off before the end.", 502, false, { usage: { inputTokens: 900, outputTokens: 4000, cost: 0.002 } });
+  /** A student's logged page reads, oldest first. */
+  const readsOf = (userId: string) =>
+    server.db
+      .select({ model: aiRequests.model, status: aiRequests.status, inputTokens: aiRequests.inputTokens, cost: aiRequests.cost })
+      .from(aiRequests)
+      .where(and(eq(aiRequests.userId, userId), eq(aiRequests.action, 'handwriting-import:read')))
+      .orderBy(aiRequests.id);
+
+  it("logs what the vision model's cut-off answer cost before the fallback model read the page", async () => {
+    const { cookie, user } = await signUp('hw-fallback-paid@example.com');
+    const { importId, pdfId } = await readyToStart(cookie);
+    fake.read = (page) => (calls.at(-1)?.request.model === 'vision-model' ? cutOff() : reading(page));
+    expect((await start(cookie, importId, [{ fileId: pdfId, pdfPage: 1 }], { mode: 'exact', options: NO_EXTRAS })).status).toBe(202);
+    await server.imports.drain();
+    expect((await view(cookie, importId)).status).toBe('ready');
+    expect(await readsOf(user.id)).toEqual([
+      { model: 'vision-model', status: 'error', inputTokens: 900, cost: 0.002 },
+      { model: 'fallback-model', status: 'ok', inputTokens: 1000, cost: 0.001 },
+    ]);
+    // The student paid for the page once (2 credits), whichever model read it.
+    expect(await creditsUsed(user.id)).toBe(2);
+  });
+
+  it('logs what both models charged when neither could read the page, and charges the student nothing', async () => {
+    const { cookie, user } = await signUp('hw-both-paid@example.com');
+    const { importId, pdfId } = await readyToStart(cookie);
+    fake.read = () => cutOff();
+    expect((await start(cookie, importId, [{ fileId: pdfId, pdfPage: 1 }], { mode: 'exact', options: NO_EXTRAS })).status).toBe(202);
+    await server.imports.drain();
+    const reads = await readsOf(user.id);
+    expect(new Set(reads.map((r) => r.model))).toEqual(new Set(['vision-model', 'fallback-model']));
+    expect(reads.every((r) => r.status === 'error' && r.inputTokens === 900 && r.cost === 0.002)).toBe(true);
+    expect(await creditsUsed(user.id)).toBe(0);
+  });
+
   it('can be cancelled while it is being read, and retried later', async () => {
     const { cookie, user } = await signUp('hw-cancel@example.com');
     const { importId, photoId } = await readyToStart(cookie);

@@ -1,5 +1,5 @@
 import { logRequest } from '../ai/log.ts';
-import { AiError, answerOf, type AiModel } from '../ai/model.ts';
+import { AiError, answerOf, failedSpend, type AiModel } from '../ai/model.ts';
 import type { Db } from '../db/client.ts';
 import type { AccountConfig } from '../env.ts';
 import { AccountError } from './errors.ts';
@@ -134,12 +134,31 @@ export function visionCheck(model: AiModel, modelName: string, db: Db): ImageChe
           ],
         }),
       );
-      await logRequest(db, { userId, action: 'avatar-moderation', model: answer.model ?? modelName, status: 'ok', usage: answer.usage, durationMs: Date.now() - started });
+      await logRequest(db, {
+        userId,
+        action: 'avatar-moderation',
+        model: answer.model ?? modelName,
+        status: 'ok',
+        usage: answer.usage,
+        durationMs: Date.now() - started,
+        earlier: answer.earlier,
+      });
       const scores = parseScores(answer.text);
       // A model that won't say (it refused, or answered something else) leaves the photo unsure.
       return scores ? { scores, checkedBy: `ai:${modelName}` } : { scores: {}, checkedBy: `ai:${modelName}`, uncertain: true };
     } catch (error) {
-      await logRequest(db, { userId, action: 'avatar-moderation', model: modelName, status: 'error', durationMs: Date.now() - started, error: (error as Error).message });
+      // A cut-off or empty answer was still paid for: what it cost is logged, so the AI ceiling counts it.
+      const spent = failedSpend(null, error);
+      await logRequest(db, {
+        userId,
+        action: 'avatar-moderation',
+        model: spent.model ?? modelName,
+        status: 'error',
+        usage: spent.usage,
+        durationMs: Date.now() - started,
+        error: (error as Error).message,
+        earlier: spent.earlier,
+      });
       throw error;
     }
   };

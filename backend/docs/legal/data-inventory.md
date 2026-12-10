@@ -18,7 +18,7 @@ When the code changes what it collects, where data goes or how long it is kept, 
 | Everything the student makes in the app: notes, note pages and tabs, folders, tags, decks, cards, quizzes and attempts, AI chats, learning paths and exercises with answers, reminders, study days and events | `synced_rows` (the list is `SYNCED_TABLES` in `mobile/src/data/sync.ts`) | while the account exists | deleted |
 | Attached files and handwriting-import photos and PDFs | object storage (Cloudflare R2), `files` | while the account exists; an import not saved as a note: `HANDWRITING_KEEP_DAYS` (7) | deleted |
 | Notes shared by link | `note_shares`: anyone with the link sees the note (not the owner) | until the student stops sharing | deleted |
-| Each in-app AI request: action, model, tokens, cost, time, error message (not the student's text) | `ai_requests` (`src/ai/log.ts`) | no clean-up found | deleted |
+| Each in-app AI request: action, model, tokens, cost, time, error message, the plan's currency (not the student's text; `country` exists but stays empty until billing) | `ai_requests` (`src/ai/log.ts`) | no clean-up found | deleted |
 | AI answers, to answer the same request again | `ai_cache` | `AI_CACHE_HOURS` (24) | deleted |
 | AI credit use | `credit_ledger`, `credit_balances`, `ai_usage` | no clean-up found | deleted |
 | What connected AI apps did: app, tool, outcome, ids and counts (not text) | `mcp_audit_log` | `MCP_AUDIT_DAYS` (90) | deleted |

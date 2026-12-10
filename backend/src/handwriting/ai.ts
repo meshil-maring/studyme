@@ -2,7 +2,7 @@ import { AiPaused, type Ceiling } from '../ai/ceiling.ts';
 import { requestCredits } from '../ai/credit-prices.ts';
 import { charge, refund, settle } from '../ai/credits.ts';
 import { logRequest } from '../ai/log.ts';
-import { AiError, answerOf, type AiModel, type ModelAnswer, type ModelRequest } from '../ai/model.ts';
+import { AiError, answerOf, failedSpend, paidFailures, type AiModel, type ModelAnswer, type ModelRequest, type PaidFailure } from '../ai/model.ts';
 import { outputCap } from '../ai/output-caps.ts';
 import { answerMicroUsd, estimateInputTokens } from '../ai/pricing.ts';
 import type { Db } from '../db/client.ts';
@@ -64,12 +64,15 @@ export async function ask<T>(
   let answer: ModelAnswer | null = null;
   let modelName = request.model;
   let settled = false;
+  // The first model's tries that were paid for (a cut-off answer, say) before the fallback was asked.
+  let firstTries: PaidFailure[] = [];
   try {
     try {
       answer = answerOf(await model(request));
     } catch (error) {
       const worthFallback = error instanceof AiError && !request.signal?.aborted && error.message !== 'Stopped.';
       if (!fallbackRequest || !worthFallback) throw error;
+      firstTries = error instanceof AiError ? paidFailures(error).map((tried) => ({ ...tried, model: tried.model ?? request.model })) : [];
       modelName = fallbackRequest.model;
       answer = answerOf(await model(fallbackRequest));
     }
@@ -84,19 +87,23 @@ export async function ask<T>(
       status: 'ok',
       usage: answer.usage,
       durationMs: performance.now() - started,
+      earlier: [...firstTries, ...(answer.earlier ?? [])],
     });
     return { value, cost: cost ?? 0, credits };
   } catch (error) {
     if (!settled) await refund(db, taken.charge).catch(() => undefined);
-    // An answer that couldn't be used was still paid for by us: its tokens are logged.
+    // An answer that couldn't be used (cut off, empty, or not readable) was still paid for by us: its
+    // tokens and cost are logged, so the AI ceiling counts them. The student pays nothing.
+    const spent = failedSpend(answer, error);
     await logRequest(db, {
       userId,
       action,
-      model: answer?.model ?? modelName,
+      model: spent.model ?? modelName,
       status: 'error',
-      usage: answer?.usage,
+      usage: spent.usage,
       durationMs: performance.now() - started,
       error: error instanceof AiError ? error.message : 'Something went wrong.',
+      earlier: [...firstTries, ...(spent.earlier ?? [])],
     });
     throw error;
   }
