@@ -102,7 +102,8 @@ taken on real Postgres, without changing anyone's account.
   - [ ] Optional: `MCP_FLAG_WRITES_PER_DAY` (default 2000) flags heavy AI-app use for review.
 - [ ] **B4. Resend's daily limit.** Every existing account's trial starts in the same hour, so all their
   reminders fall due together, on day 5 and on day 7. Check that the Resend plan allows that many emails
-  in a day.
+  in a day. How many: `npm run launch:check` on the staging copy says "every account (N) has had its free
+  trial"; N is about the number of reminders due on each of those days.
 - [ ] **B5. The AI ceiling.** Set `AI_MONTHLY_BUDGET_USD` to what a month's AI may cost (README "AI
   ceiling"). Once the month's spend reaches it, AI on the free plan and reading handwriting pause, and
   everyone else gets the fast model, until the month ends (India time); `ADMIN_EMAILS` get an email at 80%
@@ -128,9 +129,13 @@ taken on real Postgres, without changing anyone's account.
 - [ ] `npm run launch:check` against production (set `DATABASE_URL` as in B1): every check PASS or INFO.
   Run it again an hour later: still PASS (new accounts get their trial at sign-up, and the hourly sweep
   catches any missed), and no AI credits held too long.
-- [ ] Ship the app. Nothing native changed on this branch (no new packages, `app.json` unchanged), so an
-  EAS update on the channel the pilot builds use is enough. `eas.json` has `development`, `preview`
-  and `production`, and `npm run update:preview` publishes to preview.
+- [ ] Ship the app. Nothing native changed on this branch, so an EAS update on the channel the pilot builds
+  use is enough. `eas.json` has `development`, `preview` and `production`, and `npm run update:preview`
+  publishes to preview. (Checked on 2026-12-10: `package.json`, `package-lock.json`, `app.json` and `eas.json`
+  are the same as on `main`. `runtimeVersion` follows the app version, so the update reaches builds made with
+  the same `version` in `app.json`.)
+- [ ] The web app (not public yet, behind a code) needs nothing: Cloudflare rebuilds it from `main` on every
+  push, so the merge updates it together with the server (mobile/README.md, "Web app").
 - [ ] Older app builds keep working. The deploy reaches every build at once, and the app update only reaches
   phones bit by bit. Checked on 2026-12-10 by reading `main`'s app (`66f26d6`) against this server; the build in
   students' hands may be older than that (verify which update the production channel has):
