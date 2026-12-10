@@ -7,7 +7,8 @@
 // - then what a day's AI credits buy on each plan at those prices.
 //   npm run ai:caps            → last 30 days
 //   npm run ai:caps -- 7       → last 7 days
-// Uses the same DATABASE_URL as the server (.env). Only reads: it doesn't bring the tables up to
+// Uses the same DATABASE_URL as the server (.env), or one set in the terminal, which wins over .env
+// (docs/pilot-checklist.md, B1, for running it on production). Only reads: it doesn't bring the tables up to
 // date (unlike the server and npm run ai:costs), and makes no AI requests.
 import { costByAction, cutOffShare, outputTokensByAction, suggestedCap, suggestedCredits, type OutputTokens } from '../src/ai/log.ts';
 import { requestCredits } from '../src/ai/credit-prices.ts';

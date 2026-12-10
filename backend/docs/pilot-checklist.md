@@ -63,7 +63,22 @@ taken on real Postgres, without changing anyone's account.
   smart model.** That rules out chat, making notes, quizzes, enhancing notes, topic cards, related cards,
   asking about a selection, every learning-path action, handwriting reading, detailed, exam and quick
   summaries, and voice notes in note style. Only Pro (100) and Pro Max (500) can.
-  - You: run `npm run ai:caps` against production (it only reads) and send me the output.
+  - You: run `npm run ai:caps` against production (it only reads) and send me the output. How, on your
+    computer, in `backend/` on this branch:
+    - Set `DATABASE_URL` to production's database address for this one command (and `DATABASE_CA_CERT`,
+      if production sets one). A value set in the terminal wins over `.env`; the rest still comes from
+      `.env`. In PowerShell: `$env:DATABASE_URL = '…'; npm run ai:caps; Remove-Item Env:DATABASE_URL`.
+      In Git Bash: `DATABASE_URL='…' npm run ai:caps`.
+    - Check that `.env` has production's `AI_MODEL`, `AI_FAST_MODEL`, `AI_VISION_MODEL`,
+      `AI_VISION_FALLBACK_MODEL` and `AI_MODEL_PRICES`, or set them the same way. The report marks rows
+      "configured", lists what still has no price, and prices requests the provider gave no cost for,
+      all by those settings.
+    - **Before the deploy, run only `ai:caps` against production from this branch.** `ai:costs` and
+      `avatar:review` bring the database up to date when they start, so they would apply migrations
+      `0012` to `0019` to production early. Those only add tables and columns, so the server running now
+      would keep working, but it would happen before the backup (B2).
+    - The output has no student data (only actions, models, token counts, costs and the plans), so it is
+      fine to paste here.
   - Me: fill in `CREDIT_PRICES` and `OUTPUT_CAPS`, and show what each plan's daily credits buy before
     anything changes (the output ends with that table). The decision on prices stays yours. It runs on
     production as it is today: it reads `ai_requests`, and the plans from `plan_versions`, or from the
