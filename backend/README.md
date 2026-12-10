@@ -277,6 +277,7 @@ Only accounts whose **verified** email is in `ADMIN_EMAILS` (commas between; cas
 anyone else signed in gets "can't open the admin pages", and someone signed out is sent to `/admin/sign-in` (email
 and password, or Google, Microsoft or Facebook when they're set up). **Without `ADMIN_EMAILS` the pages don't exist (404).**
 
+- **Every page** starts with this month's AI spend against the AI ceiling (see "AI ceiling"), as a warning from 80%.
 - **Overview** (`/admin`): each plan's newest version and how many accounts are on it, AI requests for the last 7
   days (accounts, requests, credits charged and what they really cost), accounts flagged in the last 30 days for over
   `MCP_FLAG_WRITES_PER_DAY` changes from AI apps (flagged only, never blocked), and the last 20 things admins did.
@@ -299,7 +300,7 @@ and password, or Google, Microsoft or Facebook when they're set up). **Without `
   `Content-Security-Policy`). Everything typed or stored is escaped.
 - **Not here yet**: prices for Google Play (Gate 4, billing), refunds, and changing an account's email or deleting it
   (the account's own settings do that).
-- **Undo.** Remove `ADMIN_EMAILS` to switch the pages off. To take the table away too, deploy the previous version,
+- **Undo.** Remove `ADMIN_EMAILS` to switch the pages off (and the AI ceiling's emails with them). To take the table away too, deploy the previous version,
   then run the SQL in the header of `drizzle/0017_admin.sql`.
 
 ## AI assistant
@@ -472,6 +473,33 @@ function of the input, and `cache: true` lets the same request be answered from 
 sends it to `AI_VISION_MODEL` (its messages may then carry pictures as `image_url` parts), and
 `maxBodyBytes` lets it take a bigger body than 1 MB.
 
+### AI ceiling
+
+The most a month's AI may cost us, every user together: `AI_MONTHLY_BUDGET_USD`, in US dollars (`src/ai/ceiling.ts`).
+Months are India months, like the days of AI credits. Unset, there is no ceiling, and in production the server warns
+when it starts. The month's spend is what `ai_requests` says its answered and failed requests cost us (what the
+provider reported, else the tokens at `AI_MODEL_PRICES`; kept answers cost nothing), read at most once a minute.
+Once it reaches the ceiling, until the month ends:
+
+- **AI on the free plan pauses**: `POST /api/ai/<action>` answers 503 with `code: 'ai_paused'` and `resumesAt` (the
+  next month's first midnight in India), before anything is charged, asked or logged. The app shows the message.
+- **Reading handwriting pauses for everyone** (`read_handwriting`, and handwriting imports: making, starting and
+  retrying one answer the same 503; one being read stops with `errorCode: 'ai_paused'`, keeping the pages read so
+  far, and finishes without its summary or redrawn drawings if it was past them). It needs the vision model, which
+  has no cheaper version.
+- **Everyone else** (free trials, plans given by an admin) **gets the fast model**, at its price in AI credits, whatever
+  they asked for.
+- Profile photo checks are never paused (they keep the app safe), but what they cost counts. AI apps (MCP) ask no AI.
+
+`ADMIN_EMAILS` get one email when the spend reaches 80% and one at 100% (only the 100% one when both are reached at
+once). The server checks every hour, and keeps what it sent in `ai_ceiling_alerts`, so a restart or a second server
+doesn't send it again; an email that can't go out is tried again the next hour. After `AI_MONTHLY_BUDGET_USD` changes,
+both alerts can come again that month. Emails need `RESEND_API_KEY` in production. Every admin page shows the spend.
+
+Because the spend is read once a minute, and requests already being answered aren't stopped, the month can end a
+little over the budget. **PLACEHOLDER:** once payments exist, the ceiling is meant to be 40% of last month's kept
+revenue (revenue × 0.72); see docs/billing-design.md. To switch the ceiling off, remove `AI_MONTHLY_BUDGET_USD`.
+
 ## Importing handwritten notes
 
 In the app: **Create → Import handwritten notes**. The student picks photos (or takes them with the camera)
@@ -537,7 +565,8 @@ carries on from there when retried, and no page is read or paid for twice. A run
 `heartbeat_at`; every minute the server queues again imports whose heartbeat stopped two minutes before (a
 restart or deploy). A page the AI can't read after two tries is reported and the rest of the note is kept;
 when no page can be read, or the AI is down, the import fails with a message and `errorCode`
-(`out_of_tokens`, `ai_unavailable`, `unreadable`, `internal`). Cancelling aborts its AI requests.
+(`out_of_tokens`, `ai_paused` (the AI ceiling, see "AI ceiling"), `ai_unavailable`, `unreadable`, `internal`).
+Cancelling aborts its AI requests.
 
 **AI credits.** Each AI request is paid for like the assistant's (`ai.ts`, see "AI credits"): its set price
 taken first (the import stops, `out_of_tokens`, when the next request's price doesn't fit; a page whose price
@@ -843,6 +872,8 @@ server starts. A new table also needs row-level security (see `0003`; `test/data
   only this release fills, so it is safe while the old version still runs; the file says how to undo it.
 - `0017_admin`: the `admin_actions` table (see "Admin"). A new table only, so it is safe while the old version still
   runs; the file says how to undo it.
+- `0018_ai_ceiling`: the `ai_ceiling_alerts` table (see "AI ceiling"). A new table only, so it is safe while the old
+  version still runs; the file says how to undo it.
 
 Auth tables (including the OAuth ones) live in `src/db/auth-schema.ts`, generated by `npx auth@latest generate --config auth.config.ts --output src/db/auth-schema.ts` when Better Auth plugins change.
 

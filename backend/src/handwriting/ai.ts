@@ -1,3 +1,4 @@
+import { AiPaused, type Ceiling } from '../ai/ceiling.ts';
 import { requestCredits } from '../ai/credit-prices.ts';
 import { charge, refund, settle } from '../ai/credits.ts';
 import { logRequest } from '../ai/log.ts';
@@ -19,7 +20,13 @@ export class OutOfTokens extends Error {
   }
 }
 
-export type AskDeps = { db: Db; model: AiModel; config: AiConfig };
+export type AskDeps = {
+  db: Db;
+  model: AiModel;
+  config: AiConfig;
+  /** The AI ceiling (src/ai/ceiling.ts): once it is reached, an import's requests pause, for everyone. */
+  ceiling?: Ceiling;
+};
 
 export type Ask<T> = {
   userId: string;
@@ -40,9 +47,12 @@ const hasPictures = (request: ModelRequest) =>
  * the same price: the student pays for the page, whichever model reads it.
  */
 export async function ask<T>(
-  { db, model, config }: AskDeps,
+  { db, model, config, ceiling }: AskDeps,
   { userId, action, request: asked, parse }: Ask<T>,
 ): Promise<{ value: T; cost: number; credits: number }> {
+  // Reading handwriting has no cheaper model, so at the AI ceiling the import pauses (AiPaused).
+  const rule = ceiling ? await ceiling.rule(userId, 'vision') : null;
+  if (rule?.kind === 'paused') throw new AiPaused(rule.message, rule.resumesAt);
   const request = { ...asked, maxTokens: outputCap(action, asked.model, asked.maxTokens) };
   const fallback = config.visionFallbackModel && config.visionFallbackModel !== request.model && hasPictures(request) ? config.visionFallbackModel : null;
   const fallbackRequest = fallback ? { ...asked, model: fallback, maxTokens: outputCap(action, fallback, asked.maxTokens) } : null;

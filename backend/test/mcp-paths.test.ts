@@ -296,7 +296,7 @@ describe('MCP learning path tools: the ChatGPT workflow', () => {
     const [slow, other] = rows('path_nodes').filter((n) => n.kind === 'topic' && n.id !== variables.id);
     const twice = (n: Record<string, unknown>) => Number(n.est_minutes) * 120;
     const studied = (id: string, type: string, nodeId: string, seconds: number, tags: Record<string, unknown> = {}) => ({
-      table: 'study_events',
+      table: 'study_events' as const,
       id,
       data: { id, type, day: at.slice(0, 10), hour: 10, occurred_at: at, note_id: 'a-note', seconds, data: JSON.stringify({ pathId, nodeId, kind: 'lesson', ...tags }) },
       modifiedAt: at,

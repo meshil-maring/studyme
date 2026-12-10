@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Hono, type Context, type Next } from 'hono';
 
+import { createCeiling, resumesText, type Ceiling, type CeilingState } from '../ai/ceiling.ts';
 import { balanceOf } from '../ai/credits.ts';
 import type { Auth } from '../auth/auth.ts';
 import type { Db } from '../db/client.ts';
@@ -29,7 +30,8 @@ import {
 import { endFrom, field, grantFrom, planTermsFrom, rupeesInput, rupeesText, type FormFields } from './forms.ts';
 
 // The admin pages, at /admin (README.md "Admin"). Only accounts whose verified email is in ADMIN_EMAILS
-// may open them; with none set they don't exist (404). Server-rendered HTML, forms without scripts:
+// may open them; with none set they don't exist (404). Each shows this month's AI spend against the
+// AI ceiling (src/ai/ceiling.ts) at the top. Server-rendered HTML, forms without scripts:
 //   /admin                       plans, AI use, accounts flagged for review, what admins did
 //   /admin/plans/:plan           a plan's versions, and publishing its next one
 //   /admin/users?email=…         find an account; /admin/users/:id its plan, today's use, its subscriptions,
@@ -39,7 +41,7 @@ import { endFrom, field, grantFrom, planTermsFrom, rupeesInput, rupeesText, type
 // site can't submit them. A plan's terms are never edited: each change is its next version, which
 // subscriptions already running don't get (src/plans/service.ts).
 
-type Vars = { Variables: { admin: Admin; token: string; form: FormFields } };
+type Vars = { Variables: { admin: Admin; token: string; form: FormFields; banner: string } };
 type AdminContext = Context<Vars>;
 
 const FEATURE_LABELS: Record<string, string> = {
@@ -109,6 +111,22 @@ document.getElementById('sign-out').addEventListener('click', async () => {
   );
 }
 
+/** This month's AI spend against the AI ceiling, at the top of each page; a warning from 80%. */
+export function ceilingBanner(state: CeilingState): string {
+  const spent = usd(state.spentMicroUsd);
+  if (state.limitMicroUsd === null || state.percent === null) {
+    return `<p class="small">AI this month (India time): ${e(spent)}. No AI ceiling: AI_MONTHLY_BUDGET_USD isn't set.</p>`;
+  }
+  const of = `${spent} of the ${usd(state.limitMicroUsd)} ceiling (${state.percent}%)`;
+  if (state.reached) {
+    return `<p class="error" role="status"><strong>AI ceiling reached:</strong> ${e(of)}. Until ${e(resumesText(state.resumesAt))}, AI on the free plan and reading handwriting are paused, and everyone else gets the fast model.</p>`;
+  }
+  if (state.percent >= 80) {
+    return `<p class="error" role="status">AI this month (India time): ${e(of)}. At 100%, AI on the free plan and reading handwriting pause, and everyone else gets the fast model.</p>`;
+  }
+  return `<p class="small">AI this month (India time): ${e(of)}.</p>`;
+}
+
 const table = (head: string[], rows: string[][], empty: string) =>
   rows.length === 0
     ? `<p class="small">${e(empty)}</p>`
@@ -156,7 +174,7 @@ function inputField(label: string, name: string, value: string, hint = '', attrs
 
 // --- the routes ----------------------------------------------------------------------------------
 
-export function adminPages({ db, auth, env }: { db: Db; auth: Auth; env: Env }) {
+export function adminPages({ db, auth, env, ceiling = createCeiling(db, env.ai) }: { db: Db; auth: Auth; env: Env; ceiling?: Ceiling }) {
   const app = new Hono<Vars>();
 
   // Off without admins. Never cached, indexed or shown in a frame; scripts and forms only from here.
@@ -192,6 +210,7 @@ export function adminPages({ db, auth, env }: { db: Db; auth: Auth; env: Env }) 
       }
       c.set('form', form);
     }
+    c.set('banner', ceilingBanner(await ceiling.state()));
     await next();
   }
 
@@ -296,7 +315,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
   <h2>What admins did</h2>
   ${actionsTable(actions)}
 </div>`;
-    return c.html(shell('Admin', c.get('admin'), body));
+    return c.html(shell('Admin', c.get('admin'), c.get('banner') + body));
   });
 
   // --- plans -------------------------------------------------------------------------------------
@@ -349,7 +368,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     'No versions.',
   )}
 </div>`;
-    return shell(`${current.name} plan`, c.get('admin'), body, published ? `Version ${published} published.` : '', error);
+    return shell(`${current.name} plan`, c.get('admin'), c.get('banner') + body, published ? `Version ${published} published.` : '', error);
   }
 
   app.get('/plans/:id', guard, async (c) => {
@@ -389,7 +408,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     const found = email ? await accountByEmail(db, email) : null;
     if (found) return c.redirect(`/admin/users/${encodeURIComponent(found.id)}`);
     const body = `<div class="card"><p>${email ? `No account has the email ${e(email)}.` : 'Type an email to find an account.'}</p><p><a href="/admin">Back</a></p></div>`;
-    return c.html(shell('Find an account', c.get('admin'), body), email ? 404 : 400);
+    return c.html(shell('Find an account', c.get('admin'), c.get('banner') + body), email ? 404 : 400);
   });
 
   async function userScreen(c: AdminContext, userId: string, { error = '', values }: { error?: string; values?: FormFields } = {}) {
@@ -462,7 +481,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
   ${actionsTable(actions)}
 </div>`;
     const notice = done === 'granted' ? 'The plan was given.' : done === 'ended' ? 'The subscription was ended.' : '';
-    return shell(account.email, c.get('admin'), body, notice, error);
+    return shell(account.email, c.get('admin'), c.get('banner') + body, notice, error);
   }
 
   app.get('/users/:id', guard, async (c) => {

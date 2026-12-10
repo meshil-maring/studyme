@@ -3,6 +3,7 @@ import { serve } from '@hono/node-server';
 import { pruneAudit } from './account/audit.ts';
 import { expireReviews } from './account/avatar.ts';
 import { pruneTokens } from './account/tokens.ts';
+import { createCeiling, sendCeilingAlerts } from './ai/ceiling.ts';
 import { refundStaleCharges, releaseOldKeys } from './ai/credits.ts';
 import { removeOldAnswers } from './ai/log.ts';
 import { createModel } from './ai/model.ts';
@@ -28,9 +29,11 @@ const mailer = createMailer(env);
 const auth = createAuth(db, env, mailer);
 const files = createStorage(env);
 const aiModel = createModel(env.ai, env.baseURL);
+// The AI ceiling (src/ai/ceiling.ts): what this month's AI may cost, AI_MONTHLY_BUDGET_USD.
+const ceiling = createCeiling(db, env.ai);
 // Reads imported handwritten pages in the background (src/handwriting/worker.ts).
-const importWorker = createImportWorker({ db, storage: files.storage, model: aiModel, env, search: defaultDiagramSearch(env), fetchImage });
-const app = createApp({ db, auth, env, files, aiModel, importWorker, mailer });
+const importWorker = createImportWorker({ db, storage: files.storage, model: aiModel, env, search: defaultDiagramSearch(env), fetchImage, ceiling });
+const app = createApp({ db, auth, env, files, aiModel, importWorker, mailer, ceiling });
 
 // Images AI apps uploaded but never attached to a note are removed after a while.
 const sweep = () =>
@@ -88,6 +91,14 @@ const sweepTrials = async () => {
     trialsRunning = false;
   }
 };
+// Admins (ADMIN_EMAILS) are emailed once when this month's AI spend reaches 80% of the AI ceiling,
+// and once at 100%. Like the trial reminders, these wait for RESEND_API_KEY in production.
+const sweepCeiling = () =>
+  canEmail
+    ? sendCeilingAlerts(db, ceiling, { mailer, admins: env.admin.emails, adminURL: `${env.baseURL}/admin` })
+        .then((level) => level !== null && console.log(`Emailed the admins: this month's AI spend reached ${level}% of the AI ceiling.`))
+        .catch((error: unknown) => console.error('Could not email the admins about the AI ceiling:', error))
+    : Promise.resolve();
 setInterval(() => {
   void sweepImports().then(sweep);
   void sweepAnswers();
@@ -95,6 +106,7 @@ setInterval(() => {
   void sweepMcp();
   void sweepAccounts();
   void sweepTrials();
+  void sweepCeiling();
 }, 60 * 60 * 1000).unref();
 void sweepImports().then(sweep);
 void sweepAnswers();
@@ -102,6 +114,7 @@ void sweepCredits();
 void sweepMcp();
 void sweepAccounts();
 void sweepTrials();
+void sweepCeiling();
 
 // Handwriting imports a stopped server was reading (a restart, a deploy) are picked up again, and
 // queued ones started; checked every minute.

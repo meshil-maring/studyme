@@ -31,8 +31,11 @@ export type ImportOptions = {
  */
 export type ImportStatus = 'draft' | 'queued' | 'processing' | 'ready' | 'failed' | 'cancelled' | 'saved';
 export type ImportStage = 'preparing' | 'reading' | 'organizing' | 'checking' | 'finishing';
-/** Why an import stopped: out of AI credits, the AI not answering, nothing readable, or something else. */
-export type ImportErrorCode = 'out_of_tokens' | 'ai_unavailable' | 'unreadable' | 'internal';
+/**
+ * Why an import stopped: out of AI credits, paused until the month ends (the server's AI ceiling), the
+ * AI not answering, nothing readable, or something else.
+ */
+export type ImportErrorCode = 'out_of_tokens' | 'ai_paused' | 'ai_unavailable' | 'unreadable' | 'internal';
 
 export type ImportFile = {
   id: string;

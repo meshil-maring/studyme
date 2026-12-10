@@ -5,6 +5,7 @@ import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import type { Ceiling } from '../src/ai/ceiling.ts';
 import { AiError, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
 import { dayOf } from '../src/ai/usage.ts';
 import { aiRequests, aiUsage, files, handwritingImports } from '../src/db/schema.ts';
@@ -119,6 +120,15 @@ const fetchImage: ImageFetcher = async (url) => {
   return { bytes: await sharp({ create: { width: 40, height: 30, channels: 3, background: '#88cc88' } }).png().toBuffer(), contentType: 'image/png', fileName: 'plant.png' };
 };
 
+/** The AI ceiling, reached or not as a test says (its own rules are tested in ai-ceiling.test.ts). */
+const RESUMES = new Date('2027-01-01T00:00:00+05:30');
+const PAUSED = 'Reading handwriting is paused for the rest of the month.';
+let ceilingReached = false;
+const ceiling: Ceiling = {
+  state: async () => ({ month: '2026-12', spentMicroUsd: 0, limitMicroUsd: 1, percent: 0, reached: ceilingReached, resumesAt: RESUMES }),
+  rule: async () => (ceilingReached ? { kind: 'paused', message: PAUSED, resumesAt: RESUMES } : { kind: 'normal' }),
+};
+
 let server: Server;
 let photo: Buffer;
 let pdf: Uint8Array;
@@ -137,7 +147,7 @@ beforeAll(async () => {
       MAX_IMAGE_MB: '2',
       MAX_FILE_MB: '3',
     },
-    { aiModel: fakeModel, searchDiagrams: search, fetchImage, credits: IMPORT_PRICING },
+    { aiModel: fakeModel, searchDiagrams: search, fetchImage, credits: IMPORT_PRICING, ceiling },
   );
   // A sheet of paper with lines of writing, on a desk.
   const width = 600;
@@ -159,6 +169,7 @@ beforeEach(() => {
   fake.read = reading;
   fake.hold = null;
   fake.usage = { inputTokens: 1000, outputTokens: 500, cost: 0.001 };
+  ceilingReached = false;
 });
 
 // --- helpers ---------------------------------------------------------------------------------------
@@ -484,6 +495,59 @@ describe('importing handwritten notes', () => {
     expect(await creditsUsed(user.id)).toBe(3);
     // A retry of an import that is done does nothing.
     expect((await post(cookie, `/imports/${importId}/retry`)).status).toBe(409);
+  });
+
+  it('stops at the AI ceiling, keeping the pages read, and carries on once it lifts without charging twice', async () => {
+    const { cookie, user } = await signUp('hw-ceiling@example.com');
+    const { importId, photoId } = await readyToStart(cookie);
+    // The month's AI budget runs out while the page is being read: organising it is paused.
+    fake.read = (page) => {
+      ceilingReached = true;
+      return reading(page);
+    };
+    expect((await start(cookie, importId, [{ fileId: photoId }], { options: NO_EXTRAS })).status).toBe(202);
+    await server.imports.drain();
+    const stopped = await view(cookie, importId);
+    expect(stopped).toMatchObject({ status: 'failed', errorCode: 'ai_paused', pagesDone: 1, tokensUsed: 2 });
+    expect(stopped.error).toBe(`${PAUSED} What was read so far is kept: carry on then, without paying for it again.`);
+    expect(callsOf('organize')).toHaveLength(0);
+    expect(await creditsUsed(user.id)).toBe(2);
+
+    // Until it lifts, the import can't be carried on, and no new one can be made.
+    const refused = await post(cookie, `/imports/${importId}/retry`);
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toEqual({ error: PAUSED, code: 'ai_paused', resumesAt: RESUMES.toISOString() });
+    expect((await post(cookie, '/imports', { id: randomUUID() })).status).toBe(503);
+
+    // Next month: only what was left is done, and paid for.
+    ceilingReached = false;
+    fake.read = reading;
+    expect((await post(cookie, `/imports/${importId}/retry`)).status).toBe(202);
+    await server.imports.drain();
+    expect(await view(cookie, importId)).toMatchObject({ status: 'ready', tokensUsed: 5 });
+    expect(callsOf('read')).toHaveLength(1);
+    expect(callsOf('organize')).toHaveLength(1);
+    expect(await creditsUsed(user.id)).toBe(5);
+  });
+
+  it('finishes without its summary when the AI ceiling is reached after organising', async () => {
+    const { cookie } = await signUp('hw-ceiling-extras@example.com');
+    const { importId, photoId } = await readyToStart(cookie);
+    const organize = fake.organize;
+    fake.organize = (pages) => {
+      ceilingReached = true;
+      return organize(pages);
+    };
+    try {
+      expect((await start(cookie, importId, [{ fileId: photoId }], { options: { ...NO_EXTRAS, summary: true } })).status).toBe(202);
+      await server.imports.drain();
+    } finally {
+      fake.organize = organize;
+    }
+    const done = await view(cookie, importId);
+    expect(done.status).toBe('ready');
+    expect(done.result!.extrasNote).toBe('The AI paused for the rest of the month before the summary, key points and questions could be made.');
+    expect(callsOf('extras')).toHaveLength(0);
   });
 
   it('tells the student about a page that could not be read, and keeps the rest', async () => {

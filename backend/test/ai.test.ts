@@ -293,6 +293,7 @@ describe('chatCompletionsModel', () => {
     prices: {},
     perMinute: 10,
     cacheHours: 24,
+    monthlyBudgetMicroUsd: null,
   };
   const openRouterModel = chatCompletionsModel;
   const reply = (body: unknown, status = 200) =>

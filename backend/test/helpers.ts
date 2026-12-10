@@ -6,6 +6,7 @@ import type { Moderator } from '../src/account/moderation.ts';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
 import { openDatabase } from '../src/db/client.ts';
+import { createCeiling, type Ceiling } from '../src/ai/ceiling.ts';
 import { INPUT_BLOCK_TOKENS, type CreditPricing } from '../src/ai/credit-prices.ts';
 import { createModel, type AiModel } from '../src/ai/model.ts';
 import type { Email } from '../src/email.ts';
@@ -28,6 +29,11 @@ export type TestServerOptions = {
   moderator?: Moderator;
   /** What AI requests cost in AI credits; nothing by default (FREE_AI). */
   credits?: CreditPricing;
+  /**
+   * The AI ceiling. By default the real one, reading the month's spend afresh every time; there is
+   * none unless AI_MONTHLY_BUDGET_USD is set.
+   */
+  ceiling?: Ceiling;
 };
 
 /**
@@ -79,6 +85,7 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
   const created = createStorage(env);
   const files = { ...created, storage: options.wrapStorage ? options.wrapStorage(created.storage) : created.storage };
   const aiModel = options.aiModel ?? createModel(env.ai, env.baseURL);
+  const ceiling = options.ceiling ?? createCeiling(database.db, env.ai, { cacheMs: 0 });
   /** Reads handwriting imports; `await imports.drain()` waits until they are done. */
   const imports = createImportWorker({
     db: database.db,
@@ -87,6 +94,7 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
     env,
     search: options.searchDiagrams ?? null,
     fetchImage: options.fetchImage ?? noDownloads,
+    ceiling,
   });
   const app = createApp({
     db: database.db,
@@ -98,6 +106,7 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
     importWorker: imports,
     mailer,
     moderator: options.moderator,
+    ceiling,
   });
 
   const request = (path: string, init: RequestInit = {}) =>
@@ -123,5 +132,5 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
     await database.close();
     await rm(filesDir, { recursive: true, force: true });
   };
-  return { app, auth, env, db: database.db, storage: files.storage, disk: created.disk!, imports, request, signUp, emails, close };
+  return { app, auth, env, db: database.db, storage: files.storage, disk: created.disk!, imports, ceiling, request, signUp, emails, close };
 }

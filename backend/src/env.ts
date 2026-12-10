@@ -65,6 +65,11 @@ export type AiConfig = {
   perMinute: number;
   /** How long answers of actions that allow it are kept for the same request (0 = no cache). */
   cacheHours: number;
+  /**
+   * The AI ceiling (src/ai/ceiling.ts): what the month's AI may cost us, in micro-dollars, from
+   * AI_MONTHLY_BUDGET_USD; null when it isn't set, and then there is no ceiling.
+   */
+  monthlyBudgetMicroUsd: number | null;
 };
 
 export type Env = {
@@ -295,7 +300,18 @@ function readAi(source: NodeJS.ProcessEnv): AiConfig {
     prices: { ...BUILT_IN_PRICES, ...parsePrices(source.AI_MODEL_PRICES) },
     perMinute: number(source.AI_PER_MINUTE, 10),
     cacheHours: number(source.AI_CACHE_HOURS, 24),
+    monthlyBudgetMicroUsd: readMonthlyBudget(source.AI_MONTHLY_BUDGET_USD),
   };
+}
+
+/** AI_MONTHLY_BUDGET_USD: US dollars a month, more than 0, as micro-dollars; null when unset (no ceiling). */
+function readMonthlyBudget(value: string | undefined): number | null {
+  if (value === undefined || value.trim() === '') return null;
+  const dollars = Number(value);
+  if (!Number.isFinite(dollars) || dollars <= 0 || dollars > 1_000_000) {
+    throw new Error(`AI_MONTHLY_BUDGET_USD must be an amount of US dollars more than 0, like 50, not "${value}".`);
+  }
+  return Math.round(dollars * 1_000_000);
 }
 
 /**
@@ -321,7 +337,10 @@ export function configWarnings(source: NodeJS.ProcessEnv, env: Env): string[] {
   const warnings = aiConfigWarnings(source, env.ai);
   if (source.FILE_QUOTA_MB) warnings.push('FILE_QUOTA_MB no longer does anything: how much each user may store comes from their plan (README "Plans").');
   if (!env.isDev && !env.email.resendApiKey) {
-    warnings.push('RESEND_API_KEY is not set, so no emails are sent: password resets, account notices and free trial reminders.');
+    warnings.push('RESEND_API_KEY is not set, so no emails are sent: password resets, account notices, free trial reminders and AI ceiling alerts.');
+  }
+  if (!env.isDev && env.ai.apiKey && env.ai.monthlyBudgetMicroUsd === null) {
+    warnings.push(`AI_MONTHLY_BUDGET_USD is not set, so there is no AI ceiling: nothing limits what the month's AI can cost (README "AI ceiling").`);
   }
   return warnings;
 }

@@ -135,11 +135,12 @@ export type ActionCost = {
 };
 
 /**
- * What each action really cost us on each model since `since`, for setting prices in AI credits
- * (npm run ai:caps). A request's cost is what the provider reported, else its tokens at the model's
- * price in `prices` (FALLBACK_PRICE for a model without one). Dearest first. Reads only.
+ * The `prices` and `priced` tables a query over ai_requests starts `with`: each answered or failed
+ * request since `since`, with what it really cost us in micro-dollars (`micro`). That is what the
+ * provider reported, else its tokens at the model's price in `prices` (FALLBACK_PRICE for a model
+ * without one).
  */
-export async function costByAction(db: Db, since: Date, prices: Prices, blockTokens: number): Promise<ActionCost[]> {
+function pricedRequests(prices: Prices, since: Date) {
   const priceRows = Object.entries(prices).map(
     ([model, p]) =>
       sql`(${model}::text, ${p.input}::float8, ${p.output}::float8, ${p.longAbove ?? null}::float8, ${p.longInput ?? null}::float8, ${p.longOutput ?? null}::float8)`,
@@ -148,8 +149,7 @@ export async function costByAction(db: Db, since: Date, prices: Prices, blockTok
     priceRows.length > 0
       ? sql`values ${sql.join(priceRows, sql`, `)}`
       : sql`select null::text, null::float8, null::float8, null::float8, null::float8, null::float8 where false`;
-  const rows = await db.execute<Record<'action' | 'model', string> & Record<Exclude<keyof ActionCost, 'action' | 'model'>, string | number | null>>(sql`
-    with prices(model, input, output, long_above, long_input, long_output) as (${priceTable}),
+  return sql`prices(model, input, output, long_above, long_input, long_output) as (${priceTable}),
     priced as (
       select r.action, r.model, r.status, r.input_tokens, r.cost is not null as reported,
         coalesce(r.cost * 1000000, case
@@ -159,7 +159,30 @@ export async function costByAction(db: Db, since: Date, prices: Prices, blockTok
         end) as micro
       from ai_requests r left join prices p on p.model = r.model
       where r.status in ('ok', 'error') and r.created_at >= ${since.toISOString()}
-    )
+    )`;
+}
+
+/** Micro-dollars from SQL: fractions rounded up, float noise (300.00000000000006) not. */
+const microUp = (value: string | number | null) => Math.max(0, Math.ceil(Number(value ?? 0) - 1e-6));
+
+/**
+ * What every request since `since` really cost us, answered and failed together, in micro-dollars,
+ * priced as costByAction prices them. Kept answers cost nothing. Used for the AI ceiling (ceiling.ts).
+ */
+export async function spentSince(db: Db, since: Date, prices: Prices): Promise<number> {
+  const rows = await db.execute<{ micro: string | number | null }>(sql`
+    with ${pricedRequests(prices, since)}
+    select coalesce(sum(micro), 0) as micro from priced`);
+  return microUp(rows.rows[0]?.micro ?? 0);
+}
+
+/**
+ * What each action really cost us on each model since `since`, for setting prices in AI credits
+ * (npm run ai:caps), priced as pricedRequests says. Dearest first. Reads only.
+ */
+export async function costByAction(db: Db, since: Date, prices: Prices, blockTokens: number): Promise<ActionCost[]> {
+  const rows = await db.execute<Record<'action' | 'model', string> & Record<Exclude<keyof ActionCost, 'action' | 'model'>, string | number | null>>(sql`
+    with ${pricedRequests(prices, since)}
     select action, model,
       count(*) filter (where status = 'ok') as requests,
       count(*) filter (where status = 'ok' and reported) as reported,
@@ -175,8 +198,7 @@ export async function costByAction(db: Db, since: Date, prices: Prices, blockTok
     group by action, model
     having count(*) filter (where status = 'ok') > 0
     order by total desc, action, model`);
-  // Fractions are rounded up; float noise (300.00000000000006) is not.
-  const up = (value: string | number | null) => Math.max(0, Math.ceil(Number(value ?? 0) - 1e-6));
+  const up = microUp;
   return rows.rows.map((r) => ({
     action: r.action,
     model: r.model,

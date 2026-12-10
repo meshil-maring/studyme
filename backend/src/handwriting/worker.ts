@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { PDFDocument } from 'pdf-lib';
 
+import { AiPaused, type Ceiling } from '../ai/ceiling.ts';
 import { AiError, type AiModel } from '../ai/model.ts';
 import type { Db } from '../db/client.ts';
 import { handwritingImportPages, handwritingImports } from '../db/schema.ts';
@@ -38,7 +39,7 @@ import { parseReading, READ_MAX_TOKENS, readingMessages, type PageInput } from '
 // organizing → checking → finishing (summary, tabs, drawings) → ready.
 //
 // Everything done is saved as it is done, so an import that stops (cancelled, out of AI credits, the
-// AI down, the server restarted) carries on from there when it is retried or picked up again, and
+// AI down or paused at the AI ceiling, the server restarted) carries on from there when it is retried or picked up again, and
 // no page is paid for twice. While one runs it updates heartbeat_at; one whose heartbeat stops
 // (its server went away) is queued again by recover().
 
@@ -63,6 +64,8 @@ export type WorkerDeps = {
   /** Finds reference pictures for drawings; null when HANDWRITING_WEB_DIAGRAMS is off. */
   search: DiagramSearch | null;
   fetchImage: ImageFetcher;
+  /** The AI ceiling (src/ai/ceiling.ts): once it is reached, imports stop until the month ends. */
+  ceiling?: Ceiling;
 };
 
 export type ImportWorker = {
@@ -84,7 +87,7 @@ class Cancelled extends Error {}
 class Stopped extends Error {
   constructor(
     message: string,
-    readonly code: 'out_of_tokens' | 'ai_unavailable' | 'unreadable' | 'internal',
+    readonly code: 'out_of_tokens' | 'ai_paused' | 'ai_unavailable' | 'unreadable' | 'internal',
   ) {
     super(message);
   }
@@ -94,7 +97,12 @@ const now = () => new Date().toISOString();
 
 /** Errors that stop the whole import, not just one page. */
 const isFatal = (error: unknown, signal: AbortSignal) =>
-  signal.aborted || error instanceof Cancelled || error instanceof OutOfTokens || error instanceof Stopped || (error instanceof AiError && error.status === 503);
+  signal.aborted ||
+  error instanceof Cancelled ||
+  error instanceof OutOfTokens ||
+  error instanceof AiPaused ||
+  error instanceof Stopped ||
+  (error instanceof AiError && error.status === 503);
 
 type Job = {
   row: ImportRow;
@@ -177,6 +185,7 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
       let stop: Stopped;
       if (error instanceof Stopped) stop = error;
       else if (error instanceof OutOfTokens) stop = new Stopped(OUT_OF_TOKENS, 'out_of_tokens');
+      else if (error instanceof AiPaused) stop = new Stopped(`${error.message} What was read so far is kept: carry on then, without paying for it again.`, 'ai_paused');
       else if (error instanceof AiError) stop = new Stopped(error.message, 'ai_unavailable');
       else {
         console.error('Handwriting import failed:', error);
@@ -230,7 +239,10 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
     for (let i = 0; i < TRIES; i++) {
       await stillRunning(job);
       try {
-        const answer = await ask({ db, model, config: ai }, { ...request, userId: job.row.userId, request: { ...request.request, signal: job.signal } });
+        const answer = await ask(
+          { db, model, config: ai, ceiling: deps.ceiling },
+          { ...request, userId: job.row.userId, request: { ...request.request, signal: job.signal } },
+        );
         await addCost(job.row.id, answer.cost, answer.credits);
         return answer;
       } catch (error) {
@@ -479,11 +491,15 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
         next = { ...next, title: value.title, summary: value.summary, tabs: memories ? value.tabs : outOfMemories(value.tabs) };
       } catch (error) {
         if (error instanceof Cancelled || job.signal.aborted) throw new Cancelled();
-        if (!(error instanceof AiError) && !(error instanceof OutOfTokens)) console.error('Could not make the extras of an import:', error);
+        if (!(error instanceof AiError) && !(error instanceof OutOfTokens) && !(error instanceof AiPaused)) {
+          console.error('Could not make the extras of an import:', error);
+        }
         next.extrasNote =
           error instanceof OutOfTokens
             ? 'You ran out of AI credits before the summary, key points and questions could be made.'
-            : 'The summary, key points and questions could not be made this time.';
+            : error instanceof AiPaused
+              ? 'The AI paused for the rest of the month before the summary, key points and questions could be made.'
+              : 'The summary, key points and questions could not be made this time.';
       }
     }
     await saveResult(job.row.id, next);
@@ -526,8 +542,8 @@ export function createImportWorker(deps: WorkerDeps): ImportWorker {
             svg = value;
           } catch (error) {
             if (error instanceof Cancelled || job.signal.aborted) throw new Cancelled();
-            // Out of AI credits: the rest keep the student's own drawing.
-            if (error instanceof OutOfTokens) canDraw = false;
+            // Out of AI credits, or paused at the AI ceiling: the rest keep the student's own drawing.
+            if (error instanceof OutOfTokens || error instanceof AiPaused) canDraw = false;
             else if (!(error instanceof AiError)) console.error('Could not redraw a drawing:', error);
           }
         }

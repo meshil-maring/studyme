@@ -1,0 +1,348 @@
+import { randomUUID } from 'node:crypto';
+
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { ceilingBanner } from '../src/admin/pages.ts';
+import { createCeiling, monthOf, monthStart, nextMonth, sendCeilingAlerts, type Ceiling, type CeilingState } from '../src/ai/ceiling.ts';
+import { spentSince } from '../src/ai/log.ts';
+import type { ModelRequest } from '../src/ai/model.ts';
+import { aiCeilingAlerts, aiRequests, aiUsage, user } from '../src/db/schema.ts';
+import type { Email, Mailer } from '../src/email.ts';
+import { configWarnings, readEnv } from '../src/env.ts';
+import { TRIAL_PLAN, type PlanId } from '../src/plans/catalog.ts';
+import { addSubscription } from '../src/plans/service.ts';
+import { PAGE_HEIGHT, serializeSheets } from '../src/share/app/ink.ts';
+import { createTestServer, flatPricing } from './helpers.ts';
+
+// The AI ceiling (src/ai/ceiling.ts): what a month's AI has cost us against AI_MONTHLY_BUDGET_USD,
+// what happens to requests once it is reached (paused on the free plan and for reading handwriting,
+// the fast model for everyone else), the emails admins get at 80% and 100%, and the admin pages'
+// banner. No AI is asked: the model is a fake one.
+
+type Server = Awaited<ReturnType<typeof createTestServer>>;
+
+const MILLION = 1_000_000;
+const ADMINS = ['boss@example.com', 'second@example.com'];
+const asked: ModelRequest[] = [];
+
+let server: Server;
+/** The user whose requests make up the month's spend. */
+let spender: string;
+
+beforeAll(async () => {
+  server = await createTestServer(
+    {
+      OPENROUTER_API_KEY: 'test-key',
+      AI_MODEL: 'smart-model',
+      AI_FAST_MODEL: 'fast-model',
+      AI_VISION_MODEL: 'vision-model',
+      // US dollars a million tokens: micro-dollars a token.
+      AI_MODEL_PRICES: 'smart-model=3/15,fast-model=1/5,vision-model=3/15',
+      AI_MONTHLY_BUDGET_USD: '1',
+      ADMIN_EMAILS: ADMINS.join(', '),
+    },
+    {
+      // 2 AI credits a request, 1 on the fast model.
+      credits: flatPricing(2, 1),
+      aiModel: async (request) => {
+        asked.push(request);
+        return { text: 'TITLE: The Water Cycle\n\n## Evaporation\nWater turns to vapour.', model: request.model };
+      },
+    },
+  );
+  spender = (await server.signUp('spender@example.com')).user.id;
+});
+afterAll(() => server.close());
+
+beforeEach(async () => {
+  asked.length = 0;
+  await server.db.delete(aiRequests);
+  await server.db.delete(aiCeilingAlerts);
+});
+
+/** Logs a request that cost us `dollars` (null: the provider didn't say), this month unless `createdAt` says. */
+const spend = (dollars: number | null, more: Partial<typeof aiRequests.$inferInsert> = {}) =>
+  server.db.insert(aiRequests).values({ userId: spender, action: 'make_note', model: 'smart-model', status: 'ok', cost: dollars, ...more });
+
+/** A ceiling of `dollars` on the same database, reading the spend afresh every time (null: none). */
+const ceilingOf = (dollars: number | null): Ceiling =>
+  createCeiling(server.db, { ...server.env.ai, monthlyBudgetMicroUsd: dollars === null ? null : dollars * MILLION }, { cacheMs: 0 });
+
+/** When this month ends. */
+const resumesAt = () => monthStart(nextMonth(monthOf())).toISOString();
+
+describe('the India month', () => {
+  it('starts at midnight India time on the first', () => {
+    expect(monthOf(new Date('2026-11-30T18:29:59.999Z'))).toBe('2026-11');
+    expect(monthOf(new Date('2026-11-30T18:30:00.000Z'))).toBe('2026-12');
+    expect(monthStart('2026-12').toISOString()).toBe('2026-11-30T18:30:00.000Z');
+    expect(nextMonth('2026-12')).toBe('2027-01');
+    expect(nextMonth('2027-01')).toBe('2027-02');
+    expect(nextMonth('2027-09')).toBe('2027-10');
+  });
+});
+
+describe('AI_MONTHLY_BUDGET_USD', () => {
+  it('is a budget in US dollars, or no ceiling when it is empty', () => {
+    const budget = (value?: string) =>
+      readEnv({ NODE_ENV: 'test', ...(value === undefined ? {} : { AI_MONTHLY_BUDGET_USD: value }) }).ai.monthlyBudgetMicroUsd;
+    expect(budget()).toBeNull();
+    expect(budget('')).toBeNull();
+    expect(budget('  ')).toBeNull();
+    expect(budget('50')).toBe(50 * MILLION);
+    expect(budget('12.5')).toBe(12_500_000);
+    for (const wrong of ['0', '-5', 'fifty', '$50', '2000000']) {
+      expect(() => budget(wrong)).toThrow(/^AI_MONTHLY_BUDGET_USD must be an amount of US dollars more than 0/);
+    }
+  });
+
+  it('is asked for when the server starts in production with the AI on', () => {
+    const warned = (extra: NodeJS.ProcessEnv, isDev: boolean) => {
+      const source = { NODE_ENV: 'test', ...extra };
+      return configWarnings(source, { ...readEnv(source), isDev }).filter((w) => w.includes('AI_MONTHLY_BUDGET_USD'));
+    };
+    expect(warned({ OPENROUTER_API_KEY: 'k' }, false)).toEqual([expect.stringMatching(/^AI_MONTHLY_BUDGET_USD is not set, so there is no AI ceiling/)]);
+    expect(warned({ OPENROUTER_API_KEY: 'k', AI_MONTHLY_BUDGET_USD: '50' }, false)).toEqual([]);
+    // Not while developing, nor with the AI off.
+    expect(warned({ OPENROUTER_API_KEY: 'k' }, true)).toEqual([]);
+    expect(warned({}, false)).toEqual([]);
+  });
+});
+
+describe("the month's spend", () => {
+  it('adds up what the answered and failed requests of this India month cost us', async () => {
+    const now = new Date();
+    const start = monthStart(monthOf(now));
+    await spend(0.25); // reported by the provider: 250,000 micro-dollars
+    await spend(0.1, { status: 'error' }); // failed, but still paid for: 100,000
+    await spend(null, { inputTokens: 1000, outputTokens: 100 }); // not reported: smart-model's price, 3,000 + 1,500
+    await spend(null, { status: 'cached', inputTokens: 1000, outputTokens: 100 }); // a kept answer costs nothing
+    await spend(7, { createdAt: new Date(start.getTime() - 1).toISOString() }); // last month
+    expect(await spentSince(server.db, start, server.env.ai.prices)).toBe(354_500);
+    expect(await server.ceiling.state(now)).toEqual({
+      month: monthOf(now),
+      spentMicroUsd: 354_500,
+      limitMicroUsd: MILLION,
+      percent: 35,
+      reached: false,
+      resumesAt: monthStart(nextMonth(monthOf(now))),
+    });
+  });
+
+  it('is read at most once a minute, unless asked for afresh', async () => {
+    const ceiling = createCeiling(server.db, server.env.ai);
+    await spend(0.5);
+    expect((await ceiling.state()).spentMicroUsd).toBe(500_000);
+    await spend(0.5);
+    expect(await ceiling.state()).toMatchObject({ spentMicroUsd: 500_000, reached: false });
+    expect(await ceiling.state(new Date(), { fresh: true })).toMatchObject({ spentMicroUsd: MILLION, percent: 100, reached: true });
+    // A new month starts from nothing.
+    expect((await ceiling.state(monthStart(nextMonth(monthOf())))).spentMicroUsd).toBe(0);
+  });
+
+  it('pauses nothing without a ceiling', async () => {
+    const none = ceilingOf(null);
+    await spend(100);
+    expect(await none.rule(spender, 'text')).toEqual({ kind: 'normal' });
+    expect(await none.rule(spender, 'vision')).toEqual({ kind: 'normal' });
+    expect(await none.state()).toMatchObject({ spentMicroUsd: 100 * MILLION, limitMicroUsd: null, percent: null, reached: false });
+  });
+});
+
+describe('AI requests at the ceiling', () => {
+  const post = (cookie: string, action: string, body: unknown) =>
+    server.request(`/api/ai/${action}`, { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(body) });
+  const MAKE_NOTE = { topic: 'water cycle', length: 'short' };
+  const INK = serializeSheets([{ v: 1, paper: 'lined', height: PAGE_HEIGHT, strokes: [{ c: '#1f2933', w: 5, p: [100, 100, 200, 110, 300, 100] }] }]);
+
+  /** A new user, on Free or on a plan (given by an admin, or a free trial). */
+  async function onPlan(email: string, plan?: PlanId, source: 'grant' | 'trial' = 'grant') {
+    const signedUp = await server.signUp(email);
+    if (plan) {
+      const startsAt = new Date(Date.now() - 60_000);
+      await addSubscription(server.db, { userId: signedUp.user.id, plan, source, startsAt, endsAt: new Date(startsAt.getTime() + 7 * 86_400_000) });
+    }
+    return signedUp;
+  }
+  const creditsUsed = async (userId: string) =>
+    (await server.db.select({ credits: aiUsage.credits }).from(aiUsage).where(eq(aiUsage.userId, userId))).reduce((n, r) => n + r.credits, 0);
+  const loggedModels = async (userId: string) =>
+    (await server.db.select({ model: aiRequests.model }).from(aiRequests).where(eq(aiRequests.userId, userId))).map((r) => r.model);
+
+  it('run as asked below it', async () => {
+    await spend(0.99);
+    const free = await onPlan('below-free@example.com');
+    const res = await post(free.cookie, 'make_note', MAKE_NOTE);
+    expect(res.status).toBe(200);
+    expect(asked.map((r) => r.model)).toEqual(['smart-model']);
+    expect(await creditsUsed(free.user.id)).toBe(2);
+  });
+
+  it('pause on the free plan, before anything is charged, asked or logged', async () => {
+    await spend(1);
+    const free = await onPlan('paused-free@example.com');
+    const res = await post(free.cookie, 'make_note', MAKE_NOTE);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: expect.stringMatching(
+        /^AI on the free plan is paused for the rest of the month: StudyMeAI's AI budget for this month has run out\. It's back on 1 [A-Z][a-z]+ \(India time\)\.$/,
+      ),
+      code: 'ai_paused',
+      resumesAt: resumesAt(),
+    });
+    expect(asked).toEqual([]);
+    expect(await creditsUsed(free.user.id)).toBe(0);
+    expect(await loggedModels(free.user.id)).toEqual([]);
+  });
+
+  it('run on the fast model, at its price, for free trials and plans given by an admin', async () => {
+    await spend(1.2);
+    const trial = await onPlan('fast-trial@example.com', TRIAL_PLAN, 'trial');
+    const given = await onPlan('fast-given@example.com', 'pro');
+    for (const { cookie, user: who } of [trial, given]) {
+      // Asking for the smart model makes no difference.
+      const res = await post(cookie, 'make_note', MAKE_NOTE);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { usage: { cost: number } }).usage.cost).toBe(1);
+      expect(asked.at(-1)!.model).toBe('fast-model');
+      expect(await loggedModels(who.id)).toEqual(['fast-model']);
+      expect(await creditsUsed(who.id)).toBe(1);
+    }
+  });
+
+  it('pause reading handwriting for everyone: it has no cheaper model', async () => {
+    await spend(1);
+    const given = await onPlan('hw-given@example.com', 'pro_max');
+    const res = await post(given.cookie, 'read_handwriting', { title: 'Leaf parts', ink: INK, style: 'exact' });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: expect.stringMatching(/^Reading handwriting is paused for the rest of the month: StudyMeAI's AI budget for this month has run out\./),
+      code: 'ai_paused',
+      resumesAt: resumesAt(),
+    });
+    expect(asked).toEqual([]);
+    expect(await creditsUsed(given.user.id)).toBe(0);
+  });
+
+  it('refuse new handwriting imports for everyone, and allow them again below it', async () => {
+    const given = await onPlan('hw-import@example.com', 'pro');
+    const create = (id: string) =>
+      server.request('/api/handwriting/imports', { method: 'POST', headers: { Cookie: given.cookie }, body: JSON.stringify({ id }) });
+    await spend(1);
+    const id = randomUUID();
+    const refused = await create(id);
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toEqual({ error: expect.stringMatching(/^Reading handwriting is paused/), code: 'ai_paused', resumesAt: resumesAt() });
+    await server.db.delete(aiRequests);
+    expect((await create(id)).status).toBe(200);
+  });
+});
+
+describe('alert emails', () => {
+  const sent: Email[] = [];
+  const mailer: Mailer = { send: async (email) => void sent.push(email) };
+  const alerts = (ceiling: Ceiling = server.ceiling, { admins = ADMINS, using = mailer }: { admins?: string[]; using?: Mailer } = {}) =>
+    sendCeilingAlerts(server.db, ceiling, { mailer: using, admins, adminURL: 'http://localhost:4000/admin' });
+  const levelsMarked = async () => (await server.db.select({ level: aiCeilingAlerts.level }).from(aiCeilingAlerts)).map((r) => r.level).sort((a, b) => a - b);
+
+  beforeEach(() => {
+    sent.length = 0;
+  });
+
+  it('go to every admin once at 80% of the ceiling, and once at 100%', async () => {
+    await spend(0.79);
+    expect(await alerts()).toBeNull();
+    await spend(0.01);
+    expect(await alerts()).toBe(80);
+    expect(sent.map((e) => e.to)).toEqual(ADMINS);
+    expect(sent[0].subject).toMatch(/^StudyMeAI: AI spend at 80% of [A-Z][a-z]+ \d{4}'s ceiling$/);
+    expect(sent[0].text).toContain('has cost $0.80 of the $1.00 ceiling (AI_MONTHLY_BUDGET_USD), 80%.');
+    expect(sent[0].text).toContain('The admin pages show the spend: http://localhost:4000/admin');
+    expect(sent[0].html).toContain('<p>');
+    // Once a month.
+    expect(await alerts()).toBeNull();
+    expect(sent).toHaveLength(2);
+
+    await spend(0.25);
+    expect(await alerts()).toBe(100);
+    expect(sent).toHaveLength(4);
+    expect(sent[2].subject).toMatch(/^StudyMeAI: AI ceiling reached for [A-Z][a-z]+ \d{4}$/);
+    expect(sent[2].text).toContain('has reached its ceiling: $1.05 of the $1.00 ceiling (AI_MONTHLY_BUDGET_USD), 105%.');
+    expect(sent[2].text).toMatch(/Until 1 [A-Z][a-z]+, AI on the free plan and reading handwriting are paused, and everyone else's AI uses the fast model\./);
+    expect(await alerts()).toBeNull();
+    expect(await levelsMarked()).toEqual([80, 100]);
+  });
+
+  it('send only the 100% email when both are reached at once', async () => {
+    await spend(1.5);
+    expect(await alerts()).toBe(100);
+    expect(sent.map((e) => e.subject)).toEqual([expect.stringMatching(/ceiling reached/), expect.stringMatching(/ceiling reached/)]);
+    expect(await levelsMarked()).toEqual([80, 100]);
+  });
+
+  it('are tried again next time when they could not go out', async () => {
+    await spend(0.9);
+    const down: Mailer = {
+      send: async () => {
+        throw new Error('Resend is down');
+      },
+    };
+    await expect(alerts(server.ceiling, { using: down })).rejects.toThrow('Resend is down');
+    expect(await levelsMarked()).toEqual([]);
+    expect(await alerts()).toBe(80);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('start again when the ceiling changes', async () => {
+    await spend(0.9);
+    expect(await alerts()).toBe(80);
+    // Raised to $2: 45%, nothing to say until it reaches 80% of that.
+    const raised = ceilingOf(2);
+    expect(await alerts(raised)).toBeNull();
+    await spend(0.7);
+    expect(await alerts(raised)).toBe(80);
+    expect(sent.at(-1)!.text).toContain('$1.60 of the $2.00 ceiling');
+  });
+
+  it('are not sent without admins or a ceiling', async () => {
+    await spend(5);
+    expect(await alerts(server.ceiling, { admins: [] })).toBeNull();
+    expect(await alerts(ceilingOf(null))).toBeNull();
+    expect(sent).toEqual([]);
+    expect(await levelsMarked()).toEqual([]);
+  });
+});
+
+describe('the admin pages', () => {
+  const state = (spent: number, limit: number | null): CeilingState => ({
+    month: '2026-12',
+    spentMicroUsd: spent,
+    limitMicroUsd: limit,
+    percent: limit === null ? null : Math.floor((spent * 100) / limit),
+    reached: limit !== null && spent >= limit,
+    resumesAt: monthStart('2027-01'),
+  });
+
+  it("show the month's spend against the ceiling, as a warning from 80%", () => {
+    expect(ceilingBanner(state(12_340_000, null))).toMatch(/^<p class="small">AI this month \(India time\): \$12\.34\. No AI ceiling: AI_MONTHLY_BUDGET_USD isn/);
+    expect(ceilingBanner(state(25_000_000, 50 * MILLION))).toBe('<p class="small">AI this month (India time): $25.00 of the $50.00 ceiling (50%).</p>');
+    expect(ceilingBanner(state(41_000_000, 50 * MILLION))).toMatch(
+      /^<p class="error" role="status">AI this month \(India time\): \$41\.00 of the \$50\.00 ceiling \(82%\)\. At 100%, AI on the free plan and reading handwriting pause/,
+    );
+    expect(ceilingBanner(state(50_000_000, 50 * MILLION))).toMatch(
+      /^<p class="error" role="status"><strong>AI ceiling reached:<\/strong> \$50\.00 of the \$50\.00 ceiling \(100%\)\. Until 1 January, AI on the free plan and reading handwriting are paused/,
+    );
+  });
+
+  it('show it at the top of each page', async () => {
+    const { cookie, user: admin } = await server.signUp('boss@example.com');
+    await server.db.update(user).set({ emailVerified: true }).where(eq(user.id, admin.id));
+    await spend(0.85);
+    for (const path of ['/admin', '/admin/plans/plus', `/admin/users/${admin.id}`]) {
+      const res = await server.app.request(`http://localhost:4000${path}`, { headers: { Cookie: cookie } });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('AI this month (India time): $0.8500 of the $1.00 ceiling (85%). At 100%');
+    }
+  });
+});

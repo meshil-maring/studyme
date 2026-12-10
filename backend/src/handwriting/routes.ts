@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
+import type { Ceiling } from '../ai/ceiling.ts';
 import { balanceOf, usageView } from '../ai/credits.ts';
 import type { Auth } from '../auth/auth.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
@@ -95,10 +96,18 @@ function param(c: Context, name: string): string {
  * POST /imports/:id/retry                    → the import, queued again from where it stopped
  * POST /imports/:id/saved { noteId, keepFiles } → the import; keeps the files the note uses
  * POST /imports/:id/discard                  → { ok }: the import and its files are removed
+ *
+ * At the AI ceiling (src/ai/ceiling.ts), making, starting and retrying an import are refused (503,
+ * code ai_paused, with resumesAt) until the month ends: reading handwriting pauses for everyone.
  */
-export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: ImportWorker }) {
-  const { db, env, auth, worker } = deps;
+export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: ImportWorker; ceiling?: Ceiling }) {
+  const { db, env, auth, worker, ceiling } = deps;
   const usage = async (userId: string) => usageView(await balanceOf(db, userId));
+  /** Refuses work that would read handwriting while the AI ceiling pauses it. */
+  const notPaused = async (userId: string) => {
+    const rule = ceiling ? await ceiling.rule(userId, 'vision') : null;
+    if (rule?.kind === 'paused') throw new ImportError(rule.message, 503, { code: 'ai_paused', resumesAt: rule.resumesAt.toISOString() });
+  };
 
   const handle = (work: (c: Context<SessionVars>, userId: string) => Promise<Response>) => async (c: Context<SessionVars>) => {
     try {
@@ -144,7 +153,11 @@ export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: Impor
     )
     .post(
       '/imports',
-      handle(async (c, userId) => c.json(await createImport(deps, userId, await body(c, createRequest)))),
+      handle(async (c, userId) => {
+        const input = await body(c, createRequest);
+        await notPaused(userId);
+        return c.json(await createImport(deps, userId, input));
+      }),
     )
     .get(
       '/imports/:id',
@@ -168,7 +181,10 @@ export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: Impor
     .post(
       '/imports/:id/start',
       handle(async (c, userId) => {
-        const { view, started } = await startImport(deps, userId, param(c, 'id'), await body(c, startRequest));
+        const importId = param(c, 'id');
+        const input = await body(c, startRequest);
+        await notPaused(userId);
+        const { view, started } = await startImport(deps, userId, importId, input);
         if (started) worker.kick();
         return c.json(view, started ? 202 : 200);
       }),
@@ -185,7 +201,9 @@ export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: Impor
     .post(
       '/imports/:id/retry',
       handle(async (c, userId) => {
-        const { view, started } = await retryImport(deps, userId, param(c, 'id'));
+        const importId = param(c, 'id');
+        await notPaused(userId);
+        const { view, started } = await retryImport(deps, userId, importId);
         if (started) worker.kick();
         return c.json(view, started ? 202 : 200);
       }),

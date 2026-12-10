@@ -658,3 +658,22 @@ export const creditBalances = pgTable('credit_balances', {
   rolledThrough: text('rolled_through').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
 });
+
+/**
+ * The AI ceiling's alerts to the admins (src/ai/ceiling.ts): one per India month and level (80 or 100,
+ * the % of the month's ceiling spent). A row is written just before its email goes out, so two servers
+ * never send the same one, and removed again when it couldn't be sent, so the next run tries again.
+ */
+export const aiCeilingAlerts = pgTable(
+  'ai_ceiling_alerts',
+  {
+    /** 'YYYY-MM', India time. */
+    month: text('month').notNull(),
+    level: integer('level').notNull(),
+    /** What the month's AI had cost us, and its ceiling, when the alert went out: micro-dollars. */
+    spentMicroUsd: bigint('spent_micro_usd', { mode: 'number' }).notNull(),
+    limitMicroUsd: bigint('limit_micro_usd', { mode: 'number' }).notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.month, t.level] })],
+);

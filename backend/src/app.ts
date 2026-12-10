@@ -6,6 +6,7 @@ import { accountLinkPages } from './account/pages.ts';
 import { adminPages } from './admin/pages.ts';
 import { accountRoutes } from './account/routes.ts';
 import type { Moderator } from './account/moderation.ts';
+import { createCeiling, type Ceiling } from './ai/ceiling.ts';
 import { createModel, type AiModel } from './ai/model.ts';
 import { aiRoutes } from './ai/routes.ts';
 import type { Auth } from './auth/auth.ts';
@@ -66,6 +67,7 @@ export function createApp({
   importWorker,
   mailer = createMailer(env),
   moderator,
+  ceiling = createCeiling(db, env.ai),
 }: {
   db: Db;
   auth: Auth;
@@ -81,6 +83,8 @@ export function createApp({
   mailer?: Mailer;
   /** Checks profile photos; by default the one MODERATION_PROVIDER sets up (src/account/moderation.ts). */
   moderator?: Moderator;
+  /** The AI ceiling (src/ai/ceiling.ts); the server passes the one its import worker and alerts use. */
+  ceiling?: Ceiling;
 }) {
   const app = new Hono();
   const imports =
@@ -92,6 +96,7 @@ export function createApp({
       env,
       search: defaultDiagramSearch(env),
       fetchImage: fetchImage ?? defaultFetchImage,
+      ceiling,
     });
 
   // The app (web build) calls the API with its session cookie, so only its own origins may.
@@ -157,9 +162,9 @@ export function createApp({
   app.route('/api/sync', syncRoutes(db, auth, files.storage));
   if (files.disk) app.route(LOCAL_FILES_PATH, localFileRoutes(files.disk, env.files));
   app.route('/api/files', fileRoutes(db, auth, files.storage, env.files));
-  app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel));
+  app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel, ceiling));
   app.route('/api/plans', planRoutes(db, auth));
-  app.route('/api/handwriting', handwritingRoutes({ db, storage: files.storage, env, auth, worker: imports }));
+  app.route('/api/handwriting', handwritingRoutes({ db, storage: files.storage, env, auth, worker: imports, ceiling }));
   const imageDeps = { db, storage: files.storage, config: env.files };
   app.route('/api/connections', connectionRoutes(db, auth));
   app.route(
@@ -185,7 +190,7 @@ export function createApp({
   app.route('/account', accountPages(env.account.passwordMinLength));
   app.route('/account', accountLinkPages());
   // Plans, giving someone a plan, accounts flagged for review: only for ADMIN_EMAILS (src/admin/).
-  app.route('/admin', adminPages({ db, auth, env }));
+  app.route('/admin', adminPages({ db, auth, env, ceiling }));
 
   return app;
 }

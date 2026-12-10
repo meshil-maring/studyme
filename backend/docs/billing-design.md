@@ -282,6 +282,18 @@ column is plain text.
   into paid Starter unless cancelled, and would mean reworking the trial at sign-up, the reminders and
   the launch backfill.
 
+## The AI ceiling once there is revenue (PLACEHOLDER)
+
+Today the AI ceiling is a monthly budget set by hand, `AI_MONTHLY_BUDGET_USD` (README "AI ceiling",
+`src/ai/ceiling.ts`). The first plan was a ceiling of **40% of last month's kept revenue (revenue × 0.72)**.
+That needs payment records, so it waits for billing. To decide when billing is built:
+
+- What the 0.72 stands for (Play's fee, GST or both), checked against item 2 below and the accountant.
+- Revenue is in rupees and AI spend in US dollars: which exchange rate, and how often it is read.
+- What the ceiling is in a month with no revenue last month (the first month, or a bad one): the budget
+  set by hand, or nothing.
+- Whether `AI_MONTHLY_BUDGET_USD` stays as a hard cap above the revenue rule.
+
 ## What to verify before building
 
 Google Play (in the Play Console and Google's current documentation):

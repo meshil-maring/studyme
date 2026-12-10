@@ -66,7 +66,7 @@ taken on real Postgres, without changing anyone's account.
   - Me: fill in `CREDIT_PRICES` and `OUTPUT_CAPS`, and show what each plan's daily credits buy before
     anything changes. The decision on prices stays yours.
 - [ ] **B2. Back up the production database** before deploying. The server applies migrations
-  `0012_ai_credits` to `0017_admin` when it starts (`src/db/client.ts`).
+  `0012_ai_credits` to `0018_ai_ceiling` when it starts (`src/db/client.ts`).
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
   - [ ] `ADMIN_EMAILS`: your own verified email. Without it the admin pages are off, and you can't give
     pilot students their plans.
@@ -81,9 +81,13 @@ taken on real Postgres, without changing anyone's account.
 - [ ] **B4. Resend's daily limit.** Every existing account's trial starts in the same hour, so all their
   reminders fall due together, on day 5 and on day 7. Check that the Resend plan allows that many emails
   in a day.
-- [ ] **B5. A spending limit on the AI key.** The planned automatic ceiling (40% of revenue, with an
-  alert at 80%) isn't built. Until it is, set a credit limit on the OpenRouter key itself, if OpenRouter
-  offers one (verify), at what you can afford to lose in a bad week.
+- [ ] **B5. The AI ceiling.** Set `AI_MONTHLY_BUDGET_USD` to what a month's AI may cost (README "AI
+  ceiling"). Once the month's spend reaches it, AI on the free plan and reading handwriting pause, and
+  everyone else gets the fast model, until the month ends (India time); `ADMIN_EMAILS` get an email at 80%
+  and at 100%, and the admin pages show the spend. It needs `RESEND_API_KEY` for the emails. The spend
+  is read once a minute, so it can go a little past the budget: also set a credit limit on the OpenRouter
+  key itself, if OpenRouter offers one (verify), a little above the budget. The 40%-of-revenue rule waits
+  for billing ([billing-design.md](billing-design.md)).
 - [ ] **B6. Legal minimum for a pilot.** Ask a lawyer whether a pilot needs the privacy policy and terms
   published first, and consent from a parent for students under 18. Both documents are placeholders
   ([legal/README.md](legal/README.md)). If the pilot app is handed out through a Google Play testing
@@ -151,7 +155,7 @@ notes". Also check:
 - [ ] Admin pages: AI use, and flagged accounts.
 - [ ] Railway log: errors, and AI requests failing (`ai_requests.status = 'error'`).
 - [ ] Resend: bounced and refused emails (trial reminders on day 5 and day 7 of the trial).
-- [ ] When to stop or step in: spend above the B5 limit, a student charged credits for a failed request
+- [ ] When to stop or step in: the 80% email, or spend near the B5 budget, a student charged credits for a failed request
   (they should be refunded automatically), or a plan showing wrongly. To step in, end grants on the
   admin pages, or roll back (section 7).
 
@@ -161,7 +165,7 @@ notes". Also check:
 |---|---|
 | No billing: plans only by hand | designed ([billing-design.md](billing-design.md)); waits for the Play Console and the verify list |
 | Terms, privacy policy, GST | placeholders ([legal/README.md](legal/README.md)) |
-| No automatic AI spending ceiling or 80% alert | not scheduled; B5 is the stopgap |
+| AI ceiling is a budget set by hand, not 40% of revenue | built 2026-12-10 (`AI_MONTHLY_BUDGET_USD`); the revenue rule waits for billing |
 | No country or currency on `ai_requests` | not scheduled |
 | Ads | an on/off flag per plan only; the app shows none |
 | "Advanced reminders" and "advanced AI" | in the plans, checked nowhere until you define them |
@@ -174,5 +178,5 @@ notes". Also check:
 
 1. Redeploy the previous `main` commit. It doesn't read the new tables, so it runs with them in place.
 2. Only if the tables must go: run the "To undo" SQL in the header of each migration, newest first
-   (`0017_admin` down to `0012_ai_credits`). This deletes every trial, grant, credit record and admin
-   record made since the deploy.
+   (`0018_ai_ceiling` down to `0012_ai_credits`). This deletes every trial, grant, credit record, admin
+   record and AI ceiling alert made since the deploy.

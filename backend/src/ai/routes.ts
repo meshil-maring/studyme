@@ -8,6 +8,7 @@ import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import type { Db } from '../db/client.ts';
 import type { AiConfig } from '../env.ts';
 import { ACTION_FEATURES, featureCheck } from '../plans/features.ts';
+import { createCeiling, type Ceiling } from './ceiling.ts';
 import { requestCredits } from './credit-prices.ts';
 import { balanceOf, charge, outOfCreditsMessage, refund, settle, spendable, usageView } from './credits.ts';
 import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
@@ -52,12 +53,13 @@ const requestHash = (action: string, model: string, input: unknown) =>
  *   same request with the same key is charged once (README "AI credits"). Errors are { error } with a
  *   message to show the student.
  *
- * Each request: checked → per-minute throttle → kept answer (actions with `cache`, no credits used)
+ * Each request: checked → the AI ceiling (ceiling.ts: refused with 503, code ai_paused, with
+ * resumesAt; or run on the fast model) → per-minute throttle → kept answer (actions with `cache`, no credits used)
  * → its price taken (credits.ts), or refused before the AI is asked (429, code out_of_credits, with
  * the credits needed and left, when they reset, and the lighter version's price where there is one)
  * → the AI → charged (or refunded, if it failed) with what it really cost us → logged in ai_requests.
  */
-export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
+export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, ceiling: Ceiling = createCeiling(db, config)) {
   const enabled = Boolean(config.apiKey);
   const throttle = createThrottle(config.perMinute);
 
@@ -89,6 +91,10 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
         const check = await featureCheck(db, userId, feature);
         if (!check.ok) return c.json({ error: check.message, code: 'feature_locked', feature }, 403);
       }
+      // This month's AI has cost what AI_MONTHLY_BUDGET_USD allows: paused, or the fast model.
+      const rule = await ceiling.rule(userId, action.vision ? 'vision' : 'text');
+      if (rule.kind === 'paused') return c.json({ error: rule.message, code: 'ai_paused', resumesAt: rule.resumesAt.toISOString() }, 503);
+      const fastOnly = rule.kind === 'fast';
       if (!throttle.take(userId)) {
         const wait = throttle.waitSeconds(userId);
         c.header('Retry-After', String(wait));
@@ -97,9 +103,11 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel) {
 
       const input = parsed.data;
       const tier = typeof action.tier === 'function' ? action.tier(input) : action.tier;
-      // Actions that read pictures use the vision model, and have no lighter version.
-      const lighter = !action.vision && tier === 'smart' && config.model !== config.fastModel;
-      const modelName = action.vision ? config.visionModel : tier === 'smart' && !(lighter && c.req.query('model') === 'fast') ? config.model : config.fastModel;
+      // Actions that read pictures use the vision model, and have no lighter version. Under the
+      // ceiling, everything else is the lighter version already.
+      const lighter = !action.vision && tier === 'smart' && config.model !== config.fastModel && !fastOnly;
+      const modelName =
+        action.vision ? config.visionModel : tier === 'smart' && !fastOnly && !(lighter && c.req.query('model') === 'fast') ? config.model : config.fastModel;
       const messages = await action.messages(input);
       const ownLimit = action.maxTokens(input);
       const request: ModelRequest = { model: modelName, messages, maxTokens: outputCap(name, modelName, ownLimit), json: action.json };
