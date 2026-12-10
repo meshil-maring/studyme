@@ -62,6 +62,11 @@ export async function redirectUrl(res: Response): Promise<string> {
 
 /** Runs the browser part of the flow and returns the access token. */
 export async function connect(cookie: string, clientId: string, withResource = true) {
+  return (await connectWithRefresh(cookie, clientId, withResource)).accessToken;
+}
+
+/** connect(), keeping the refresh token too (the app asked for offline_access). */
+export async function connectWithRefresh(cookie: string, clientId: string, withResource = true) {
   const verifier = base64url(randomBytes(32));
   const authorize = await server.request(authorizeUrl(clientId, verifier, withResource), { headers: { Cookie: cookie } });
   const consentLocation = await redirectUrl(authorize);
@@ -93,7 +98,17 @@ export async function connect(cookie: string, clientId: string, withResource = t
   expect(token.status, await token.clone().text()).toBe(200);
   const body = (await token.json()) as { access_token: string; refresh_token?: string };
   expect(body.access_token.split('.')).toHaveLength(3); // a JWT the MCP route can check
-  return body.access_token;
+  expect(body.refresh_token).toBeTruthy();
+  return { accessToken: body.access_token, refreshToken: body.refresh_token! };
+}
+
+/** Asks for a new access token with a refresh token, as an AI app does when its token runs out. */
+export async function refresh(refreshToken: string, clientId: string) {
+  return server.app.request(`${BASE}/api/auth/oauth2/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId, resource: MCP_URL }),
+  });
 }
 
 let rpcId = 0;

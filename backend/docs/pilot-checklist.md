@@ -126,10 +126,42 @@ taken on real Postgres, without changing anyone's account.
   - Before this change, a Microsoft sign-in joined any account with the same email. If Microsoft sign-in has been
     on in production, list the accounts that got a Microsoft sign-in after they were made, on Railway's database
     (it only reads; it shows students' emails, so keep the output to yourself):
-    `select u.email, u.created_at as account_made, a.created_at as microsoft_added from account a join "user" u on u.id = a.user_id where a.provider_id = 'microsoft' and a.created_at > u.created_at + interval '1 minute' order by a.created_at;`
-  - Each line is either the student adding Microsoft themselves, or someone else getting in. Ask about any you
-    can't explain; to shut someone out, remove that `account` row and the account's sessions (ask me for the exact
-    statements, and back up first).
+
+    ```sql
+    select u.id, u.email, u.created_at as account_made, a.created_at as microsoft_added from account a join "user" u on u.id = a.user_id where a.provider_id = 'microsoft' and a.created_at > u.created_at + interval '1 minute' order by a.created_at;
+    ```
+
+  - Each line is either the student adding Microsoft themselves, or someone else getting in. Ask the student about
+    any you can't explain. To see what was done on one of those accounts, put its `id` in place of `USER_ID` (this
+    also only reads): its account history, its sign-ins, and the AI apps connected to it.
+
+    ```sql
+    select event, created_at from account_audit_log where user_id = 'USER_ID' order by created_at;
+    select provider_id, created_at from account where user_id = 'USER_ID' order by created_at;
+    select c.name as ai_app, x.created_at from oauth_consent x join oauth_client c on c.client_id = x.client_id where x.user_id = 'USER_ID';
+    ```
+
+    An `email.changed` after the Microsoft sign-in was added means the account's email may no longer be the
+    student's (the list above shows the email it has now): stop there and ask me, as the statements below don't
+    give it back. The history keeps `ACCOUNT_AUDIT_DAYS` days.
+  - To shut that person out: back up first (as in B2), then run this as one piece, with the account's `id` in place
+    of each `USER_ID`. It takes the Microsoft sign-in off the account, signs the account out on every device (the
+    student too: they sign in again the way they first did), disconnects every AI app connected to it (the student
+    connects theirs again), and voids any email change or account deletion link not yet used:
+
+    ```sql
+    begin;
+    delete from account where user_id = 'USER_ID' and provider_id = 'microsoft';
+    delete from session where user_id = 'USER_ID';
+    delete from oauth_consent where user_id = 'USER_ID';
+    update oauth_refresh_token set revoked = now() where user_id = 'USER_ID' and revoked is null;
+    update oauth_access_token set revoked = now() where user_id = 'USER_ID' and revoked is null;
+    update account_tokens set used_at = now() where user_id = 'USER_ID' and used_at is null;
+    commit;
+    ```
+
+    `test/auth.test.ts` runs these three blocks, as written here, on such an account. What the other person saw or
+    changed in the student's notes, decks and files isn't undone.
 
 ## 2. Deploy, in this order
 

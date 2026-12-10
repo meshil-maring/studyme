@@ -1,8 +1,11 @@
-import { and, eq } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
+
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { account, user } from '../src/db/schema.ts';
 import { createTestServer } from './helpers.ts';
+import { connectWithRefresh, mcp, refresh, registerClient, useServer } from './mcp-client.ts';
 
 let server: Awaited<ReturnType<typeof createTestServer>>;
 beforeAll(async () => {
@@ -110,7 +113,7 @@ describe('Microsoft sign-in for an email that already has an account', () => {
     return made.user.id;
   }
 
-  /** Signs in with the fake Microsoft: where the browser is sent at the end, and the session it got. */
+  /** Signs in with the fake Microsoft: where the browser is sent at the end, and the session (cookie) it got. */
   async function signInWithMicrosoft() {
     const start = await social.request('/api/auth/sign-in/social', {
       method: 'POST',
@@ -123,8 +126,13 @@ describe('Microsoft sign-in for an email that already has an account', () => {
     const cookie = done.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const session = await social.request('/api/auth/get-session', { headers: { Cookie: cookie } });
     const signedInAs = ((await session.json()) as { user?: { id: string } } | null)?.user?.id ?? null;
-    return { location: done.headers.get('location') ?? '', signedInAs };
+    return { location: done.headers.get('location') ?? '', signedInAs, cookie };
   }
+
+  const signedInAs = async (cookie: string) => {
+    const res = await social.request('/api/auth/get-session', { headers: { Cookie: cookie } });
+    return ((await res.json()) as { user?: { id: string } } | null)?.user?.id ?? null;
+  };
 
   const microsoftLinks = (userId: string) =>
     social.db.select().from(account).where(and(eq(account.userId, userId), eq(account.providerId, 'microsoft')));
@@ -145,5 +153,80 @@ describe('Microsoft sign-in for an email that already has an account', () => {
     expect(signedIn.location).not.toContain('error=');
     expect(signedIn.signedInAs).toBe(owner);
     expect(await microsoftLinks(owner)).toHaveLength(1);
+  });
+
+  /** The SQL blocks of checklist B7, as written there. */
+  async function checklistB7(): Promise<string[]> {
+    const checklist = await readFile(new URL('../docs/pilot-checklist.md', import.meta.url), 'utf8');
+    const b7 = checklist.slice(checklist.indexOf('**B7.'), checklist.indexOf('\n## 2.'));
+    return [...b7.matchAll(/^ *```sql\n([\s\S]*?)^ *```$/gm)].map((m) => m[1]!);
+  }
+  /** A block's statements, one by one, with an account's id where it says USER_ID. */
+  const statementsOf = (block: string, userId: string) =>
+    block
+      .split(/;\s*$/m)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => s.replaceAll('USER_ID', userId));
+  const run = async (statement: string) => (await social.db.execute(sql.raw(statement))).rows;
+
+  it("checklist B7's SQL finds a Microsoft sign-in joined the old way and shuts that person out", async () => {
+    // A student who signs in with Google (no password), and a Microsoft sign-in joined to the
+    // account an hour after it was made, as the server did before this release.
+    const made = await social.signUp('ms-joined@example.com');
+    const student = made.user.id;
+    await social.db.update(user).set({ emailVerified: true, createdAt: new Date(Date.now() - 3_600_000) }).where(eq(user.id, student));
+    await social.db
+      .update(account)
+      .set({ providerId: 'google', accountId: 'student-google-id', password: null })
+      .where(and(eq(account.userId, student), eq(account.providerId, 'credential')));
+    await social.db.insert(account).values({ id: 'joined-microsoft', accountId: 'intruder-oid', providerId: 'microsoft', userId: student, updatedAt: new Date() });
+
+    // Whoever has that Microsoft account signs in as the student, connects an AI app, and asks to
+    // move the account to their own email (no password to give: a sign-in under a day old is enough).
+    claims = { oid: 'intruder-oid', email: 'ms-joined@example.com', name: 'Someone else' };
+    const intruder = await signInWithMicrosoft();
+    expect(intruder.signedInAs).toBe(student);
+    useServer(social);
+    const clientId = await registerClient('Their AI app');
+    const app = await connectWithRefresh(intruder.cookie, clientId);
+    expect((await mcp(app.accessToken, 'tools/list')).status).toBe(200);
+    const change = await social.request('/api/account/email/change', {
+      method: 'POST',
+      headers: { Cookie: intruder.cookie },
+      body: JSON.stringify({ newEmail: 'intruder@example.com' }),
+    });
+    expect(change.status, await change.clone().text()).toBe(200);
+    const link = social.emails.find((e) => e.to === 'intruder@example.com')?.text.match(/token=([\w-]+)/)?.[1];
+    expect(link).toBeTruthy();
+
+    const [find, look, shutOut, ...more] = await checklistB7();
+    expect(more).toEqual([]);
+    // The query lists the account; the look shows the email change asked for, both sign-ins and the AI app.
+    expect(await run(find!)).toContainEqual(expect.objectContaining({ id: student, email: 'ms-joined@example.com' }));
+    const [events, signIns, apps, ...rest] = await Promise.all(statementsOf(look!, student).map(run));
+    expect(rest).toEqual([]);
+    expect(events!.map((r) => r.event)).toContain('email.change_requested');
+    expect(signIns!.map((r) => r.provider_id)).toEqual(['google', 'microsoft']);
+    expect(apps!.map((r) => r.ai_app)).toEqual(['Their AI app']);
+
+    for (const statement of statementsOf(shutOut!, student)) await run(statement);
+
+    // Signed out on every device (the student too), the AI app cut off for good, the email link void.
+    expect(await signedInAs(intruder.cookie)).toBeNull();
+    expect(await signedInAs(made.cookie)).toBeNull();
+    expect((await mcp(app.accessToken, 'tools/list')).status).toBe(401);
+    const refreshed = await refresh(app.refreshToken, clientId);
+    expect(refreshed.status, await refreshed.clone().text()).toBe(400);
+    const verify = await social.request('/api/account/email/verify', { method: 'POST', body: JSON.stringify({ token: link }) });
+    expect(verify.status).toBe(410);
+    const [after] = await social.db.select({ email: user.email }).from(user).where(eq(user.id, student));
+    expect(after?.email).toBe('ms-joined@example.com');
+    // The student's own sign-in stays; the Microsoft one is gone and doesn't join again.
+    const left = await social.db.select({ provider: account.providerId }).from(account).where(eq(account.userId, student));
+    expect(left.map((r) => r.provider)).toEqual(['google']);
+    const again = await signInWithMicrosoft();
+    expect(again.location).toContain('error=account_not_linked');
+    expect(again.signedInAs).not.toBe(student);
   });
 });
