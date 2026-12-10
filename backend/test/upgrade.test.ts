@@ -52,6 +52,52 @@ function mainMigrations(): string {
   return folder;
 }
 
+/**
+ * The "To undo" SQL in a migration's header comment (docs/pilot-checklist.md, "Rolling back"), as
+ * statements: what follows "To undo:", without the words around the SQL.
+ */
+function undoOf(tag: string): string[] {
+  const header = readFileSync(join(MIGRATIONS, `${tag}.sql`), 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('--') && !line.startsWith('-->'))
+    .map((line) => line.slice(2).trim())
+    .join(' ');
+  const from = header.indexOf('To undo:');
+  return from < 0 ? [] : (header.slice(from).match(/\b(?:ALTER TABLE|DROP TABLE|DROP INDEX|DELETE FROM)\b[^;]*;/g) ?? []);
+}
+
+/** What migrations make, to compare two databases: tables' columns, indexes, constraints, row-level security, sequences, and the migrations recorded. */
+async function schemaOf(target: Db) {
+  const rows = async (query: ReturnType<typeof sql>) => (await target.execute(query)).rows;
+  return {
+    columns: await rows(sql`
+      select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns
+      where table_schema = 'public' order by table_name, column_name`),
+    indexes: await rows(sql`select tablename, indexname, indexdef from pg_indexes where schemaname = 'public' order by tablename, indexname`),
+    // NOT NULL shows here too, under a name made from the table's internal number: left out (the columns say it).
+    constraints: await rows(sql`
+      select table_name, constraint_name, constraint_type from information_schema.table_constraints
+      where table_schema = 'public' and constraint_name not like '%_not_null' order by table_name, constraint_name`),
+    security: await rows(sql`
+      select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r' order by c.relname`),
+    sequences: await rows(sql`select sequence_name from information_schema.sequences where sequence_schema = 'public' order by sequence_name`),
+    migrations: await rows(sql`select created_at from drizzle.__drizzle_migrations order by created_at`),
+  };
+}
+
+/** The schema of a new database brought up to date with the migrations in `migrationsFolder`. */
+async function freshSchema(migrationsFolder: string) {
+  const fresh = new PGlite();
+  try {
+    const freshDb = drizzle(fresh, { schema }) as unknown as Db;
+    await migrate(freshDb as never, { migrationsFolder });
+    return await schemaOf(freshDb);
+  } finally {
+    await fresh.close();
+  }
+}
+
 let folder: string;
 let client: PGlite;
 let db: Db;
@@ -195,5 +241,44 @@ describe("deploying this branch on a database main has used", () => {
     const urls = (await (await post('/api/files/download-urls', { keys: ['old-reader/book.pdf', 'old-reader/notes.pdf'] })).json()) as { urls: Record<string, string> };
     expect(Object.keys(urls.urls).sort()).toEqual(['old-reader/book.pdf', 'old-reader/notes.pdf']);
     expect((await counts()).rows[0]).toMatchObject({ users: 3, files: 2 });
+  });
+});
+
+describe('rolling back (docs/pilot-checklist.md, "Rolling back")', () => {
+  /** This release's migrations, oldest first. */
+  const since = JOURNAL.slice(JOURNAL.findIndex((e) => e.tag === MAIN_LAST) + 1);
+
+  it('has, in each migration since main, the SQL to undo it, ending with taking out its record so it runs again', () => {
+    expect(since.map((e) => e.tag)).toContain('0012_ai_credits');
+    for (const { tag, when } of since) {
+      const undo = undoOf(tag);
+      expect(undo.length, tag).toBeGreaterThan(1);
+      expect(undo.at(-1), tag).toBe(`DELETE FROM drizzle.__drizzle_migrations WHERE created_at = ${when};`);
+    }
+  });
+
+  it("leaves, after each one's undo SQL newest first, main's tables exactly as main's migrations make them, and main's rows", async () => {
+    await db.transaction(async (tx) => {
+      for (const { tag } of [...since].reverse()) for (const statement of undoOf(tag)) await tx.execute(sql.raw(statement));
+    });
+    expect(await schemaOf(db)).toEqual(await freshSchema(folder));
+    // The request the student made after the deploy is in main's log too.
+    expect((await counts()).rows[0]).toEqual({ users: 3, files: 2, usage: 2, requests: 4 });
+  });
+
+  it('runs every migration again when this release is deployed again, and every account gets a new trial', async () => {
+    await migrate(db as never, { migrationsFolder: MIGRATIONS });
+    expect(await schemaOf(db)).toEqual(await freshSchema(MIGRATIONS));
+
+    // The trials went with their table, so each account starts another.
+    expect(await startMissingTrials(db, 7, NOW)).toBe(3);
+    const checks = await launchChecks(db, { journal: JOURNAL, now: NOW });
+    expect(checks.filter((c) => c.status === 'warn' || c.status === 'fail')).toEqual([]);
+
+    const signIn = await server.request('/api/auth/sign-in/email', { method: 'POST', body: JSON.stringify({ email: reader.email, password: PASSWORD }) });
+    const cookie = signIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const mine = (await (await server.request('/api/plans/mine', { headers: { Cookie: cookie } })).json()) as Record<string, any>;
+    // Today's credits went with their column: a full day again.
+    expect(mine).toMatchObject({ plan: { id: 'starter' }, source: 'trial', usage: { ai: { used: 0, left: 10 }, storage: { usedBytes: 150 * MB } } });
   });
 });

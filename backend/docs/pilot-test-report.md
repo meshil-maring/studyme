@@ -97,15 +97,26 @@ here; staging will show it.
 
 ## Added after this run
 
-Two server test files came after `5b4ddfa`. With them the server suite gave 540 passed, 1 skipped (the same
-R2 test), on 2026-12-10; types had no errors.
+Two server test files came after `5b4ddfa` (on 2026-12-10; types had no errors; the same R2 test skipped).
 
 | File | Tests | Covers |
 |---|---|---|
 | `test/launch-check.test.ts` | 6 | `npm run launch:check`: a migrated database passes; accounts without a trial; charges held too long; migrations missing or newer; a closed database and one before any migration fail with the reason |
-| `test/upgrade.test.ts` | 4 | this release deployed on a database `main` has used: rows kept, new columns' defaults, a trial for each existing account, an existing student's plan, storage and AI credits on launch day and after the trial |
+| `test/upgrade.test.ts` | 7 | this release deployed on a database `main` has used: rows kept, new columns' defaults, a trial for each existing account, an existing student's plan, storage and AI credits on launch day and after the trial; then rolled back with each migration's "To undo" SQL (the tables exactly as `main`'s migrations make them) and deployed again (every migration runs again) |
 
-Each was also checked by breaking what it covers on purpose (10 breaks and 7): the tests caught every one.
+With them the server suite gave 543 passed, 1 skipped. Each was also checked by breaking what it covers on
+purpose (10 breaks, and 7 + 5): the tests caught every one.
+
+The rollback test found a real mistake: `0012_ai_credits`'s "To undo" didn't take its record out of
+`drizzle.__drizzle_migrations`. Drizzle applies only migrations newer than the newest recorded, so after a full
+undo, deploying this release again would have skipped `0012` and left its three columns out. Fixed in that
+file's header (a comment: nothing runs again on a database that has it).
+
+**`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
+(`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
+to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which
+doesn't touch the database. `test/share.test.ts` and `test/path-parity.test.ts` read the app's files, so `main`'s
+`mobile/src` was there too.
 `launch:check` was also run on another throwaway PostgreSQL 17 in Docker, the same way: every check failed with
 its reason before the migrations, and passed after them.
 

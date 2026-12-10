@@ -199,11 +199,19 @@ notes". Also check:
 | Older app builds: no Memories lock in the app; offline, nothing is locked | accepted in step 8; the server still checks new paths, AI apps and imports |
 | Records of what admins did to a student go when that student deletes their account | reported in step 7; no decision yet |
 | The server's path mastery didn't count `withSolution` or time outside sessions like the app's | fixed 2026-12-10; the `path-parity` test passes |
+| Rolling back: `0012_ai_credits`'s "To undo" didn't take out its migration record, so deploying again after a full undo would have left its 3 columns out (`ai_usage.micro_usd`, the imports' `cost_micro_usd`) | fixed 2026-12-10; `test/upgrade.test.ts` runs every undo and a deploy after it |
 | Real Postgres: two requests at once taking the last credits | `npm run credits:race` passed on a local Postgres 17 on 2026-12-10, and fails without the row lock ([pilot-test-report.md](pilot-test-report.md)); run it on staging too (section 0) |
 
 ## 7. Rolling back
 
-1. Redeploy the previous `main` commit. It doesn't read the new tables, so it runs with them in place.
-2. Only if the tables must go: run the "To undo" SQL in the header of each migration, newest first
-   (`0019_ai_request_country` down to `0012_ai_credits`). This deletes every trial, grant, credit record, admin
-   record and AI ceiling alert made since the deploy.
+1. Redeploy the previous `main` commit. It doesn't read the new tables, so it runs with them in place. (Checked
+   on 2026-12-10: `main`'s own tests pass on a database with this release's tables; see
+   [pilot-test-report.md](pilot-test-report.md).)
+2. Only if the tables must go, and only once step 1's server is running: run the "To undo" SQL in the header of
+   each migration, newest first (`0019_ai_request_country` down to `0012_ai_credits`), in one transaction
+   (`BEGIN;` … `COMMIT;`), so that a mistake changes nothing. The order matters: an older table can't go while a
+   newer one still points at it. `test/upgrade.test.ts` runs exactly this.
+   - This deletes every trial, grant, credit record, admin record and AI ceiling alert made since the deploy.
+   - Each undo also takes its migration's record out of `drizzle.__drizzle_migrations`, so deploying this release
+     again runs them all again. Then **every account gets a new 7-day trial** (the old ones went with their
+     table), and that day's AI credits start full again.
