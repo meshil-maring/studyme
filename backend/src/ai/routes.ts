@@ -8,7 +8,7 @@ import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import type { Db } from '../db/client.ts';
 import type { AiConfig } from '../env.ts';
 import { ACTION_FEATURES, featureCheck } from '../plans/features.ts';
-import { createCeiling, type Ceiling } from './ceiling.ts';
+import { ceilingView, createCeiling, type Ceiling } from './ceiling.ts';
 import { requestCredits } from './credit-prices.ts';
 import { balanceOf, charge, outOfCreditsMessage, refund, settle, spendable, usageView } from './credits.ts';
 import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
@@ -48,6 +48,8 @@ const requestHash = (action: string, model: string, input: unknown) =>
  * - GET  /       → whether it is set up, the actions and their prices in AI credits, and today's credits
  * - POST /:action → runs one action from actions.ts on the JSON body, and answers with its result
  *   (plus `usage` with this request's `cost` in AI credits, and `cached: true` when it was a kept answer).
+ *   At the AI ceiling, every `usage` (here and in GET /) has `ceiling`: { kind: 'fast' | 'paused',
+ *   message, resumesAt }, what the ceiling does to the student's requests (ceiling.ts, ceilingView).
  *   `?fresh=1` skips kept answers; `?model=fast` asks for the lighter (Haiku) version of an action
  *   that normally uses the smart model. An Idempotency-Key header makes sending it again safe: the
  *   same request with the same key is charged once (README "AI credits"). Errors are { error } with a
@@ -55,7 +57,7 @@ const requestHash = (action: string, model: string, input: unknown) =>
  *
  * Each request: checked → the AI ceiling (ceiling.ts: paused, or run on the fast model) → per-minute
  * throttle (not while paused) → kept answer (actions with `cache`, no credits used; given while paused
- * too) → paused: refused with 503, code ai_paused, with resumesAt
+ * too) → paused: refused with 503, code ai_paused, with resumesAt and usage
  * → its price taken (credits.ts), or refused before the AI is asked (429, code out_of_credits, with
  * the credits needed and left, when they reset, and the lighter version's price where there is one)
  * → the AI → charged (or refunded, if it failed) with what it really cost us → logged in ai_requests.
@@ -67,8 +69,9 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
   return new Hono<SessionVars>()
     .use(requireSession(auth))
     .get('/', async (c) => {
-      const balance = await balanceOf(db, c.get('session').user.id);
-      return c.json({ enabled, actions: ACTION_NAMES, prices: priceList(config), usage: usageView(balance) });
+      const userId = c.get('session').user.id;
+      const [balance, rule] = await Promise.all([balanceOf(db, userId), ceiling.rule(userId, 'text')]);
+      return c.json({ enabled, actions: ACTION_NAMES, prices: priceList(config), usage: { ...usageView(balance), ...ceilingView(rule) } });
     })
     .post('/:action', limitBody, async (c) => {
       const name = c.req.param('action');
@@ -94,8 +97,11 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
       }
       // This month's AI has cost what AI_MONTHLY_BUDGET_USD allows: paused, or the fast model. Paused, a kept
       // answer is still given (it costs nothing); without one, the request is refused below.
-      const rule = await ceiling.rule(userId, action.vision ? 'vision' : 'text');
+      const textRule = await ceiling.rule(userId, 'text');
+      const rule = action.vision ? await ceiling.rule(userId, 'vision') : textRule;
       const paused = rule.kind === 'paused' ? rule : null;
+      // Every answer's credits say what the ceiling does to the student's (text) requests, for the app to show.
+      const usageNow = (...args: Parameters<typeof usageView>) => ({ ...usageView(...args), ...ceilingView(textRule) });
       const fastOnly = rule.kind === 'fast';
       // A paused request never reaches the AI, so it isn't counted against the per-minute limit either.
       if (!paused && !throttle.take(userId)) {
@@ -124,13 +130,19 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
           try {
             const result = action.parse(kept, input) as Record<string, unknown>;
             await logRequest(db, { userId, action: name, model: request.model, status: 'cached', durationMs: 0 });
-            return c.json({ ...result, cached: true, usage: usageView(await balanceOf(db, userId), new Date(), 0) });
+            return c.json({ ...result, cached: true, usage: usageNow(await balanceOf(db, userId), new Date(), 0) });
           } catch {
             // Kept under older rules that no longer read it: ask the AI again.
           }
         }
       }
-      if (paused) return c.json({ error: paused.message, code: 'ai_paused', resumesAt: paused.resumesAt.toISOString() }, 503);
+      // With the credits, so the app shows the pause under its AI screens straight away.
+      if (paused) {
+        return c.json(
+          { error: paused.message, code: 'ai_paused', resumesAt: paused.resumesAt.toISOString(), usage: usageNow(await balanceOf(db, userId)) },
+          503,
+        );
+      }
 
       // Its price is taken before the AI is asked; if it doesn't fit what is left, nothing is asked.
       const inputTokens = estimateInputTokens(messages);
@@ -142,7 +154,7 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
         credits,
         key: retryKey ? { key: retryKey, hash: requestHash(name, modelName, input) } : undefined,
       });
-      if (taken.kind === 'replayed') return c.json({ ...taken.answer, replayed: true, usage: usageView(await balanceOf(db, userId), new Date(), 0) });
+      if (taken.kind === 'replayed') return c.json({ ...taken.answer, replayed: true, usage: usageNow(await balanceOf(db, userId), new Date(), 0) });
       if (taken.kind === 'running') return c.json({ error: 'This request is still being answered. Wait a moment, then try again.', code: 'still_running' }, 409);
       if (taken.kind === 'other') return c.json({ error: 'This Idempotency-Key was already used for a different request.', code: 'key_reused' }, 422);
       if (taken.kind === 'short') {
@@ -159,7 +171,7 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
             left,
             resetsAt: nextReset(now).toISOString(),
             ...(offer !== null ? { lighter: { model: 'fast', needed: offer } } : {}),
-            usage: usageView(taken.balance, now),
+            usage: usageNow(taken.balance, now),
           },
           429,
         );
@@ -185,7 +197,7 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
           earlier: answer.earlier,
         });
         if (caching) await keepAnswer(db, userId, keptKey, answer.text);
-        return c.json({ ...result, usage: usageView(taken.balance, new Date(), credits) });
+        return c.json({ ...result, usage: usageNow(taken.balance, new Date(), credits) });
       } catch (error) {
         if (!settled) await refund(db, taken.charge).catch(() => undefined);
         const message = error instanceof AiError ? error.message : 'Something went wrong. Please try again.';

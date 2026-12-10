@@ -54,8 +54,14 @@ export type CeilingState = {
   resumesAt: Date;
 };
 
-/** What a request may do under the ceiling: run as asked, run on the fast model, or not run. */
-export type CeilingRule = { kind: 'normal' } | { kind: 'fast' } | { kind: 'paused'; message: string; resumesAt: Date };
+/**
+ * What a request may do under the ceiling: run as asked, run on the fast model, or not run. `message`
+ * says so to the student.
+ */
+export type CeilingRule =
+  | { kind: 'normal' }
+  | { kind: 'fast'; message: string; resumesAt: Date }
+  | { kind: 'paused'; message: string; resumesAt: Date };
 
 /** The ceiling paused this request. */
 export class AiPaused extends Error {
@@ -77,6 +83,17 @@ export const resumesText = (resumesAt: Date) => DAY_MONTH.format(resumesAt);
 
 const pausedMessage = (what: string, resumesAt: Date) =>
   `${what} is paused for the rest of the month: StudyMeAI's AI budget for this month has run out. It's back on ${resumesText(resumesAt)} (India time).`;
+
+const fastMessage = (resumesAt: Date) =>
+  `StudyMeAI's AI budget for this month has run out, so until ${resumesText(resumesAt)} (India time) the AI answers with its lighter, faster model.`;
+
+/**
+ * What the app is told, with a student's AI credits (`usage.ceiling`), while the ceiling changes what their
+ * AI requests do: `rule` is for their requests that aren't reading handwriting. Nothing when it doesn't.
+ */
+export function ceilingView(rule: CeilingRule): { ceiling?: { kind: 'fast' | 'paused'; message: string; resumesAt: string } } {
+  return rule.kind === 'normal' ? {} : { ceiling: { kind: rule.kind, message: rule.message, resumesAt: rule.resumesAt.toISOString() } };
+}
 
 export type Ceiling = {
   /** The month's spend against the ceiling, read at most `cacheMs` ago (or now, with `fresh`). */
@@ -130,7 +147,7 @@ export function createCeiling(
       if (kind === 'vision') return { kind: 'paused', message: pausedMessage('Reading handwriting', state.resumesAt), resumesAt: state.resumesAt };
       const { plan } = await planOf(db, userId, now);
       if (plan.id === 'free') return { kind: 'paused', message: pausedMessage('AI on the free plan', state.resumesAt), resumesAt: state.resumesAt };
-      return { kind: 'fast' };
+      return { kind: 'fast', message: fastMessage(state.resumesAt), resumesAt: state.resumesAt };
     },
   };
   return ceiling;

@@ -1,7 +1,7 @@
 import { QueryClientContext } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useCallback, useContext } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { useAccount, useOptionalAccount } from '@/providers/account-context';
 import { aiStatusKey, useAiStatus, type AiUsage } from '@/services/ai-api';
@@ -41,12 +41,29 @@ export function usageText(usage: AiUsage): string {
     : `${usage.left.toLocaleString()} of ${credits(usage.limit)} left today${carried}`;
 }
 
-/** The AI credits left today, under each AI screen. Each request costs a set number of credits. */
+/**
+ * The AI credits left today, under each AI screen. Each request costs a set number of credits.
+ * While StudyMeAI's monthly AI budget has run out, a second line says what that changes: the faster
+ * model, or AI paused until the month ends.
+ */
 export function AiUsageLine() {
   const { user } = useAccount();
   const usage = useAiStatus(user?.id ?? null).data?.usage;
   if (!usage) return null;
   const none = usage.left === 0 && !usage.rollover;
+  const left = <CreditsLine usage={usage} none={none} />;
+  if (!usage.ceiling) return left;
+  return (
+    <View className="gap-1">
+      {left}
+      <Text className={`text-center text-xs ${usage.ceiling.kind === 'paused' ? 'text-alert' : 'text-muted'}`}>
+        {usage.ceiling.message}
+      </Text>
+    </View>
+  );
+}
+
+function CreditsLine({ usage, none }: { usage: AiUsage; none: boolean }) {
   return (
     <Text className={`text-center text-xs ${none ? 'text-alert' : 'text-muted'}`}>
       {usageText(usage)}

@@ -202,12 +202,15 @@ describe('AI requests at the ceiling', () => {
     const free = await onPlan('paused-free@example.com');
     const res = await post(free.cookie, 'make_note', MAKE_NOTE);
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
+    const body = (await res.json()) as { error: string };
+    expect(body).toEqual({
       error: expect.stringMatching(
         /^AI on the free plan is paused for the rest of the month: StudyMeAI's AI budget for this month has run out\. It's back on 1 [A-Z][a-z]+ \(India time\)\.$/,
       ),
       code: 'ai_paused',
       resumesAt: resumesAt(),
+      // The credits, saying the same, for the app to show under its AI screens.
+      usage: expect.objectContaining({ used: 0, ceiling: { kind: 'paused', message: body.error, resumesAt: resumesAt() } }),
     });
     expect(asked).toEqual([]);
     expect(await creditsUsed(free.user.id)).toBe(0);
@@ -225,7 +228,7 @@ describe('AI requests at the ceiling', () => {
     await spend(0.5); // the ceiling is reached
     const again = await post(free.cookie, 'summarize', SUMMARY);
     expect(again.status).toBe(200);
-    expect(await again.json()).toMatchObject({ cached: true, usage: { cost: 0 } });
+    expect(await again.json()).toMatchObject({ cached: true, usage: { cost: 0, ceiling: { kind: 'paused' } } });
     // Something new, or the same asked for afresh, is paused.
     const other = await post(free.cookie, 'summarize', { ...SUMMARY, body: 'Plants make sugar from light.' });
     const fresh = await server.request('/api/ai/summarize?fresh=1', { method: 'POST', headers: { Cookie: free.cookie }, body: JSON.stringify(SUMMARY) });
@@ -262,6 +265,51 @@ describe('AI requests at the ceiling', () => {
     }
   });
 
+  it('are explained to the student with their credits: in the status, and in every answer and refusal', async () => {
+    const free = await onPlan('told-free@example.com');
+    const trial = await onPlan('told-trial@example.com', TRIAL_PLAN, 'trial');
+    const usageAt = async (cookie: string, path: string) =>
+      ((await (await server.request(path, { headers: { Cookie: cookie } })).json()) as { usage: object }).usage;
+    const usageOf = async (res: Response) => ((await res.json()) as { usage: object }).usage;
+    const STATUS = ['/api/ai', '/api/handwriting'];
+
+    // Below it, nothing to say.
+    await spend(0.99);
+    for (const path of STATUS) {
+      expect(await usageAt(free.cookie, path)).not.toHaveProperty('ceiling');
+      expect(await usageAt(trial.cookie, path)).not.toHaveProperty('ceiling');
+    }
+    expect(await usageOf(await post(trial.cookie, 'make_note', MAKE_NOTE))).not.toHaveProperty('ceiling');
+
+    await spend(0.01); // the ceiling is reached
+    const fast = {
+      kind: 'fast',
+      message: expect.stringMatching(
+        /^StudyMeAI's AI budget for this month has run out, so until 1 [A-Z][a-z]+ \(India time\) the AI answers with its lighter, faster model\.$/,
+      ),
+      resumesAt: resumesAt(),
+    };
+    const paused = { kind: 'paused', message: expect.stringMatching(/^AI on the free plan is paused for the rest of the month/), resumesAt: resumesAt() };
+    for (const path of STATUS) {
+      expect(await usageAt(trial.cookie, path)).toMatchObject({ ceiling: fast });
+      expect(await usageAt(free.cookie, path)).toMatchObject({ ceiling: paused });
+    }
+    expect(await usageOf(await post(free.cookie, 'make_note', MAKE_NOTE))).toMatchObject({ ceiling: paused });
+    // An answer, the same request sent again with its key, and too few credits left.
+    const keyed = () =>
+      server.request('/api/ai/make_note', { method: 'POST', headers: { Cookie: trial.cookie, 'Idempotency-Key': 'told-1' }, body: JSON.stringify(MAKE_NOTE) });
+    expect(await usageOf(await keyed())).toMatchObject({ cost: 1, ceiling: fast });
+    const replayed = await keyed();
+    expect(await replayed.json()).toMatchObject({ replayed: true, usage: { cost: 0, ceiling: fast } });
+    await server.db.insert(aiUsage).values({ userId: trial.user.id, day: dayOf(new Date()), credits: MILLION }).onConflictDoUpdate({
+      target: [aiUsage.userId, aiUsage.day],
+      set: { credits: MILLION },
+    });
+    const short = await post(trial.cookie, 'make_note', { ...MAKE_NOTE, topic: 'clouds' });
+    expect(short.status).toBe(429);
+    expect(await usageOf(short)).toMatchObject({ left: 0, ceiling: fast });
+  });
+
   it('pause reading handwriting for everyone: it has no cheaper model', async () => {
     await spend(1);
     const given = await onPlan('hw-given@example.com', 'pro_max');
@@ -271,6 +319,8 @@ describe('AI requests at the ceiling', () => {
       error: expect.stringMatching(/^Reading handwriting is paused for the rest of the month: StudyMeAI's AI budget for this month has run out\./),
       code: 'ai_paused',
       resumesAt: resumesAt(),
+      // The credits say what happens to the student's other AI: the fast model.
+      usage: expect.objectContaining({ ceiling: expect.objectContaining({ kind: 'fast' }) }),
     });
     expect(asked).toEqual([]);
     expect(await creditsUsed(given.user.id)).toBe(0);

@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
-import type { Ceiling } from '../ai/ceiling.ts';
+import { ceilingView, type Ceiling, type CeilingRule } from '../ai/ceiling.ts';
 import { balanceOf, usageView } from '../ai/credits.ts';
 import type { Auth } from '../auth/auth.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
@@ -79,6 +79,9 @@ function param(c: Context, name: string): string {
   return value;
 }
 
+/** Below the AI ceiling, or with no ceiling to ask (some tests). */
+const NORMAL: CeilingRule = { kind: 'normal' };
+
 /**
  * Importing handwritten notes (photos and PDFs) as a note, for signed-in users; see backend/README.md,
  * "Importing handwritten notes". Errors are { error } with a message to show the student.
@@ -102,7 +105,14 @@ function param(c: Context, name: string): string {
  */
 export function handwritingRoutes(deps: ImportDeps & { auth: Auth; worker: ImportWorker; ceiling?: Ceiling }) {
   const { db, env, auth, worker, ceiling } = deps;
-  const usage = async (userId: string) => usageView(await balanceOf(db, userId));
+  /**
+   * The credits, and what the AI ceiling does to the student's text requests, as GET /api/ai gives
+   * them: the app keeps one copy of these for every AI screen.
+   */
+  const usage = async (userId: string) => {
+    const [balance, rule] = await Promise.all([balanceOf(db, userId), ceiling ? ceiling.rule(userId, 'text') : NORMAL]);
+    return { ...usageView(balance), ...ceilingView(rule) };
+  };
   /** Refuses work that would read handwriting while the AI ceiling pauses it. */
   const notPaused = async (userId: string) => {
     const rule = ceiling ? await ceiling.rule(userId, 'vision') : null;

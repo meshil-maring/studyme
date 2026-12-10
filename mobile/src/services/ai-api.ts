@@ -17,9 +17,26 @@ import { signedInFetchOptions } from '@/services/auth-fetch';
 /**
  * AI credits: used today, the plan's daily allowance (`limit`), what's left of it, what the last
  * request cost, the credits carried over from earlier days (null on a plan without rollover; missing
- * from a server before plans) and when the next day's credits come (midnight India time).
+ * from a server before plans) and when the next day's credits come (midnight India time). `ceiling`:
+ * what StudyMeAI's monthly AI budget running out does to the student's AI, while it does.
  */
-export type AiUsage = { used: number; limit: number; left: number; cost?: number; rollover?: number | null; resetsAt?: string };
+export type AiUsage = {
+  used: number;
+  limit: number;
+  left: number;
+  cost?: number;
+  rollover?: number | null;
+  resetsAt?: string;
+  ceiling?: AiCeiling;
+};
+
+/**
+ * StudyMeAI's AI budget for the month has run out (backend src/ai/ceiling.ts): until `resumesAt`, the
+ * AI answers with its lighter, faster model (`fast`: free trials and plans given by an admin), or
+ * is paused (`paused`: the free plan). `message` says so, to show as it is. Missing the rest of the
+ * time, and from servers before it.
+ */
+export type AiCeiling = { kind: 'fast' | 'paused'; message: string; resumesAt: string };
 export type AiStatus = { enabled: boolean; actions: string[]; usage: AiUsage };
 
 export type EnhanceMode = 'improve' | 'simplify' | 'expand' | 'shorten' | 'fix' | 'examples' | 'custom';

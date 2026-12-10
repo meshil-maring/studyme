@@ -167,7 +167,7 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | `POST /api/files/uploads/complete` | Signed-in only. `{ id }` → `{ key }`, once the server has checked the uploaded file |
 | `POST /api/files/download-urls` | Signed-in only. `{ keys[] }` → `{ urls: { key: url } }`, for the user's own files |
 | `GET /api/ai` | Signed-in only. `{ enabled, actions[], prices, usage: { used, limit, left, rollover, resetsAt } }`, in AI credits: `prices` gives each action's price on each model it can use, `{ smart?, fast? }` (see "AI credits") |
-| `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage` (and `cached: true` for a kept answer, `replayed: true` for an answer given again for its `Idempotency-Key`), or `{ error }` to show the student. `?fresh=1` skips kept answers, `?model=fast` asks for the lighter version |
+| `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage` (and `cached: true` for a kept answer, `replayed: true` for an answer given again for its `Idempotency-Key`; at the AI ceiling, `usage.ceiling`), or `{ error }` to show the student. `?fresh=1` skips kept answers, `?model=fast` asks for the lighter version |
 | `/api/handwriting/*` | Signed-in only. Importing handwritten notes from photos and PDFs (see "Importing handwritten notes") |
 | `GET /api/plans` | `{ currency: 'INR', plans[] }`: every plan's current terms, cheapest first, for anyone (see "Plans") |
 | `GET /api/plans/mine` | Signed-in only. `{ plan, source, endsAt, usage }`: the plan the user has now (`source` is `free`, `trial` or `grant`), `usage.storage` = `{ usedBytes, limitBytes }`, `usage.mcp` = `{ writesToday, limit, resetsAt }` and `usage.ai` = `{ used, limit, left, rollover, resetsAt }` |
@@ -492,8 +492,8 @@ when it starts. The month's spend is what `ai_requests` says its answered and fa
 provider reported, else the tokens at `AI_MODEL_PRICES`; kept answers cost nothing), read at most once a minute.
 Once it reaches the ceiling, until the month ends:
 
-- **AI on the free plan pauses**: `POST /api/ai/<action>` answers 503 with `code: 'ai_paused'` and `resumesAt` (the
-  next month's first midnight in India), before anything is charged, asked or logged. The app shows the message.
+- **AI on the free plan pauses**: `POST /api/ai/<action>` answers 503 with `code: 'ai_paused'`, `resumesAt` (the
+  next month's first midnight in India) and `usage`, before anything is charged, asked or logged. The app shows the message.
   A kept answer to the same request (a summary asked for before, see "AI assistant") is still given, since it costs
   nothing, and while paused the per-minute limit doesn't count requests.
 - **Reading handwriting pauses for everyone** (`read_handwriting`, and handwriting imports: making, starting and
@@ -503,6 +503,11 @@ Once it reaches the ceiling, until the month ends:
 - **Everyone else** (free trials, plans given by an admin) **gets the fast model**, at its price in AI credits, whatever
   they asked for.
 - Profile photo checks are never paused (they keep the app safe), but what they cost counts. AI apps (MCP) ask no AI.
+
+The student is told: every `usage` (`GET /api/ai`, `GET /api/handwriting`, `POST /api/handwriting/estimate`, and
+each AI answer or refusal that has one) carries `ceiling: { kind: 'fast' | 'paused', message, resumesAt }`, what the
+ceiling does to their AI other than reading handwriting, and has none the rest of the time. The app shows `message`
+under the AI credits line on each AI screen; app versions before it show nothing.
 
 `ADMIN_EMAILS` get one email when the spend reaches 80% and one at 100% (only the 100% one when both are reached at
 once). The server checks every hour, and keeps what it sent in `ai_ceiling_alerts`, so a restart or a second server

@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
 
-import { AiUsageLine, usageText } from '@/components/ai/ai-usage';
-import { useAccount } from '@/providers/account-context';
-import { fetchAiStatus } from '@/services/ai-api';
+import { AiUsageLine, useUpdateAiUsage, usageText } from '@/components/ai/ai-usage';
+import { useAccount, useOptionalAccount } from '@/providers/account-context';
+import { fetchAiStatus, type AiUsage } from '@/services/ai-api';
 import { mockRouter } from '@/test-utils/mock-router';
 import { TestQueryProvider } from '@/test-utils/query';
 
@@ -57,5 +58,63 @@ describe('AI credits left today', () => {
     );
     expect(await screen.findByText('2 of 3 AI credits left today')).toBeOnTheScreen();
     expect(screen.queryByRole('link', { name: 'See plans' })).toBeNull();
+    expect(screen.queryByText(/AI budget/)).toBeNull();
+  });
+});
+
+describe("When StudyMeAI's monthly AI budget has run out", () => {
+  const resumesAt = '2026-12-31T18:30:00.000Z';
+  const fast = {
+    kind: 'fast' as const,
+    message: "StudyMeAI's AI budget for this month has run out, so until 1 January (India time) the AI answers with its lighter, faster model.",
+    resumesAt,
+  };
+  const paused = {
+    kind: 'paused' as const,
+    message: "AI on the free plan is paused for the rest of the month: StudyMeAI's AI budget for this month has run out. It's back on 1 January (India time).",
+    resumesAt,
+  };
+  const classes = (text: string) => String(screen.getByText(text).props.className);
+
+  /** Stands in for an AI screen: its answer's credits replace the ones kept for every screen. */
+  function Answered({ usage }: { usage: AiUsage }) {
+    const update = useUpdateAiUsage();
+    return <Text onPress={() => update(usage)}>Answer</Text>;
+  }
+
+  it('says the AI uses its faster model, under the credits, until an answer says it is back to normal', async () => {
+    jest.mocked(useOptionalAccount).mockReturnValue({ user: { id: 'u1' } } as never);
+    jest.mocked(fetchAiStatus).mockResolvedValue({ enabled: true, actions: [], usage: { used: 1, limit: 3, left: 2, rollover: null, ceiling: fast } });
+    await render(
+      <TestQueryProvider>
+        <AiUsageLine />
+        <Answered usage={{ used: 2, limit: 3, left: 1, cost: 1, rollover: null }} />
+      </TestQueryProvider>,
+    );
+    expect(await screen.findByText('2 of 3 AI credits left today')).toBeOnTheScreen();
+    expect(screen.getByText(fast.message)).toBeOnTheScreen();
+    expect(classes(fast.message)).toContain('text-muted');
+
+    await fireEvent.press(screen.getByText('Answer'));
+    expect(await screen.findByText('Used 1 AI credit · 1 of 3 left today')).toBeOnTheScreen();
+    expect(screen.queryByText(fast.message)).toBeNull();
+  });
+
+  it('says AI is paused, as a warning, once an answer says so', async () => {
+    jest.mocked(useOptionalAccount).mockReturnValue({ user: { id: 'u1' } } as never);
+    jest.mocked(fetchAiStatus).mockResolvedValue({ enabled: true, actions: [], usage: { used: 0, limit: 3, left: 3, rollover: null } });
+    await render(
+      <TestQueryProvider>
+        <AiUsageLine />
+        <Answered usage={{ used: 0, limit: 3, left: 3, rollover: null, ceiling: paused }} />
+      </TestQueryProvider>,
+    );
+    expect(await screen.findByText('3 of 3 AI credits left today')).toBeOnTheScreen();
+    expect(screen.queryByText(paused.message)).toBeNull();
+
+    await fireEvent.press(screen.getByText('Answer'));
+    expect(await screen.findByText(paused.message)).toBeOnTheScreen();
+    expect(classes(paused.message)).toContain('text-alert');
+    expect(classes('3 of 3 AI credits left today')).toContain('text-muted');
   });
 });

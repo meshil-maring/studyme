@@ -14,7 +14,7 @@ feature locks.
 
 **Where things stand:**
 - All the work is on the branch and none of it is on `main`.
-- Only the first commit (`0457997`) is pushed; everything after it is local (`git log origin/plans-credits-trial..`).
+- The branch is on GitHub; `git log origin/plans-credits-trial..` lists any commits not pushed yet.
 - No live AI request has been made, and the credit prices are placeholders.
 
 ## 0. Rehearse on staging first (decided 2026-12-09)
@@ -84,7 +84,9 @@ taken on real Postgres, without changing anyone's account.
 - [ ] **B5. The AI ceiling.** Set `AI_MONTHLY_BUDGET_USD` to what a month's AI may cost (README "AI
   ceiling"). Once the month's spend reaches it, AI on the free plan and reading handwriting pause, and
   everyone else gets the fast model, until the month ends (India time); `ADMIN_EMAILS` get an email at 80%
-  and at 100%, and the admin pages show the spend. It needs `RESEND_API_KEY` for the emails. The spend
+  and at 100%, and the admin pages show the spend. Students see it under the AI credits line of each AI
+  screen in app builds made after 2026-12-10; older builds show only the "paused" errors, and say
+  nothing about the fast model. It needs `RESEND_API_KEY` for the emails. The spend
   is read once a minute, so it can go a little past the budget: also set a credit limit on the OpenRouter
   key itself, if OpenRouter offers one (verify), a little above the budget. The 40%-of-revenue rule waits
   for billing ([billing-design.md](billing-design.md)).
