@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Moderator } from '../src/account/moderation.ts';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
-import { openDatabase } from '../src/db/client.ts';
+import { openDatabase, type Database } from '../src/db/client.ts';
 import { createCeiling, type Ceiling } from '../src/ai/ceiling.ts';
 import { INPUT_BLOCK_TOKENS, type CreditPricing } from '../src/ai/credit-prices.ts';
 import { createModel, type AiModel } from '../src/ai/model.ts';
@@ -34,6 +34,11 @@ export type TestServerOptions = {
    * none unless AI_MONTHLY_BUDGET_USD is set.
    */
   ceiling?: Ceiling;
+  /**
+   * A database the test made itself (test/upgrade.test.ts: one first brought up to date by `main`'s
+   * migrations); a new in-memory one by default. Closed with the server.
+   */
+  database?: Database;
 };
 
 /**
@@ -77,7 +82,7 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
     ...extraEnv,
   });
   const env = { ...read, ai: { ...read.ai, credits: options.credits ?? FREE_AI } };
-  const database = await openDatabase('memory://');
+  const database = options.database ?? (await openDatabase('memory://'));
   /** Emails the server sent (password reset links), newest last. */
   const emails: Email[] = [];
   const mailer = { send: async (email: Email) => void emails.push(email) };

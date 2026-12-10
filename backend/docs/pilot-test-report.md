@@ -95,6 +95,20 @@ refund's own check keep those to one. After the runs the database had no account
 rows or subscriptions left: the race deletes what it makes. Production's Postgres version isn't known
 here; staging will show it.
 
+## Added after this run
+
+Two server test files came after `5b4ddfa`. With them the server suite gave 540 passed, 1 skipped (the same
+R2 test), on 2026-12-10; types had no errors.
+
+| File | Tests | Covers |
+|---|---|---|
+| `test/launch-check.test.ts` | 6 | `npm run launch:check`: a migrated database passes; accounts without a trial; charges held too long; migrations missing or newer; a closed database and one before any migration fail with the reason |
+| `test/upgrade.test.ts` | 4 | this release deployed on a database `main` has used: rows kept, new columns' defaults, a trial for each existing account, an existing student's plan, storage and AI credits on launch day and after the trial |
+
+Each was also checked by breaking what it covers on purpose (10 breaks and 7): the tests caught every one.
+`launch:check` was also run on another throwaway PostgreSQL 17 in Docker, the same way: every check failed with
+its reason before the migrations, and passed after them.
+
 ## What the tests can't show
 
 - **Real Postgres under load.** Tests use PGlite in memory, which has a single connection. The
@@ -102,9 +116,10 @@ here; staging will show it.
   requests both taking the last credits. `npm run credits:race` makes that check on a real database, with
   no AI requests. It has been run on a local throwaway Postgres only (below); run it on staging too
   (checklist, section 0), which has production's Postgres and setup.
-- **The migrations on production data.** `0012` to `0019` ran on empty test databases only. That
-  includes the trial for every existing account, which runs on the first start. The backup in the
-  checklist (B2) is the safety net.
+- **The migrations on production data.** `0012` to `0019` ran on test databases only: empty ones, and
+  (`test/upgrade.test.ts`, added after this run) one brought up to date by `main`'s migrations, holding three
+  made-up accounts with files and AI use in `main`'s columns. Real data at production's size, and the trial
+  for every existing account on it, wait for staging. The backup in the checklist (B2) is the safety net.
 - **Real AI.** Answer quality, real cost per action, and whether the placeholder prices fit. Prices wait
   for `npm run ai:caps` on production (checklist B1). It was run only on a made-up scratch database, with
   and without `plan_versions`. The live smoke test is in checklist section 4.
