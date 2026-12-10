@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "ai:costs": "tsx --env-file-if-exists=.env scripts/ai-costs.ts",
     "ai:caps": "tsx --env-file-if-exists=.env scripts/ai-caps.ts",
+    "credits:race": "tsx scripts/credit-race.ts",
     "avatar:review": "tsx --env-file-if-exists=.env scripts/avatar-review.ts",
     "share:copy": "tsx scripts/copy-app-files.ts",
     "test": "vitest run"

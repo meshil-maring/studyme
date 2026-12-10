@@ -404,7 +404,18 @@ rounded up, at least 1. It has no margin: the margin is what a credit sells for 
 unlike the server and `ai:costs`, it doesn't bring the tables up to date, and it makes no AI requests. A cap
 lowers what a request may write, and so what it can cost us; an answer that would run past it is cut off, which
 is an error the student isn't charged for. Answers cut off this way are logged without their tokens or cost, so
-they don't show in these numbers. The server only returns text: the
+they don't show in these numbers.
+
+**Requests at once.** `npm run credits:race -- --yes` checks, on a real Postgres database, that AI credits hold
+up when requests come at the same moment (`src/ai/credit-race.ts`): charges against a few credits, charges where
+only one fits, one request sent many times with the same `Idempotency-Key`, and one refund sent many times. The
+tests can't show this, because PGlite has a single connection. It makes a few throwaway accounts
+(`credit-race-…@example.invalid`) and deletes them with all their rows; it touches no other account, makes no AI
+requests and doesn't change the tables. It reads `DATABASE_URL` (and `DATABASE_CA_CERT`) from the environment
+only, never `.env`, and without `--yes` it only says what it would do. `--requests=2..9` sets how many go at once
+(8 by default). Exit code 0 when every line says PASS.
+
+The server only returns text: the
 app shows it to the student to check, then saves it on the device and syncs it like anything else,
 with "StudyMeAI AI" as its author.
 
@@ -859,6 +870,8 @@ only what fits, many requests at once, keeping the real cost, refunds (once, pas
 `Idempotency-Key` retries, Pro Max's rollover (the 5,000 cap, today's first, kept but unspendable on other plans,
 refunds into the right place) and the `npm run ai:caps` cost report; `test/ai.test.ts` checks the same through the
 API. Elsewhere AI costs nothing unless a test sets prices (`FREE_AI` in `test/helpers.ts`).
+`test/credit-race.test.ts` runs the `npm run credits:race` races on PGlite: the report, the plan used when Free
+gives no credits, a race across midnight, and that every throwaway account goes and no one else's rows change.
 `test/plans.test.ts` checks the price list in the database, the code and `GET /api/plans` against the typed-out
 table, which plan a user has (Free, trials, plans given by hand, ends, revoking, several at once), new versions
 of a plan (running subscriptions keep theirs) and terms that are refused.
