@@ -20,7 +20,14 @@ beforeAll(async () => {
 });
 afterAll(() => server.close());
 
-const TZ = 'Asia/Kolkata';
+/**
+ * The student's time zone. Planning a calendar again keeps a session that is under way or already over
+ * (src/paths/calendar.ts), so one starting or ending while these tests run would change their counts.
+ * The study times below are 07:00–08:00 and 18:00–20:30, so this is the first zone where it isn't within
+ * an hour of them now. India and London are never both that close, summer time or not.
+ */
+const nearStudyTime = (minute: number) => (minute >= 6 * 60 && minute < 8 * 60) || (minute >= 17 * 60 && minute < 20 * 60 + 30);
+const TZ = ['Asia/Kolkata', 'Europe/London'].find((zone) => !nearStudyTime(localNow(zone).minute)) ?? 'Asia/Kolkata';
 
 async function sync(cookie: string, changes: Change[] = []) {
   const res = await server.request('/api/sync', { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify({ cursor: 0, changes }) });

@@ -95,7 +95,7 @@ taken on real Postgres, without changing anyone's account.
 
 ## 2. Deploy, in this order
 
-- [ ] Push the branch (the commits after `0457997` are local only). Merge it to `main` only after B1, because Railway
+- [x] Push the branch: done 2026-12-10 (`plans-credits-trial` on GitHub). Merge it to `main` only after B1, because Railway
   deploys `main` to production. Steps 2 to 5 must go out together, and they will, because they are all
   on this branch. Shipping storage limits without the trial would drop existing users from 1 GB to Free's
   100 MB.
