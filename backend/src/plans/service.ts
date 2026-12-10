@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
+import { isNoSuchTable } from '../db/connection.ts';
 import { planVersions, subscriptions } from '../db/schema.ts';
 import { FEATURES, isPlanId, LAUNCH_PLANS, PLAN_IDS, termsProblem, type Feature, type PlanId, type PlanTerms } from './catalog.ts';
 
@@ -62,14 +63,6 @@ export async function currentPlans(db: Db): Promise<Plan[]> {
   });
 }
 
-/** A Postgres "no such table" error (42P01), as pg or PGlite throws it, or wrapped by Drizzle. */
-function noSuchTable(error: unknown): boolean {
-  for (let e = error, depth = 0; e && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
-    if ((e as { code?: unknown }).code === '42P01') return true;
-  }
-  return false;
-}
-
 /**
  * Each plan's newest terms, cheapest first, for a report that may read a database from before plans
  * (npm run ai:caps on production before migration 0013 is deployed): there, the launch plans, which
@@ -79,7 +72,7 @@ export async function plansForReport(db: Db): Promise<{ plans: (PlanTerms & { id
   try {
     return { plans: await currentPlans(db), fromDatabase: true };
   } catch (error) {
-    if (!noSuchTable(error)) throw error;
+    if (!isNoSuchTable(error)) throw error;
     return { plans: PLAN_IDS.map((id) => ({ id, ...LAUNCH_PLANS[id] })), fromDatabase: false };
   }
 }

@@ -61,3 +61,11 @@ export function explainTlsError(error: unknown): unknown {
   }
   return error;
 }
+
+/** A Postgres "no such table" error (42P01), as pg or PGlite throws it, or wrapped by Drizzle (`cause`). */
+export function isNoSuchTable(error: unknown): boolean {
+  for (let e = error, depth = 0; e && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === '42P01') return true;
+  }
+  return false;
+}

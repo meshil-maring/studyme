@@ -305,6 +305,26 @@ and password, or Google, Microsoft or Facebook when they're set up). **Without `
 - **Undo.** Remove `ADMIN_EMAILS` to switch the pages off (and the AI ceiling's emails with them). To take the table away too, deploy the previous version,
   then run the SQL in the header of `drizzle/0017_admin.sql`.
 
+### Launch check
+
+`npm run launch:check` says whether plans, AI credits and the free trial came up as they should on a database
+(`src/admin/launch-check.ts`): on staging during the rehearsal, and on production right after the deploy
+(docs/pilot-checklist.md). One line a check, PASS, WARN, FAIL or INFO, and it exits 1 on a FAIL:
+
+- **Migrations**: how many of the code's migrations ran, as the server judges it (the newest one recorded in
+  `drizzle.__drizzle_migrations`); FAIL while some haven't, WARN when the database has met newer code.
+- **Plans**: every plan has a version, with its AI credits a day.
+- **Free trials**: every account has had one, and how many are running; WARN for accounts without one (the server
+  starts them when it starts and every hour, none while `TRIAL_DAYS` is 0).
+- **AI credits**: no charge held longer than the stale-charge sweep allows (30 minutes); WARN otherwise.
+- **For information**: the last 24 hours' AI requests (answered, failed, cut off, kept answers) and trial reminder
+  emails (sent, refused for good).
+
+It reads only: it doesn't bring the tables up to date, asks no AI and sends no email. A check that can't run (a
+table not there yet, a refused connection) is a FAIL that says why. It uses `DATABASE_URL` and `DATABASE_CA_CERT`
+like the server, from `.env` or, winning over it, set in the terminal for the one command: set both for the database
+you mean (a certificate for another database, or for none, makes the connection fail).
+
 ## AI assistant
 
 The app's own AI assistant (separate from connecting ChatGPT or Claude below) writes notes, improves

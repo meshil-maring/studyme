@@ -40,9 +40,10 @@ taken on real Postgres, without changing anyone's account.
 - [ ] **Point an app at it:** a development build or `npx expo start`, with `EXPO_PUBLIC_API_URL` set to
   the staging address.
 - [ ] **Check on staging:**
-  - [ ] The server starts, the migrations ran, and the log has no setting warnings beyond what you expect.
-  - [ ] Every account in the copy got exactly one trial (`subscriptions` rows with `source = 'trial'`, one
-    per user).
+  - [ ] The server starts, and the log has no setting warnings beyond what you expect.
+  - [ ] `npm run launch:check`, with `DATABASE_URL` (and `DATABASE_CA_CERT`, or blank) set for the staging
+    database in the terminal (README "Launch check"): Migrations, Plans and Free trials PASS (the server
+    starts every missing trial as soon as it starts). It only reads.
   - [ ] Accounts over Free's storage still open their files, and new uploads are refused.
   - [ ] Section 4's checks by hand, including the live smoke test.
   - [ ] `npm run credits:race -- --yes`, with `DATABASE_URL` set to the staging database: every line says
@@ -73,8 +74,8 @@ taken on real Postgres, without changing anyone's account.
       `AI_VISION_FALLBACK_MODEL` and `AI_MODEL_PRICES`, or set them the same way. The report marks rows
       "configured", lists what still has no price, and prices requests the provider gave no cost for,
       all by those settings.
-    - **Before the deploy, run only `ai:caps` against production from this branch.** `ai:costs` and
-      `avatar:review` bring the database up to date when they start, so they would apply migrations
+    - **Before the deploy, don't run `ai:costs` or `avatar:review` against production from this branch**
+      (`ai:caps` and `launch:check` only read). They bring the database up to date when they start, so they would apply migrations
       `0012` to `0019` to production early. Those only add tables and columns, so the server running now
       would keep working, but it would happen before the backup (B2).
     - The output has no student data (only actions, models, token counts, costs and the plans), so it is
@@ -124,6 +125,9 @@ taken on real Postgres, without changing anyone's account.
   100 MB.
 - [ ] Watch Railway's log as the server starts: the migrations ran, and there are no warnings about
   settings or AI models.
+- [ ] `npm run launch:check` against production (set `DATABASE_URL` as in B1): every check PASS or INFO.
+  Run it again an hour later: still PASS (new accounts get their trial at sign-up, and the hourly sweep
+  catches any missed), and no AI credits held too long.
 - [ ] Ship the app. Nothing native changed on this branch (no new packages, `app.json` unchanged), so an
   EAS update on the channel the pilot builds use is enough. `eas.json` has `development`, `preview`
   and `production`, and `npm run update:preview` publishes to preview.
