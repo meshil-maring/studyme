@@ -27,12 +27,20 @@ learning-path mastery rules (`src/paths/mastery.ts`) give the same answer as the
 (`mobile/src/lib/path-mastery.ts`).
 
 - **The cause:** the app counts `withSolution` (exercises passed after seeing the solution), and the server
-  doesn't. The app's file gained it on 2026-12-04 (`f068629`); the server's was last changed on
+  doesn't. The app's file gained it on 2026-12-04 (`ce5da3a`); the server's was last changed on
   2026-12-03.
 - **This branch doesn't touch either file** (`git diff main...HEAD`), and the test failed before this
   work began.
 - **It is a real bug:** what AI apps are told about a topic's mastery can differ from what the app shows.
-  It needs its own fix.
+
+**Fixed afterwards (2026-12-10).**
+- **The fix:** the server's mastery rules now count `withSolution` too. They also count time studied on a
+  topic outside its sessions (`outsideSeconds`, added to the app on 2026-12-04 in `f068629`), which the
+  test didn't catch. `src/paths/progress.ts` reads that time from the student's study events, as the app
+  does.
+- **The tests:** the parity test now feeds in that time as well, and `test/mcp-paths.test.ts` checks that
+  only time outside sessions, on that path, counts.
+- **The result:** the whole server suite passes, 490 tests with the live R2 test skipped.
 
 ### The skipped test
 
@@ -72,8 +80,8 @@ App test files added or extended by this work:
 
 - **Real Postgres under load.** Tests use PGlite in memory, which has a single connection. The
   "8 requests at once" test therefore can't exercise the row lock that production depends on to stop two
-  requests both taking the last credits. Check it on a staging Postgres, or watch for overspending in
-  the pilot.
+  requests both taking the last credits. `npm run credits:race` (added after this run) makes that check on a
+  real database, with no AI requests: run it on staging (checklist, section 0).
 - **The migrations on production data.** `0012` to `0017` ran on empty test databases only. That
   includes the trial for every existing account, which runs on the first start. The backup in the
   checklist (B2) is the safety net.

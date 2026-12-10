@@ -291,6 +291,21 @@ describe('MCP learning path tools: the ChatGPT workflow', () => {
       { table: 'path_nodes', id: variables.id, data: { ...variables, state: 'completed', completed_at: at, updated_at: at }, modifiedAt: at },
       { table: 'path_sessions', id: learn.id, data: { ...learn, status: 'done', seconds: 1800, done_at: at, updated_at: at }, modifiedAt: at },
     ]);
+    // Time on a topic outside its sessions counts towards it, as in the app (study events, data naming the
+    // path): twice its estimate makes it slow. Time in a session, or on another path, doesn't count.
+    const [slow, other] = rows('path_nodes').filter((n) => n.kind === 'topic' && n.id !== variables.id);
+    const twice = (n: Record<string, unknown>) => Number(n.est_minutes) * 120;
+    const studied = (id: string, type: string, nodeId: string, seconds: number, tags: Record<string, unknown> = {}) => ({
+      table: 'study_events',
+      id,
+      data: { id, type, day: at.slice(0, 10), hour: 10, occurred_at: at, note_id: 'a-note', seconds, data: JSON.stringify({ pathId, nodeId, kind: 'lesson', ...tags }) },
+      modifiedAt: at,
+    });
+    await sync(s.cookie, [
+      studied('time-outside', 'reading', slow.id, twice(slow)),
+      studied('time-in-session', 'session', other.id, twice(other), { sessionId: learn.id }),
+      studied('time-other-path', 'reading', other.id, twice(other), { pathId: 'another-path' }),
+    ]);
 
     const progress = await callTool(s.token, 'get_learning_progress', { path_id: pathId });
     expect(progress.isError, progress.text).toBe(false);
@@ -302,6 +317,10 @@ describe('MCP learning path tools: the ChatGPT workflow', () => {
     expect(p.exercisePerformance.exercises).toBe(3);
     expect(p.mastery.byLevel).toBeDefined();
     expect(p.topics.find((x: { topic: string }) => x.topic === 'Variables and types').mastery).not.toBe('mastered'); // completed ≠ mastered
+    type Weak = { topicId: string; signals: string[] };
+    expect(Number(slow.est_minutes)).toBeGreaterThanOrEqual(10); // "slow" needs a topic of 10 minutes or more
+    expect(p.weakTopics.find((w: Weak) => w.topicId === slow.id)?.signals).toContain('slow');
+    expect(p.weakTopics.find((w: Weak) => w.topicId === other.id)).toBeUndefined();
 
     const overview = await callTool(s.token, 'get_learning_progress');
     expect(overview.data.learningPaths[0]).toMatchObject({ id: pathId, completed: 1 });

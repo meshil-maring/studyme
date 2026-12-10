@@ -13,12 +13,29 @@ import { liveData, listPaths, loadAttempts, loadExercises, loadPath } from './st
 type QuizRow = { id: string; source?: string; questions?: string };
 type AttemptRow = { quiz_id: string; mode?: string; responses?: string; score?: number; total?: number; started_at?: string; finished_at?: string };
 
+/**
+ * Seconds studied on each of the path's topics outside its sessions (lesson, quiz, exercises, cards): the
+ * 'session' and 'reading' study events whose data names the path and no session, as the app counts them
+ * (mobile/src/data/study-time.ts, pathTimeOutsideSessions). By topic id; time on no topic is left out.
+ */
+async function timeOutsideSessions(db: Db, userId: string, pathId: string): Promise<Map<string, number>> {
+  const rows = (await Promise.all(['session', 'reading'].map((type) => liveData(db, userId, 'study_events', { column: 'type', value: type })))).flat();
+  const byTopic = new Map<string, number>();
+  for (const row of rows) {
+    const data = parseJson<{ pathId?: unknown; nodeId?: unknown; sessionId?: unknown } | null>(row.data, null);
+    if (!data || data.pathId !== pathId || data.sessionId || typeof data.nodeId !== 'string') continue;
+    byTopic.set(data.nodeId, (byTopic.get(data.nodeId) ?? 0) + (Number(row.seconds) || 0));
+  }
+  return byTopic;
+}
+
 async function evidenceFor(db: Db, userId: string, pathId: string, nodes: PathNode[], sessions: Awaited<ReturnType<typeof loadPath>>['sessions']) {
-  const [{ exercises }, attempts, quizRows, attemptRows] = await Promise.all([
+  const [{ exercises }, attempts, quizRows, attemptRows, outside] = await Promise.all([
     loadExercises(db, userId, pathId),
     loadAttempts(db, userId, pathId),
     liveData(db, userId, 'quizzes') as Promise<QuizRow[]>,
     liveData(db, userId, 'quiz_attempts') as unknown as Promise<AttemptRow[]>,
+    timeOutsideSessions(db, userId, pathId),
   ]);
   const items = studyItems(nodes);
 
@@ -58,6 +75,7 @@ async function evidenceFor(db: Db, userId: string, pathId: string, nodes: PathNo
       exercises: exercises.filter((x) => x.nodeId === node.id) as TopicEvidence['exercises'],
       attempts: attempts.filter((a) => a.nodeId === node.id) as TopicEvidence['attempts'],
       sessions: sessions.filter((s) => s.nodeId === node.id),
+      outsideSeconds: outside.get(node.id) ?? 0,
       reviews: node.noteId ? reviews.filter((r) => r.noteId === node.noteId).map((r) => ({ day: r.day, rating: r.rating })) : [],
     };
   });

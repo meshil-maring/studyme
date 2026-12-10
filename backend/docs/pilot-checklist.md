@@ -44,8 +44,12 @@ taken on real Postgres, without changing anyone's account.
     per user).
   - [ ] Accounts over Free's storage still open their files, and new uploads are refused.
   - [ ] Section 4's checks by hand, including the live smoke test.
-  - [ ] Two AI requests at once on a test account with credits for only one: one is charged and the other
-    is refused. This is the real-Postgres check that the tests can't make.
+  - [ ] `npm run credits:race -- --yes`, with `DATABASE_URL` set to the staging database: every line says
+    PASS. This is the real-Postgres check that the tests can't make (requests at once taking the last
+    credits, one Idempotency-Key sent many times, one refund sent many times). Run it on the staging service
+    through the Railway CLI, or on your computer with the staging database's public address set for that
+    one command (verify how Railway gives either). It makes no AI requests, and its throwaway accounts are
+    deleted at the end.
 - [ ] **Afterwards, delete the staging database.** It holds a copy of real students' data, so keep it as
   protected as production while it exists, and for no longer than the rehearsal (verify with a lawyer
   what applies).
@@ -163,8 +167,8 @@ notes". Also check:
 | "Advanced reminders" and "advanced AI" | in the plans, checked nowhere until you define them |
 | Older app builds: no Memories lock in the app; offline, nothing is locked | accepted in step 8; the server still checks new paths, AI apps and imports |
 | Records of what admins did to a student go when that student deletes their account | reported in step 7; no decision yet |
-| The server's path mastery doesn't count `withSolution` like the app's | a bug from 2026-12-04, before this work (the failing `path-parity` test) |
-| Real Postgres: two requests at once taking the last credits | tested only on PGlite, which has one connection (see the test report) |
+| The server's path mastery didn't count `withSolution` or time outside sessions like the app's | fixed 2026-12-10; the `path-parity` test passes |
+| Real Postgres: two requests at once taking the last credits | tested only on PGlite, which has one connection; `npm run credits:race` checks it on staging (section 0) |
 
 ## 7. Rolling back
 

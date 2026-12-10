@@ -178,6 +178,8 @@ describe('the server\'s mastery rules match the app\'s', () => {
         attempts,
         sessions: sessionsFor(r, [n]),
         reviews: Array.from({ length: int(r, 0, 8) }, () => ({ day: `2026-11-${String(int(r, 10, 30)).padStart(2, '0')}`, rating: pick(r, ['hard', 'ok', 'easy'] as const) })),
+        // Time on the topic outside its sessions: sometimes none given, as from an app before study time.
+        ...(r() < 0.3 ? {} : { outsideSeconds: int(r, 0, 5400) }),
       };
       expect(serverMastery.topicMastery(evidence, now), `seed ${seed}`).toEqual(app.mastery.topicMastery(evidence, now));
     }

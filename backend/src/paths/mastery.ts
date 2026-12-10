@@ -65,13 +65,15 @@ export type TopicEvidence = {
   sessions: PathSession[];
   /** Reviews of the flashcards made from the topic's lesson. */
   reviews: { day: string; rating: Rating }[];
+  /** Seconds studied on the topic outside its sessions (lesson, quiz, exercises). */
+  outsideSeconds?: number;
 };
 
 export type TopicMastery = {
   nodeId: string;
   level: MasteryLevel;
   quiz: { attempts: number; first: number | null; latest: number | null; best: number | null; passedAt: string | null };
-  exercises: { required: number; solved: number; attempted: number; failedAttempts: number; solvedAt: string | null };
+  exercises: { required: number; solved: number; withSolution: number; attempted: number; failedAttempts: number; solvedAt: string | null };
   revision: { needed: boolean; dueDay: string | null; done: boolean; by: 'quiz' | 'cards' | null };
   cards: { reviews: number; accuracy: number | null; hard: number };
   minutes: number;
@@ -124,6 +126,8 @@ export function topicMastery(e: TopicEvidence, now: Date = new Date(), dayOf: Da
   const exercises = {
     required: required.length,
     solved: solvedTimes.filter(Boolean).length,
+    // Passed only after seeing the solution: done, but not on their own (yet).
+    withSolution: required.filter((x, i) => solvedTimes[i] === null && attemptsOf(x.id).some((a) => a.passed)).length,
     attempted: new Set(e.attempts.map((a) => a.exerciseId)).size,
     failedAttempts: e.attempts.filter((a) => !a.passed).length,
     solvedAt: exercisesOk ? (required.length > 0 ? solvedTimes.reduce<string | null>((m, t) => later(m, t), null) : anySolved) : null,
@@ -158,7 +162,7 @@ export function topicMastery(e: TopicEvidence, now: Date = new Date(), dayOf: Da
   const revision = { needed, dueDay, done: by !== null, by };
 
   // Signals.
-  const minutes = Math.round(e.sessions.filter((s) => s.status === 'done').reduce((sum, s) => sum + s.seconds, 0) / 60);
+  const minutes = Math.round((e.sessions.filter((s) => s.status === 'done').reduce((sum, s) => sum + s.seconds, 0) + (e.outsideSeconds ?? 0)) / 60);
   const wrongCount = new Map<string, number>();
   for (const a of e.quizAttempts) for (const r of a.responses) if (r.mark === 'wrong') wrongCount.set(`${a.quizId}/${r.questionId}`, (wrongCount.get(`${a.quizId}/${r.questionId}`) ?? 0) + 1);
   const questionText = new Map<string, string>(e.quizzes.flatMap((q) => q.questions.map((x) => [`${q.id}/${x.id}`, x.question] as const)));
