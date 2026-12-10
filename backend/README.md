@@ -410,10 +410,11 @@ student pays (`src/ai/credits.ts`, `src/ai/credit-prices.ts`).
   gets all of it back, to where it came from. A charge left by a server that stopped mid-request is given back
   by the hourly sweep after 30 minutes. A request running past midnight counts on the day it started.
 - **Ledger.** Every movement is a row in `credit_ledger`: each charge (`held` while it runs, then `charged` or
-  `refunded`) with its action, model and what the request really cost us (`cost_micro_usd`, for margins and the
-  AI spending limit, never charged to anyone), and each day's credits carried over. `ai_usage` keeps each user's
-  India day: requests answered (`count`), credits taken (`credits`, running requests included) and their real cost
-  (`micro_usd`, answered requests only; the admin overview's cost comes from `ai_requests` instead).
+  `refunded`) with its action, model and what the request really cost us (`cost_micro_usd`, never charged to
+  anyone), and each day's credits carried over. `ai_usage` keeps each user's India day: requests answered
+  (`count`), credits taken (`credits`, running requests included) and their real cost (`micro_usd`). Both costs
+  are of charged requests only, kept for margins, and nothing reads them: the AI ceiling, the admin pages and
+  `npm run ai:caps` count `ai_requests`, which has every request's cost, failed answers included.
 - **Retries.** A request sent with an `Idempotency-Key` header (1 to 100 characters, made by the app once per
   request) is charged once: sent again with the same key, action, model asked (`?model=fast` or not; the AI
   ceiling's fast model doesn't change it) and input within a day, it gets the first answer back (`replayed: true`, nothing charged), `409` (`code: "still_running"`) while the first is
@@ -639,7 +640,8 @@ retrying), the server estimates the cost in credits from the page count, mode an
 read; batches organised, one per 4 pages or, for dense pages, one per page; the extras; up to 4 drawings) and
 refuses with `429` (`code: "out_of_credits"`, the estimate, `needed`, `left`, `resetsAt`) when the student has
 less left today than the low estimate or the first request's price. The import's `tokensUsed` is what its
-requests cost, in AI credits (column `credits`; `cost_micro_usd` is what they really cost us).
+requests cost, in AI credits (column `credits`; `cost_micro_usd` is what its answered requests really cost us,
+which nothing reads: `ai_requests` has every request's cost).
 
 **Security.** Every route needs a signed-in user and finds only that user's imports and files (another
 user's import is "not found"); ids are the app's UUIDs, and one already used by someone else is refused.

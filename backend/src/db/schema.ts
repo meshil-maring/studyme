@@ -90,7 +90,10 @@ export const aiUsage = pgTable(
     count: integer('count').notNull().default(0),
     /** AI credits taken from the day's allowance, requests still running included (credit_ledger has each one). */
     credits: integer('credits').notNull().default(0),
-    /** What the day's answered requests really cost us, in micro-dollars: for margins, not what the student pays. */
+    /**
+     * What the day's answered requests really cost us, in micro-dollars: for margins, not what the student
+     * pays. Answered requests only, and nothing reads it: the AI ceiling, the admin pages and ai:caps count ai_requests, failed answers included.
+     */
     microUsd: bigint('micro_usd', { mode: 'number' }).notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
@@ -271,7 +274,7 @@ export const handwritingImports = pgTable(
     errorCode: text('error_code'),
     /** AI tokens charged for its requests, before AI credits; no longer written (see credits). */
     tokensUsed: integer('tokens_used').notNull().default(0),
-    /** What its requests really cost us, all together, in micro-dollars. */
+    /** What its answered requests really cost us, all together, in micro-dollars; nothing reads it: the AI ceiling, the admin pages and ai:caps count ai_requests, failed answers included. */
     costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }).notNull().default(0),
     /** The AI credits its requests cost the student, all together. */
     credits: integer('credits').notNull().default(0),
@@ -354,7 +357,7 @@ export const handwritingImportPages = pgTable(
     attempts: integer('attempts').notNull().default(0),
     /** AI tokens charged for reading and organising this page, before AI credits; no longer written. */
     tokens: integer('tokens').notNull().default(0),
-    /** What reading and organising this page really cost us, in micro-dollars. */
+    /** What reading and organising this page really cost us (answered requests), in micro-dollars; nothing reads it: the AI ceiling, the admin pages and ai:caps count ai_requests, failed answers included. */
     costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }).notNull().default(0),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
   },
@@ -634,7 +637,7 @@ export const creditLedger = pgTable(
     /** A charge's action (its name in ai_requests) and model. */
     action: text('action'),
     model: text('model'),
-    /** What a charged request really cost us, in micro-dollars. */
+    /** What a charged request really cost us, in micro-dollars. Charged requests only; nothing reads it: the AI ceiling, the admin pages and ai:caps count ai_requests, failed answers included. */
     costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
     /** The Idempotency-Key a request was sent with, for a day. */
     requestKey: text('request_key'),
