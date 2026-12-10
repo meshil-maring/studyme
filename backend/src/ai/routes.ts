@@ -53,8 +53,9 @@ const requestHash = (action: string, model: string, input: unknown) =>
  *   same request with the same key is charged once (README "AI credits"). Errors are { error } with a
  *   message to show the student.
  *
- * Each request: checked → the AI ceiling (ceiling.ts: refused with 503, code ai_paused, with
- * resumesAt; or run on the fast model) → per-minute throttle → kept answer (actions with `cache`, no credits used)
+ * Each request: checked → the AI ceiling (ceiling.ts: paused, or run on the fast model) → per-minute
+ * throttle (not while paused) → kept answer (actions with `cache`, no credits used; given while paused
+ * too) → paused: refused with 503, code ai_paused, with resumesAt
  * → its price taken (credits.ts), or refused before the AI is asked (429, code out_of_credits, with
  * the credits needed and left, when they reset, and the lighter version's price where there is one)
  * → the AI → charged (or refunded, if it failed) with what it really cost us → logged in ai_requests.
@@ -91,11 +92,13 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
         const check = await featureCheck(db, userId, feature);
         if (!check.ok) return c.json({ error: check.message, code: 'feature_locked', feature }, 403);
       }
-      // This month's AI has cost what AI_MONTHLY_BUDGET_USD allows: paused, or the fast model.
+      // This month's AI has cost what AI_MONTHLY_BUDGET_USD allows: paused, or the fast model. Paused, a kept
+      // answer is still given (it costs nothing); without one, the request is refused below.
       const rule = await ceiling.rule(userId, action.vision ? 'vision' : 'text');
-      if (rule.kind === 'paused') return c.json({ error: rule.message, code: 'ai_paused', resumesAt: rule.resumesAt.toISOString() }, 503);
+      const paused = rule.kind === 'paused' ? rule : null;
       const fastOnly = rule.kind === 'fast';
-      if (!throttle.take(userId)) {
+      // A paused request never reaches the AI, so it isn't counted against the per-minute limit either.
+      if (!paused && !throttle.take(userId)) {
         const wait = throttle.waitSeconds(userId);
         c.header('Retry-After', String(wait));
         return c.json({ error: `That's a lot of AI requests at once. Try again in ${wait} seconds.` }, 429);
@@ -127,6 +130,7 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
           }
         }
       }
+      if (paused) return c.json({ error: paused.message, code: 'ai_paused', resumesAt: paused.resumesAt.toISOString() }, 503);
 
       // Its price is taken before the AI is asked; if it doesn't fit what is left, nothing is asked.
       const inputTokens = estimateInputTokens(messages);

@@ -494,6 +494,8 @@ Once it reaches the ceiling, until the month ends:
 
 - **AI on the free plan pauses**: `POST /api/ai/<action>` answers 503 with `code: 'ai_paused'` and `resumesAt` (the
   next month's first midnight in India), before anything is charged, asked or logged. The app shows the message.
+  A kept answer to the same request (a summary asked for before, see "AI assistant") is still given, since it costs
+  nothing, and while paused the per-minute limit doesn't count requests.
 - **Reading handwriting pauses for everyone** (`read_handwriting`, and handwriting imports: making, starting and
   retrying one answer the same 503; one being read stops with `errorCode: 'ai_paused'`, keeping the pages read so
   far, and finishes without its summary or redrawn drawings if it was past them). It needs the vision model, which

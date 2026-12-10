@@ -214,6 +214,39 @@ describe('AI requests at the ceiling', () => {
     expect(await loggedModels(free.user.id)).toEqual([]);
   });
 
+  it('still give a paused free student a kept answer, which costs nothing, but nothing new', async () => {
+    const SUMMARY = { title: 'Water', body: 'Water evaporates, condenses and falls as rain.', format: 'quick' };
+    const free = await onPlan('paused-kept@example.com');
+    await spend(0.5);
+    expect((await post(free.cookie, 'summarize', SUMMARY)).status).toBe(200);
+    expect(await creditsUsed(free.user.id)).toBe(2);
+    const before = asked.length;
+
+    await spend(0.5); // the ceiling is reached
+    const again = await post(free.cookie, 'summarize', SUMMARY);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ cached: true, usage: { cost: 0 } });
+    // Something new, or the same asked for afresh, is paused.
+    const other = await post(free.cookie, 'summarize', { ...SUMMARY, body: 'Plants make sugar from light.' });
+    const fresh = await server.request('/api/ai/summarize?fresh=1', { method: 'POST', headers: { Cookie: free.cookie }, body: JSON.stringify(SUMMARY) });
+    for (const res of [other, fresh]) {
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'ai_paused' });
+    }
+    expect(asked.length).toBe(before);
+    expect(await creditsUsed(free.user.id)).toBe(2);
+    expect(await loggedModels(free.user.id)).toEqual(['smart-model', 'smart-model']); // answered, then kept
+  });
+
+  it('keep saying the AI is paused, not that there are too many requests, however often a student asks', async () => {
+    await spend(1);
+    const free = await onPlan('paused-often@example.com');
+    // More than AI_PER_MINUTE (10) requests in a minute.
+    const codes = [];
+    for (let i = 0; i < 12; i++) codes.push((await post(free.cookie, 'make_note', MAKE_NOTE)).status);
+    expect(codes).toEqual(Array(12).fill(503));
+  });
+
   it('run on the fast model, at its price, for free trials and plans given by an admin', async () => {
     await spend(1.2);
     const trial = await onPlan('fast-trial@example.com', TRIAL_PLAN, 'trial');

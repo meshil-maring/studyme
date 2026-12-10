@@ -12,7 +12,8 @@ import { dayOf } from './usage.ts';
 // The AI ceiling (README "AI ceiling"): the most a month's AI may cost us, everyone's requests
 // together, set by AI_MONTHLY_BUDGET_USD. Months are India months, like AI credits' days. Once a
 // month's spend reaches the ceiling, and until the month ends:
-// - AI on the free plan pauses (the assistant answers 503, code ai_paused);
+// - AI on the free plan pauses (the assistant answers 503, code ai_paused), except for a kept answer
+//   to a request made before (it costs nothing);
 // - reading handwriting pauses for everyone, imports included: it needs the vision model, which has
 //   no cheaper version;
 // - everyone else (free trials, plans given by an admin) gets the fast model, at its price.
