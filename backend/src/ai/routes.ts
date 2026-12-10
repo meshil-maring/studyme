@@ -10,7 +10,7 @@ import type { AiConfig } from '../env.ts';
 import { ACTION_FEATURES, featureCheck } from '../plans/features.ts';
 import { ceilingView, createCeiling, type Ceiling } from './ceiling.ts';
 import { requestCredits } from './credit-prices.ts';
-import { balanceOf, charge, outOfCreditsMessage, refund, settle, spendable, usageView } from './credits.ts';
+import { balanceOf, charge, outOfCreditsMessage, refund, seenRequest, settle, spendable, usageView, type SeenRequest } from './credits.ts';
 import { cachedAnswer, cacheKey, keepAnswer, logRequest } from './log.ts';
 import { AiError, answerOf, failedSpend, type AiModel, type ModelAnswer, type ModelRequest } from './model.ts';
 import { outputCap } from './output-caps.ts';
@@ -39,7 +39,10 @@ function idempotencyKey(header: string | undefined): string | null | false {
   return key.length > 0 && key.length <= 100 ? key : false;
 }
 
-/** What makes two requests the same, for an Idempotency-Key: the action, the model asked and the input. */
+/**
+ * What makes two requests the same, for an Idempotency-Key: the action, the model the student asked for
+ * (before the AI ceiling moved them to the fast model) and the input.
+ */
 const requestHash = (action: string, model: string, input: unknown) =>
   createHash('sha256').update(JSON.stringify({ action, model, input })).digest('hex');
 
@@ -57,7 +60,8 @@ const requestHash = (action: string, model: string, input: unknown) =>
  *
  * Each request: checked → the AI ceiling (ceiling.ts: paused, or run on the fast model) → per-minute
  * throttle (not while paused) → kept answer (actions with `cache`, no credits used; given while paused
- * too) → paused: refused with 503, code ai_paused, with resumesAt and usage
+ * too) → paused: the answer to a request sent before with its Idempotency-Key, else refused with 503,
+ * code ai_paused, with resumesAt and usage
  * → its price taken (credits.ts), or refused before the AI is asked (429, code out_of_credits, with
  * the credits needed and left, when they reset, and the lighter version's price where there is one)
  * → the AI → charged (or refunded, if it failed) with what it really cost us → logged in ai_requests.
@@ -117,6 +121,20 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
       const lighter = !action.vision && tier === 'smart' && config.model !== config.fastModel && !fastOnly;
       const modelName =
         action.vision ? config.visionModel : tier === 'smart' && !fastOnly && !(lighter && c.req.query('model') === 'fast') ? config.model : config.fastModel;
+      // The model it would run on below the ceiling. Its Idempotency-Key goes by this one, so a request
+      // answered before the ceiling and sent again after it finds its answer, and isn't charged twice.
+      const askedModel = fastOnly
+        ? tier === 'smart' && !(config.model !== config.fastModel && c.req.query('model') === 'fast')
+          ? config.model
+          : config.fastModel
+        : modelName;
+      const keyed = retryKey ? { key: retryKey, hash: requestHash(name, askedModel, input) } : undefined;
+      /** A request sent before with its Idempotency-Key: its answer again (nothing taken), or why not. */
+      const sentBefore = async (seen: SeenRequest) => {
+        if (seen.kind === 'replayed') return c.json({ ...seen.answer, replayed: true, usage: usageNow(await balanceOf(db, userId), new Date(), 0) });
+        if (seen.kind === 'running') return c.json({ error: 'This request is still being answered. Wait a moment, then try again.', code: 'still_running' }, 409);
+        return c.json({ error: 'This Idempotency-Key was already used for a different request.', code: 'key_reused' }, 422);
+      };
       const messages = await action.messages(input);
       const ownLimit = action.maxTokens(input);
       const request: ModelRequest = { model: modelName, messages, maxTokens: outputCap(name, modelName, ownLimit), json: action.json };
@@ -136,8 +154,11 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
           }
         }
       }
-      // With the credits, so the app shows the pause under its AI screens straight away.
       if (paused) {
+        // A request answered (and paid for) before the pause, sent again with its key, still gets its answer.
+        const seen = keyed ? await seenRequest(db, userId, keyed) : null;
+        if (seen) return sentBefore(seen);
+        // With the credits, so the app shows the pause under its AI screens straight away.
         return c.json(
           { error: paused.message, code: 'ai_paused', resumesAt: paused.resumesAt.toISOString(), usage: usageNow(await balanceOf(db, userId)) },
           503,
@@ -152,11 +173,9 @@ export function aiRoutes(db: Db, auth: Auth, config: AiConfig, model: AiModel, c
         action: name,
         model: modelName,
         credits,
-        key: retryKey ? { key: retryKey, hash: requestHash(name, modelName, input) } : undefined,
+        key: keyed,
       });
-      if (taken.kind === 'replayed') return c.json({ ...taken.answer, replayed: true, usage: usageNow(await balanceOf(db, userId), new Date(), 0) });
-      if (taken.kind === 'running') return c.json({ error: 'This request is still being answered. Wait a moment, then try again.', code: 'still_running' }, 409);
-      if (taken.kind === 'other') return c.json({ error: 'This Idempotency-Key was already used for a different request.', code: 'key_reused' }, 422);
+      if (taken.kind === 'replayed' || taken.kind === 'running' || taken.kind === 'other') return sentBefore(taken);
       if (taken.kind === 'short') {
         const now = new Date();
         const left = spendable(taken.balance);

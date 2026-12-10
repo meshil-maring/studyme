@@ -381,8 +381,8 @@ student pays (`src/ai/credits.ts`, `src/ai/credit-prices.ts`).
   India day: requests answered (`count`), credits taken (`credits`, running requests included) and their real cost
   (`micro_usd`, answered requests only; the admin overview's cost comes from `ai_requests` instead).
 - **Retries.** A request sent with an `Idempotency-Key` header (1 to 100 characters, made by the app once per
-  request) is charged once: sent again with the same key, action, model and input within a day, it gets the
-  first answer back (`replayed: true`, nothing charged), `409` (`code: "still_running"`) while the first is
+  request) is charged once: sent again with the same key, action, model asked (`?model=fast` or not; the AI
+  ceiling's fast model doesn't change it) and input within a day, it gets the first answer back (`replayed: true`, nothing charged), `409` (`code: "still_running"`) while the first is
   still being answered, and `422` (`code: "key_reused"`) for a different request. A key whose request failed is
   free again; keys, and the answers kept with them, are let go after a day. The app sends one with every request
   and keeps it for an hour when the answer never came, for its Try again (mobile/README.md, "Plans and AI credits").
@@ -495,7 +495,8 @@ Once it reaches the ceiling, until the month ends:
 - **AI on the free plan pauses**: `POST /api/ai/<action>` answers 503 with `code: 'ai_paused'`, `resumesAt` (the
   next month's first midnight in India) and `usage`, before anything is charged, asked or logged. The app shows the message.
   A kept answer to the same request (a summary asked for before, see "AI assistant") is still given, since it costs
-  nothing, and while paused the per-minute limit doesn't count requests.
+  nothing, and so is a request answered before the pause and sent again with its `Idempotency-Key` (or `409
+  still_running` while it is being answered). While paused, the per-minute limit doesn't count requests.
 - **Reading handwriting pauses for everyone** (`read_handwriting`, and handwriting imports: making, starting and
   retrying one answer the same 503; one being read stops with `errorCode: 'ai_paused'`, keeping the pages read so
   far, and finishes without its summary or redrawn drawings if it was past them). It needs the vision model, which

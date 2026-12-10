@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ceilingBanner } from '../src/admin/pages.ts';
 import { createCeiling, monthOf, monthStart, nextMonth, sendCeilingAlerts, type Ceiling, type CeilingState } from '../src/ai/ceiling.ts';
@@ -26,6 +26,8 @@ type Server = Awaited<ReturnType<typeof createTestServer>>;
 const MILLION = 1_000_000;
 const ADMINS = ['boss@example.com', 'second@example.com'];
 const asked: ModelRequest[] = [];
+/** While set, the fake AI waits for it before answering: a request still being answered. */
+let hold: Promise<void> | null = null;
 
 let server: Server;
 /** The user whose requests make up the month's spend. */
@@ -48,6 +50,7 @@ beforeAll(async () => {
       credits: flatPricing(2, 1),
       aiModel: async (request) => {
         asked.push(request);
+        if (hold) await hold;
         return { text: 'TITLE: The Water Cycle\n\n## Evaporation\nWater turns to vapour.', model: request.model };
       },
     },
@@ -239,6 +242,70 @@ describe('AI requests at the ceiling', () => {
     expect(asked.length).toBe(before);
     expect(await creditsUsed(free.user.id)).toBe(2);
     expect(await loggedModels(free.user.id)).toEqual(['smart-model', 'smart-model']); // answered, then kept
+  });
+
+  /** make_note with an Idempotency-Key, as the app sends every request. make_note keeps no answers. */
+  const postKeyed = (cookie: string, key: string, query = '') =>
+    server.request(`/api/ai/make_note${query}`, { method: 'POST', headers: { Cookie: cookie, 'Idempotency-Key': key }, body: JSON.stringify(MAKE_NOTE) });
+
+  it('give an answer paid for before the pause again, for its Idempotency-Key, taking nothing', async () => {
+    const free = await onPlan('paused-replay@example.com');
+    await spend(0.5);
+    const first = await postKeyed(free.cookie, 'replay-1');
+    expect(first.status).toBe(200);
+    const { usage: _paid, ...answer } = (await first.json()) as Record<string, unknown>;
+    expect(await creditsUsed(free.user.id)).toBe(2);
+    const before = asked.length;
+
+    // The ceiling is reached; the answer never got to the app, which sends the request again.
+    await spend(0.5);
+    const again = await postKeyed(free.cookie, 'replay-1');
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ ...answer, replayed: true, usage: { cost: 0, ceiling: { kind: 'paused' } } });
+    expect(asked.length).toBe(before);
+    expect(await creditsUsed(free.user.id)).toBe(2);
+    // A new key is a new request, which is paused.
+    expect((await postKeyed(free.cookie, 'replay-2')).status).toBe(503);
+  });
+
+  it('give an answer paid for on the smart model again after the ceiling moves the student to the fast one, not charging twice', async () => {
+    const trial = await onPlan('fast-replay@example.com', TRIAL_PLAN, 'trial');
+    await spend(0.5);
+    expect((await postKeyed(trial.cookie, 'smart-1')).status).toBe(200);
+    expect(asked.at(-1)!.model).toBe('smart-model');
+    // And one where the student asked for the lighter version.
+    expect((await postKeyed(trial.cookie, 'light-1', '?model=fast')).status).toBe(200);
+    expect(asked.at(-1)!.model).toBe('fast-model');
+    expect(await creditsUsed(trial.user.id)).toBe(3);
+    const before = asked.length;
+
+    await spend(0.5); // from now on, the fast model
+    for (const [key, query] of [['smart-1', ''], ['light-1', '?model=fast']]) {
+      const again = await postKeyed(trial.cookie, key, query);
+      expect(again.status).toBe(200);
+      expect(await again.json()).toMatchObject({ replayed: true, usage: { cost: 0, ceiling: { kind: 'fast' } } });
+    }
+    expect(asked.length).toBe(before);
+    expect(await creditsUsed(trial.user.id)).toBe(3);
+  });
+
+  it('say a request is still being answered, not paused, when the pause comes while the AI writes it', async () => {
+    const free = await onPlan('paused-running@example.com');
+    let release = () => {};
+    hold = new Promise((resolve) => (release = resolve));
+    try {
+      const first = postKeyed(free.cookie, 'running-1');
+      await vi.waitFor(() => expect(asked.length).toBe(1));
+      await spend(1);
+      const again = await postKeyed(free.cookie, 'running-1');
+      expect(again.status).toBe(409);
+      expect(await again.json()).toMatchObject({ code: 'still_running' });
+      release();
+      expect((await first).status).toBe(200);
+    } finally {
+      hold = null;
+      release();
+    }
   });
 
   it('keep saying the AI is paused, not that there are too many requests, however often a student asks', async () => {

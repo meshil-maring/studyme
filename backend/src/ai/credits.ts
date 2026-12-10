@@ -157,8 +157,11 @@ export type ChargeRequest = {
   key?: { key: string; hash: string };
 };
 
+/** A request sent before with its Idempotency-Key: answered (its answer), still being answered, or a different request. */
+export type SeenRequest = Extract<ChargeResult, { kind: 'replayed' | 'running' | 'other' }>;
+
 /** A request seen before with this key, or null when the key is new (or older than a day: then it is let go). */
-async function seenKey(tx: Tx, userId: string, { key, hash }: { key: string; hash: string }, now: Date): Promise<ChargeResult | null> {
+async function seenKey(tx: Tx, userId: string, { key, hash }: { key: string; hash: string }, now: Date): Promise<SeenRequest | null> {
   const [row] = await tx
     .select({ id: creditLedger.id, status: creditLedger.status, requestHash: creditLedger.requestHash, answer: creditLedger.answer, createdAt: creditLedger.createdAt })
     .from(creditLedger)
@@ -171,6 +174,14 @@ async function seenKey(tx: Tx, userId: string, { key, hash }: { key: string; has
   if (row.requestHash !== hash) return { kind: 'other' };
   if (row.status === 'charged' && row.answer) return { kind: 'replayed', answer: row.answer };
   return { kind: 'running' };
+}
+
+/**
+ * What charge() would say about a request sent before with this key, taking nothing: for a request
+ * that may not be charged now (paused by the AI ceiling). Null when the key is new.
+ */
+export function seenRequest(db: Db, userId: string, key: { key: string; hash: string }, now = new Date()): Promise<SeenRequest | null> {
+  return db.transaction((tx) => seenKey(tx, userId, key, now));
 }
 
 /**
