@@ -222,6 +222,24 @@ because with the fast and smart models the same, the placeholder is also 1). `OU
 report ended with an error: production's database has a `plan_versions` table with no plans in it, which `main`
 never makes (checklist B1 asks what else it has).
 
+B2, on 2026-12-11: production's database matched neither release. Read-only queries showed 21 migration
+records: `main`'s 12, this branch's `0012` to `0019`, and one at a time no migration has (an early draft of
+`0015`). `plan_versions` was empty and `deleted_ai_spend` absent. A dev server on this branch with production's
+`DATABASE_URL` would have applied exactly these. Deployed like that, only `0020` would run, and every AI request,
+upload and `/api/plans` call would fail for want of plans. B2 now takes them out after the backup. Its SQL drops
+only what this release adds (10 tables, and 7 columns on `main`'s tables) and deletes the migration records after
+`0011`. The new `npm run schema:check` must then say `MATCHES main`.
+- `test/production-reset.test.ts` runs that SQL, read from the checklist, on a database made the same way.
+  Before the reset the tables match neither release. After it they match `main`'s migrations exactly, with
+  `main`'s rows, and a second run changes nothing. The deploy then gives 5 plans, the student's trial and a
+  `launch:check` with no WARN or FAIL.
+- It fails when the SQL leaves out the record delete, `plan_versions`, or `ai_requests`' columns, or deletes
+  from `0011` on (each tried, then put back).
+- Rehearsed on a throwaway PostgreSQL 17.12 in Docker, the SQL sent through psql. `schema:check` said
+  `MATCHES main` after `main`'s migrations, then `MATCHES NEITHER` after this branch's (naming the stray record
+  and the missing `0020`), `MATCHES main` after the reset and again after a second run, and `MATCHES this
+  release` after the migrations and the trial sweep. `launch:check` then passed every check.
+
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
 to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which
@@ -241,6 +259,8 @@ its reason before the migrations, and passed after them.
   (`test/upgrade.test.ts`, added after this run) one brought up to date by `main`'s migrations, holding three
   made-up accounts with files and AI use in `main`'s columns. Real data at production's size, and the trial
   for every existing account on it, wait for staging. The backup in the checklist (B2) is the safety net.
+  B2's reset (production already has `0012` to `0019`) ran in tests and on a throwaway Postgres only;
+  staging comes first (checklist, section 0).
 - **Real AI.** Answer quality, real cost per action, and whether the placeholder prices fit. Prices wait
   for `npm run ai:caps` on production (checklist B1). It was run only on a made-up scratch database, with
   and without `plan_versions`. The live smoke test is in checklist section 4.

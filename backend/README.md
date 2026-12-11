@@ -965,7 +965,22 @@ server starts. A new table also needs row-level security (see `0003`; `test/data
 brought up to date by `main`'s migrations (to `0011_account`) and holding rows written in `main`'s columns, then
 the server's first start (the trial sweep) and an existing student signing in (see "Tests"). It then rolls back
 with the "To undo" SQL in each migration's header and deploys again. After this release is deployed, set
-`MAIN_LAST` in that test to the last migration on `main`, so the next release is tested the same way.
+`MAIN_LAST` in `src/db/schema-check.ts` to the last migration on `main`, so the next release is tested the same way,
+and delete `test/production-reset.test.ts`, which is about this deploy only.
+
+`npm run schema:check` says which migrations a database's tables match (`src/db/schema-check.ts`): `MATCHES main`
+(to `MAIN_LAST`), `MATCHES this release`, or `MATCHES NEITHER`, with every difference from both (columns, indexes,
+constraints, row-level security, sequences and the migrations recorded, each recorded time named by its migration),
+and then it exits 1. It compares the database with new in-memory ones brought up to date with each set of migrations,
+and only reads: it never brings the tables up to date. It uses `DATABASE_URL` and `DATABASE_CA_CERT` like
+`npm run launch:check` (see "Launch check").
+
+Production's database matched neither on 2026-12-11. A dev server pointed at it had applied this branch's migrations
+`0012` to `0019` as they were then, an early draft of `0015` too, with no plans in `plan_versions`. Deployed like
+that, only `0020` would run, and with no plans every AI request would fail. docs/pilot-checklist.md B2 takes them out
+after the backup (SQL that drops only what this release adds, and deletes the migration records after `0011`), and
+`schema:check` must then say `MATCHES main`. `test/production-reset.test.ts` runs that SQL as the checklist has it,
+on a database made the same way (see "Tests").
 
 A new migration's header says how to undo it: the SQL, ending with
 `DELETE FROM drizzle.__drizzle_migrations WHERE created_at = <its "when" in drizzle/meta/_journal.json>;`. Drizzle
@@ -1031,6 +1046,15 @@ Elsewhere new accounts get no trial unless a test sets `TRIAL_DAYS`.
   recorded), with `main`'s rows;
 - deploying again after that: every migration runs again, the tables match a new database's, and every account
   gets a new trial.
+`test/production-reset.test.ts` runs docs/pilot-checklist.md B2's reset SQL, read from the checklist, on a database
+made the way production's was (`main`'s migrations and rows, then `0012` to `0019`, the stray `0015` draft's
+record, no plans):
+- before it, the tables match neither release, and deploying as they are runs only `0020`, leaves no plans, and
+  `launch:check` fails;
+- after it, they match `main`'s migrations exactly, with `main`'s rows, and running it again changes nothing;
+- the deploy after that: the tables match a new database's, every plan has a version, the existing student gets a
+  trial, and `launch:check` has no WARN or FAIL;
+- on a database `main` alone made, it changes nothing.
 `test/admin.test.ts` checks the admin pages:
 - who may open them (signed out, not an admin, an admin's address not verified, `ADMIN_EMAILS` and its case), and
   that without `ADMIN_EMAILS` they don't exist;

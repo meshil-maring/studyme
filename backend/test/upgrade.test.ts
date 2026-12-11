@@ -1,7 +1,5 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { PGlite } from '@electric-sql/pglite';
 import { hashPassword } from 'better-auth/crypto';
@@ -10,9 +8,10 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { launchChecks, type JournalEntry, type LaunchCheck } from '../src/admin/launch-check.ts';
+import { launchChecks, type LaunchCheck } from '../src/admin/launch-check.ts';
 import { addDays, dayOf } from '../src/ai/usage.ts';
 import type { Db } from '../src/db/client.ts';
+import { freshSchema, journalEntries, MAIN_LAST, MIGRATIONS_FOLDER, migrationsUpTo, schemaOf } from '../src/db/schema-check.ts';
 import * as schema from '../src/db/schema.ts';
 import { startMissingTrials } from '../src/plans/trial.ts';
 import { createTestServer, flatPricing } from './helpers.ts';
@@ -27,10 +26,8 @@ import { createTestServer, flatPricing } from './helpers.ts';
 
 type Server = Awaited<ReturnType<typeof createTestServer>>;
 
-const MIGRATIONS = fileURLToPath(new URL('../drizzle', import.meta.url));
-const JOURNAL = (JSON.parse(readFileSync(join(MIGRATIONS, 'meta/_journal.json'), 'utf8')) as { entries: JournalEntry[] }).entries;
-/** The last migration on `main` (git show origin/main:backend/drizzle/meta/_journal.json). */
-const MAIN_LAST = '0011_account';
+const MIGRATIONS = MIGRATIONS_FOLDER;
+const JOURNAL = journalEntries();
 
 const MB = 1024 * 1024;
 const DAY = 86_400_000;
@@ -38,19 +35,6 @@ const NOW = new Date();
 const TODAY = dayOf(NOW);
 const PASSWORD = 'correct-horse-battery';
 const named = (checks: LaunchCheck[], name: string) => checks.find((c) => c.name === name);
-
-/** A migrations folder with `main`'s migrations only: the journal up to MAIN_LAST and their SQL. */
-function mainMigrations(): string {
-  const last = JOURNAL.findIndex((e) => e.tag === MAIN_LAST);
-  if (last < 0) throw new Error(`${MAIN_LAST} isn't in the journal`);
-  const folder = mkdtempSync(join(tmpdir(), 'studyme-main-migrations-'));
-  mkdirSync(join(folder, 'meta'));
-  const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta/_journal.json'), 'utf8')) as { entries: JournalEntry[] };
-  const entries = journal.entries.slice(0, last + 1);
-  writeFileSync(join(folder, 'meta/_journal.json'), JSON.stringify({ ...journal, entries }));
-  for (const { tag } of entries) copyFileSync(join(MIGRATIONS, `${tag}.sql`), join(folder, `${tag}.sql`));
-  return folder;
-}
 
 /**
  * The "To undo" SQL in a migration's header comment (docs/pilot-checklist.md, "Rolling back"), as
@@ -66,38 +50,6 @@ function undoOf(tag: string): string[] {
   return from < 0 ? [] : (header.slice(from).match(/\b(?:ALTER TABLE|DROP TABLE|DROP INDEX|DELETE FROM)\b[^;]*;/g) ?? []);
 }
 
-/** What migrations make, to compare two databases: tables' columns, indexes, constraints, row-level security, sequences, and the migrations recorded. */
-async function schemaOf(target: Db) {
-  const rows = async (query: ReturnType<typeof sql>) => (await target.execute(query)).rows;
-  return {
-    columns: await rows(sql`
-      select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns
-      where table_schema = 'public' order by table_name, column_name`),
-    indexes: await rows(sql`select tablename, indexname, indexdef from pg_indexes where schemaname = 'public' order by tablename, indexname`),
-    // NOT NULL shows here too, under a name made from the table's internal number: left out (the columns say it).
-    constraints: await rows(sql`
-      select table_name, constraint_name, constraint_type from information_schema.table_constraints
-      where table_schema = 'public' and constraint_name not like '%_not_null' order by table_name, constraint_name`),
-    security: await rows(sql`
-      select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public' and c.relkind = 'r' order by c.relname`),
-    sequences: await rows(sql`select sequence_name from information_schema.sequences where sequence_schema = 'public' order by sequence_name`),
-    migrations: await rows(sql`select created_at from drizzle.__drizzle_migrations order by created_at`),
-  };
-}
-
-/** The schema of a new database brought up to date with the migrations in `migrationsFolder`. */
-async function freshSchema(migrationsFolder: string) {
-  const fresh = new PGlite();
-  try {
-    const freshDb = drizzle(fresh, { schema }) as unknown as Db;
-    await migrate(freshDb as never, { migrationsFolder });
-    return await schemaOf(freshDb);
-  } finally {
-    await fresh.close();
-  }
-}
-
 let folder: string;
 let client: PGlite;
 let db: Db;
@@ -110,7 +62,7 @@ const counts = () =>
       (select count(*) from ai_usage) as usage, (select count(*) from ai_requests) as requests`);
 
 beforeAll(async () => {
-  folder = mainMigrations();
+  folder = migrationsUpTo(MAIN_LAST);
   client = new PGlite();
   db = drizzle(client, { schema }) as unknown as Db;
   await migrate(db as never, { migrationsFolder: folder });

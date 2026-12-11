@@ -12,6 +12,7 @@
     "ai:costs": "tsx --env-file-if-exists=.env scripts/ai-costs.ts",
     "ai:caps": "tsx --env-file-if-exists=.env scripts/ai-caps.ts",
     "launch:check": "tsx --env-file-if-exists=.env scripts/launch-check.ts",
+    "schema:check": "tsx --env-file-if-exists=.env scripts/schema-check.ts",
     "credits:race": "tsx scripts/credit-race.ts",
     "avatar:review": "tsx --env-file-if-exists=.env scripts/avatar-review.ts",
     "share:copy": "tsx scripts/copy-app-files.ts",

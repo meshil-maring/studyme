@@ -25,7 +25,10 @@ database. This is the only way to see the migrations and the trial start run on 
 taken on real Postgres, without changing anyone's account.
 
 - [ ] **A staging service on Railway**, deployed from `plans-credits-trial` (not `main`), with its own
-  Postgres restored from a production backup (B2).
+  Postgres restored from a production backup (B2). **Before the branch first starts on it**, run B2's reset on
+  the staging database, then `npm run schema:check` against it: `MATCHES main`. The copy has what development
+  put in production's database, and the branch's first start would otherwise leave it with no plans. Once the
+  branch is running there, `schema:check` says `MATCHES this release`.
 - [ ] **Its settings differ from production where a copy of real accounts could reach real people or
   real files:**
   - [ ] `RESEND_API_KEY` **unset**. The copied accounts are real students, and every one of them starts
@@ -81,23 +84,44 @@ taken on real Postgres, without changing anyone's account.
   - [ ] Nothing read here says what the free model's provider does with what students send (logged, or used
     for training): OpenRouter's model page doesn't say. Check the account's privacy settings on openrouter.ai,
     and take the answer to the lawyer (B6).
-  - [ ] **Before the backup (B2), send me what production's database already has.** `ai:caps` stopped at its
-    last table because production has a `plan_versions` table with no plans in it. `main` never makes that
-    table; this release's migration `0013` makes it and fills it in one step. So something has already changed
-    production's database. Run these on it (they only read, and show no student data) and paste the answers:
-
-    ```sql
-    select id, created_at from drizzle.__drizzle_migrations order by created_at;
-    select count(*) from plan_versions;
-    select count(*) from subscriptions;
-    ```
-
+  - `ai:caps` stopped at its last table: production's database has a `plan_versions` table with no plans.
+    Found out on 2026-12-11; the fix is B2.
   - With a paid model later: run `npm run ai:caps` against production as before (set `DATABASE_URL` to
     production's public database address in the terminal for that one command), and price each action from it.
     Before the deploy, don't run `ai:costs` or `avatar:review` against production from this branch: they bring
     the database up to date when they start (`ai:caps` and `launch:check` only read).
-- [ ] **B2. Back up the production database** before deploying. The server applies migrations
-  `0012_ai_credits` to `0020_deleted_ai_spend` when it starts (`src/db/client.ts`).
+- [ ] **B2. Back up production's database, then take out what development put in it.** Found 2026-12-11:
+  your local `npm run dev` used production's database (`DATABASE_URL` in `backend/.env`), so it applied this
+  branch's migrations `0012` to `0019` there as they were written, an early draft of `0015` too, and
+  `plan_versions` has no plans (they were added to `0013` after it had run there). Deployed like that, the
+  server would apply only `0020`, and with no plans every AI request, upload and plan screen would fail and no
+  trial could start. Rehearse steps 3 and 4 on staging first (section 0).
+  1. Point `backend/.env` away from production: leave `DATABASE_URL` empty for a database on your computer.
+     Until then don't run `npm run dev`, `ai:costs` or `avatar:review`: they bring the database up to date.
+     The accounts, notes and AI requests you made while testing are in production too.
+  2. Back up the database (how Railway backs up its Postgres: verify). The deploy then applies
+     `0012_ai_credits` to `0020_deleted_ai_spend` when the server starts (`src/db/client.ts`).
+  3. Run this on production's database, as one piece. It takes out this release's tables and columns, and
+     their migration records, leaving the tables as `main`'s migrations make them. `main`'s server, running
+     now, reads none of them. What is in them came from testing: no plans and no trials. Run twice, the
+     second time changes nothing.
+
+     ```sql
+     begin;
+     drop table if exists deleted_ai_spend, ai_ceiling_alerts, admin_actions, subscription_emails, credit_ledger, credit_balances, mcp_idempotency, mcp_usage, subscriptions, plan_versions;
+     alter table ai_requests drop column if exists country, drop column if exists currency;
+     alter table ai_usage drop column if exists credits, drop column if exists micro_usd;
+     alter table handwriting_imports drop column if exists credits, drop column if exists cost_micro_usd;
+     alter table handwriting_import_pages drop column if exists cost_micro_usd;
+     delete from drizzle.__drizzle_migrations where created_at > 1796732299844;
+     commit;
+     ```
+
+  4. `npm run schema:check`, with `DATABASE_URL` set to production's public address in the terminal (as for
+     `ai:caps`). It only reads, and must say `MATCHES main`. If it says `MATCHES NEITHER`, don't deploy:
+     send me its list (table and column names only).
+
+  `test/production-reset.test.ts` runs step 3 as written here, on a database made the way production's was.
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
   - [ ] `ADMIN_EMAILS`: your own email. Without it the admin pages are off, and you can't give pilot
     students their plans. Your account must have that email verified, or the admin pages say "Not an admin".
