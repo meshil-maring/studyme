@@ -1,9 +1,9 @@
 # What StudyMeAI does with personal data (facts from the code)
 
-**This is not a privacy policy.** It records what the code did on 2026-12-09, for whoever writes the
-privacy policy, Google Play's Data safety form and any data-protection notice. Each line was checked in
-the code (file named). "Verify" marks what the code can't show: a provider's own handling, and the
-production settings.
+**This is not a privacy policy.** It records what the code did on 2026-12-09, checked again against every
+table on 2026-12-11, for whoever writes the privacy policy, Google Play's Data safety form and any
+data-protection notice. Each line was checked in the code (file named). "Verify" marks what the code
+can't show: a provider's own handling, and the production settings.
 
 When the code changes what it collects, where data goes or how long it is kept, update this file.
 
@@ -13,23 +13,33 @@ When the code changes what it collects, where data goes or how long it is kept, 
 |---|---|---|---|
 | Name, email, password hash; Google, Microsoft or Facebook sign-in links | Better Auth tables (`src/db/auth-schema.ts`, `src/auth/auth.ts`) | while the account exists | deleted |
 | Each signed-in device: IP address, browser/app description | `session` (`src/db/auth-schema.ts`); shown in Account → Security | until signed out or expired (verify Better Auth's expiry) | deleted |
-| Profile photo (resized) | object storage, `user_profiles` (`src/account/avatar.ts`) | while the account exists | deleted |
+| Profile photo (resized), and whether to email an alert at each sign-in | object storage, `user_profiles` (`src/account/avatar.ts`) | while the account exists | deleted |
 | Profile photo checks: decision, scores, which check, a hash of the image (not the image) | `avatar_moderation` | indefinitely | **kept** (no link to the account; marked `account_deleted`) |
 | Everything the student makes in the app: notes, note pages and tabs, folders, tags, decks, cards, quizzes and attempts, AI chats, learning paths and exercises with answers, reminders, study days and events | `synced_rows` (the list is `SYNCED_TABLES` in `mobile/src/data/sync.ts`) | while the account exists | deleted |
 | Attached files and handwriting-import photos and PDFs | object storage (Cloudflare R2), `files` | while the account exists; an import not saved as a note: `HANDWRITING_KEEP_DAYS` (7) | deleted |
+| The text read from imported handwritten pages, and the note made from it | `handwriting_imports`, `handwriting_import_pages` (`src/handwriting/jobs.ts`) | `HANDWRITING_KEEP_DAYS` (7) from when the import was made, saved as a note or not (`removeExpiredImports`) | deleted |
 | Notes shared by link | `note_shares`: anyone with the link sees the note (not the owner) | until the student stops sharing | deleted |
 | Each in-app AI request: action, model, tokens, cost, time, error message, the plan's currency (not the student's text; `country` exists but stays empty until billing) | `ai_requests` (`src/ai/log.ts`) | no clean-up found | deleted |
 | AI answers, to answer the same request again | `ai_cache` | `AI_CACHE_HOURS` (24) | deleted |
-| AI credit use | `credit_ledger`, `credit_balances`, `ai_usage` | no clean-up found | deleted |
+| AI credit use; for a request sent with an Idempotency-Key (the app sends one with each), the key and the AI's answer, to give the answer again | `credit_ledger`, `credit_balances`, `ai_usage` (`src/ai/credits.ts`) | no clean-up found; the key and answer: a day (`releaseOldKeys`), or until the request fails | deleted |
 | What connected AI apps did: app, tool, outcome, ids and counts (not text) | `mcp_audit_log` | `MCP_AUDIT_DAYS` (90) | deleted |
 | What AI apps learned: time zone, preferred language | `mcp_user_settings` | while the account exists | deleted |
 | Learning-path drafts from AI apps | `mcp_path_drafts` | `MCP_DRAFT_HOURS` (72) | deleted |
+| How many changes AI apps made each day, and when a paid plan's day went over `MCP_FLAG_WRITES_PER_DAY` | `mcp_usage` (`src/mcp/quota.ts`) | no clean-up found | deleted |
+| A change an AI app sent with a retry key, and the reply it got, which can repeat what was written (a new note's title, tags and key points) | `mcp_idempotency` (`src/mcp/quota.ts`) | a day (`removeOldKeys`) | deleted |
+| The AI apps the student connected: which app, what it may do, its refresh tokens | `oauth_consent`, `oauth_refresh_token` (Better Auth's OAuth provider, `src/auth/auth.ts`) | until the student disconnects the app (verify how long Better Auth keeps expired tokens) | deleted |
+| Email links: confirming a new email address, cancelling an email change, deleting the account (a hash of each link; for an email change, the new address) | `account_tokens` (`src/account/tokens.ts`) | a day after it is used or expires (`pruneTokens`) | deleted |
 | Plan, free trial, plans given by admins, trial emails sent | `subscriptions`, `subscription_emails` | while the account exists | deleted |
 | Account security events (changes of name, photo, email, password, sign-outs, deletion; never passwords, tokens or the addresses) | `account_audit_log` (`src/account/audit.ts`) | `ACCOUNT_AUDIT_DAYS` (365) | **kept** |
 | What admins did to an account: plan given or ended, with the admin's note | `admin_actions` | while the account exists | deleted |
+| An admin's email, on what they did on the admin pages and on each plan version they published | `admin_actions.admin_email`, `plan_versions.created_by` (`src/admin/`, `src/plans/service.ts`) | no clean-up found; plan versions are never removed | **kept** when the admin's own account is deleted |
 
 Deletion is `deleteAccount` in `src/account/deletion.ts`. It removes the stored files first, then the
-account; the database's foreign keys remove the rest.
+account; the database's foreign keys remove the rest. `test/account.test.ts` deletes an account with a
+profile photo and rows in this release's tables (plan, trial emails, AI credits, AI requests, AI apps'
+counts and retry keys, a connected AI app, admin actions) and then searches every column of every table
+for its id and email: only `account_audit_log` and the photo's checks (`avatar_moderation`) still hold the
+id, and only the admin's own `admin_actions` row the email.
 
 ## Data sent to other services
 

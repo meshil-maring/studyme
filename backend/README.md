@@ -154,9 +154,12 @@ routes are closed over HTTP (`ACCOUNT_SERVICE_PATHS` in `src/auth/auth.ts`) so t
   alerts (an email per sign-in). Notices about email or password changes and deletion are always sent.
 - **Deleting the account**: type `DELETE` and re-authenticate in the app → a single-use link (1 hour) to
   `/account/delete-account`, whose button deletes. Stored files (attachments, imported pages, photos) are removed
-  from storage, then the user row, which removes everything else through `ON DELETE CASCADE`. The audit log
-  (`account_audit_log`, `ACCOUNT_AUDIT_DAYS`) keeps that it happened (no email or content), and any storage keys
-  that couldn't be removed, for clean-up by hand.
+  from storage, then the user row, which removes everything else through `ON DELETE CASCADE`, the plan and AI
+  credits included. The audit log (`account_audit_log`, `ACCOUNT_AUDIT_DAYS`) keeps that it happened (no email or
+  content), and any storage keys that couldn't be removed, for clean-up by hand. `test/account.test.ts` searches
+  every table afterwards: the account's id is left only there and in its profile photos' checks
+  (`avatar_moderation`). Its AI requests go too, so the AI ceiling's spend
+  for the month no longer counts them (pilot checklist, section 6).
 - **Limits**: `ACCOUNT_SENSITIVE_PER_HOUR` email/password/deletion requests and `AVATAR_UPLOADS_PER_HOUR` photos
   per user per hour (in memory, like `AI_PER_MINUTE`). Better Auth's own rate limit covers `/api/auth/*`.
 - **Audit**: every change (name, photo, email, password, sessions, deletion) is written to `account_audit_log`,

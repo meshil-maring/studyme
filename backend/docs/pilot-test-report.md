@@ -98,7 +98,7 @@ here; staging will show it.
 
 ## Added after this run
 
-Two server test files came after `5b4ddfa`, and tests in three others (on 2026-12-10 and 11; types had no
+Two server test files came after `5b4ddfa`, and tests in four others (on 2026-12-10 and 11; types had no
 errors; the same R2 test skipped).
 
 | File | Tests | Covers |
@@ -107,8 +107,9 @@ errors; the same R2 test skipped).
 | `test/upgrade.test.ts` | 7 | this release deployed on a database `main` has used: rows kept, new columns' defaults, a trial for each existing account, an existing student's plan, storage and AI credits on launch day and after the trial; then rolled back with each migration's "To undo" SQL (the tables exactly as `main`'s migrations make them) and deployed again (every migration runs again) |
 | `test/auth.test.ts` | 6 new | a Microsoft sign-in (Microsoft faked) for an email that already has an account: refused when Microsoft doesn't say the email is verified, or when the account's own email was never confirmed (an email-and-password sign-up), joined when both are; a refused or cancelled sign-in, and Better Auth's own error page, land on `/account/sign-in-problem`, which says why and shows nothing from the link but a short code; checklist B7's SQL, run as written there, on an account a Microsoft sign-in was joined to the old way: the account is listed, then signed out everywhere, its AI app cut off and refused a new token, its email change link void, and the Microsoft sign-in gone and refused again |
 | `test/credits.test.ts`, `test/ai.test.ts` | 3 new | a request is marked paid for only together with its day's count (if that fails, the charge stays held and is given back in full); an answer, or a handwriting page, once paid for is still given when it can't be logged or kept, and charged once |
+| `test/account.test.ts` | 1 new | deleting an account that has a profile photo, a plan, a free trial and its reminder, AI credits and requests, a connected AI app that made a change with a retry key, and admin actions; then every column of every table is searched for its id and email: the id is left only in the account audit log and the photo's checks, the email only on what the account did as an admin, and nobody else's rows change |
 
-With them the server suite gives 552 passed, 1 skipped. The first two files were also checked by breaking what
+With them the server suite gives 553 passed, 1 skipped. The first two files were also checked by breaking what
 they cover on purpose (10 breaks, and 7 + 5): the tests caught every one. The refused Microsoft sign-in was run
 on the server before the fix too, where it signed in as the other account. The sign-in problem page was broken 7 ways
 (no redirect to it, codes looked up as any object key, any code shown, the link's description shown, cacheable,
@@ -133,6 +134,12 @@ The rollback test found a real mistake: `0012_ai_credits`'s "To undo" didn't tak
 `drizzle.__drizzle_migrations`. Drizzle applies only migrations newer than the newest recorded, so after a full
 undo, deploying this release again would have skipped `0012` and left its three columns out. Fixed in that
 file's header (a comment: nothing runs again on a database that has it).
+
+The deletion test was checked by breaking four foreign keys in the migrations (an admin's actions deleted with
+the admin; `mcp_usage` and `subscription_emails` blocking the deletion; `credit_ledger` with none) and by leaving
+the plan out of what the deletion page lists: it caught all 5. Writing it showed that deleting an account takes its
+AI requests out of the month's AI spend: on a scratch database, deleting an account with $4.50 of a month's
+$5.50 left $1.00, so the AI ceiling then counts less than the provider bills (checklist section 6).
 
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`

@@ -274,6 +274,8 @@ notes". Also check:
 | "Advanced reminders" and "advanced AI" | in the plans, checked nowhere until you define them |
 | Older app builds: no Memories lock in the app; offline, nothing is locked | accepted in step 8; the server still checks new paths, AI apps and imports |
 | Records of what admins did to a student go when that student deletes their account | decided 2026-12-10: deleted with the account, as now, so nothing about a deleted student stays; records of payments come with billing |
+| Deleting an account takes its AI requests out of the month's AI spend (they go with the account), so the AI ceiling and the admin overview's days count less than the provider bills | found 2026-12-11: on a scratch database, deleting an account with $4.50 of a month's $5.50 left $1.00. Waits on your decision; until then, a deleted account's cost this month is missing from the ceiling |
+| Deleting an account and signing up again with the same email gives a new free trial | found 2026-12-11; follows from keeping nothing about a deleted student (one trial per account), and a new email gives a new trial anyway |
 | AI requests that take over 3 minutes are logged with no cost, though the provider may bill them | decided 2026-12-10: watched daily during the pilot (section 5), not estimated |
 | The server's path mastery didn't count `withSolution` or time outside sessions like the app's | fixed 2026-12-10; the `path-parity` test passes |
 | Rolling back: `0012_ai_credits`'s "To undo" didn't take out its migration record, so deploying again after a full undo would have left its 3 columns out (`ai_usage.micro_usd`, the imports' `cost_micro_usd`) | fixed 2026-12-10; `test/upgrade.test.ts` runs every undo and a deploy after it |

@@ -13,9 +13,11 @@ import { consumeToken, issueToken, liveToken, revokeTokens } from './tokens.ts';
 //   3. the link opens a page on this server that says what will go, with a final button.
 // Then everything goes at once: stored files (attachments, imported pages, profile photos) are removed
 // from storage, and the user row is deleted, which removes every other row of theirs (notes, cards,
-// decks, sync data, AI history and cache, learning paths, shared links, connected AI apps, sessions)
-// through the tables' ON DELETE CASCADE foreign keys. Kept afterwards, with no email or content: the
-// audit entry that the account was deleted, and moderation decisions about its photos (ACCOUNT_AUDIT_DAYS).
+// decks, sync data, AI history and cache, learning paths, shared links, connected AI apps, sessions, the
+// plan and free trial, AI credits and AI apps' daily counts) through the tables' ON DELETE CASCADE foreign
+// keys. Kept afterwards, with no email or content: the audit entry that the account was deleted, and
+// moderation decisions about its photos (ACCOUNT_AUDIT_DAYS). An admin's email also stays on what they
+// did on the admin pages (admin_actions) and on plan versions they published (plan_versions.created_by).
 
 export const DELETE_PAGE = '/account/delete-account';
 export const DELETE_LINK_MINUTES = 60;
@@ -27,6 +29,7 @@ export const DELETION_SUMMARY = [
   'Your flashcards, decks, study history, quizzes and learning paths',
   'Files and pictures you attached or imported, and your profile photo',
   'Your AI assistant history, shared note links and connected AI apps',
+  'Your plan or free trial, and your AI credits',
   'Your sign-in on every device',
 ];
 

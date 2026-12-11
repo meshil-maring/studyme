@@ -5,9 +5,28 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { decideReview } from '../src/account/avatar.ts';
 import { checkDisplayName, isReservedName } from '../src/account/profile.ts';
 import { AiError, type AiModel } from '../src/ai/model.ts';
-import { accountAuditLog, accountTokens, avatarModeration, files, session, syncedRows, user, userProfiles } from '../src/db/schema.ts';
+import {
+  accountAuditLog,
+  accountTokens,
+  adminActions,
+  aiRequests,
+  aiUsage,
+  avatarModeration,
+  creditBalances,
+  creditLedger,
+  files,
+  planVersions,
+  session,
+  subscriptionEmails,
+  syncedRows,
+  user,
+  userProfiles,
+} from '../src/db/schema.ts';
+import { addSubscription } from '../src/plans/service.ts';
+import { startTrial } from '../src/plans/trial.ts';
 import { createTestServer } from './helpers.ts';
 import { jpeg } from './image-fixtures.ts';
+import { callTool, connectWithRefresh, registerClient, useServer } from './mcp-client.ts';
 
 // Account & profile management (src/account): profile, photos and their moderation, email and
 // password changes, devices, privacy, and deleting the account.
@@ -669,6 +688,19 @@ describe('privacy & notifications', () => {
 
 // --- deleting the account -----------------------------------------------------------------------------
 
+/** How many rows of each table hold `text` anywhere (an id or an email): the whole database, every column. */
+async function rowsHolding(text: string): Promise<Record<string, number>> {
+  const tables = await server.db.execute<{ name: string }>(
+    sql`select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name`,
+  );
+  const found: Record<string, number> = {};
+  for (const { name } of tables.rows) {
+    const { rows } = await server.db.execute<{ n: number }>(sql`select count(*)::int as n from ${sql.identifier(name)} as r where position(${text} in r::text) > 0`);
+    if (rows[0].n > 0) found[name] = rows[0].n;
+  }
+  return found;
+}
+
 describe('deleting the account', () => {
   it('takes typing DELETE, the password and the emailed link, then removes everything', async () => {
     const email = fresh('leaving');
@@ -722,6 +754,65 @@ describe('deleting the account', () => {
 
     // The link works once.
     expect((await call('/api/account/delete/confirm', { method: 'POST', body: { token } })).status).toBe(410);
+  });
+
+  it("takes the plan, AI credits and AI apps with it: after, only the audit log and photo checks hold the account's id, and its email only what it did as an admin", async () => {
+    useServer(server);
+    const email = fresh('leaving');
+    const adminEmail = fresh('admin');
+    const { cookie, user: leaving } = await server.signUp(email);
+    const { user: staying } = await server.signUp(fresh('staying'));
+    const { user: admin } = await server.signUp(adminEmail);
+    const today = new Date().toISOString().slice(0, 10);
+
+    // What plans, AI credits and the admin pages keep about a student.
+    const trial = (await startTrial(server.db, leaving.id, 7))!;
+    await server.db.insert(subscriptionEmails).values({ subscriptionId: trial.id, kind: 'trial_ends_in_3_days' });
+    await addSubscription(server.db, { userId: leaving.id, plan: 'plus', source: 'grant', startsAt: new Date(), endsAt: null });
+    await server.db.insert(creditLedger).values([
+      { userId: leaving.id, kind: 'charge', day: today, credits: 1, status: 'charged', action: 'flashcards', model: 'fast-test', requestKey: 'key-1', requestHash: 'hash-1', answer: { cards: [] } },
+      { userId: leaving.id, kind: 'rollover', day: today, credits: 2, status: 'done' },
+    ]);
+    await server.db.insert(creditBalances).values({ userId: leaving.id, rollover: 2, rolledThrough: today });
+    await server.db.insert(aiUsage).values({ userId: leaving.id, day: today, count: 1, credits: 1 });
+    await server.db.insert(aiRequests).values({ userId: leaving.id, action: 'flashcards', model: 'fast-test', status: 'ok', cost: 0.001, currency: 'INR' });
+    await server.db.insert(adminActions).values([
+      { adminId: admin.id, adminEmail, action: 'grant_plan', userId: leaving.id, details: { plan: 'plus', note: 'pilot' } },
+      // The leaving account was an admin too: what it did to someone else's account stays, with its email.
+      { adminId: leaving.id, adminEmail: email, action: 'grant_plan', userId: staying.id, details: { plan: 'plus', note: 'pilot' } },
+    ]);
+    // A profile photo: its checks stay after, with the id only (avatar_moderation).
+    expect((await upload(cookie, await photo(300, 300))).status).toBe(200);
+    // A connected AI app that made a change, sent with a retry key (mcp_usage, mcp_idempotency).
+    const app = await connectWithRefresh(cookie, await registerClient());
+    expect((await callTool(app.accessToken, 'create_note', { title: 'The heart', body: 'It pumps blood.', idempotency_key: 'note-1' })).isError).toBe(false);
+
+    const before = await rowsHolding(leaving.id);
+    for (const table of ['subscriptions', 'credit_ledger', 'credit_balances', 'ai_usage', 'ai_requests', 'admin_actions', 'mcp_usage', 'mcp_idempotency', 'oauth_consent', 'oauth_refresh_token']) {
+      expect(before[table], table).toBeGreaterThan(0);
+    }
+    const stayingBefore = await rowsHolding(staying.id);
+    const versions = (await server.db.select().from(planVersions)).length;
+
+    expect((await call('/api/account/delete/request', { method: 'POST', cookie, body: { confirmation: 'DELETE', password: PASSWORD } })).status).toBe(200);
+    await settle();
+    const token = linkIn(emailsTo(email).find((e) => e.subject.startsWith('Confirm deleting'))!.text, '/account/delete-account')!;
+    // The page says what goes, the plan and AI credits too.
+    expect(await (await server.request(`/account/delete-account?token=${token}`)).text()).toContain('Your plan or free trial, and your AI credits');
+    expect((await call('/api/account/delete/confirm', { method: 'POST', body: { token } })).status).toBe(200);
+    await settle();
+
+    // Nothing in the database holds the account's id but the audit log and the photo's checks, both kept
+    // without the email (ACCOUNT_AUDIT_DAYS).
+    expect(Object.keys(await rowsHolding(leaving.id))).toEqual(['account_audit_log', 'avatar_moderation']);
+    // Its email stays only on what it did as an admin, no longer tied to an account.
+    expect(await rowsHolding(email)).toEqual({ admin_actions: 1 });
+    const [kept] = await server.db.select().from(adminActions).where(eq(adminActions.adminEmail, email));
+    expect(kept).toMatchObject({ adminId: null, userId: staying.id });
+    expect(await server.db.select().from(subscriptionEmails).where(eq(subscriptionEmails.subscriptionId, trial.id))).toHaveLength(0);
+    // Nobody else's rows went, and the plans' terms stay.
+    expect(await rowsHolding(staying.id)).toEqual(stayingBefore);
+    expect(await server.db.select().from(planVersions)).toHaveLength(versions);
   });
 
   it('can be cancelled before the link is used', async () => {
