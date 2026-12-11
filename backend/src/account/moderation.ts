@@ -1,5 +1,5 @@
 import { logRequest } from '../ai/log.ts';
-import { AiError, answerOf, failedSpend, type AiModel } from '../ai/model.ts';
+import { AiError, answerOf, failedSpend, type AiModel, type ModelRequest } from '../ai/model.ts';
 import type { Db } from '../db/client.ts';
 import type { AccountConfig } from '../env.ts';
 import { AccountError } from './errors.ts';
@@ -114,6 +114,20 @@ Answer with JSON only, every key present, numbers between 0 and 1:
  */
 export const CHECK_MAX_TOKENS = 4000;
 
+/** What a photo check asks the vision model. npm run moderation:probe sends the same (src/account/moderation-probe.ts). */
+export function checkRequest(modelName: string, image: Uint8Array): ModelRequest {
+  const dataUrl = `data:image/webp;base64,${Buffer.from(image).toString('base64')}`;
+  return {
+    model: modelName,
+    json: true,
+    maxTokens: CHECK_MAX_TOKENS,
+    messages: [
+      { role: 'system', content: PROMPT },
+      { role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl, detail: 'low' } }] },
+    ],
+  };
+}
+
 /**
  * A check by a vision model through the app's AI provider. Its use is logged like other AI requests
  * (ai_requests, as action "avatar-moderation") but not charged to the student's daily AI tokens.
@@ -121,19 +135,8 @@ export const CHECK_MAX_TOKENS = 4000;
 export function visionCheck(model: AiModel, modelName: string, db: Db): ImageCheck {
   return async (image, userId) => {
     const started = Date.now();
-    const dataUrl = `data:image/webp;base64,${Buffer.from(image).toString('base64')}`;
     try {
-      const answer = answerOf(
-        await model({
-          model: modelName,
-          json: true,
-          maxTokens: CHECK_MAX_TOKENS,
-          messages: [
-            { role: 'system', content: PROMPT },
-            { role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl, detail: 'low' } }] },
-          ],
-        }),
-      );
+      const answer = answerOf(await model(checkRequest(modelName, image)));
       await logRequest(db, {
         userId,
         action: 'avatar-moderation',

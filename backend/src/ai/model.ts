@@ -113,6 +113,21 @@ type Completion = {
   error?: { message?: string; code?: number | string };
 };
 
+/**
+ * The chat completions request body for a request. npm run moderation:probe sends the same, with one
+ * change at a time (src/account/moderation-probe.ts).
+ */
+export function requestBody({ model, messages, maxTokens, json }: ModelRequest, openRouter: boolean) {
+  return {
+    model,
+    messages,
+    max_tokens: maxTokens,
+    ...(json ? { response_format: { type: 'json_object' } } : {}),
+    // OpenRouter adds the request's cost to `usage`.
+    ...(openRouter ? { usage: { include: true } } : {}),
+  };
+}
+
 /** The configured provider (AI_PROVIDER). */
 export function createModel(config: AiConfig, appURL: string): AiModel {
   return withRetry(chatCompletionsModel(config, appURL));
@@ -134,14 +149,7 @@ export function chatCompletionsModel(config: AiConfig, appURL: string): AiModel 
           // Shown on OpenRouter's dashboard, to tell this app's requests apart.
           ...(openRouter ? { 'HTTP-Referer': appURL, 'X-Title': 'StudyMeAI' } : {}),
         },
-        body: JSON.stringify({
-          model,
-          messages,
-          max_tokens: maxTokens,
-          ...(json ? { response_format: { type: 'json_object' } } : {}),
-          // OpenRouter adds the request's cost to `usage`.
-          ...(openRouter ? { usage: { include: true } } : {}),
-        }),
+        body: JSON.stringify(requestBody({ model, messages, maxTokens, json }, openRouter)),
         signal: signal ? AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), signal]) : AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {

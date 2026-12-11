@@ -147,6 +147,14 @@ routes are closed over HTTP (`ACCOUNT_SERVICE_PATHS` in `src/auth/auth.ts`) so t
   - **Human review**: only people with the server's `.env` can review. `npm run avatar:review` lists photos
     waiting; `-- save <id>` writes one to `./review/` to look at; `-- approve <id> "<your name>"` publishes it;
     `-- reject <id> "<your name>"` throws it away. Unreviewed photos are dropped after `MODERATION_REVIEW_DAYS`.
+  - **Checks cut off by thinking** (found 2026-12-11): on production, 7 of 10 checks on the free vision model
+    (`nvidia/nemotron-3.5-super-vl:free`) stopped at their 4000-token limit with no answer, and the photo was
+    refused as if moderation were down. A thinking model's reasoning counts against the limit.
+    `npm run moderation:probe` sends this check (`checkRequest`) to a free model as it is, with its thinking
+    turned down (OpenRouter's `reasoning` setting) or with a higher limit. It uses ten pictures it draws itself,
+    or yours with `-- --images <folder>`, and prints how each did: answered, cut off, no scores, refused.
+    Without `-- --yes` it only says what it would send. It sends at most 30 requests, to `:free` models only,
+    and logs nothing (`src/account/moderation-probe.ts`).
 - **Email change**: needs the current password (or, for Google/Microsoft/Facebook-only accounts, a sign-in in
   the last day). The new address gets a single-use link (1 hour) to `/account/verify-email`, a page whose button
   confirms it (mail scanners that open links can't use it up); the old address gets a notice with a link to stop
