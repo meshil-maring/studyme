@@ -249,17 +249,20 @@ export async function settle(
   { costMicroUsd, answer = null }: { costMicroUsd: number | null; answer?: Record<string, unknown> | null },
 ): Promise<void> {
   const cost = costMicroUsd === null ? null : Math.max(0, Math.ceil(costMicroUsd));
-  const settled = await db
-    .update(creditLedger)
-    .set({ status: 'charged', costMicroUsd: cost, answer, settledAt: sql`now()` })
-    .where(and(eq(creditLedger.id, charge.id), eq(creditLedger.status, 'held')))
-    .returning({ id: creditLedger.id });
-  // Refunded meanwhile by the sweep, which a request can't take long enough for: nothing to count.
-  if (settled.length === 0) return;
-  await db
-    .update(aiUsage)
-    .set({ count: sql`${aiUsage.count} + 1`, microUsd: sql`${aiUsage.microUsd} + ${cost ?? 0}` })
-    .where(and(eq(aiUsage.userId, charge.userId), eq(aiUsage.day, charge.day)));
+  // One transaction: if counting it on its day fails, the charge stays held, so it can still be given back.
+  await db.transaction(async (tx) => {
+    const settled = await tx
+      .update(creditLedger)
+      .set({ status: 'charged', costMicroUsd: cost, answer, settledAt: sql`now()` })
+      .where(and(eq(creditLedger.id, charge.id), eq(creditLedger.status, 'held')))
+      .returning({ id: creditLedger.id });
+    // Refunded meanwhile by the sweep, which a request can't take long enough for: nothing to count.
+    if (settled.length === 0) return;
+    await tx
+      .update(aiUsage)
+      .set({ count: sql`${aiUsage.count} + 1`, microUsd: sql`${aiUsage.microUsd} + ${cost ?? 0}` })
+      .where(and(eq(aiUsage.userId, charge.userId), eq(aiUsage.day, charge.day)));
+  });
 }
 
 /**

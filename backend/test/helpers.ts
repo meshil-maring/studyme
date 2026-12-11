@@ -2,6 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { sql } from 'drizzle-orm';
+
 import type { Moderator } from '../src/account/moderation.ts';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
@@ -46,6 +48,22 @@ export type TestServerOptions = {
  * day. Tests of AI credits set prices of their own.
  */
 export const FREE_AI: CreditPricing = { prices: {}, unpriced: { fast: 0, other: 0 }, blockTokens: INPUT_BLOCK_TOKENS };
+
+let refusals = 0;
+/**
+ * Makes `table` refuse writes, as a database fault would (a trigger that raises): every new row, or
+ * any update that changes `column`. Returns the function that puts it back.
+ */
+export async function refuseWrites(db: Database['db'], table: string, change: 'insert' | { column: string }) {
+  const name = `refuse_${table}_${++refusals}`;
+  const unless = change === 'insert' ? '' : `if new.${change.column} is not distinct from old.${change.column} then return new; end if; `;
+  await db.execute(sql.raw(`create function ${name}() returns trigger language plpgsql as $$ begin ${unless}raise exception 'refused on purpose'; end $$`));
+  await db.execute(sql.raw(`create trigger ${name} before ${change === 'insert' ? 'insert' : 'update'} on ${table} for each row execute function ${name}()`));
+  return async () => {
+    await db.execute(sql.raw(`drop trigger ${name} on ${table}`));
+    await db.execute(sql.raw(`drop function ${name}()`));
+  };
+}
 
 /** A price of `other` AI credits for every AI request, `fast` on the fast model. */
 export const flatPricing = (other: number, fast = other): CreditPricing => ({ prices: {}, unpriced: { fast, other }, blockTokens: INPUT_BLOCK_TOKENS });

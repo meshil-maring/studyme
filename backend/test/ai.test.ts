@@ -6,7 +6,7 @@ import { INPUT_BLOCK_TOKENS, type CreditPricing } from '../src/ai/credit-prices.
 import { AiError, chatCompletionsModel, CUT_OFF_MESSAGE, type ModelAnswer, type ModelRequest } from '../src/ai/model.ts';
 import { aiUsage, creditLedger } from '../src/db/schema.ts';
 import { addSubscription } from '../src/plans/service.ts';
-import { createTestServer, FREE_AI } from './helpers.ts';
+import { createTestServer, FREE_AI, refuseWrites } from './helpers.ts';
 
 /** The smart model at Sonnet 5.5's prices and the fast one at Haiku 5.5's, in US dollars per million tokens. */
 const PRICES = 'smart-model=2/10,fast-model=0.1/0.5';
@@ -531,6 +531,28 @@ describe('AI credits', () => {
     expect(await usageOf(cookie)).toMatchObject({ used: 0, left: 3 });
     const ledger = await credits.db.select({ status: creditLedger.status }).from(creditLedger).where(eq(creditLedger.userId, user.id));
     expect(ledger).toEqual([{ status: 'refunded' }, { status: 'refunded' }]);
+  });
+
+  it("gives an answer once it is paid for, even when it can't be logged or kept, and charges it once", async () => {
+    const { cookie, user } = await credits.signUp('credits-log-fails@example.com');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const putBack = [await refuseWrites(credits.db, 'ai_requests', 'insert'), await refuseWrites(credits.db, 'ai_cache', 'insert')];
+    try {
+      next = ['- kept anyway'];
+      const res = await ask(cookie, 'summarize', { ...NOTE, format: 'key_points' });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { body: string; usage: Usage };
+      expect(body.body).toBe('- kept anyway');
+      expect(body.usage.cost).toBeGreaterThan(0);
+      expect(await usageOf(cookie)).toMatchObject({ used: body.usage.cost });
+      expect(errors).toHaveBeenCalledWith('Could not log an AI request:', expect.anything());
+      expect(errors).toHaveBeenCalledWith('Could not keep an AI answer:', expect.anything());
+    } finally {
+      for (const undo of putBack) await undo();
+      errors.mockRestore();
+    }
+    const ledger = await credits.db.select({ status: creditLedger.status }).from(creditLedger).where(eq(creditLedger.userId, user.id));
+    expect(ledger).toEqual([{ status: 'charged' }]);
   });
 
   it("takes a request's price while it runs, so two at once can't both spend the last credit", async () => {

@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PRICING, INPUT_BLOCK_TOKENS, pricesProblem, requestCredits, type CreditPricing } from '../src/ai/credit-prices.ts';
 import {
@@ -17,7 +17,7 @@ import {
   type ChargeResult,
 } from '../src/ai/credits.ts';
 import { costByAction, cutOffShare, logRequest, outputTokensByAction, suggestedCap, suggestedCredits } from '../src/ai/log.ts';
-import { CUT_OFF_MESSAGE } from '../src/ai/model.ts';
+import { CUT_OFF_MESSAGE, type AiModel } from '../src/ai/model.ts';
 import { outputCap } from '../src/ai/output-caps.ts';
 import { actionModels, creditPriceWarnings, priceList, unpricedRequests, whatPlansBuy } from '../src/ai/price-list.ts';
 import {
@@ -37,7 +37,9 @@ import { openDatabase, type Database } from '../src/db/client.ts';
 import { aiRequests, aiUsage, creditBalances, creditLedger, subscriptions, user } from '../src/db/schema.ts';
 import { aiConfigWarnings, readEnv, type AiConfig } from '../src/env.ts';
 import { LAUNCH_PLANS, type PlanId } from '../src/plans/catalog.ts';
+import { ask as askForImport } from '../src/handwriting/ai.ts';
 import { addSubscription, planAt, planOf, subscriptionHistory, type Plan } from '../src/plans/service.ts';
+import { refuseWrites } from './helpers.ts';
 
 // AI credits: set prices per action and model, the India day, each plan's daily allowance, charging,
 // settling and refunding, retries with an Idempotency-Key, Pro Max's rollover, and measuring what
@@ -411,6 +413,45 @@ describe('charging AI credits', () => {
     expect(await balanceOf(db, id, NOON)).toMatchObject({ used: 0, left: 3 });
     expect(await usageOn(id, '2026-12-09')).toMatchObject({ count: 0, credits: 0, microUsd: 0 });
     expect((await ledgerOf(id))[0]).toMatchObject({ status: 'refunded', costMicroUsd: null });
+  });
+
+  it("marks a request paid for only together with its day's count: if that fails, it can still be given back", async () => {
+    const id = await newUser();
+    const held = charged(await take(id, 2));
+    const putBack = await refuseWrites(db, 'ai_usage', { column: 'count' });
+    try {
+      await expect(settle(db, held, { costMicroUsd: 700 })).rejects.toThrow();
+    } finally {
+      await putBack();
+    }
+    expect((await ledgerOf(id))[0]).toMatchObject({ status: 'held', costMicroUsd: null });
+    expect(await refund(db, held, NOON)).toBe(true);
+    expect(await balanceOf(db, id, NOON)).toMatchObject({ used: 0, left: 3 });
+  });
+
+  it("keeps a handwriting page's answer once it is paid for, even when the request can't be logged", async () => {
+    const id = await newUser();
+    const config = aiWith({ prices: {}, unpriced: { fast: 1, other: 1 }, blockTokens: INPUT_BLOCK_TOKENS });
+    const model: AiModel = async () => ({ text: 'the page', usage: { inputTokens: 10, outputTokens: 5, cost: 0.0001 } });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const putBack = await refuseWrites(db, 'ai_requests', 'insert');
+    try {
+      const read = await askForImport(
+        { db, model, config },
+        {
+          userId: id,
+          action: 'handwriting-import:read',
+          request: { model: 'vision-model', messages: [{ role: 'user', content: 'Read this page.' }], maxTokens: 100 },
+          parse: (text) => text,
+        },
+      );
+      expect(read).toMatchObject({ value: 'the page', credits: 1 });
+      expect(errors).toHaveBeenCalledWith('Could not log an AI request:', expect.anything());
+    } finally {
+      await putBack();
+      errors.mockRestore();
+    }
+    expect((await ledgerOf(id)).map((entry) => entry.status)).toEqual(['charged']);
   });
 
   it('counts a request that runs past midnight on the day it started, and the new day starts fresh', async () => {

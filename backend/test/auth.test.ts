@@ -209,7 +209,8 @@ describe('Microsoft sign-in for an email that already has an account', () => {
 
   /** The SQL blocks of checklist B7, as written there. */
   async function checklistB7(): Promise<string[]> {
-    const checklist = await readFile(new URL('../docs/pilot-checklist.md', import.meta.url), 'utf8');
+    // Line endings as Git checked it out (CRLF on Windows with core.autocrlf).
+    const checklist = (await readFile(new URL('../docs/pilot-checklist.md', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
     const b7 = checklist.slice(checklist.indexOf('**B7.'), checklist.indexOf('\n## 2.'));
     return [...b7.matchAll(/^ *```sql\n([\s\S]*?)^ *```$/gm)].map((m) => m[1]!);
   }

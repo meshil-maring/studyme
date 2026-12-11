@@ -97,23 +97,32 @@ here; staging will show it.
 
 ## Added after this run
 
-Two server test files came after `5b4ddfa`, and three tests in a third (on 2026-12-10; types had no errors;
-the same R2 test skipped).
+Two server test files came after `5b4ddfa`, and tests in three others (on 2026-12-10 and 11; types had no
+errors; the same R2 test skipped).
 
 | File | Tests | Covers |
 |---|---|---|
 | `test/launch-check.test.ts` | 6 | `npm run launch:check`: a migrated database passes; accounts without a trial; charges held too long; migrations missing or newer; a closed database and one before any migration fail with the reason |
 | `test/upgrade.test.ts` | 7 | this release deployed on a database `main` has used: rows kept, new columns' defaults, a trial for each existing account, an existing student's plan, storage and AI credits on launch day and after the trial; then rolled back with each migration's "To undo" SQL (the tables exactly as `main`'s migrations make them) and deployed again (every migration runs again) |
 | `test/auth.test.ts` | 6 new | a Microsoft sign-in (Microsoft faked) for an email that already has an account: refused when Microsoft doesn't say the email is verified, or when the account's own email was never confirmed (an email-and-password sign-up), joined when both are; a refused or cancelled sign-in, and Better Auth's own error page, land on `/account/sign-in-problem`, which says why and shows nothing from the link but a short code; checklist B7's SQL, run as written there, on an account a Microsoft sign-in was joined to the old way: the account is listed, then signed out everywhere, its AI app cut off and refused a new token, its email change link void, and the Microsoft sign-in gone and refused again |
+| `test/credits.test.ts`, `test/ai.test.ts` | 3 new | a request is marked paid for only together with its day's count (if that fails, the charge stays held and is given back in full); an answer, or a handwriting page, once paid for is still given when it can't be logged or kept, and charged once |
 
-With them the server suite gives 549 passed, 1 skipped. The first two files were also checked by breaking what
+With them the server suite gives 552 passed, 1 skipped. The first two files were also checked by breaking what
 they cover on purpose (10 breaks, and 7 + 5): the tests caught every one. The refused Microsoft sign-in was run
 on the server before the fix too, where it signed in as the other account. The sign-in problem page was broken 7 ways
 (no redirect to it, codes looked up as any object key, any code shown, the link's description shown, cacheable,
 "too slow" codes not grouped, the link back pointing at the server): the tests caught every one. B7's statements were checked by taking out each line
 in turn: the test caught 5 of 6. The sixth revokes stored AI-app access tokens; this server's AI-app tokens are
 JWTs, which aren't stored (none were in the test), and taking out consent already stops them, so it changes nothing
-today. It stays because the app's own Disconnect (`src/mcp/connections.ts`) does the same.
+today. It stays because the app's own Disconnect (`src/mcp/connections.ts`) does the same. The paid-answer
+tests were checked the same way (settling in two steps, logging or keeping an answer that throws): each
+break failed them.
+
+A read of the AI credit code after these tests found one real gap: marking a charge paid for and counting it
+on its day were two separate writes. If the second failed, the charge stayed taken but couldn't be given back,
+so the student paid for a request that answered with an error. They are one transaction now. The B7 test also
+had a bug of its own: it read the checklist expecting LF line endings, so it failed on a Windows checkout
+(CRLF, as Git's `core.autocrlf` gives). It now reads either.
 
 The rollback test found a real mistake: `0012_ai_credits`'s "To undo" didn't take its record out of
 `drizzle.__drizzle_migrations`. Drizzle applies only migrations newer than the newest recorded, so after a full
