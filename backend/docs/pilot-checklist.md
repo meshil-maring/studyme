@@ -41,6 +41,8 @@ taken on real Postgres, without changing anyone's account.
   the staging address.
 - [ ] **Check on staging:**
   - [ ] The server starts, and the log has no setting warnings beyond what you expect.
+  - [ ] After a few sign-ins, the log has no line saying `Rate limiting could not determine a client IP`
+    (from Better Auth). If it has one, the server can't tell students' addresses apart: see section 6.
   - [ ] `npm run launch:check`, with `DATABASE_URL` (and `DATABASE_CA_CERT`, or blank) set for the staging
     database in the terminal (README "Launch check"): Migrations, Plans and Free trials PASS (the server
     starts every missing trial as soon as it starts). It only reads.
@@ -115,6 +117,8 @@ taken on real Postgres, without changing anyone's account.
     and deletion links, and sign-in alerts (a student can ask for a link again).
 
   Pick a plan whose quota covers them, N on each of those two days, with room left for account emails.
+  Password reset emails are the ones anyone can ask for: Better Auth takes 3 requests a minute from one IP
+  address, and the server sends one account at most 5 an hour (`RESET_EMAILS_PER_HOUR`).
 - [ ] **B5. The AI ceiling.** Set `AI_MONTHLY_BUDGET_USD` to what a month's AI may cost (README "AI
   ceiling"). Once the month's spend reaches it, AI on the free plan and reading handwriting pause, and
   everyone else gets the fast model, until the month ends (India time); `ADMIN_EMAILS` get an email at 80%
@@ -217,6 +221,8 @@ taken on real Postgres, without changing anyone's account.
   100 MB. On 2026-12-11 `main` was still at `66f26d6`, where this branch starts, so the merge is a
   fast-forward with no conflicts. If `main` has moved since, merge it into this branch first and run both test
   suites again.
+- [ ] After the first sign-ins, the log has no line saying `Rate limiting could not determine a client IP` (as
+  on staging; see section 6). Production runs the same Better Auth today, so you can search its log for it now.
 - [ ] Watch Railway's log as the server starts: the migrations ran, and there are no warnings about
   settings or AI models.
 - [ ] `npm run launch:check` against production (set `DATABASE_URL` as in B1): every check PASS or INFO.
@@ -329,6 +335,7 @@ notes". Also check:
 | AI requests that take over 3 minutes are logged with no cost, though the provider may bill them | decided 2026-12-10: watched daily during the pilot (section 5), not estimated |
 | The server's path mastery didn't count `withSolution` or time outside sessions like the app's | fixed 2026-12-10; the `path-parity` test passes |
 | Rolling back: `0012_ai_credits`'s "To undo" didn't take out its migration record, so deploying again after a full undo would have left its 3 columns out (`ai_usage.micro_usd`, the imports' `cost_micro_usd`) | fixed 2026-12-10; `test/upgrade.test.ts` runs every undo and a deploy after it |
+| Better Auth's limits (sign-in and sign-up 3 every 10 seconds, password reset requests 3 a minute) count per IP address, which it reads from `X-Forwarded-For` when that holds one address. Railway's documentation doesn't mention that header; it names `X-Real-IP` as the client's address. Without an address, Better Auth logs `Rate limiting could not determine a client IP` once, and every student shares one count, so a few sign-ins at once, or one person on purpose, can hold up everyone's sign-ins | found 2026-12-11, on `main` too (the same Better Auth). Search the log (sections 0 and 2). If the line is there, the server can read `X-Real-IP` instead, once a test on staging shows Railway sets it itself rather than passing on what the client sent (verify) |
 | Real Postgres: two requests at once taking the last credits | `npm run credits:race` passed on a local Postgres 17 on 2026-12-10, and fails without the row lock ([pilot-test-report.md](pilot-test-report.md)); run it on staging too (section 0) |
 
 ## 7. Rolling back

@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm';
 import { signInAlert } from '../account/emails.ts';
 import { passwordProblem } from '../account/password.ts';
 import { describeDevice } from '../account/sessions.ts';
+import { createThrottle } from '../ai/throttle.ts';
 import type { Db } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createMailer, passwordResetEmail, type Mailer } from '../email.ts';
@@ -47,6 +48,14 @@ export const RESET_PASSWORD_PAGE = '/account/reset-password';
 export const SIGN_IN_PROBLEM_PAGE = '/account/sign-in-problem';
 
 /**
+ * Password reset emails one account is sent in an hour. Better Auth limits the requests only by IP
+ * address (3 a minute), so without this anyone could keep a student's inbox filling up, and use up
+ * the email service's quota (docs/pilot-checklist.md, B4). The same as ACCOUNT_SENSITIVE_PER_HOUR's
+ * default, so a signed-in student asking for a password link meets that limit, which says so, first.
+ */
+export const RESET_EMAILS_PER_HOUR = 5;
+
+/**
  * Sign-in for the app: email + password, and Google / Microsoft / Facebook when they are set up.
  * It is also the OAuth server that AI apps (ChatGPT, Claude) use to connect to the MCP server
  * at {BETTER_AUTH_URL}/mcp: they register themselves, the user signs in and allows access,
@@ -54,6 +63,7 @@ export const SIGN_IN_PROBLEM_PAGE = '/account/sign-in-problem';
  */
 export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env)) {
   const trustedOrigins = [...env.corsOrigins, `${env.appScheme}://`];
+  const resetEmails = createThrottle(RESET_EMAILS_PER_HOUR, 60 * 60 * 1000);
   if (env.isDev) {
     // Expo Go and dev builds open links like exp://192.168.1.5:8081/--/…
     trustedOrigins.push('exp://', 'exp://**');
@@ -73,6 +83,12 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
       // password (always ours, whatever the app asked for). The link works once, for an hour.
       resetPasswordTokenExpiresIn: 60 * 60,
       sendResetPassword: async ({ user, token }) => {
+        // Past the limit nothing is sent, and the answer is the same as ever (it never says whether the
+        // email has an account). The links already sent keep working for their hour.
+        if (!resetEmails.take(user.id)) {
+          console.warn(`Password reset email not sent: an account asked for more than ${RESET_EMAILS_PER_HOUR} in an hour.`);
+          return;
+        }
         const page = encodeURIComponent(`${env.baseURL}${RESET_PASSWORD_PAGE}`);
         const url = `${env.baseURL}/api/auth/reset-password/${token}?callbackURL=${page}`;
         // Not awaited, so the answer takes as long whether or not the email has an account.

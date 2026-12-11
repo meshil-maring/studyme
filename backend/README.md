@@ -99,6 +99,10 @@ its token and opens `/account/reset-password`, a page on this server, where the 
 from any email app, on a phone or a computer. Links work once, for an hour. Changing the password signs the
 account out on every device.
 
+An account is sent at most 5 reset emails an hour (`RESET_EMAILS_PER_HOUR` in `src/auth/auth.ts`). Past that the
+request gets the usual answer and nothing is sent, so nobody can keep a student's inbox filling up. Better Auth
+also allows 3 requests a minute from one IP address, which it reads from `X-Forwarded-For`.
+
 Emails are sent with [Resend](https://resend.com): set `RESEND_API_KEY` (Resend → API Keys) and `EMAIL_FROM`.
 Until your own domain is verified in Resend, `onboarding@resend.dev` can only send to your Resend account's email.
 In production the server warns at start while `EMAIL_FROM` is that address (an unset `EMAIL_FROM` means it). An

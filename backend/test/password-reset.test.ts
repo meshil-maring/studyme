@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { RESET_EMAILS_PER_HOUR } from '../src/auth/auth.ts';
 import { createTestServer } from './helpers.ts';
 
 let server: Awaited<ReturnType<typeof createTestServer>>;
@@ -54,6 +55,29 @@ describe('forgot password', () => {
   it('answers the same for an email with no account, and sends nothing', async () => {
     const { sent } = await requestLink('nobody-here@example.com');
     expect(sent).toHaveLength(0);
+  });
+
+  it(`sends one account at most ${RESET_EMAILS_PER_HOUR} reset emails an hour, and answers every request the same`, async () => {
+    await server.signUp('asked-often@example.com', 'old-password-1');
+    const before = server.emails.length;
+    const answers = new Set<string>();
+    for (const email of [...Array<string>(RESET_EMAILS_PER_HOUR + 2).fill('asked-often@example.com'), 'nobody-at-all@example.com']) {
+      const res = await post('/api/auth/request-password-reset', { email });
+      answers.add(`${res.status} ${await res.text()}`);
+    }
+    await new Promise((r) => setTimeout(r, 10)); // the email is sent without waiting
+    expect(server.emails.slice(before).map((e) => e.to)).toEqual(Array<string>(RESET_EMAILS_PER_HOUR).fill('asked-often@example.com'));
+    // Past the limit, the answer is the one an email with no account gets.
+    expect([...answers]).toHaveLength(1);
+    expect([...answers][0]).toMatch(/^200 /);
+
+    // The links already sent still work.
+    const first = server.emails[before]!.text.match(/https?:\/\/\S+/)![0];
+    const token = (await openLink(first)).searchParams.get('token');
+    expect((await post('/api/auth/reset-password', { newPassword: 'new-password-2', token })).status).toBe(200);
+    // Each account has its own limit.
+    await server.signUp('asked-once@example.com', 'old-password-1');
+    expect((await requestLink('asked-once@example.com')).sent).toHaveLength(1);
   });
 
   it('changes the password, signs out other devices, and the link works only once', async () => {

@@ -109,9 +109,10 @@ errors; the same R2 test skipped).
 | `test/credits.test.ts`, `test/ai.test.ts` | 3 new | a request is marked paid for only together with its day's count (if that fails, the charge stays held and is given back in full); an answer, or a handwriting page, once paid for is still given when it can't be logged or kept, and charged once |
 | `test/account.test.ts` | 1 new | deleting an account that has a profile photo, a plan, a free trial and its reminder, AI credits and requests, a connected AI app that made a change with a retry key, and admin actions; then every column of every table is searched for its id and email: the id is left only in the account audit log and the photo's checks, the email only on what the account did as an admin, and nobody else's rows change |
 | `test/ai-ceiling.test.ts` | 3 new | a deleted account's AI requests: after two accounts are deleted, the month's spend and the admin overview's days are what they were (the ceiling stays reached), kept as India-day totals with the failed share and nothing else; counted once even when the account then fails to go; the account still deleted when the totals can't be written |
+| `test/password-reset.test.ts` | 1 new | one account is sent at most 5 reset emails an hour; every request, past the limit or for an email with no account, gets the same answer; the links already sent still work; each account has its own limit |
 | `test/trial.test.ts` | 2 new | `EMAIL_FROM`: a start-up warning in production while it is Resend's testing address (set, or unset), and wherever emails go to Resend while it isn't `email@example.com` or `Name <email@example.com>` (stray quotes, a missing `>`, two addresses); with such a sender nothing goes to Resend, and the trial reminders wait instead of being marked refused for good, then go out once it is fixed |
 
-With them the server suite gives 558 passed, 1 skipped. The first two files were also checked by breaking what
+With them the server suite gives 559 passed, 1 skipped. The first two files were also checked by breaking what
 they cover on purpose (10 breaks, and 7 + 5): the tests caught every one. The refused Microsoft sign-in was run
 on the server before the fix too, where it signed in as the other account. The sign-in problem page was broken 7 ways
 (no redirect to it, codes looked up as any object key, any code shown, the link's description shown, cacheable,
@@ -170,6 +171,20 @@ whose email isn't verified. B7's new count of accounts that sign in only with Mi
 Microsoft off would lock out) runs in `test/auth.test.ts` with the other B7 blocks. It was broken 4 ways (other
 sign-ins not checked, only a password counted as one, sign-ins counted instead of accounts, the block left out):
 all 4 caught.
+
+Who can make the server send email, read on 2026-12-11. Email changes, deletion links and password changes are
+limited per account (`ACCOUNT_SENSITIVE_PER_HOUR`); the trial reminders and AI ceiling alerts come from the server.
+The one anyone can ask for without signing in is the password reset, and Better Auth limits it only per IP
+address, 3 a minute: from one address, 180 emails an hour, enough to fill a student's inbox or use up a small
+daily email quota. Each account now gets at most 5 an hour (`RESET_EMAILS_PER_HOUR`). The test was checked by
+breaking the limit 5 ways: caught when it was gone, shared by every account, one fewer, or made new for each
+request. A refusal the requester could see wasn't caught, because it can't be seen: Better Auth 1.7.28 waits for
+the email hook and only logs what it throws.
+
+Better Auth reads the client's IP address from `X-Forwarded-For` only, and only when it holds one address; without
+one, every request shares one count. Railway's documentation names `X-Real-IP` as the client's address and doesn't
+mention `X-Forwarded-For`, so whether production's limits count per student isn't known from here (checklist
+section 6).
 
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
