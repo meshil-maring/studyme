@@ -70,7 +70,7 @@ App test files added or extended by this work:
 | `components/account/__tests__/feature-keeper.test.tsx` | 4 | which features apply: the plan, a guest's (Free), and unknown (nothing locked) |
 | `__tests__/screens/plans.test.tsx` | 3 | the Plans screen: every plan, its price and what it gives, the free trial marked; guests; a failed load |
 | `data/__tests__/note-tabs.test.ts` | 7 | saving keeps a new quiz out of Memories when locked |
-| `services/__tests__/ai-api.test.ts` | 8 | an Idempotency-Key with each request, the same key when the answer never came; offering the lighter version when credits are short |
+| `services/__tests__/ai-api.test.ts` | 9 | an Idempotency-Key with each request, the same key when the answer never came or came cut off (added 2026-12-11: before, a cut-off answer let the key go, so asking again paid twice); offering the lighter version when credits are short |
 | `components/ai/__tests__/ai-usage.test.tsx` | 5 | AI credits left, used and carried over; a link to the plans when none are left; the AI ceiling's note (faster model, or paused) |
 | `lib/__tests__/plans.test.ts`, `lib/__tests__/features.test.ts` | 5, 2 | rupees, storage sizes, end dates and plan lines; features on or off by plan, and the cheapest plan with one |
 

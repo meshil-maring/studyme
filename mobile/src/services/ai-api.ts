@@ -209,6 +209,9 @@ async function call<T>(path: string, init: RequestInit & { headers?: Record<stri
     throw new AiRequestError('Could not reach StudyMeAI. Check your internet connection and try again.', 0);
   }
   const body = (await res.json().catch(() => null)) as (T & ErrorBody) | null;
+  // Answered, but the answer didn't arrive whole (the connection dropped while it came): like no answer
+  // at all (status 0), so asking again sends the same key and gets it without paying twice.
+  if (res.ok && !body) throw new AiRequestError("The answer didn't arrive in full. Check your internet connection and try again.", 0);
   if (!res.ok || !body) {
     const message =
       body?.error ?? (res.status === 401 ? 'Your session ended. Please sign in again.' : `The server said ${res.status}.`);

@@ -8,13 +8,24 @@ const realFetch = global.fetch;
 type Sent = { url: string; key: string | undefined };
 let sent: Sent[] = [];
 
-/** Answers each request in turn: a body and status, or 'offline' for no connection. */
-function serve(...answers: ({ status: number; body: object } | 'offline')[]) {
+/**
+ * Answers each request in turn: a body and status, 'offline' for no connection, or 'cut off' for a 200
+ * whose body stopped arriving part way.
+ */
+function serve(...answers: ({ status: number; body: object } | 'offline' | 'cut off')[]) {
   sent = [];
   global.fetch = jest.fn(async (url: string, init: RequestInit) => {
     sent.push({ url, key: (init.headers as Record<string, string>)['Idempotency-Key'] });
     const answer = answers.shift() ?? { status: 500, body: { error: 'No more answers.' } };
     if (answer === 'offline') throw new TypeError('Network request failed');
+    if (answer === 'cut off')
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected end of JSON input');
+        },
+      };
     return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
   }) as unknown as typeof fetch;
 }
@@ -49,6 +60,13 @@ describe('AI requests sent again', () => {
     // Answered: the next request is a new one.
     await runAi('flashcards', input);
     expect(sent[4].key).not.toBe(sent[3].key);
+  });
+
+  it('keeps the key when an answer was cut off on its way, so asking again gets it without paying twice', async () => {
+    serve('cut off', ok);
+    await expect(runAi('flashcards', input)).rejects.toMatchObject({ status: 0, message: expect.stringContaining("didn't arrive in full") });
+    await runAi('flashcards', input);
+    expect(sent[1].key).toBe(sent[0].key);
   });
 
   it('uses a new key after a refusal, and for a different request', async () => {
