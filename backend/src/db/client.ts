@@ -22,7 +22,8 @@ export type Database = { db: Db; close: () => Promise<void> };
  *   (`caCertFile`: the certificate authority to trust, e.g. Supabase's)
  * - empty → embedded Postgres (PGlite) in ./data/pglite, for local development
  * - 'memory://' → in-memory PGlite, for tests
- * `migrate: false` leaves the tables as they are, for scripts that only read (npm run ai:caps).
+ * `migrate: false` leaves the tables as they are: every script uses it, so only the server changes them, and
+ * a script can run on production's database before a deploy (test/scripts.test.ts).
  */
 export async function openDatabase(url: string, { caCertFile, migrate = true }: { caCertFile?: string; migrate?: boolean } = {}): Promise<Database> {
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) {

@@ -456,7 +456,8 @@ block.
 
 **What it costs.** `npm run ai:costs` (or `npm run ai:costs -- 7` for the last 7 days) prints each
 user's requests, tokens and cost from `ai_requests`, most expensive first, and the total, then what deleted
-accounts' requests cost over those days (kept only as day totals, see "AI ceiling").
+accounts' requests cost over those days (kept only as day totals, see "AI ceiling"). It only reads: on a
+database without `deleted_ai_spend` yet (production before this release's deploy) it leaves that line out.
 
 **Output caps and credit prices.** `npm run ai:caps` (or `-- 7` for 7 days) prints, from `ai_requests`, each
 action's output tokens by model (50th and 99th percentile, most) with a suggested cap (25% over the 99th
@@ -465,7 +466,7 @@ cost us, by action and model (mean, 90th percentile, most; the provider's report
 model's price), with a suggested price in AI credits, as lines for `CREDIT_PRICES`. A suggested price covers the
 answered and failed requests' cost over the blocks of input charged, at $0.0003 a credit (`CREDIT_MICRO_USD`),
 rounded up, at least 1. It has no margin: the margin is what a credit sells for in each plan. It only reads:
-unlike the server and `ai:costs`, it doesn't bring the tables up to date, and it makes no AI requests. A cap
+like every script, it doesn't bring the tables up to date, and it makes no AI requests. A cap
 lowers what a request may write, and so what it can cost us; an answer that would run past it is cut off, which
 is an error the student isn't charged for. Answers cut off this way are logged as errors with their tokens and
 cost: they are in the failed cost and so in the suggested prices, but not in the output tokens, which count answered
@@ -936,6 +937,8 @@ while the copies differ.
 
 Edit `src/db/schema.ts`, then `npm run db:generate` to write a migration into `drizzle/`. Migrations run when the
 server starts. A new table also needs row-level security (see `0003`; `test/database.test.ts` checks).
+Only the server brings the tables up to date: every script in `scripts/` opens the database with
+`migrate: false` (`test/scripts.test.ts` checks), so any of them can run on production's database before a deploy.
 
 - `0004_image_uploads`: `files.name`, `files.expires_at` and an index on it, for images from AI apps. Only adds
   nullable columns, so it is safe while the old version still runs; the file says how to undo it.
@@ -1061,6 +1064,9 @@ record, no plans):
 - the deploy after that: the tables match a new database's, every plan has a version, the existing student gets a
   trial, and `launch:check` has no WARN or FAIL;
 - on a database `main` alone made, it changes nothing.
+`test/scripts.test.ts`: every script opens the database without bringing its tables up to date, and
+`npm run ai:costs` and `npm run avatar:review`, run on a database `main`'s migrations made, work and leave its
+tables as they were.
 `test/admin.test.ts` checks the admin pages:
 - who may open them (signed out, not an admin, an admin's address not verified, `ADMIN_EMAILS` and its case), and
   that without `ADMIN_EMAILS` they don't exist;

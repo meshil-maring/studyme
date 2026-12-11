@@ -1,6 +1,8 @@
+import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { sql } from 'drizzle-orm';
 
@@ -156,4 +158,30 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
     await rm(filesDir, { recursive: true, force: true });
   };
   return { app, auth, env, db: database.db, storage: files.storage, disk: created.disk!, imports, ceiling, request, signUp, emails, close };
+}
+
+/**
+ * Runs `node --import tsx <args>` in backend/ (a script, or the server) with these environment variables
+ * set and no .env, and gives its exit code and output (stdout and stderr together). Stopped after a minute.
+ */
+export function runNode(args: string[], set: Record<string, string>): Promise<{ code: number | null; output: string }> {
+  // On Windows a name in any case is the same variable, and npx has set NPM_LIFECYCLE_EVENT: leave out
+  // every copy of what this sets, or the child may get the other one.
+  const names = new Set(Object.keys(set).map((name) => name.toUpperCase()));
+  const kept = Object.entries(process.env).filter(([name]) => !names.has(name.toUpperCase()));
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ['--import', 'tsx', ...args], {
+      cwd: fileURLToPath(new URL('..', import.meta.url)),
+      env: { ...Object.fromEntries(kept), ...set },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (output += chunk));
+    const stop = setTimeout(() => child.kill(), 60_000);
+    child.on('exit', (code) => {
+      clearTimeout(stop);
+      resolve({ code, output });
+    });
+  });
 }

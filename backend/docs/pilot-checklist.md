@@ -88,8 +88,8 @@ taken on real Postgres, without changing anyone's account.
     Found out on 2026-12-11; the fix is B2.
   - With a paid model later: run `npm run ai:caps` against production as before (set `DATABASE_URL` to
     production's public database address in the terminal for that one command), and price each action from it.
-    Before the deploy, don't run `ai:costs` or `avatar:review` against production from this branch: they bring
-    the database up to date when they start (`ai:caps` and `launch:check` only read).
+    No script brings the tables up to date (only the server does), so any of them can run against production
+    before the deploy.
 - [ ] **B2. Back up production's database, then take out what development put in it.** Found 2026-12-11:
   your local `npm run dev` used production's database (`DATABASE_URL` in `backend/.env`), so it applied this
   branch's migrations `0012` to `0019` there as they were written, an early draft of `0015` too, and
@@ -97,9 +97,9 @@ taken on real Postgres, without changing anyone's account.
   server would apply only `0020`, and with no plans every AI request, upload and plan screen would fail and no
   trial could start. Rehearse steps 3 and 4 on staging first (section 0).
   1. Point `backend/.env` away from production: leave `DATABASE_URL` empty for a database on your computer.
-     `npm run dev` now refuses a database that isn't on your computer: it says so and stops. `ai:costs` and
-     `avatar:review` don't check, so until then don't run them: they bring the database up to date. The
-     accounts, notes and AI requests you made while testing are in production too.
+     `npm run dev` now refuses a database that isn't on your computer: it says so and stops. The scripts
+     (`ai:caps`, `ai:costs`, `avatar:review`, `launch:check`, `schema:check`) never change the tables, so they
+     are safe on production. The accounts, notes and AI requests you made while testing are in production too.
   2. Back up the database (how Railway backs up its Postgres: verify). The deploy then applies
      `0012_ai_credits` to `0020_deleted_ai_spend` when the server starts (`src/db/client.ts`).
   3. Run this on production's database, as one piece. It takes out this release's tables and columns, and

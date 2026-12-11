@@ -251,6 +251,14 @@ student's trial before launch and sent the reminders from the dev machine.
 - Each of 5 mutations fails a test: the check taken out of `server.ts`, run on `npm start` too, every host
   taken as local, any `DEV_DATABASE_HOST` let through, the whole URL in the message.
 
+`npm run ai:costs` and `npm run avatar:review` also brought the tables up to date when they started, so either
+one run on production before the deploy would have put this release's tables back after B2's reset. Now no
+script does; only the server changes the tables. `ai:costs` leaves out the deleted accounts' line where
+`deleted_ai_spend` doesn't exist yet. `test/scripts.test.ts` checks that every script opens the database with
+`migrate: false`. It also runs both scripts on a database `main`'s migrations made: they work, and the tables
+are as they were. Putting the migrations back into either script fails it, and so does taking out the
+missing-table catch.
+
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
 to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which

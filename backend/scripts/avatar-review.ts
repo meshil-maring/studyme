@@ -5,6 +5,8 @@
 //   npm run avatar:review -- approve <id> <name>   → publish it as the student's photo
 //   npm run avatar:review -- reject <id> <name>    → throw it away (the student keeps their old photo)
 // Saved copies are the student's photo: delete them once you have decided.
+// It never brings the tables up to date (only the server does), so it can run on production's database
+// before a deploy without changing them.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -20,7 +22,7 @@ const usage = () => {
 };
 
 const env = readEnv();
-const { db, close } = await openDatabase(env.databaseUrl, { caCertFile: env.databaseCaCert });
+const { db, close } = await openDatabase(env.databaseUrl, { caCertFile: env.databaseCaCert, migrate: false });
 const { storage } = createStorage(env);
 try {
   if (command === 'list') {
