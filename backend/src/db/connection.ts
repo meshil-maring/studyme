@@ -63,6 +63,27 @@ export function explainTlsError(error: unknown): unknown {
 }
 
 /** A Postgres "no such table" error (42P01), as pg or PGlite throws it, or wrapped by Drizzle (`cause`). */
+/**
+ * Why `npm run dev` mustn't start on this database, or null when it may: PGlite, or a Postgres on this
+ * computer. Any other database would get this server's migrations and background work (free trials,
+ * reminder emails, deletions) the moment it starts. That is how production's database got this
+ * release's migrations before it was deployed (docs/pilot-checklist.md B2). `allowedHost`
+ * (DEV_DATABASE_HOST) lets one other database through by its host name, for developing on it on purpose.
+ */
+export function devDatabaseProblem(url: string, allowedHost = ''): string | null {
+  if (!url.startsWith('postgres://') && !url.startsWith('postgresql://')) return null;
+  const u = new URL(url);
+  if (LOCAL_HOSTS.has(u.hostname)) return null;
+  if (allowedHost.trim() !== '' && allowedHost.trim().toLowerCase() === u.hostname.toLowerCase()) return null;
+  return [
+    `npm run dev won't start on the database at ${u.hostname}:${u.port || 5432}${u.pathname}: it isn't on this computer.`,
+    'Starting would bring its tables up to date and run the background work on it (free trials, reminder emails,',
+    'deletions) as if this were the live server. Leave DATABASE_URL empty in .env for a database on this computer',
+    '(data/pglite), or use a Postgres on localhost. To develop on another database on purpose (never production\'s),',
+    'set DEV_DATABASE_HOST to its host name.',
+  ].join('\n');
+}
+
 export function isNoSuchTable(error: unknown): boolean {
   for (let e = error, depth = 0; e && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
     if ((e as { code?: unknown }).code === '42P01') return true;

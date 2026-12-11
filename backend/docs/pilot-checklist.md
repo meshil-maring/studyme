@@ -97,8 +97,9 @@ taken on real Postgres, without changing anyone's account.
   server would apply only `0020`, and with no plans every AI request, upload and plan screen would fail and no
   trial could start. Rehearse steps 3 and 4 on staging first (section 0).
   1. Point `backend/.env` away from production: leave `DATABASE_URL` empty for a database on your computer.
-     Until then don't run `npm run dev`, `ai:costs` or `avatar:review`: they bring the database up to date.
-     The accounts, notes and AI requests you made while testing are in production too.
+     `npm run dev` now refuses a database that isn't on your computer: it says so and stops. `ai:costs` and
+     `avatar:review` don't check, so until then don't run them: they bring the database up to date. The
+     accounts, notes and AI requests you made while testing are in production too.
   2. Back up the database (how Railway backs up its Postgres: verify). The deploy then applies
      `0012_ai_credits` to `0020_deleted_ai_spend` when the server starts (`src/db/client.ts`).
   3. Run this on production's database, as one piece. It takes out this release's tables and columns, and

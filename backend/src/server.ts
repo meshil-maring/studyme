@@ -11,6 +11,7 @@ import { creditPriceWarnings } from './ai/price-list.ts';
 import { createApp, createStorage } from './app.ts';
 import { createAuth } from './auth/auth.ts';
 import { openDatabase } from './db/client.ts';
+import { devDatabaseProblem } from './db/connection.ts';
 import { createMailer } from './email.ts';
 import { configWarnings, readEnv } from './env.ts';
 import { fetchImage } from './files/fetch-image.ts';
@@ -24,6 +25,14 @@ import { sendTrialReminders, startMissingTrials } from './plans/trial.ts';
 
 const env = readEnv();
 for (const warning of [...configWarnings(process.env, env), ...creditPriceWarnings(env.ai)]) console.warn(`Warning: ${warning}`);
+// `npm run dev` only starts on a database on this computer (devDatabaseProblem). Production runs `npm start`.
+if (process.env.npm_lifecycle_event === 'dev') {
+  const problem = devDatabaseProblem(env.databaseUrl, process.env.DEV_DATABASE_HOST);
+  if (problem) {
+    console.error(problem);
+    process.exit(1);
+  }
+}
 const { db } = await openDatabase(env.databaseUrl, { caCertFile: env.databaseCaCert });
 const mailer = createMailer(env);
 const auth = createAuth(db, env, mailer);

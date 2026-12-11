@@ -19,6 +19,12 @@ With `DATABASE_URL` empty the server uses an embedded Postgres (PGlite) in `data
 install is needed for development. Set `DATABASE_URL=postgres://…` for a real Postgres (e.g. Neon in production).
 Tables are created/upgraded on start-up.
 
+`npm run dev` starts only on a database on this computer: PGlite, or a Postgres on `localhost`. On any other it
+says why and stops. Starting would bring that database's tables up to date and run the server's background work
+on it (free trials, reminder emails, deletions), which is how production's database got this release's migrations
+before the deploy (docs/pilot-checklist.md B2). To develop on another database on purpose, never production's,
+set `DEV_DATABASE_HOST` to its host name. `npm start`, which production runs, doesn't check.
+
 Point the app at the server with `EXPO_PUBLIC_API_URL` in `mobile/.env` (see `mobile/.env.example`).
 
 ## Folders

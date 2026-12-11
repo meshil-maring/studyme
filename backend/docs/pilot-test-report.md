@@ -240,6 +240,17 @@ only what this release adds (10 tables, and 7 columns on `main`'s tables) and de
   and the missing `0020`), `MATCHES main` after the reset and again after a second run, and `MATCHES this
   release` after the migrations and the trial sweep. `launch:check` then passed every check.
 
+So that it can't happen again, `npm run dev` now starts only on a database on this computer (PGlite, or
+Postgres on `localhost`), unless `DEV_DATABASE_HOST` names the other one's host. In development the server
+treats email as on, so on this branch, with `.env` still on production, it would have started every
+student's trial before launch and sent the reminders from the dev machine.
+- `test/connection.test.ts` starts the real server on a database whose host can't exist. As `npm run dev` it
+  stops before connecting, with the host but no password in its message. As `npm start`, which the
+  Dockerfile runs, it goes on to connect, so production can't be stopped by the check.
+- A real `npm run dev` (the address set in the terminal) printed the refusal.
+- Each of 5 mutations fails a test: the check taken out of `server.ts`, run on `npm start` too, every host
+  taken as local, any `DEV_DATABASE_HOST` let through, the whole URL in the message.
+
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
 to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which
