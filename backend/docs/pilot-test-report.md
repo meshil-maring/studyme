@@ -1,42 +1,49 @@
 # Test report: plans, AI credits, trial, admin, feature locks and the AI ceiling
 
-Run on 2026-12-10, branch `plans-credits-trial` at commit `5b4ddfa` (as pushed to GitHub), on Windows 11
-with Node v22.23.2. It is for the pilot checklist ([pilot-checklist.md](pilot-checklist.md)). The first
-run, on 2026-12-09 at `2b76c84`, is summed up under "Earlier run" below.
+Run on 2026-12-12, branch `plans-credits-trial` at commit `de7c7c1` (as pushed to GitHub), on Windows 11
+with Node v22.23.2. It is for the pilot checklist ([pilot-checklist.md](pilot-checklist.md)). The runs at
+`2b76c84` (2026-12-09) and `5b4ddfa` (2026-12-10) are summed up under "Earlier runs" below.
 
-**No live AI calls were made.**
+**The tests made no live AI calls.**
 - The server tests give the AI a fake key (`OPENROUTER_API_KEY: 'test-key'`) and a fake model.
 - The shell that ran them had no AI keys set.
 - The app tests mock the server.
 - The one live test (Cloudflare R2) runs only with `R2_INTEGRATION=1`, which wasn't set.
+- The only live AI requests for this work were `npm run moderation:probe`'s, which you ran with your key on
+  2026-12-11, with your approval: 30 requests to the free model, US$0 (below).
 
 ## Results
 
 | Check | Command | Result |
 |---|---|---|
-| Server tests | `npx vitest run` (backend) | 530 passed, 1 skipped, of 531; 41 files; 214 s |
-| App tests | `npx jest` (mobile) | 1,526 passed of 1,526; 157 suites; 58 s |
+| Server tests | `npx vitest run` (backend) | 581 passed, 1 skipped, of 582; 46 files; 373 s |
+| App tests | `npx jest --maxWorkers=2` (mobile) | first run 1,527 of 1,529 (2 timeouts, below); second run 1,529 of 1,529; 158 suites; 154 s |
 | Server types | `npx tsc --noEmit` (backend) | no errors |
-| Script types | `scripts/ai-caps.ts` | no errors (see below) |
+| Script types | all 8 `scripts/*.ts` | no errors (see below) |
 | App types | `npx tsc --noEmit` (mobile) | no errors |
 | App lint | `npx expo lint` (mobile) | no problems |
 | Server lint | none | the server has no lint script |
 
 `backend/tsconfig.json` doesn't include `scripts/`, so `npm run typecheck` doesn't check the scripts.
-`scripts/ai-caps.ts` was typechecked on its own, with a temporary config that extends the server's.
+All eight were typechecked with a temporary config that extends the server's.
 
-The app suite was run on its own, after the server's: run together, the app's tests time out. One
-earlier full app run on 2026-12-10 had 2 failures in `__tests__/screens/deck.test.tsx`, a screen this
-work doesn't touch; that file passed alone (17 of 17), and the next two full runs passed.
+The app suite was run after the server's, with two workers: run together, or with more workers, the app's
+tests time out. In the first full run, 2 tests in `__tests__/screens/deck.test.tsx` failed. The first took
+longer than Jest's 5-second limit, and the next didn't find its card. This work doesn't touch the deck screen
+(nothing for it in `git diff origin/main`). The file passed alone twice (17 of 17, about 17 s each), and the
+second full run passed every test. The same file failed the same way once on 2026-12-10.
 
 ### The skipped test
 
 `test/r2-live.test.ts` stores and reads back an image in the real R2 bucket. It is off by default and
 was left off: it needs the bucket's credentials from `.env`.
 
-### Earlier run (2026-12-09, `2b76c84`)
+### Earlier runs
 
-485 passed, 1 failed, 1 skipped. The failure, `test/path-parity.test.ts` › "judges the same for 300 random
+2026-12-10, at `5b4ddfa`: server 530 passed, 1 skipped, of 531 (41 files); app 1,526 of 1,526; both
+typechecks and `scripts/ai-caps.ts`'s had no errors; the app's lint had no problems.
+
+2026-12-09, at `2b76c84`: 485 passed, 1 failed, 1 skipped. The failure, `test/path-parity.test.ts` › "judges the same for 300 random
 topics", wasn't from this work: the server's learning-path mastery rules (`src/paths/mastery.ts`) didn't
 count `withSolution` or time studied outside sessions (`outsideSeconds`), which the app's
 (`mobile/src/lib/path-mastery.ts`) had counted since 2026-12-04. It was a real bug: AI apps could be told a
@@ -51,11 +58,11 @@ Server test files added by this work:
 | `test/plans.test.ts` | 18 | the price list in code, the database and `GET /api/plans` agree; versions; best plan in force; `/api/plans/mine`; the plans `npm run ai:caps` reads, with or without `plan_versions` |
 | `test/storage.test.ts` | 8 | storage per plan on every upload; files kept over the limit after a downgrade |
 | `test/mcp-quota.test.ts` | 17 | AI apps' daily changes: reads free, failures not counted, retries with the same key counted once, a bulk call counts as 1, unlimited plans, flagging |
-| `test/credits.test.ts` | 41 | holding, charging and refunding credits; idempotent retries; 8 requests at once; India-midnight days; Pro Max rollover and its cap; the stale-charge sweep; `npm run ai:caps`'s figures (output tokens, cut-offs, real cost, suggested prices, what it can't price, what each plan's credits buy) |
-| `test/trial.test.ts` | 18 | one trial per account; trials for existing accounts; reminders at 3 days and 1 day; refused emails; no reminder when another plan follows |
+| `test/credits.test.ts` | 44 | holding, charging and refunding credits; idempotent retries; 8 requests at once; India-midnight days; Pro Max rollover and its cap; the stale-charge sweep; `npm run ai:caps`'s figures (output tokens, cut-offs, real cost, suggested prices, what it can't price, what each plan's credits buy) |
+| `test/trial.test.ts` | 20 | one trial per account; trials for existing accounts; reminders at 3 days and 1 day; refused emails; no reminder when another plan follows |
 | `test/admin.test.ts` | 15 | admin access, form tokens, publishing a plan version, giving and ending plans, flagged accounts, AI use and its 7-day cost |
 | `test/features.test.ts` | 5 | locks on new learning paths and Memories, and what keeps working |
-| `test/ai-ceiling.test.ts` | 25 | the month's AI spend against `AI_MONTHLY_BUDGET_USD`; at the ceiling, the free plan and reading handwriting paused, everyone else on the fast model; kept answers and answers sent again with their `Idempotency-Key` still given; what the app is told; the admins' emails at 80% and 100%; the admin pages' banner |
+| `test/ai-ceiling.test.ts` | 28 | the month's AI spend against `AI_MONTHLY_BUDGET_USD`; at the ceiling, the free plan and reading handwriting paused, everyone else on the fast model; kept answers and answers sent again with their `Idempotency-Key` still given; what the app is told; the admins' emails at 80% and 100%; the admin pages' banner |
 | `test/credit-race.test.ts` | 4 | `npm run credits:race` itself, on PGlite: its races pass, it deletes its accounts, it picks a plan with credits, and it says to run again when midnight passes (the real check is on Postgres; see below) |
 
 Existing server tests were changed to match. AI tests now give plans and credit prices, and check what
@@ -96,10 +103,10 @@ refund's own check keep those to one. After the runs the database had no account
 rows or subscriptions left: the race deletes what it makes. Production's Postgres version isn't known
 here; staging will show it.
 
-## Added after this run
+## Added after `5b4ddfa`
 
-Two server test files came after `5b4ddfa`, and tests in five others (on 2026-12-10 and 11; types had no
-errors; the same R2 test skipped).
+Server test files and tests that came after `5b4ddfa`, from 2026-12-10 to 12. All are in this run. The test
+counts in the table above include the new ones.
 
 | File | Tests | Covers |
 |---|---|---|
@@ -110,9 +117,14 @@ errors; the same R2 test skipped).
 | `test/account.test.ts` | 1 new | deleting an account that has a profile photo, a plan, a free trial and its reminder, AI credits and requests, a connected AI app that made a change with a retry key, and admin actions; then every column of every table is searched for its id and email: the id is left only in the account audit log and the photo's checks, the email only on what the account did as an admin, and nobody else's rows change |
 | `test/ai-ceiling.test.ts` | 3 new | a deleted account's AI requests: after two accounts are deleted, the month's spend and the admin overview's days are what they were (the ceiling stays reached), kept as India-day totals with the failed share and nothing else; counted once even when the account then fails to go; the account still deleted when the totals can't be written |
 | `test/password-reset.test.ts` | 1 new | one account is sent at most 5 reset emails an hour; every request, past the limit or for an email with no account, gets the same answer; the links already sent still work; each account has its own limit |
+| `test/production-reset.test.ts` | 3 | checklist B2's reset SQL, read from the checklist, on a database made the way production's was: before it, neither release's tables; after it, exactly `main`'s with `main`'s rows, and a second run changes nothing; the deploy after it makes every plan and the trials; a database `main` alone made is left as it was |
+| `test/scripts.test.ts` | 2 | every script opens the database without bringing its tables up to date; `npm run ai:costs` and `npm run avatar:review` work on a database `main`'s migrations made and leave its tables as they were |
+| `test/connection.test.ts` | 5 new | `npm run dev` starts only on a database on this computer, or the one `DEV_DATABASE_HOST` names; the real server, started as `npm run dev` on a remote database, stops before connecting, and started as `npm start`, as production is, goes on |
+| `test/moderation-probe.test.ts` | 11 | `npm run moderation:probe`, with the model faked: its "today" request is exactly the server's photo check, and each variant changes one setting; ten drawn pictures; free models only, and nothing sent without `--yes`; answers read as the server reads them; at most 30 requests, a refused variant not sent again, a stop on a busy answer, a refused key or 3 failures in a row; the key only in the header; the provider's error details |
+| `test/credits.test.ts` | 1 new | every charged request priced at 1 credit on production's free model, none left without a price (checklist B1) |
 | `test/trial.test.ts` | 2 new | `EMAIL_FROM`: a start-up warning in production while it is Resend's testing address (set, or unset), and wherever emails go to Resend while it isn't `email@example.com` or `Name <email@example.com>` (stray quotes, a missing `>`, two addresses); with such a sender nothing goes to Resend, and the trial reminders wait instead of being marked refused for good, then go out once it is fixed |
 
-With them the server suite gives 559 passed, 1 skipped. The first two files were also checked by breaking what
+With them the server suite gave 559 passed, 1 skipped, on 2026-12-11. The first two files were also checked by breaking what
 they cover on purpose (10 breaks, and 7 + 5): the tests caught every one. The refused Microsoft sign-in was run
 on the server before the fix too, where it signed in as the other account. The sign-in problem page was broken 7 ways
 (no redirect to it, codes looked up as any object key, any code shown, the link's description shown, cacheable,
@@ -259,6 +271,19 @@ script does; only the server changes the tables. `ai:costs` leaves out the delet
 are as they were. Putting the migrations back into either script fails it, and so does taking out the
 missing-table catch.
 
+Profile-photo checks, on 2026-12-11. On production, 7 of 10 checks on the free vision model stopped at
+their 4000-token limit with no answer. The 3 that answered used 357 to 441 tokens. A cut-off check refuses
+the photo as if moderation were down (503, "Profile photos can't be checked right now"). OpenRouter's
+documentation says reasoning counts against the limit, and a model that spends it all returns
+`finish_reason: "length"` with empty content. `main` has the same limit, so this is production's behaviour
+now. You chose to measure it first: `npm run moderation:probe` sends the server's check as it is, and with
+thinking turned down (OpenRouter's `reasoning` setting), on ten pictures it draws itself.
+- Its first run, which you ran with your key, got no answers. 20 requests had 503 "Provider returned error",
+  today's request as well as the changed ones. The other 10 couldn't reach OpenRouter from your computer.
+  Cost: US$0.
+- The probe now prints the provider's error details and the network error's code, and stops after 3
+  failures in a row. It waits for a second run.
+
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
 to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which
@@ -275,14 +300,16 @@ its reason before the migrations, and passed after them.
   no AI requests. It has been run on a local throwaway Postgres only (below); run it on staging too
   (checklist, section 0), which has production's Postgres and setup.
 - **The migrations on production data.** `0012` to `0020` ran on test databases only: empty ones, and
-  (`test/upgrade.test.ts`, added after this run) one brought up to date by `main`'s migrations, holding three
+  (`test/upgrade.test.ts`, added after `5b4ddfa`) one brought up to date by `main`'s migrations, holding three
   made-up accounts with files and AI use in `main`'s columns. Real data at production's size, and the trial
   for every existing account on it, wait for staging. The backup in the checklist (B2) is the safety net.
   B2's reset (production already has `0012` to `0019`) ran in tests and on a throwaway Postgres only;
   staging comes first (checklist, section 0).
-- **Real AI.** Answer quality, real cost per action, and whether the placeholder prices fit. Prices wait
-  for `npm run ai:caps` on production (checklist B1). It was run only on a made-up scratch database, with
-  and without `plan_versions`. The live smoke test is in checklist section 4.
+- **Real AI.** Answer quality, and whether 1 credit a request fits once the model isn't free. Production
+  runs the free model `nvidia/nemotron-3.5-super-vl:free` at US$0 (`npm run ai:caps` on production, checklist
+  B1). The only live requests for this work were the moderation probe's (above), and none was answered.
+  Whether that model's provider is up often enough isn't known. Every AI feature runs on it, and on
+  2026-12-11 it answered nothing for a while. The live smoke test is in checklist section 4.
 - **The AI ceiling on real spend.** Its spend, pauses and fast model were tested on logged requests made
   up by the tests, and its emails with a fake mailer. `AI_MONTHLY_BUDGET_USD` isn't set in production yet
   (checklist B5).
