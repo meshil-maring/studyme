@@ -253,8 +253,16 @@ describe('Microsoft sign-in for an email that already has an account', () => {
     const link = social.emails.find((e) => e.to === 'intruder@example.com')?.text.match(/token=([\w-]+)/)?.[1];
     expect(link).toBeTruthy();
 
-    const [find, look, shutOut, ...more] = await checklistB7();
+    const [microsoftOnly, find, look, shutOut, ...more] = await checklistB7();
     expect(more).toEqual([]);
+    // The count of accounts that sign in only with Microsoft (the student has Google too, so isn't one).
+    const microsoftOnlyCount = async () => Number((await run(microsoftOnly!))[0]!.microsoft_only);
+    const before = await microsoftOnlyCount();
+    const onlyMicrosoft = await social.signUp('ms-only@example.com');
+    await social.db.update(account).set({ providerId: 'microsoft', accountId: 'ms-only-oid', password: null }).where(eq(account.userId, onlyMicrosoft.user.id));
+    expect(await microsoftOnlyCount()).toBe(before + 1);
+    await social.db.insert(account).values({ id: 'ms-only-google', accountId: 'ms-only-google-id', providerId: 'google', userId: onlyMicrosoft.user.id, updatedAt: new Date() });
+    expect(await microsoftOnlyCount()).toBe(before);
     // The query lists the account; the look shows the email change asked for, both sign-ins and the AI app.
     expect(await run(find!)).toContainEqual(expect.objectContaining({ id: student, email: 'ms-joined@example.com' }));
     const [events, signIns, apps, ...rest] = await Promise.all(statementsOf(look!, student).map(run));

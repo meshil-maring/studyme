@@ -128,15 +128,50 @@ taken on real Postgres, without changing anyone's account.
   published first, and consent from a parent for students under 18. Both documents are placeholders
   ([legal/README.md](legal/README.md)). If the pilot app is handed out through a Google Play testing
   track, Play asks for a privacy policy address (verify).
-- [ ] **B7. Microsoft sign-in can't claim someone else's email.** With this release the server joins a Microsoft
-  sign-in to an existing account only when Microsoft's token says the email is verified (`src/auth/auth.ts`);
-  production as it runs now doesn't, until the merge. Also, at Microsoft's end, so a forged address never reaches the server: in the Microsoft Entra admin center →
-  App registrations → this app → Manifest, check that `authenticationBehaviors.removeUnverifiedEmailClaim` is
-  `true` (verify; Microsoft made it the default for apps registered from mid-2023), or turn Microsoft sign-in off
-  (unset `MICROSOFT_CLIENT_ID`).
-  - Before this change, a Microsoft sign-in joined any account with the same email. If Microsoft sign-in has been
-    on in production, list the accounts that got a Microsoft sign-in after they were made, on Railway's database
-    (it only reads; it shows students' emails, so keep the output to yourself):
+- [ ] **B7. Microsoft sign-in can't claim someone else's email. Do this now, not at the merge: production is
+  open today.** Decided 2026-12-11: close it at Microsoft's end, or turn Microsoft sign-in off, until the merge;
+  no hotfix to `main`.
+  - Why: production (`main`) joins a Microsoft sign-in to any account with the same email. It takes that email
+    from the `email` claim in Microsoft's sign-in token (Better Auth 1.7.28, on `main` and this branch, reads no
+    other), and a work or school account's email is whatever its organisation typed. With `MICROSOFT_TENANT_ID`
+    unset or `common` (the default), any organisation's accounts can sign in, so whoever runs one could sign in
+    as any student. This release joins a Microsoft sign-in only when Microsoft says the email is verified
+    (`src/auth/auth.ts`), but only from the merge.
+  - [ ] **Either: Microsoft leaves unverified emails out.** With `removeUnverifiedEmailClaim` set on the app
+    registration, Microsoft leaves the `email` claim out when the email's domain isn't verified. Its documentation
+    says that is the default "except for single-tenant apps and for multitenant apps with previous sign-in
+    activity with unverified emails", so set it yourself. It is changed with Microsoft Graph: Microsoft's
+    documentation doesn't list it on the app's Manifest page (checked 2026-12-11).
+    1. Open Graph Explorer (developer.microsoft.com/graph/graph-explorer) and sign in with the account that
+       registered the app, or an Application Administrator of its organisation.
+    2. Run `GET https://graph.microsoft.com/v1.0/applications(appId='CLIENT_ID')?$select=id,displayName,authenticationBehaviors`,
+       with your `MICROSOFT_CLIENT_ID` from Railway in place of `CLIENT_ID`. If it says permissions are missing,
+       consent to `Application.ReadWrite.All` under "Modify permissions", and run it again.
+    3. If `removeUnverifiedEmailClaim` isn't `true`, run `PATCH https://graph.microsoft.com/v1.0/applications/ID/authenticationBehaviors`,
+       with the `id` from step 2 in place of `ID` and the body `{ "removeUnverifiedEmailClaim": true }`. It
+       answers 204. Step 2 then shows `true`.
+
+    A student whose Microsoft account's email isn't on a verified domain then can't sign in with Microsoft, even
+    to an account it was joined to before: Better Auth refuses a Microsoft sign-in that brings no email. (On
+    `main` the sign-in just fails; after the merge it ends on the sign-in problem page.) They can use "Forgot
+    password".
+  - [ ] **Or: turn Microsoft sign-in off** until the merge: remove `MICROSOFT_CLIENT_ID` on Railway and deploy
+    the change (production starts again on the same `main`). The app then shows no Microsoft button (`main`'s app
+    shows the sign-ins `/api/config` lists). Students already signed in stay signed in while they use the app (a
+    sign-in lasts 7 days and is renewed with use). One who signs in only with Microsoft can't sign in again until
+    it is back, but can use "Forgot password": Better Auth gives an account without a password one. How many sign
+    in only with Microsoft (it only reads, and shows only a number):
+
+    ```sql
+    select count(*) as microsoft_only from "user" u where exists (select 1 from account a where a.user_id = u.id and a.provider_id = 'microsoft') and not exists (select 1 from account a where a.user_id = u.id and a.provider_id <> 'microsoft');
+    ```
+
+    Set `MICROSOFT_CLIENT_ID` again after the merge: from then on the server refuses unverified emails itself.
+  - "Forgot password" helps only while emails reach students (B3: `EMAIL_FROM` on a domain verified in Resend).
+  - [ ] **Then, either way: did anyone already get in?** Until this is done, a Microsoft sign-in joins any account
+    with the same email. If Microsoft sign-in has been on in production, list the accounts that got a Microsoft
+    sign-in after they were made, on Railway's database (it only reads; it shows students' emails, so keep the
+    output to yourself):
 
     ```sql
     select u.id, u.email, u.created_at as account_made, a.created_at as microsoft_added from account a join "user" u on u.id = a.user_id where a.provider_id = 'microsoft' and a.created_at > u.created_at + interval '1 minute' order by a.created_at;
@@ -171,8 +206,8 @@ taken on real Postgres, without changing anyone's account.
     commit;
     ```
 
-    `test/auth.test.ts` runs these three blocks, as written here, on such an account. What the other person saw or
-    changed in the student's notes, decks and files isn't undone.
+    `test/auth.test.ts` runs every block in B7 as written here: these three on such an account, and the count
+    above. What the other person saw or changed in the student's notes, decks and files isn't undone.
 
 ## 2. Deploy, in this order
 

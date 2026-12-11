@@ -105,7 +105,7 @@ errors; the same R2 test skipped).
 |---|---|---|
 | `test/launch-check.test.ts` | 6 | `npm run launch:check`: a migrated database passes; accounts without a trial; charges held too long; migrations missing or newer; a closed database and one before any migration fail with the reason |
 | `test/upgrade.test.ts` | 7 | this release deployed on a database `main` has used: rows kept, new columns' defaults, a trial for each existing account, an existing student's plan, storage and AI credits on launch day and after the trial; then rolled back with each migration's "To undo" SQL (the tables exactly as `main`'s migrations make them) and deployed again (every migration runs again) |
-| `test/auth.test.ts` | 6 new | a Microsoft sign-in (Microsoft faked) for an email that already has an account: refused when Microsoft doesn't say the email is verified, or when the account's own email was never confirmed (an email-and-password sign-up), joined when both are; a refused or cancelled sign-in, and Better Auth's own error page, land on `/account/sign-in-problem`, which says why and shows nothing from the link but a short code; checklist B7's SQL, run as written there, on an account a Microsoft sign-in was joined to the old way: the account is listed, then signed out everywhere, its AI app cut off and refused a new token, its email change link void, and the Microsoft sign-in gone and refused again |
+| `test/auth.test.ts` | 6 new | a Microsoft sign-in (Microsoft faked) for an email that already has an account: refused when Microsoft doesn't say the email is verified, or when the account's own email was never confirmed (an email-and-password sign-up), joined when both are; a refused or cancelled sign-in, and Better Auth's own error page, land on `/account/sign-in-problem`, which says why and shows nothing from the link but a short code; checklist B7's SQL, run as written there, on an account a Microsoft sign-in was joined to the old way: the account is listed, then signed out everywhere, its AI app cut off and refused a new token, its email change link void, and the Microsoft sign-in gone and refused again; B7's count of accounts that sign in only with Microsoft (added 2026-12-11) |
 | `test/credits.test.ts`, `test/ai.test.ts` | 3 new | a request is marked paid for only together with its day's count (if that fails, the charge stays held and is given back in full); an answer, or a handwriting page, once paid for is still given when it can't be logged or kept, and charged once |
 | `test/account.test.ts` | 1 new | deleting an account that has a profile photo, a plan, a free trial and its reminder, AI credits and requests, a connected AI app that made a change with a retry key, and admin actions; then every column of every table is searched for its id and email: the id is left only in the account audit log and the photo's checks, the email only on what the account did as an admin, and nobody else's rows change |
 | `test/ai-ceiling.test.ts` | 3 new | a deleted account's AI requests: after two accounts are deleted, the month's spend and the admin overview's days are what they were (the ceiling stays reached), kept as India-day totals with the failed share and nothing else; counted once even when the account then fails to go; the account still deleted when the totals can't be written |
@@ -160,6 +160,16 @@ tests were checked by breaking the code 9 ways (no hold in the mailer, `EMAIL_FR
 warning while developing too, resend.dev found by substring or with its case kept, a blank `EMAIL_FROM` called
 set, the sender checked without a key, quotes or spaces let into the address): all 9 caught, the quotes only once a
 case with a stray `"` was added.
+
+Checklist B7, closing the Microsoft sign-in hole on production before the merge, read against Microsoft's
+documentation and Better Auth 1.7.28 (the version on `main` and this branch) on 2026-12-11. B7 said to check
+`removeUnverifiedEmailClaim` on the app's Manifest page; Microsoft documents it only through Microsoft Graph, so B7
+now gives the Graph requests. Better Auth takes a Microsoft account's email from the token's `email` claim only,
+and refuses a sign-in without one, so with that setting both `main` and this release refuse a Microsoft sign-in
+whose email isn't verified. B7's new count of accounts that sign in only with Microsoft (those that turning
+Microsoft off would lock out) runs in `test/auth.test.ts` with the other B7 blocks. It was broken 4 ways (other
+sign-ins not checked, only a password counted as one, sign-ins counted instead of accounts, the block left out):
+all 4 caught.
 
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
