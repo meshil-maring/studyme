@@ -19,7 +19,8 @@ When the code changes what it collects, where data goes or how long it is kept, 
 | Attached files and handwriting-import photos and PDFs | object storage (Cloudflare R2), `files` | while the account exists; an import not saved as a note: `HANDWRITING_KEEP_DAYS` (7) | deleted |
 | The text read from imported handwritten pages, and the note made from it | `handwriting_imports`, `handwriting_import_pages` (`src/handwriting/jobs.ts`) | `HANDWRITING_KEEP_DAYS` (7) from when the import was made, saved as a note or not (`removeExpiredImports`) | deleted |
 | Notes shared by link | `note_shares`: anyone with the link sees the note (not the owner) | until the student stops sharing | deleted |
-| Each in-app AI request: action, model, tokens, cost, time, error message, the plan's currency (not the student's text; `country` exists but stays empty until billing) | `ai_requests` (`src/ai/log.ts`) | no clean-up found | deleted |
+| Each in-app AI request: action, model, tokens, cost, time, error message, the plan's currency (not the student's text; `country` exists but stays empty until billing) | `ai_requests` (`src/ai/log.ts`) | no clean-up found | deleted; first, what they cost is added to each day's total in `deleted_ai_spend` (next line) |
+| What deleted accounts' AI requests cost us, per India day, the failed ones apart: every deleted account's together, nothing about any account or request | `deleted_ai_spend` (`forgetRequests` in `src/ai/log.ts`), for the AI ceiling and the admin overview | no clean-up found | (linked to no account) |
 | AI answers, to answer the same request again | `ai_cache` | `AI_CACHE_HOURS` (24) | deleted |
 | AI credit use; for a request sent with an Idempotency-Key (the app sends one with each), the key and the AI's answer, to give the answer again | `credit_ledger`, `credit_balances`, `ai_usage` (`src/ai/credits.ts`) | no clean-up found; the key and answer: a day (`releaseOldKeys`), or until the request fails | deleted |
 | What connected AI apps did: app, tool, outcome, ids and counts (not text) | `mcp_audit_log` | `MCP_AUDIT_DAYS` (90) | deleted |
@@ -35,7 +36,8 @@ When the code changes what it collects, where data goes or how long it is kept, 
 | An admin's email, on what they did on the admin pages and on each plan version they published | `admin_actions.admin_email`, `plan_versions.created_by` (`src/admin/`, `src/plans/service.ts`) | no clean-up found; plan versions are never removed | **kept** when the admin's own account is deleted |
 
 Deletion is `deleteAccount` in `src/account/deletion.ts`. It removes the stored files first, then the
-account; the database's foreign keys remove the rest. `test/account.test.ts` deletes an account with a
+account's AI requests (adding what they cost to the day totals in `deleted_ai_spend`), then the account; the
+database's foreign keys remove the rest. `test/account.test.ts` deletes an account with a
 profile photo and rows in this release's tables (plan, trial emails, AI credits, AI requests, AI apps'
 counts and retry keys, a connected AI app, admin actions) and then searches every column of every table
 for its id and email: only `account_audit_log` and the photo's checks (`avatar_moderation`) still hold the

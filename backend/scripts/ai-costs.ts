@@ -1,8 +1,9 @@
 // AI spend per user over the last N days (default 30), from the ai_requests log:
 //   npm run ai:costs            → last 30 days
 //   npm run ai:costs -- 7       → last 7 days
+// Deleted accounts' requests are kept only as day totals (deleted_ai_spend): one line after the table.
 // Uses the same DATABASE_URL as the server (.env).
-import { spendByUser } from '../src/ai/log.ts';
+import { deletedSpendSince, spendByUser } from '../src/ai/log.ts';
 import { openDatabase } from '../src/db/client.ts';
 import { readEnv } from '../src/env.ts';
 
@@ -15,7 +16,8 @@ if (!Number.isFinite(days) || days <= 0) {
 const env = readEnv();
 const { db, close } = await openDatabase(env.databaseUrl, { caCertFile: env.databaseCaCert });
 try {
-  const rows = await spendByUser(db, new Date(Date.now() - days * 86_400_000));
+  const since = new Date(Date.now() - days * 86_400_000);
+  const rows = await spendByUser(db, since);
   if (rows.length === 0) {
     console.log(`No AI requests in the last ${days} days.`);
   } else {
@@ -32,6 +34,10 @@ try {
     );
     const total = rows.reduce((sum, r) => sum + r.cost, 0);
     console.log(`Total over ${days} days: $${total.toFixed(4)} (requests whose cost the provider didn't report count as $0).`);
+  }
+  const deleted = await deletedSpendSince(db, since);
+  if (deleted > 0) {
+    console.log(`Accounts deleted since add $${(deleted / 1_000_000).toFixed(4)} (kept only as day totals, priced like the AI ceiling's spend).`);
   }
 } finally {
   await close();

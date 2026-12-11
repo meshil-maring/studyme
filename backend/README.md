@@ -158,8 +158,8 @@ routes are closed over HTTP (`ACCOUNT_SERVICE_PATHS` in `src/auth/auth.ts`) so t
   credits included. The audit log (`account_audit_log`, `ACCOUNT_AUDIT_DAYS`) keeps that it happened (no email or
   content), and any storage keys that couldn't be removed, for clean-up by hand. `test/account.test.ts` searches
   every table afterwards: the account's id is left only there and in its profile photos' checks
-  (`avatar_moderation`). Its AI requests go too, so the AI ceiling's spend
-  for the month no longer counts them (pilot checklist, section 6).
+  (`avatar_moderation`). Its AI requests go too, their cost first added to each day's total in `deleted_ai_spend`,
+  which holds nothing about the account, so the AI ceiling and the admin overview still count it (see "AI ceiling").
 - **Limits**: `ACCOUNT_SENSITIVE_PER_HOUR` email/password/deletion requests and `AVATAR_UPLOADS_PER_HOUR` photos
   per user per hour (in memory, like `AI_PER_MINUTE`). Better Auth's own rate limit covers `/api/auth/*`.
 - **Audit**: every change (name, photo, email, password, sessions, deletion) is written to `account_audit_log`,
@@ -437,7 +437,8 @@ model it can use (`smart`, its normal model; `fast`, its lighter version or only
 block.
 
 **What it costs.** `npm run ai:costs` (or `npm run ai:costs -- 7` for the last 7 days) prints each
-user's requests, tokens and cost from `ai_requests`, most expensive first, and the total.
+user's requests, tokens and cost from `ai_requests`, most expensive first, and the total, then what deleted
+accounts' requests cost over those days (kept only as day totals, see "AI ceiling").
 
 **Output caps and credit prices.** `npm run ai:caps` (or `-- 7` for 7 days) prints, from `ai_requests`, each
 action's output tokens by model (50th and 99th percentile, most) with a suggested cap (25% over the 99th
@@ -536,6 +537,9 @@ The most a month's AI may cost us, every user together: `AI_MONTHLY_BUDGET_USD`,
 Months are India months, like the days of AI credits. Unset, there is no ceiling, and in production the server warns
 when it starts. The month's spend is what `ai_requests` says its answered and failed requests cost us (what the
 provider reported, else the tokens at `AI_MODEL_PRICES`; kept answers cost nothing), read at most once a minute.
+Deleted accounts' requests count too: when an account is deleted, what its requests cost is added to each India day's
+total in `deleted_ai_spend` (`forgetRequests` in `src/ai/log.ts`, in the same statement that deletes them), which
+holds nothing about the account, so deleting an account doesn't lower the month's spend or the admin overview's days.
 Once it reaches the ceiling, until the month ends:
 
 - **AI on the free plan pauses**: `POST /api/ai/<action>` answers 503 with `code: 'ai_paused'`, `resumesAt` (the
@@ -942,6 +946,8 @@ server starts. A new table also needs row-level security (see `0003`; `test/data
   version still runs; the file says how to undo it.
 - `0019_ai_request_country`: `country` and `currency` on `ai_requests` (see "AI assistant"). Two nullable
   columns, so it is safe while the old version still runs; the file says how to undo it.
+- `0020_deleted_ai_spend`: the `deleted_ai_spend` table (see "AI ceiling"). A new table only, so it is safe while
+  the old version still runs; the file says how to undo it.
 
 `test/upgrade.test.ts` applies this release's migrations (`0012` onward) the way the deploy will: on a database
 brought up to date by `main`'s migrations (to `0011_account`) and holding rows written in `main`'s columns, then

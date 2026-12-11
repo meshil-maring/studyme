@@ -1,5 +1,6 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 
+import { forgetRequests } from '../ai/log.ts';
 import { avatarModeration, files, user, userProfiles } from '../db/schema.ts';
 import { audit } from './audit.ts';
 import { accountDeleted, confirmDeletion, maskEmail } from './emails.ts';
@@ -15,7 +16,9 @@ import { consumeToken, issueToken, liveToken, revokeTokens } from './tokens.ts';
 // from storage, and the user row is deleted, which removes every other row of theirs (notes, cards,
 // decks, sync data, AI history and cache, learning paths, shared links, connected AI apps, sessions, the
 // plan and free trial, AI credits and AI apps' daily counts) through the tables' ON DELETE CASCADE foreign
-// keys. Kept afterwards, with no email or content: the audit entry that the account was deleted, and
+// keys. Its AI requests go just before, their cost added to each day's total in deleted_ai_spend, which
+// holds nothing about the account, so the AI ceiling still counts what the provider billed. Kept
+// afterwards, with no email or content: the audit entry that the account was deleted, and
 // moderation decisions about its photos (ACCOUNT_AUDIT_DAYS). An admin's email also stays on what they
 // did on the admin pages (admin_actions) and on plan versions they published (plan_versions.created_by).
 
@@ -71,8 +74,11 @@ export async function confirmDeletionLink(deps: AccountDeps, token: string): Pro
 }
 
 /** Deletes the account and everything in it. */
-export async function deleteAccount(deps: Pick<AccountDeps, 'db' | 'auth' | 'storage' | 'mailer'>, userId: string): Promise<{ files: number; storageFailures: number }> {
-  const { db, storage, mailer } = deps;
+export async function deleteAccount(
+  deps: Pick<AccountDeps, 'db' | 'auth' | 'storage' | 'mailer' | 'env'>,
+  userId: string,
+): Promise<{ files: number; storageFailures: number }> {
+  const { db, storage, mailer, env } = deps;
   const [me] = await db.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, userId));
   if (!me) throw new AccountError('This account no longer exists.', 404, 'not_found');
 
@@ -101,6 +107,12 @@ export async function deleteAccount(deps: Pick<AccountDeps, 'db' | 'auth' | 'sto
     .update(avatarModeration)
     .set({ storageKey: null, status: 'account_deleted' })
     .where(and(eq(avatarModeration.userId, userId), eq(avatarModeration.status, 'review')));
+
+  // Its AI requests, their cost kept as day totals with nothing about the account (src/ai/log.ts). If
+  // that can't be written, the account is deleted all the same, and the month's AI spend misses its cost.
+  await forgetRequests(db, userId, env.ai.prices).catch((error: unknown) => {
+    console.error('Account deletion: could not keep what its AI requests cost:', error);
+  });
 
   // Through Better Auth, so its own hooks and caches see it; the foreign keys remove the rest.
   const ctx = await authContext(deps.auth);

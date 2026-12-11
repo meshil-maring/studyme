@@ -76,7 +76,7 @@ taken on real Postgres, without changing anyone's account.
       all by those settings.
     - **Before the deploy, don't run `ai:costs` or `avatar:review` against production from this branch**
       (`ai:caps` and `launch:check` only read). They bring the database up to date when they start, so they would apply migrations
-      `0012` to `0019` to production early. Those only add tables and columns, so the server running now
+      `0012` to `0020` to production early. Those only add tables and columns, so the server running now
       would keep working, but it would happen before the backup (B2).
     - The output has no student data (only actions, models, token counts, costs and the plans), so it is
       fine to paste here.
@@ -88,7 +88,7 @@ taken on real Postgres, without changing anyone's account.
     fast model, which is also what the AI ceiling switches to). Those need a price chosen by hand, or
     they keep the placeholder.
 - [ ] **B2. Back up the production database** before deploying. The server applies migrations
-  `0012_ai_credits` to `0019_ai_request_country` when it starts (`src/db/client.ts`).
+  `0012_ai_credits` to `0020_deleted_ai_spend` when it starts (`src/db/client.ts`).
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
   - [ ] `ADMIN_EMAILS`: your own verified email. Without it the admin pages are off, and you can't give
     pilot students their plans.
@@ -274,7 +274,7 @@ notes". Also check:
 | "Advanced reminders" and "advanced AI" | in the plans, checked nowhere until you define them |
 | Older app builds: no Memories lock in the app; offline, nothing is locked | accepted in step 8; the server still checks new paths, AI apps and imports |
 | Records of what admins did to a student go when that student deletes their account | decided 2026-12-10: deleted with the account, as now, so nothing about a deleted student stays; records of payments come with billing |
-| Deleting an account takes its AI requests out of the month's AI spend (they go with the account), so the AI ceiling and the admin overview's days count less than the provider bills | found 2026-12-11: on a scratch database, deleting an account with $4.50 of a month's $5.50 left $1.00. Waits on your decision; until then, a deleted account's cost this month is missing from the ceiling |
+| Deleting an account took its AI requests out of the month's AI spend (they go with the account), so the AI ceiling and the admin overview's days counted less than the provider billed | found 2026-12-11 (on a scratch database, deleting an account with $4.50 of a month's $5.50 left $1.00); fixed the same day, as you chose (A): what its requests cost is first added to each India day's total in `deleted_ai_spend` (migration `0020`), which holds nothing about the account |
 | Deleting an account and signing up again with the same email gives a new free trial | found 2026-12-11; follows from keeping nothing about a deleted student (one trial per account), and a new email gives a new trial anyway |
 | AI requests that take over 3 minutes are logged with no cost, though the provider may bill them | decided 2026-12-10: watched daily during the pilot (section 5), not estimated |
 | The server's path mastery didn't count `withSolution` or time outside sessions like the app's | fixed 2026-12-10; the `path-parity` test passes |
@@ -284,13 +284,14 @@ notes". Also check:
 ## 7. Rolling back
 
 1. Redeploy the previous `main` commit. It doesn't read the new tables, so it runs with them in place. (Checked
-   on 2026-12-10: `main`'s own tests pass on a database with this release's tables; see
-   [pilot-test-report.md](pilot-test-report.md).)
+   on 2026-12-10: `main`'s own tests pass on a database with this release's tables, up to `0019`; `0020` adds
+   one table `main` never reads. See [pilot-test-report.md](pilot-test-report.md).)
 2. Only if the tables must go, and only once step 1's server is running: run the "To undo" SQL in the header of
-   each migration, newest first (`0019_ai_request_country` down to `0012_ai_credits`), in one transaction
+   each migration, newest first (`0020_deleted_ai_spend` down to `0012_ai_credits`), in one transaction
    (`BEGIN;` … `COMMIT;`), so that a mistake changes nothing. The order matters: an older table can't go while a
    newer one still points at it. `test/upgrade.test.ts` runs exactly this.
-   - This deletes every trial, grant, credit record, admin record and AI ceiling alert made since the deploy.
+   - This deletes every trial, grant, credit record, admin record and AI ceiling alert made since the deploy,
+     and the day totals of accounts deleted since (`deleted_ai_spend`).
    - Each undo also takes its migration's record out of `drizzle.__drizzle_migrations`, so deploying this release
      again runs them all again. Then **every account gets a new 7-day trial** (the old ones went with their
      table), and that day's AI credits start full again.

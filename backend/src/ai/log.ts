@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, sql, type SQL } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
 import { aiCache, aiRequests } from '../db/schema.ts';
@@ -170,29 +170,44 @@ export type ActionCost = {
   failed: number;
 };
 
-/**
- * The `prices` and `priced` tables a query over ai_requests starts `with`: each answered or failed
- * request since `since`, with what it really cost us in micro-dollars (`micro`). That is what the
- * provider reported, else its tokens at the model's price in `prices` (FALLBACK_PRICE for a model
- * without one).
- */
-function pricedRequests(prices: Prices, since: Date) {
+/** The `prices` table a query starts `with`: each model's price, in micro-dollars a token. */
+function priceTable(prices: Prices) {
   const priceRows = Object.entries(prices).map(
     ([model, p]) =>
       sql`(${model}::text, ${p.input}::float8, ${p.output}::float8, ${p.longAbove ?? null}::float8, ${p.longInput ?? null}::float8, ${p.longOutput ?? null}::float8)`,
   );
-  const priceTable =
+  const rows =
     priceRows.length > 0
       ? sql`values ${sql.join(priceRows, sql`, `)}`
       : sql`select null::text, null::float8, null::float8, null::float8, null::float8, null::float8 where false`;
-  return sql`prices(model, input, output, long_above, long_input, long_output) as (${priceTable}),
-    priced as (
-      select r.action, r.model, r.status, r.input_tokens, r.created_at, r.cost is not null as reported,
-        coalesce(r.cost * 1000000, case
+  return sql`prices(model, input, output, long_above, long_input, long_output) as (${rows})`;
+}
+
+/**
+ * What a request `r` (an ai_requests row joined to its model's price `p`) really cost us, in micro-dollars:
+ * what the provider reported, else its tokens at the model's price (FALLBACK_PRICE for a model without one).
+ */
+const costOf = () => sql`coalesce(r.cost * 1000000, case
           when p.long_above is not null and r.input_tokens > p.long_above
             then coalesce(p.long_input, p.input) * r.input_tokens + coalesce(p.long_output, p.output) * r.output_tokens
           else coalesce(p.input, ${FALLBACK_PRICE.input}::float8) * r.input_tokens + coalesce(p.output, ${FALLBACK_PRICE.output}::float8) * r.output_tokens
-        end) as micro
+        end)`;
+
+/** The India day ('2026-12-10') of a timestamp: UTC plus 5:30 all year (dayOf in usage.ts). */
+const indiaDay = (at: SQL) => sql`to_char((${at} at time zone 'UTC') + interval '5 hours 30 minutes', 'YYYY-MM-DD')`;
+
+/** The India day of `since`, from which deleted accounts' day totals (deleted_ai_spend) count. */
+const dayOfSince = (since: Date) => indiaDay(sql`${since.toISOString()}::timestamptz`);
+
+/**
+ * The `prices` and `priced` tables a query over ai_requests starts `with`: each answered or failed
+ * request since `since`, with what it really cost us in micro-dollars (`micro`, costOf).
+ */
+function pricedRequests(prices: Prices, since: Date) {
+  return sql`${priceTable(prices)},
+    priced as (
+      select r.action, r.model, r.status, r.input_tokens, r.created_at, r.cost is not null as reported,
+        ${costOf()} as micro
       from ai_requests r left join prices p on p.model = r.model
       where r.status in ('ok', 'error') and r.created_at >= ${since.toISOString()}
     )`;
@@ -203,12 +218,15 @@ const microUp = (value: string | number | null) => Math.max(0, Math.ceil(Number(
 
 /**
  * What every request since `since` really cost us, answered and failed together, in micro-dollars,
- * priced as costByAction prices them. Kept answers cost nothing. Used for the AI ceiling (ceiling.ts).
+ * priced as costByAction prices them, with deleted accounts' requests (deleted_ai_spend). Kept answers
+ * cost nothing. Used for the AI ceiling (ceiling.ts). `since` is an India midnight: deleted accounts'
+ * requests are kept as day totals, so they count from the whole of its day.
  */
 export async function spentSince(db: Db, since: Date, prices: Prices): Promise<number> {
   const rows = await db.execute<{ micro: string | number | null }>(sql`
     with ${pricedRequests(prices, since)}
-    select coalesce(sum(micro), 0) as micro from priced`);
+    select coalesce((select sum(micro) from priced), 0)
+      + coalesce((select sum(micro_usd)::float8 from deleted_ai_spend where day >= ${dayOfSince(since)}), 0) as micro`);
   return microUp(rows.rows[0]?.micro ?? 0);
 }
 
@@ -227,14 +245,53 @@ export type DaySpend = {
  */
 export async function spendByDay(db: Db, since: Date, prices: Prices): Promise<DaySpend[]> {
   const rows = await db.execute<{ day: string; micro: string | number | null; failed: string | number | null }>(sql`
-    with ${pricedRequests(prices, since)}
-    select to_char((created_at at time zone 'UTC') + interval '5 hours 30 minutes', 'YYYY-MM-DD') as day,
-      coalesce(sum(micro), 0) as micro,
-      coalesce(sum(micro) filter (where status = 'error'), 0) as failed
-    from priced
-    group by 1
-    order by 1 desc`);
+    with ${pricedRequests(prices, since)},
+    days as (
+      select ${indiaDay(sql`created_at`)} as day,
+        sum(micro) as micro,
+        coalesce(sum(micro) filter (where status = 'error'), 0) as failed
+      from priced
+      group by 1
+      union all
+      select day, micro_usd::float8, failed_micro_usd::float8 from deleted_ai_spend where day >= ${dayOfSince(since)}
+    )
+    select day, coalesce(sum(micro), 0) as micro, coalesce(sum(failed), 0) as failed
+    from days
+    group by day
+    order by day desc`);
   return rows.rows.map((r) => ({ day: r.day, microUsd: microUp(r.micro), failedMicroUsd: microUp(r.failed) }));
+}
+
+/** What deleted accounts' requests cost from the India day of `since` on (deleted_ai_spend), in micro-dollars. */
+export async function deletedSpendSince(db: Db, since: Date): Promise<number> {
+  const rows = await db.execute<{ micro: string | number | null }>(sql`
+    select coalesce(sum(micro_usd), 0) as micro from deleted_ai_spend where day >= ${dayOfSince(since)}`);
+  return Number(rows.rows[0]?.micro ?? 0);
+}
+
+/**
+ * Deletes a user's AI request log when their account is deleted (src/account/deletion.ts), first adding
+ * what it cost to each India day's total in deleted_ai_spend, which holds nothing about the account: the
+ * AI ceiling and the admin overview go on counting what the provider billed. Priced as spentSince prices
+ * it, at today's prices. One statement, so the requests are counted either here or in ai_requests, once.
+ */
+export async function forgetRequests(db: Db, userId: string, prices: Prices): Promise<void> {
+  await db.execute(sql`
+    with ${priceTable(prices)},
+    gone as (delete from ai_requests where user_id = ${userId} returning *),
+    days as (
+      select ${indiaDay(sql`r.created_at`)} as day,
+        sum(${costOf()}) as micro,
+        coalesce(sum(${costOf()}) filter (where r.status = 'error'), 0) as failed
+      from gone r left join prices p on p.model = r.model
+      where r.status in ('ok', 'error')
+      group by 1
+    )
+    insert into deleted_ai_spend (day, micro_usd, failed_micro_usd)
+    select day, greatest(0, ceil(micro - 0.000001))::bigint, greatest(0, ceil(failed - 0.000001))::bigint from days
+    on conflict (day) do update set
+      micro_usd = deleted_ai_spend.micro_usd + excluded.micro_usd,
+      failed_micro_usd = deleted_ai_spend.failed_micro_usd + excluded.failed_micro_usd`);
 }
 
 /**

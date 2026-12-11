@@ -141,6 +141,13 @@
       "when": 1796900786379,
       "tag": "0019_ai_request_country",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796966772725,
+      "tag": "0020_deleted_ai_spend",
+      "breakpoints": true
     }
   ]
 }

@@ -1,20 +1,21 @@
 import { randomUUID } from 'node:crypto';
 
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { deleteAccount } from '../src/account/deletion.ts';
 import { ceilingBanner } from '../src/admin/pages.ts';
 import { createCeiling, monthOf, monthStart, nextMonth, sendCeilingAlerts, type Ceiling, type CeilingState } from '../src/ai/ceiling.ts';
-import { spendByDay, spentSince } from '../src/ai/log.ts';
+import { deletedSpendSince, forgetRequests, spendByDay, spentSince } from '../src/ai/log.ts';
 import type { ModelRequest } from '../src/ai/model.ts';
 import { dayOf } from '../src/ai/usage.ts';
-import { aiCeilingAlerts, aiRequests, aiUsage, user } from '../src/db/schema.ts';
+import { aiCeilingAlerts, aiRequests, aiUsage, deletedAiSpend, user } from '../src/db/schema.ts';
 import type { Email, Mailer } from '../src/email.ts';
 import { configWarnings, readEnv } from '../src/env.ts';
 import { TRIAL_PLAN, type PlanId } from '../src/plans/catalog.ts';
 import { addSubscription } from '../src/plans/service.ts';
 import { PAGE_HEIGHT, serializeSheets } from '../src/share/app/ink.ts';
-import { createTestServer, flatPricing } from './helpers.ts';
+import { createTestServer, flatPricing, refuseWrites } from './helpers.ts';
 
 // The AI ceiling (src/ai/ceiling.ts): what a month's AI has cost us against AI_MONTHLY_BUDGET_USD,
 // what happens to requests once it is reached (paused on the free plan and for reading handwriting,
@@ -63,6 +64,7 @@ beforeEach(async () => {
   asked.length = 0;
   await server.db.delete(aiRequests);
   await server.db.delete(aiCeilingAlerts);
+  await server.db.delete(deletedAiSpend);
 });
 
 /** Logs a request that cost us `dollars` (null: the provider didn't say), this month unless `createdAt` says. */
@@ -168,6 +170,84 @@ describe("the month's spend", () => {
     expect(await none.rule(spender, 'text')).toEqual({ kind: 'normal' });
     expect(await none.rule(spender, 'vision')).toEqual({ kind: 'normal' });
     expect(await none.state()).toMatchObject({ spentMicroUsd: 100 * MILLION, limitMicroUsd: null, percent: null, reached: false });
+  });
+});
+
+describe("a deleted account's AI requests", () => {
+  /** Deletes an account as its emailed link does (src/account/deletion.ts). */
+  const deleteTheAccount = (userId: string) =>
+    deleteAccount({ db: server.db, auth: server.auth, storage: server.storage, env: server.env, mailer: { send: async () => undefined } }, userId);
+  /** Logs a request of `userId` that cost us `dollars` at `createdAt`, as spend does. */
+  const spendAs = (userId: string, dollars: number | null, createdAt: string, more: Partial<typeof aiRequests.$inferInsert> = {}) =>
+    spend(dollars, { userId, createdAt, ...more });
+
+  it("still count in the month's spend and the admin overview's days, kept as day totals with nothing about the account", async () => {
+    const ceiling = ceilingOf(1);
+    const march = new Date('2026-03-15T12:00:00.000Z');
+    const marchStart = monthStart('2026-03');
+    const leaving = (await server.signUp('leaving-1@example.com')).user.id;
+    const alsoLeaving = (await server.signUp('leaving-2@example.com')).user.id;
+    await spend(0.5, { createdAt: '2026-03-10T10:00:00.000Z' }); // the spender, who stays
+    await spendAs(leaving, 0.3, '2026-02-28T18:29:59.999Z'); // 28 February in India: last month
+    await spendAs(leaving, 0.25, '2026-02-28T18:30:00.000Z'); // 1 March, 00:00 in India
+    await spendAs(leaving, 0.1, '2026-03-02T10:00:00.000Z', { status: 'error' }); // failed, still paid for
+    await spendAs(leaving, null, '2026-03-02T11:00:00.000Z', { model: 'fast-model', inputTokens: 1000, outputTokens: 100 }); // not reported: 1,000 + 500
+    await spendAs(leaving, null, '2026-03-02T12:00:00.000Z', { status: 'cached', inputTokens: 1000, outputTokens: 100 }); // a kept answer costs nothing
+    await spendAs(alsoLeaving, 0.15, '2026-03-02T13:00:00.000Z'); // the same India day as the other deleted account's
+    const before = { state: await ceiling.state(march), days: await spendByDay(server.db, marchStart, server.env.ai.prices) };
+    expect(before.state).toMatchObject({ spentMicroUsd: 1_001_500, reached: true });
+    expect(before.days).toEqual([
+      { day: '2026-03-10', microUsd: 500_000, failedMicroUsd: 0 },
+      { day: '2026-03-02', microUsd: 251_500, failedMicroUsd: 100_000 },
+      { day: '2026-03-01', microUsd: 250_000, failedMicroUsd: 0 },
+    ]);
+
+    await deleteTheAccount(leaving);
+    await deleteTheAccount(alsoLeaving);
+
+    // Nothing of theirs is left in the log, and the month's spend is what it was: the ceiling stays reached.
+    expect(await server.db.select().from(aiRequests).where(inArray(aiRequests.userId, [leaving, alsoLeaving]))).toEqual([]);
+    expect(await ceiling.state(march)).toEqual(before.state);
+    expect(await spendByDay(server.db, marchStart, server.env.ai.prices)).toEqual(before.days);
+    // Kept: each India day's total, the failed share apart, and nothing else.
+    expect(await server.db.select().from(deletedAiSpend).orderBy(deletedAiSpend.day)).toEqual([
+      { day: '2026-02-28', microUsd: 300_000, failedMicroUsd: 0 },
+      { day: '2026-03-01', microUsd: 250_000, failedMicroUsd: 0 },
+      { day: '2026-03-02', microUsd: 251_500, failedMicroUsd: 100_000 },
+    ]);
+    expect(await deletedSpendSince(server.db, marchStart)).toBe(501_500);
+  });
+
+  it('are counted once even when the account then fails to go: their cost leaves the log as it joins the day totals', async () => {
+    const leaving = (await server.signUp('leaving-4@example.com')).user.id;
+    const marchStart = monthStart('2026-03');
+    await spendAs(leaving, 0.2, '2026-03-05T10:00:00.000Z');
+    expect(await spentSince(server.db, marchStart, server.env.ai.prices)).toBe(200_000);
+    // The first step of deleting the account, as if the account itself then couldn't be deleted.
+    await forgetRequests(server.db, leaving, server.env.ai.prices);
+    expect(await server.db.select().from(aiRequests).where(eq(aiRequests.userId, leaving))).toEqual([]);
+    expect(await spentSince(server.db, marchStart, server.env.ai.prices)).toBe(200_000);
+    // Deleting it again adds nothing more.
+    await deleteTheAccount(leaving);
+    expect(await spentSince(server.db, marchStart, server.env.ai.prices)).toBe(200_000);
+  });
+
+  it("don't stop the account being deleted when their day totals can't be written", async () => {
+    const leaving = (await server.signUp('leaving-3@example.com')).user.id;
+    await spend(0.2, { userId: leaving });
+    const restore = await refuseWrites(server.db, 'deleted_ai_spend', 'insert');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await deleteTheAccount(leaving);
+      expect(logged).toHaveBeenCalledWith('Account deletion: could not keep what its AI requests cost:', expect.anything());
+    } finally {
+      logged.mockRestore();
+      await restore();
+    }
+    expect(await server.db.select().from(user).where(eq(user.id, leaving))).toEqual([]);
+    // Its requests went with the account, the old way: the month's spend no longer has them.
+    expect(await server.db.select().from(aiRequests).where(eq(aiRequests.userId, leaving))).toEqual([]);
+    expect(await server.db.select().from(deletedAiSpend)).toEqual([]);
   });
 });
 

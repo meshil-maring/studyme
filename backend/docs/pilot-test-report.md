@@ -98,7 +98,7 @@ here; staging will show it.
 
 ## Added after this run
 
-Two server test files came after `5b4ddfa`, and tests in four others (on 2026-12-10 and 11; types had no
+Two server test files came after `5b4ddfa`, and tests in five others (on 2026-12-10 and 11; types had no
 errors; the same R2 test skipped).
 
 | File | Tests | Covers |
@@ -108,8 +108,9 @@ errors; the same R2 test skipped).
 | `test/auth.test.ts` | 6 new | a Microsoft sign-in (Microsoft faked) for an email that already has an account: refused when Microsoft doesn't say the email is verified, or when the account's own email was never confirmed (an email-and-password sign-up), joined when both are; a refused or cancelled sign-in, and Better Auth's own error page, land on `/account/sign-in-problem`, which says why and shows nothing from the link but a short code; checklist B7's SQL, run as written there, on an account a Microsoft sign-in was joined to the old way: the account is listed, then signed out everywhere, its AI app cut off and refused a new token, its email change link void, and the Microsoft sign-in gone and refused again |
 | `test/credits.test.ts`, `test/ai.test.ts` | 3 new | a request is marked paid for only together with its day's count (if that fails, the charge stays held and is given back in full); an answer, or a handwriting page, once paid for is still given when it can't be logged or kept, and charged once |
 | `test/account.test.ts` | 1 new | deleting an account that has a profile photo, a plan, a free trial and its reminder, AI credits and requests, a connected AI app that made a change with a retry key, and admin actions; then every column of every table is searched for its id and email: the id is left only in the account audit log and the photo's checks, the email only on what the account did as an admin, and nobody else's rows change |
+| `test/ai-ceiling.test.ts` | 3 new | a deleted account's AI requests: after two accounts are deleted, the month's spend and the admin overview's days are what they were (the ceiling stays reached), kept as India-day totals with the failed share and nothing else; counted once even when the account then fails to go; the account still deleted when the totals can't be written |
 
-With them the server suite gives 553 passed, 1 skipped. The first two files were also checked by breaking what
+With them the server suite gives 556 passed, 1 skipped. The first two files were also checked by breaking what
 they cover on purpose (10 breaks, and 7 + 5): the tests caught every one. The refused Microsoft sign-in was run
 on the server before the fix too, where it signed in as the other account. The sign-in problem page was broken 7 ways
 (no redirect to it, codes looked up as any object key, any code shown, the link's description shown, cacheable,
@@ -141,6 +142,14 @@ the plan out of what the deletion page lists: it caught all 5. Writing it showed
 AI requests out of the month's AI spend: on a scratch database, deleting an account with $4.50 of a month's
 $5.50 left $1.00, so the AI ceiling then counts less than the provider bills (checklist section 6).
 
+Fixed as you chose (A): when an account is deleted, its AI requests leave `ai_requests` and their cost joins each
+India day's total in `deleted_ai_spend` (migration `0020`) in one statement, and the month's spend and the admin
+overview's days add those totals. The tests were checked by breaking it 10 ways (not keeping the cost, a failure
+stopping the deletion, a second account's day overwriting the first's, the failed share lost, either total
+leaving the day totals out, UTC days instead of India days twice, kept answers priced, the requests left in the
+log as well): all 10 caught. The last one was missed at first, because a full deletion removes the requests
+anyway; a test now runs the first step on its own. `0020` runs in the upgrade and rollback tests like the others.
+
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
 to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which
@@ -156,7 +165,7 @@ its reason before the migrations, and passed after them.
   requests both taking the last credits. `npm run credits:race` makes that check on a real database, with
   no AI requests. It has been run on a local throwaway Postgres only (below); run it on staging too
   (checklist, section 0), which has production's Postgres and setup.
-- **The migrations on production data.** `0012` to `0019` ran on test databases only: empty ones, and
+- **The migrations on production data.** `0012` to `0020` ran on test databases only: empty ones, and
   (`test/upgrade.test.ts`, added after this run) one brought up to date by `main`'s migrations, holding three
   made-up accounts with files and AI use in `main`'s columns. Real data at production's size, and the trial
   for every existing account on it, wait for staging. The backup in the checklist (B2) is the safety net.

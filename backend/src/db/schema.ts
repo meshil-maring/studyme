@@ -690,3 +690,18 @@ export const aiCeilingAlerts = pgTable(
   },
   (t) => [primaryKey({ columns: [t.month, t.level] })],
 );
+
+/**
+ * What deleted accounts' AI requests cost us, per India day, with nothing about the accounts. When an
+ * account is deleted, its ai_requests rows go, and their cost is added here first (forgetRequests in
+ * src/ai/log.ts), so the AI ceiling's spend for the month and the admin overview's days still count
+ * what the provider billed.
+ */
+export const deletedAiSpend = pgTable('deleted_ai_spend', {
+  /** The India day the requests were made ('2026-12-10'). */
+  day: text('day').primaryKey(),
+  /** What they cost us, failed ones included, in micro-dollars, priced as the AI ceiling prices them. */
+  microUsd: bigint('micro_usd', { mode: 'number' }).notNull().default(0),
+  /** Of that, what the failed ones cost. */
+  failedMicroUsd: bigint('failed_micro_usd', { mode: 'number' }).notNull().default(0),
+});
