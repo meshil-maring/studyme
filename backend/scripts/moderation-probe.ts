@@ -13,6 +13,7 @@
 import {
   createSender,
   drawnImages,
+  FAILURES_TO_STOP,
   folderImages,
   GAP_MS,
   MAX_REQUESTS,
@@ -53,6 +54,7 @@ for (const variant of args.variants) {
   console.log(`  ${variant.padEnd(12)} ${change === '{}' ? "the server's request as it is (limit 4000)" : `the same, with ${change}`}`);
 }
 console.log(`${planned} requests (at most ${MAX_REQUESTS}), started ${GAP_MS / 1000} s apart, each waiting up to 3 minutes for its answer.`);
+console.log(`It stops after ${FAILURES_TO_STOP} failures in a row, or when the service says it is busy or refuses the key.`);
 if (!args.send) {
   console.log('\nNothing was sent. To send it: npm run moderation:probe -- --yes');
   process.exit(0);

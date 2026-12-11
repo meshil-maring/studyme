@@ -139,6 +139,47 @@ describe('npm run moderation:probe', () => {
     }
   });
 
+  it("says what the provider answered, and why the connection failed", async () => {
+    const overloaded: Reply = {
+      status: 503,
+      body: { error: { code: 503, message: 'Provider returned error', metadata: { error_type: 'provider_overloaded', provider_name: 'Nvidia', raw: { error: 'busy,\n try later' } } } },
+      retryAfter: '30',
+    };
+    expect(classify(overloaded)).toMatchObject({
+      outcome: 'failed',
+      message: 'Provider returned error (type: provider_overloaded; provider: Nvidia; provider said: {"error":"busy,\\n try later"}; retry after: 30 s)',
+    });
+
+    const reset = createSender({
+      apiKey: 'k',
+      baseURL: 'b',
+      appURL: 'a',
+      fetcher: (async () => Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) }))) as typeof fetch,
+    });
+    expect(await reset({})).toEqual({ status: 0, body: { error: { message: 'could not reach the AI service (ECONNRESET)' } } });
+    const busy = createSender({
+      apiKey: 'k',
+      baseURL: 'b',
+      appURL: 'a',
+      fetcher: (async () => Response.json(overloaded.body, { status: 503, headers: { 'Retry-After': '30' } })) as typeof fetch,
+    });
+    expect(await busy({})).toEqual({ status: 503, body: overloaded.body, retryAfter: '30' });
+  });
+
+  it('stops after three failures in a row, so an outage spends three requests, not thirty', async () => {
+    const down: Reply = { status: 503, body: { error: { message: 'Provider returned error' } } };
+    const allDown = await runProbe({ send: async () => down, model: DEFAULT_MODEL, variants: ['today', 'effort-none', 'effort-low'], images, gapMs: 0 });
+    expect(allDown.results).toHaveLength(3);
+    expect(allDown.stopped).toContain('3 requests in a row failed');
+
+    // An answer in between starts the count again.
+    const pattern = [down, down, answer(ZEROS), down, down, answer(ZEROS)];
+    let call = 0;
+    const flaky = await runProbe({ send: async () => pattern[call++ % pattern.length]!, model: DEFAULT_MODEL, variants: ['today', 'effort-low'], images: images.slice(0, 3), gapMs: 0 });
+    expect(flaky.results).toHaveLength(6);
+    expect(flaky.stopped).toBeNull();
+  });
+
   it('starts requests at least the gap apart', async () => {
     const starts: number[] = [];
     const send = async () => {

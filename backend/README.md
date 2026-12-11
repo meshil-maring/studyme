@@ -154,7 +154,8 @@ routes are closed over HTTP (`ACCOUNT_SERVICE_PATHS` in `src/auth/auth.ts`) so t
     turned down (OpenRouter's `reasoning` setting) or with a higher limit. It uses ten pictures it draws itself,
     or yours with `-- --images <folder>`, and prints how each did: answered, cut off, no scores, refused.
     Without `-- --yes` it only says what it would send. It sends at most 30 requests, to `:free` models only,
-    and logs nothing (`src/account/moderation-probe.ts`).
+    stops after 3 failures in a row (printing what the provider answered), and logs nothing
+    (`src/account/moderation-probe.ts`).
 - **Email change**: needs the current password (or, for Google/Microsoft/Facebook-only accounts, a sign-in in
   the last day). The new address gets a single-use link (1 hour) to `/account/verify-email`, a page whose button
   confirms it (mail scanners that open links can't use it up); the old address gets a notice with a link to stop

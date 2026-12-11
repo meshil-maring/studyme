@@ -28,6 +28,8 @@ export const DEFAULT_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 export const MAX_REQUESTS = 30;
 /** Between request starts: OpenRouter's free models take 20 requests a minute. */
 export const GAP_MS = 3500;
+/** Failures in a row (5xx, no connection) that stop a run: an outage shouldn't spend the shared allowance. */
+export const FAILURES_TO_STOP = 3;
 
 /** The request body for a variant: the server's photo check (src/account/moderation.ts), with its change. */
 export function probeBody(variant: Variant, model: string, image: Uint8Array): Record<string, unknown> {
@@ -96,9 +98,28 @@ export async function folderImages(folder: string): Promise<{ name: string; byte
 type Completion = {
   choices?: { message?: { content?: string | null }; finish_reason?: string | null }[];
   usage?: { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number }; cost?: number };
-  error?: { message?: string };
+  /** OpenRouter's error: `metadata` says what the provider answered (openrouter.ai/docs/api-reference/errors). */
+  error?: { message?: string; code?: number | string; metadata?: Record<string, unknown> };
 };
-export type Reply = { status: number; body: Completion | null };
+/** A reply; `retryAfter` is the Retry-After header OpenRouter may send with a 429 or 503. */
+export type Reply = { status: number; body: Completion | null; retryAfter?: string | null };
+
+/** The provider's error in a line: OpenRouter's message, then what its metadata says (type, code, provider, its own words). */
+export function errorText(reply: Reply): string | null {
+  const error = reply.body?.error;
+  if (!error) return null;
+  const meta = error.metadata ?? {};
+  const said = (value: unknown) => (value === undefined || value === null ? null : (typeof value === 'string' ? value : JSON.stringify(value)).replace(/\s+/g, ' ').slice(0, 200));
+  const details = [
+    ['type', said(meta.error_type)],
+    ['provider code', said(meta.provider_code)],
+    ['provider', said(meta.provider_name)],
+    ['provider said', said(meta.raw)],
+    ['retry after', reply.retryAfter ? `${reply.retryAfter} s` : null],
+  ].filter(([, value]) => value) as [string, string][];
+  const message = error.message ?? '(no message)';
+  return details.length ? `${message} (${details.map(([name, value]) => `${name}: ${value}`).join('; ')})` : message;
+}
 
 /**
  * What became of one request. As the server would see it (src/ai/model.ts, parseScores): answered (the
@@ -122,7 +143,8 @@ export type ProbeResult = {
   message: string | null;
 };
 
-export function classify({ status, body }: Reply): Omit<ProbeResult, 'variant' | 'image' | 'seconds'> {
+export function classify(reply: Reply): Omit<ProbeResult, 'variant' | 'image' | 'seconds'> {
+  const { status, body } = reply;
   const usage = body?.usage;
   const base = {
     status,
@@ -130,7 +152,7 @@ export function classify({ status, body }: Reply): Omit<ProbeResult, 'variant' |
     reasoningTokens: usage?.completion_tokens_details?.reasoning_tokens ?? null,
     cost: typeof usage?.cost === 'number' ? usage.cost : null,
     highestScore: null,
-    message: body?.error?.message ?? null,
+    message: errorText(reply),
   };
   if (status === 429) return { ...base, outcome: 'busy' };
   if (status === 400) return { ...base, outcome: 'refused' };
@@ -155,10 +177,14 @@ export function createSender(options: { apiKey: string; baseURL: string; appURL:
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
       });
-      return { status: res.status, body: (await res.json().catch(() => null)) as Completion | null };
+      const retryAfter = res.headers.get('retry-after');
+      return { status: res.status, body: (await res.json().catch(() => null)) as Completion | null, retryAfter };
     } catch (error) {
       const timedOut = error instanceof Error && error.name === 'TimeoutError';
-      return { status: 0, body: { error: { message: timedOut ? `no answer in ${timeoutMs / 1000} s` : 'could not reach the AI service' } } };
+      // Why the connection failed (a reset, a timeout, a name that didn't resolve), as Node's fetch reports it.
+      const cause = (error as { cause?: { code?: unknown } }).cause?.code;
+      const unreachable = `could not reach the AI service${typeof cause === 'string' ? ` (${cause})` : ''}`;
+      return { status: 0, body: { error: { message: timedOut ? `no answer in ${timeoutMs / 1000} s` : unreachable } } };
     }
   };
 }
@@ -177,7 +203,8 @@ export const picturesPerVariant = (pictures: number, variants: number) => Math.m
 
 /**
  * Asks each picture with every variant at once, picture after picture, starts spaced by `gapMs`. A variant
- * the model refuses (400) isn't sent again. A busy answer (429) or a key problem (401, 402, 403) stops the
+ * the model refuses (400) isn't sent again. A busy answer (429), a key problem (401, 402, 403) or
+ * FAILURES_TO_STOP failures in a row (the provider or the connection is down) stops the
  * run after that picture's requests: more would only spend the shared allowance.
  */
 export async function runProbe({ send, model, variants, images, gapMs = GAP_MS, onResult }: ProbeRun): Promise<{ results: ProbeResult[]; stopped: string | null }> {
@@ -186,6 +213,7 @@ export async function runProbe({ send, model, variants, images, gapMs = GAP_MS, 
   const dropped = new Set<Variant>();
   const results: ProbeResult[] = [];
   let stopped: string | null = null;
+  let failuresInARow = 0;
   let nextStart = 0;
   const slot = async () => {
     const wait = Math.max(0, nextStart - Date.now());
@@ -206,6 +234,10 @@ export async function runProbe({ send, model, variants, images, gapMs = GAP_MS, 
           if (result.outcome === 'refused') dropped.add(variant);
           if (result.outcome === 'busy') stopped = `The AI service said it is busy (429): the free models' daily allowance or rate. ${result.message ?? ''}`.trim();
           if ([401, 402, 403].includes(result.status)) stopped = `The AI service refused the key (${result.status}). ${result.message ?? ''}`.trim();
+          failuresInARow = result.outcome === 'failed' ? failuresInARow + 1 : 0;
+          if (failuresInARow >= FAILURES_TO_STOP && !stopped) {
+            stopped = `${FAILURES_TO_STOP} requests in a row failed: the model's provider or the connection to it is down. Try again later.`;
+          }
           onResult?.(result, results.length, planned);
         }),
     );
