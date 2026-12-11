@@ -1,5 +1,6 @@
 import { AiRequestError, type AiUsage } from '@/services/ai-api';
 import { API_URL } from '@/services/api';
+import { signedInFetchOptions } from '@/services/auth-fetch';
 
 // Importing handwritten notes (backend/src/handwriting/, "Importing handwritten notes" in
 // backend/README.md). The photos and PDFs go to the account's file storage, the server reads them
@@ -187,8 +188,7 @@ type ErrorBody = { error?: string; usage?: AiUsage; left?: number; estimate?: To
 /** GETs `path`, or POSTs `body` to it (every change is a POST: see backend/src/app.ts, CORS). */
 async function call<T>(path: string, body?: unknown): Promise<T> {
   // Loaded when needed, like the AI assistant's requests (services/ai-api.ts).
-  const { authFetchOptions } = await import('@/services/auth-client');
-  const { credentials, headers } = await authFetchOptions();
+  const { credentials, headers } = await signedInFetchOptions();
   let res: Response;
   try {
     res = await fetch(`${API_URL}/api/handwriting${path}`, {
@@ -201,6 +201,9 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     throw new ImportRequestError('Could not reach StudyMeAI. Check your internet connection and try again.', 0);
   }
   const answer = (await res.json().catch(() => null)) as (T & ErrorBody) | null;
+  // Answered, but the answer didn't arrive whole: like no answer at all (status 0), as for the AI
+  // assistant (services/ai-api.ts). Asking again is safe: the server answers an import as it is.
+  if (res.ok && !answer) throw new ImportRequestError("The answer didn't arrive in full. Check your internet connection and try again.", 0);
   if (!res.ok || !answer) {
     const message =
       answer?.error ?? (res.status === 401 ? 'Your session ended. Please sign in again.' : `The server said ${res.status}.`);

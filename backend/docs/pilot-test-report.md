@@ -71,6 +71,7 @@ App test files added or extended by this work:
 | `__tests__/screens/plans.test.tsx` | 3 | the Plans screen: every plan, its price and what it gives, the free trial marked; guests; a failed load |
 | `data/__tests__/note-tabs.test.ts` | 7 | saving keeps a new quiz out of Memories when locked |
 | `services/__tests__/ai-api.test.ts` | 9 | an Idempotency-Key with each request, the same key when the answer never came or came cut off (added 2026-12-11: before, a cut-off answer let the key go, so asking again paid twice); offering the lighter version when credits are short |
+| `services/__tests__/handwriting-import-api.test.ts` | 2 | a handwriting import's answer cut off on its way says so, like no connection (added 2026-12-11: before, it said "The server said 200."; asking again was already safe, since the server answers an import as it is); the server's words for a refusal |
 | `components/ai/__tests__/ai-usage.test.tsx` | 5 | AI credits left, used and carried over; a link to the plans when none are left; the AI ceiling's note (faster model, or paused) |
 | `lib/__tests__/plans.test.ts`, `lib/__tests__/features.test.ts` | 5, 2 | rupees, storage sizes, end dates and plan lines; features on or off by plan, and the cheapest plan with one |
 
