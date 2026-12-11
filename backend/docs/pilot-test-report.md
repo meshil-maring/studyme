@@ -120,7 +120,11 @@ break failed them.
 
 A read of the AI credit code after these tests found one real gap: marking a charge paid for and counting it
 on its day were two separate writes. If the second failed, the charge stayed taken but couldn't be given back,
-so the student paid for a request that answered with an error. They are one transaction now. The B7 test also
+so the student paid for a request that answered with an error. They are one transaction now. The plans, free trial,
+storage limits and AI apps' daily changes were read the same way (`src/plans/service.ts`, `trial.ts`,
+`src/files/quota.ts` and its callers, `src/mcp/quota.ts` and the wrapper in `tools.ts`): nothing to fix. As on
+`main`, storage is checked before a file is counted, so uploads at the very same moment could take a student a
+little over their plan's storage; being over only stops new files. The B7 test also
 had a bug of its own: it read the checklist expecting LF line endings, so it failed on a Windows checkout
 (CRLF, as Git's `core.autocrlf` gives). It now reads either.
 
