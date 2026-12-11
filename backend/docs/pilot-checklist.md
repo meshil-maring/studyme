@@ -8,10 +8,10 @@ commit `2b76c84`, and kept up to date with the branch since. The automated test 
 (`api.studymeai.com`, deployed by Railway from `main`). Each student gets a plan through the admin pages,
 because there is no billing yet ([billing-design.md](billing-design.md)).
 
-**Deploying is the launch for every account, not just the pilot's.** There is no staging server: the
-`preview` app builds in `mobile/eas.json` use `api.studymeai.com` too. On the first start, every existing
-account starts its trial and gets plan limits: storage, AI credits, AI apps' daily changes and the
-feature locks.
+**Deploying is the launch for every account, not just the pilot's.** There is no staging server (section 0
+sets one up for the rehearsal only): the `preview` app builds in `mobile/eas.json` use `api.studymeai.com`
+too. On the first start, every existing account starts its trial and gets plan limits: storage, AI credits,
+AI apps' daily changes and the feature locks.
 
 **Where things stand:**
 - All the work is on the branch and none of it is on `main`.
@@ -35,8 +35,14 @@ taken on real Postgres, without changing anyone's account.
     rehearsal).
   - [ ] Its own `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET`. Social sign-in may need the staging address
     added at Google, Microsoft and Facebook, or sign in with email and password only.
-  - [ ] Its own OpenRouter key with a small spending limit, for the live smoke test (section 4).
-  - [ ] `ADMIN_EMAILS`: your email.
+  - [ ] Then run `delete from jwks;` on the staging database (never on production's). That table holds the
+    keys that sign AI apps' tokens, encrypted with production's secret, so under staging's own secret
+    connecting ChatGPT or Claude fails: the token request answers 500, and the log says `Failed to decrypt
+    private key`. Better Auth makes a new key when the first AI app connects. (Tried on a scratch database
+    on 2026-12-11: 500 before, connected after.)
+  - [ ] Its own OpenRouter key with a spending limit, for the live smoke test (section 4: at most about
+    US$5).
+  - [ ] `ADMIN_EMAILS`: your email, verified (B3). The copy has your account as production had it.
 - [ ] **Point an app at it:** a development build or `npx expo start`, with `EXPO_PUBLIC_API_URL` set to
   the staging address.
 - [ ] **Check on staging:**
@@ -46,7 +52,6 @@ taken on real Postgres, without changing anyone's account.
   - [ ] `npm run launch:check`, with `DATABASE_URL` (and `DATABASE_CA_CERT`, or blank) set for the staging
     database in the terminal (README "Launch check"): Migrations, Plans and Free trials PASS (the server
     starts every missing trial as soon as it starts). It only reads.
-  - [ ] Accounts over Free's storage still open their files, and new uploads are refused.
   - [ ] Section 4's checks by hand, including the live smoke test.
   - [ ] `npm run credits:race -- --yes`, with `DATABASE_URL` set to the staging database: every line says
     PASS. This is the real-Postgres check that the tests can't make (requests at once taking the last
@@ -64,8 +69,9 @@ taken on real Postgres, without changing anyone's account.
   every request costs the placeholder: 1 credit on the fast model and 20 on any other. Free gets 3 credits
   a day, Starter (the trial) 10 and Plus 15, so **students on those plans can't run any action on the
   smart model.** That rules out chat, making notes, quizzes, enhancing notes, topic cards, related cards,
-  asking about a selection, every learning-path action, handwriting reading, detailed, exam and quick
-  summaries, and voice notes in note style. Only Pro (100) and Pro Max (500) can.
+  asking about a selection, every learning-path action but explaining a path's progress, handwriting
+  reading, detailed, exam and quick summaries, and voice notes in note style. Only Pro (100) and Pro Max
+  (500) can.
   - You: run `npm run ai:caps` against production (it only reads) and send me the output. How, on your
     computer, in `backend/` on this branch:
     - Set `DATABASE_URL` to production's database address for this one command (and `DATABASE_CA_CERT`,
@@ -92,8 +98,16 @@ taken on real Postgres, without changing anyone's account.
 - [ ] **B2. Back up the production database** before deploying. The server applies migrations
   `0012_ai_credits` to `0020_deleted_ai_spend` when it starts (`src/db/client.ts`).
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
-  - [ ] `ADMIN_EMAILS`: your own verified email. Without it the admin pages are off, and you can't give
-    pilot students their plans.
+  - [ ] `ADMIN_EMAILS`: your own email. Without it the admin pages are off, and you can't give pilot
+    students their plans. Your account must have that email verified, or the admin pages say "Not an admin".
+    An account made by signing in with Google usually has it verified; one made with an email and password
+    never does, until its email is changed in the app and the change confirmed (Account → Security → Email).
+    To check, on Railway's database (it only reads):
+    `select email, email_verified from "user" where email = 'you@example.com';`
+    If it says `false`, change the account's email there to another address of yours and confirm it from
+    that inbox, then put that address in `ADMIN_EMAILS`, or change it back the same way, which confirms the
+    first one. The confirmation goes by email, so it needs emails working (the next item). `main` has the
+    same screen, so this can be done now.
   - [ ] `RESEND_API_KEY`, and `EMAIL_FROM` on your own domain, verified in Resend (resend.com/domains), as
     `StudyMeAI <address@your-domain>`. Resend's testing address `onboarding@resend.dev` (the value in
     `.env.example`, and what an unset `EMAIL_FROM` means) only sends to your Resend account's own email, so
@@ -216,15 +230,15 @@ taken on real Postgres, without changing anyone's account.
 ## 2. Deploy, in this order
 
 - [x] Push the branch: done 2026-12-10 (`plans-credits-trial` on GitHub). Merge it to `main` only after B1, because Railway
-  deploys `main` to production. Steps 2 to 5 must go out together, and they will, because they are all
-  on this branch. Shipping storage limits without the trial would drop existing users from 1 GB to Free's
-  100 MB. On 2026-12-11 `main` was still at `66f26d6`, where this branch starts, so the merge is a
-  fast-forward with no conflicts. If `main` has moved since, merge it into this branch first and run both test
-  suites again.
-- [ ] After the first sign-ins, the log has no line saying `Rate limiting could not determine a client IP` (as
-  on staging; see section 6). Production runs the same Better Auth today, so you can search its log for it now.
+  deploys `main` to production. Storage limits, AI apps' daily limits, AI credits and the trial must go out
+  together, and they will, because they are all on this branch. Shipping storage limits without the trial
+  would drop existing users from 1 GB to Free's 100 MB. On 2026-12-11 `main` was still at `66f26d6`, where
+  this branch starts, so the merge is a fast-forward with no conflicts. If `main` has moved since, merge it
+  into this branch first and run both test suites again.
 - [ ] Watch Railway's log as the server starts: the migrations ran, and there are no warnings about
   settings or AI models.
+- [ ] After the first sign-ins, the log has no line saying `Rate limiting could not determine a client IP` (as
+  on staging; see section 6). Production runs the same Better Auth today, so you can search its log for it now.
 - [ ] `npm run launch:check` against production (set `DATABASE_URL` as in B1): every check PASS or INFO.
   Run it again an hour later: still PASS (new accounts get their trial at sign-up, and the hourly sweep
   catches any missed), and no AI credits held too long.
@@ -259,9 +273,9 @@ taken on real Postgres, without changing anyone's account.
 ## 3. Set up the pilot
 
 - [ ] Choose the students, and how long the pilot runs.
-- [ ] Give each a plan: Admin → the student → Give a plan. Set an end date and write "pilot" as the note,
-  so it shows in `admin_actions`. A plan given by hand wins over the trial while both run, if it is the
-  higher plan.
+- [ ] Give each a plan: Admin → Find an account (their email) → Give a plan. Set Days to how long the pilot
+  runs (blank: until you end it) and write "pilot" as the note, so it shows in `admin_actions`. A plan given
+  by hand wins over the trial while both run, if it is the higher plan.
 - [ ] Don't publish a new plan version on production as a test: everyone on Free, and everyone given that
   plan from then on, gets it at once.
 - [ ] Tell the students:
@@ -274,7 +288,8 @@ taken on real Postgres, without changing anyone's account.
 
 The app's manual checklist covers most of this: [mobile/TESTING.md](../../mobile/TESTING.md), sections
 "Plans and AI credits", "Feature locks", "Learning paths with ChatGPT or Claude" and "Import handwritten
-notes". Also check:
+notes". A new test account starts on the Starter trial: for the checks on Free, end its trial on its admin
+page ("End now"). Also check:
 
 - [ ] **Emails reach students.** Ask for a password reset for a test account whose email isn't your Resend
   account's: it arrives, from `EMAIL_FROM`. If it doesn't, Railway's log says why after "Could not send the
@@ -282,20 +297,29 @@ notes". Also check:
   verified, or is the testing address.
 - [ ] **A new test account.** It shows the Starter free trial, 7 days, on Account → Your plan.
 - [ ] **An existing account.** Its trial started on launch day.
-- [ ] **The live AI smoke test.** Give your own test account Pro on the admin pages, then run each AI
-  screen once. That makes about 26 requests (22 actions, with the variants of summaries and voice notes),
-  plus one handwriting import of 2 pages. At the model prices in `src/ai/pricing.ts`, expect about US$1;
-  if every request ran to its output limit, about US$7. Check the total with `npm run ai:costs`. These
-  are real AI calls on your key; I make none.
+- [ ] **The live AI smoke test.** Give your own test account Pro Max on the admin pages (500 AI credits a
+  day, the most of any plan), then run each AI screen once, with each summary format, voice-note style and
+  handwriting style: 30 requests (the 6 summary formats; Tidied up, Study notes, and My words into another
+  language; Tidy study note and Word for word; the 19 other actions once each), plus one handwriting import
+  of 2 pages. These are real AI calls on your key; I make none.
+  - Credits, at the placeholder prices (until B1's are in): the 30 requests take 372, and the import 40 to
+    180 by its options (it shows its estimate before it starts), so a day's 500 can run out near the end:
+    finish the next day. With B1's prices, the last table of `npm run ai:caps` shows what a day buys.
+  - Cost, at the model prices in `src/ai/pricing.ts` with the default models: about US$5 if every answer
+    ran to its output limit, at the longest lengths and largest counts; most stop well short of it. Check
+    the total with `npm run ai:costs`.
 - [ ] **Out of credits.** On a Starter account after B1, spending the day's credits shows the
   out-of-credits message with the reset time. When it fits, the lighter version is offered.
 - [ ] **Admin pages.**
   - Only `ADMIN_EMAILS` can open them: another signed-in account gets "Not an admin" (403), and someone
     signed out is sent to sign in.
-  - Give a plan, then end it early.
-  - The AI use and flagged-account pages show the test account.
-- [ ] **Storage after a downgrade.** On an account over Free's 100 MB: its files still open, and a new
-  upload is refused.
+  - Give a plan, then end it early ("End now", with a reason).
+  - The admin home's "AI requests, last 7 days" counts the smoke test in today's row, and the test
+    account's page shows the AI credits it used today. "Flagged for review" stays empty: it lists an
+    account only on a day its AI apps made over `MCP_FLAG_WRITES_PER_DAY` changes (2000 by default).
+- [ ] **Storage after a downgrade.** On a test account with no plan given, upload over 100 MB of files, then
+  end its trial (during the trial the limit is Starter's 200 MB): its files still open, and a new upload is
+  refused.
 - [ ] **AI apps (ChatGPT or Claude) on Free.** The 11th change in a day is refused with the plan's
   message. Reads still work.
 - [ ] **An older app build** (the one in students' hands now). Sign in, run one AI request, and open a

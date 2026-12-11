@@ -186,6 +186,33 @@ one, every request shares one count. Railway's documentation names `X-Real-IP` a
 mention `X-Forwarded-For`, so whether production's limits count per student isn't known from here (checklist
 section 6).
 
+The checklist read against the code, end to end, on 2026-12-11. What was wrong, and is fixed there:
+- B3: the admin pages need `ADMIN_EMAILS` on an account whose email is verified, and an email-and-password
+  sign-up never is. B3 now gives a read-only query to check, and the app's email change to fix it. Run as written
+  in a scratch test (not kept): `false` and "Not an admin" after a sign-up; after changing the email to another
+  address and back, confirming each, `true` and the admin pages open.
+- Section 0: Better Auth keeps the keys that sign AI apps' tokens in `jwks`, encrypted with
+  `BETTER_AUTH_SECRET`. In a scratch test (not kept), a server with its own secret on another server's database
+  answered an AI app's token request with 500 ("Failed to decrypt private key"); after `delete from jwks;` the
+  app connected and its tools loaded. Section 0 now says to clear it on staging.
+- Section 0 asked to check on staging that accounts over Free's storage still open their files, but copied files
+  can't open there (no production bucket), and the trial's limit is Starter's 200 MB. Taken out: section 4 checks
+  it on a test account, now with its trial ended first.
+- Section 4's smoke test: it is 30 requests, not "about 26" (6 summary formats, 3 voice-note styles, 2
+  handwriting styles, the 19 other actions). It said to use Pro, whose 100 credits a day pay for 5 smart-model
+  requests at the placeholder prices; it now says Pro Max, and what the run takes: 372 credits, plus 40 to 180
+  for the import, worked out with the server's own pricing code. At the output limits it costs about US$5 (the
+  longest lengths and largest counts, the import up to about US$1 of it), not US$7.
+- B1 counted every learning-path action as smart-model; explaining a path's progress runs on the fast model.
+- The admin steps now use the pages' names (Find an account, Days, End now). "Flagged for review" lists an
+  account only past `MCP_FLAG_WRITES_PER_DAY` changes in a day (2000), so a smoke test leaves it empty.
+- Section 2: the sign-in log check now comes after the server starts, and "Steps 2 to 5" names what must go out
+  together.
+
+Checked and right: each plan's credits, storage and AI-app changes; credits coming back at midnight India time;
+the hourly trial sweep; the AI ceiling reading the month's spend once a minute; `main`'s 1 GB storage; and the
+Dockerfile's `NODE_ENV=production`, so a staging service without `RESEND_API_KEY` sends no trial reminders.
+
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
 to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which
