@@ -101,6 +101,9 @@ account out on every device.
 
 Emails are sent with [Resend](https://resend.com): set `RESEND_API_KEY` (Resend → API Keys) and `EMAIL_FROM`.
 Until your own domain is verified in Resend, `onboarding@resend.dev` can only send to your Resend account's email.
+In production the server warns at start while `EMAIL_FROM` is that address (an unset `EMAIL_FROM` means it). An
+`EMAIL_FROM` that isn't `email@example.com` or `Name <email@example.com>` gets a warning too, and then no email is
+sent at all: Resend would refuse each one, and the trial reminders would take that for a bad address.
 **Without a key, while developing, the email is printed in the server's terminal**: open the link from there.
 
 ## Account & profile
@@ -255,7 +258,8 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
   - An email Resend refuses for good (400/422, usually a bad address) isn't tried again; its error is kept in that
     row.
   - Any other failure (Resend down, its rate or daily limit, a key it doesn't accept) stops the run, and the next
-    hour tries again while the reminder is due.
+    hour tries again while the reminder is due. So does an `EMAIL_FROM` the server can't read (nothing goes to
+    Resend), rather than every reminder being refused for good.
   - In production without `RESEND_API_KEY` the reminders wait: none is marked sent.
 
   **Existing users' trials all start in the same hour, so their reminders all fall due together on day 5 and day 7:

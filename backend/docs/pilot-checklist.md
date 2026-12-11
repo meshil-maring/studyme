@@ -92,18 +92,29 @@ taken on real Postgres, without changing anyone's account.
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
   - [ ] `ADMIN_EMAILS`: your own verified email. Without it the admin pages are off, and you can't give
     pilot students their plans.
-  - [ ] `RESEND_API_KEY` and `EMAIL_FROM`: without them, in production, no trial reminder is sent (the
-    server warns at start).
+  - [ ] `RESEND_API_KEY`, and `EMAIL_FROM` on your own domain, verified in Resend (resend.com/domains), as
+    `StudyMeAI <address@your-domain>`. Resend's testing address `onboarding@resend.dev` (the value in
+    `.env.example`, and what an unset `EMAIL_FROM` means) only sends to your Resend account's own email, so
+    students would get no password resets, account notices or trial reminders. The server warns at start
+    when the key is missing, when `EMAIL_FROM` is the testing address, and when it isn't an email address
+    (then nothing is sent, and the reminders wait until it is fixed).
   - [ ] `TRIAL_DAYS`: leave unset for 7 days, or set the length you want. On the first start, every
     existing account starts its trial.
   - [ ] Remove settings that no longer do anything (the server names any that are left at start):
     `FILE_QUOTA_MB`, `AI_DAILY_TOKENS`, `AI_DAILY_LIMIT`, `AI_CREDIT_TOKENS`, `AI_SMART_WEIGHT`,
     `AI_DAILY_CREDITS`.
   - [ ] Optional: `MCP_FLAG_WRITES_PER_DAY` (default 2000) flags heavy AI-app use for review.
-- [ ] **B4. Resend's daily limit.** Every existing account's trial starts in the same hour, so all their
-  reminders fall due together, on day 5 and on day 7. Check that the Resend plan allows that many emails
-  in a day. How many: `npm run launch:check` on the staging copy says "every account (N) has had its free
-  trial"; N is about the number of reminders due on each of those days.
+- [ ] **B4. Resend's limits.** Every existing account's trial starts in the same hour, so all their
+  reminders fall due together, on day 5 and on day 7. How many: `npm run launch:check` on the staging copy
+  says "every account (N) has had its free trial"; N is about the number of reminders due on each of those
+  days. Resend's free plan has a daily quota; paid plans have only a monthly one (Resend's errors page, read
+  2026-12-11; the numbers are on Resend's pricing page, verify). Once a quota is used up, Resend answers 429:
+  - the reminders stop, and are tried again every hour; one still unsent when the next falls due is skipped
+    (a day-5 reminder still unsent on day 7);
+  - account emails fail until the quota resets, and aren't tried again: password reset links, email-change
+    and deletion links, and sign-in alerts (a student can ask for a link again).
+
+  Pick a plan whose quota covers them, N on each of those two days, with room left for account emails.
 - [ ] **B5. The AI ceiling.** Set `AI_MONTHLY_BUDGET_USD` to what a month's AI may cost (README "AI
   ceiling"). Once the month's spend reaches it, AI on the free plan and reading handwriting pause, and
   everyone else gets the fast model, until the month ends (India time); `ADMIN_EMAILS` get an email at 80%
@@ -224,6 +235,10 @@ The app's manual checklist covers most of this: [mobile/TESTING.md](../../mobile
 "Plans and AI credits", "Feature locks", "Learning paths with ChatGPT or Claude" and "Import handwritten
 notes". Also check:
 
+- [ ] **Emails reach students.** Ask for a password reset for a test account whose email isn't your Resend
+  account's: it arrives, from `EMAIL_FROM`. If it doesn't, Railway's log says why after "Could not send the
+  password reset email": "Resend refused the email (403)" means `EMAIL_FROM` is on a domain Resend hasn't
+  verified, or is the testing address.
 - [ ] **A new test account.** It shows the Starter free trial, 7 days, on Account → Your plan.
 - [ ] **An existing account.** Its trial started on launch day.
 - [ ] **The live AI smoke test.** Give your own test account Pro on the admin pages, then run each AI

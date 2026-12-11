@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { planVersions, subscriptionEmails, subscriptions, user } from '../src/db/schema.ts';
 import { createMailer, EmailRefusedError, refusedForGood, type Email, type Mailer } from '../src/email.ts';
-import { readEnv } from '../src/env.ts';
+import { configWarnings, readEnv } from '../src/env.ts';
 import { LAUNCH_PLANS } from '../src/plans/catalog.ts';
 import { addSubscription, currentPlan, planOf, publishPlanVersion } from '../src/plans/service.ts';
 import { sendTrialReminders, startMissingTrials, startTrial, trialReminderEmail } from '../src/plans/trial.ts';
@@ -402,6 +402,65 @@ describe('trial reminder emails', () => {
       expect([(error as EmailRefusedError).status, refusedForGood(error)]).toEqual([status, forGood]);
     }
     expect(refusedForGood(new TypeError('fetch failed'))).toBe(false);
+  });
+
+  it("sends nothing with an EMAIL_FROM Resend can't read, so the reminders wait instead of being refused for good", async () => {
+    const account = await trialFrom('2028-01-03T04:30:00Z');
+    const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('{"id":"sent"}', { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    const mailerFrom = (from: string) => createMailer(readEnv({ NODE_ENV: 'test', RESEND_API_KEY: 're_not_a_real_key', EMAIL_FROM: from }));
+
+    const quoted = '"StudyMeAI <hello@example.com>"';
+    const stopped = await run(mailerFrom(quoted), account.start + 4 * DAY);
+    expect([stopped.sent, stopped.refused, refusedForGood(stopped.error)]).toEqual([0, 0, false]);
+    expect((stopped.error as Error).message).toBe(`Email not sent: EMAIL_FROM ${JSON.stringify(quoted)} isn't an email address or "Name <email@example.com>".`);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await sentFor(account.trialId)).toEqual([]);
+
+    // Fixed (spaces around it are dropped), the next run sends it.
+    expect(await run(mailerFrom(' StudyMeAI <hello@example.com> '), account.start + 4 * DAY + HOUR)).toEqual({ sent: 1, refused: 0 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({ from: 'StudyMeAI <hello@example.com>', to: [account.email] });
+  });
+
+  it('warns at start about an EMAIL_FROM that students would get no email from', () => {
+    const warned = (extra: NodeJS.ProcessEnv, isDev = false) => {
+      const source = { NODE_ENV: 'test', RESEND_API_KEY: 're_not_a_real_key', ...extra };
+      return configWarnings(source, { ...readEnv(source), isDev }).filter((w) => w.includes('EMAIL_FROM'));
+    };
+    // Resend's testing address, set or by default, only sends to the Resend account's own email.
+    expect(warned({})).toEqual([
+      "EMAIL_FROM is not set, so emails come from Resend's testing address, onboarding@resend.dev, which only sends to the email address of your Resend account: students get no password resets, account notices or free trial reminders. Set EMAIL_FROM to an address on your own domain, verified in Resend (resend.com/domains).",
+    ]);
+    expect(warned({ EMAIL_FROM: '  ' })).toEqual(warned({}));
+    for (const testing of ['StudyMeAI <onboarding@resend.dev>', 'ONBOARDING@RESEND.DEV']) {
+      expect(warned({ EMAIL_FROM: testing })).toEqual([expect.stringMatching(/^EMAIL_FROM is on Resend's testing domain, resend\.dev, which only sends to/)]);
+    }
+    // While developing, that is how emails are tried out.
+    expect(warned({ EMAIL_FROM: 'StudyMeAI <onboarding@resend.dev>' }, true)).toEqual([]);
+
+    const fine = ['StudyMeAI <hello@studymeai.com>', 'hello@studymeai.com', '"StudyMeAI" <hello@studymeai.com>', ' StudyMeAI <Hello@Mail.StudyMeAI.co.in> ', 'a@notresend.dev'];
+    for (const from of fine) expect(warned({ EMAIL_FROM: from })).toEqual([]);
+
+    // One Resend can't read: also while developing, since the emails go to Resend.
+    const wrong = [
+      '"StudyMeAI <hello@studymeai.com>"',
+      '"hello@studymeai.com',
+      "'hello@studymeai.com'",
+      'StudyMeAI <hello@studymeai.com',
+      'StudyMeAI < hello@studymeai.com >',
+      'StudyMeAI hello@studymeai.com',
+      'hello@studymeai.com, team@studymeai.com',
+      'hello@studymeai',
+      'studymeai.com',
+    ];
+    for (const from of wrong) {
+      const message = `EMAIL_FROM ${JSON.stringify(from)} isn't an email address or "Name <email@example.com>", so no emails are sent: password resets, account notices, free trial reminders and AI ceiling alerts.`;
+      expect(warned({ EMAIL_FROM: from })).toEqual([message]);
+      expect(warned({ EMAIL_FROM: from }, true)).toEqual([message]);
+    }
+    // Without a key nothing goes to Resend, and the missing key has its own warning.
+    expect(warned({ RESEND_API_KEY: '', EMAIL_FROM: 'studymeai.com' })).toEqual([]);
   });
 });
 

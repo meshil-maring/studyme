@@ -2,6 +2,7 @@
 
 import { DEFAULT_PRICING, pricesProblem, type CreditPricing } from './ai/credit-prices.ts';
 import { BUILT_IN_PRICES, missingPrices, parsePrices, type Prices } from './ai/pricing.ts';
+import { senderProblem } from './email.ts';
 
 function list(value: string | undefined): string[] {
   return (value ?? '')
@@ -332,12 +333,26 @@ export function aiConfigWarnings(source: NodeJS.ProcessEnv, ai: AiConfig): strin
   return warnings;
 }
 
-/** Every warning to print when the server starts: settings that no longer do anything, and gaps in the AI's. */
+/** Every warning to print when the server starts: settings that no longer do anything, and gaps in the AI's and email's. */
 export function configWarnings(source: NodeJS.ProcessEnv, env: Env): string[] {
   const warnings = aiConfigWarnings(source, env.ai);
   if (source.FILE_QUOTA_MB) warnings.push('FILE_QUOTA_MB no longer does anything: how much each user may store comes from their plan (README "Plans").');
   if (!env.isDev && !env.email.resendApiKey) {
     warnings.push('RESEND_API_KEY is not set, so no emails are sent: password resets, account notices, free trial reminders and AI ceiling alerts.');
+  }
+  const sender = env.email.resendApiKey ? senderProblem(env.email.from) : null;
+  if (sender === 'malformed') {
+    warnings.push(
+      `EMAIL_FROM ${JSON.stringify(env.email.from)} isn't an email address or "Name <email@example.com>", so no emails are sent: password resets, account notices, free trial reminders and AI ceiling alerts.`,
+    );
+  }
+  if (sender === 'testing' && !env.isDev) {
+    const which = source.EMAIL_FROM?.trim()
+      ? "EMAIL_FROM is on Resend's testing domain, resend.dev,"
+      : "EMAIL_FROM is not set, so emails come from Resend's testing address, onboarding@resend.dev,";
+    warnings.push(
+      `${which} which only sends to the email address of your Resend account: students get no password resets, account notices or free trial reminders. Set EMAIL_FROM to an address on your own domain, verified in Resend (resend.com/domains).`,
+    );
   }
   if (!env.isDev && env.ai.apiKey && env.ai.monthlyBudgetMicroUsd === null) {
     warnings.push(`AI_MONTHLY_BUDGET_USD is not set, so there is no AI ceiling: nothing limits what the month's AI can cost (README "AI ceiling").`);
@@ -415,7 +430,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     files: readFiles(source, isDev),
     email: {
       resendApiKey: source.RESEND_API_KEY || undefined,
-      from: source.EMAIL_FROM || 'StudyMeAI <onboarding@resend.dev>',
+      from: source.EMAIL_FROM?.trim() || 'StudyMeAI <onboarding@resend.dev>',
     },
     plans: { trialDays: readTrialDays(source.TRIAL_DAYS) },
     admin: { emails: readAdminEmails(source.ADMIN_EMAILS) },

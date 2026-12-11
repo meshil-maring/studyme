@@ -109,8 +109,9 @@ errors; the same R2 test skipped).
 | `test/credits.test.ts`, `test/ai.test.ts` | 3 new | a request is marked paid for only together with its day's count (if that fails, the charge stays held and is given back in full); an answer, or a handwriting page, once paid for is still given when it can't be logged or kept, and charged once |
 | `test/account.test.ts` | 1 new | deleting an account that has a profile photo, a plan, a free trial and its reminder, AI credits and requests, a connected AI app that made a change with a retry key, and admin actions; then every column of every table is searched for its id and email: the id is left only in the account audit log and the photo's checks, the email only on what the account did as an admin, and nobody else's rows change |
 | `test/ai-ceiling.test.ts` | 3 new | a deleted account's AI requests: after two accounts are deleted, the month's spend and the admin overview's days are what they were (the ceiling stays reached), kept as India-day totals with the failed share and nothing else; counted once even when the account then fails to go; the account still deleted when the totals can't be written |
+| `test/trial.test.ts` | 2 new | `EMAIL_FROM`: a start-up warning in production while it is Resend's testing address (set, or unset), and wherever emails go to Resend while it isn't `email@example.com` or `Name <email@example.com>` (stray quotes, a missing `>`, two addresses); with such a sender nothing goes to Resend, and the trial reminders wait instead of being marked refused for good, then go out once it is fixed |
 
-With them the server suite gives 556 passed, 1 skipped. The first two files were also checked by breaking what
+With them the server suite gives 558 passed, 1 skipped. The first two files were also checked by breaking what
 they cover on purpose (10 breaks, and 7 + 5): the tests caught every one. The refused Microsoft sign-in was run
 on the server before the fix too, where it signed in as the other account. The sign-in problem page was broken 7 ways
 (no redirect to it, codes looked up as any object key, any code shown, the link's description shown, cacheable,
@@ -150,6 +151,16 @@ leaving the day totals out, UTC days instead of India days twice, kept answers p
 log as well): all 10 caught. The last one was missed at first, because a full deletion removes the requests
 anyway; a test now runs the first step on its own. `0020` runs in the upgrade and rollback tests like the others.
 
+Launch-day email, read against Resend's documentation on 2026-12-11: an unset `EMAIL_FROM` (and the value in
+`.env.example`) is Resend's testing address, which only sends to the Resend account's own email, and nothing
+said so; and an `EMAIL_FROM` Resend can't read would most likely get the 400 or 422 it gives a bad address, which
+the reminders take as final, so every due reminder would have been marked refused and never sent. The server
+now warns about both at start, and sends nothing with an unreadable sender (the reminders wait). The `EMAIL_FROM`
+tests were checked by breaking the code 9 ways (no hold in the mailer, `EMAIL_FROM` not trimmed, the testing
+warning while developing too, resend.dev found by substring or with its case kept, a blank `EMAIL_FROM` called
+set, the sender checked without a key, quotes or spaces let into the address): all 9 caught, the quotes only once a
+case with a stray `"` was added.
+
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
 to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which
@@ -176,7 +187,9 @@ its reason before the migrations, and passed after them.
   up by the tests, and its emails with a fake mailer. `AI_MONTHLY_BUDGET_USD` isn't set in production yet
   (checklist B5).
 - **Real email** through Resend: delivery, limits, and how the trial reminders and ceiling alerts look in
-  mail apps.
+  mail apps. What Resend answers to a sender it can't read isn't in its documentation; the server no longer
+  sends one. The production `EMAIL_FROM`, and whether its domain is verified in Resend, can't be seen from here
+  (checklist B3, and the email check in section 4).
 - **Real phones**, older app builds, and Google, Microsoft and Facebook sign-in. These are covered by
   the manual checklist in `mobile/TESTING.md`. The AI ceiling's note in the app was checked in the test
   renderer only.

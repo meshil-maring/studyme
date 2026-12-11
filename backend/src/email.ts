@@ -23,6 +23,20 @@ export class EmailRefusedError extends Error {
 export const refusedForGood = (error: unknown) => error instanceof EmailRefusedError && (error.status === 400 || error.status === 422);
 
 /**
+ * What is wrong with EMAIL_FROM as the sender, if anything:
+ * - 'malformed': not `email@example.com` or `Name <email@example.com>`, the two forms Resend takes
+ *   (resend.com/docs/api-reference/emails/send-email);
+ * - 'testing': on Resend's testing domain, resend.dev, which only sends to the email address of the
+ *   Resend account (resend.com/docs/knowledge-base/403-error-resend-dev-domain).
+ */
+export function senderProblem(from: string): 'malformed' | 'testing' | null {
+  const address = /^[^<>\r\n]*<([^<>]*)>$/.exec(from)?.[1] ?? from;
+  if (!/^[^\s@<>"]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u.test(address)) return 'malformed';
+  const domain = address.slice(address.indexOf('@') + 1).toLowerCase();
+  return domain === 'resend.dev' || domain.endsWith('.resend.dev') ? 'testing' : null;
+}
+
+/**
  * Resend (https://resend.com) when RESEND_API_KEY is set. Otherwise, while developing, the email
  * is printed in the server's terminal so its link can be opened from there.
  */
@@ -39,8 +53,13 @@ export function createMailer(env: Env): Mailer {
       },
     };
   }
+  // Resend refuses a sender it can't read, likely with the 400 or 422 it gives a bad address, so each
+  // trial reminder would be marked refused for good and never sent. Nothing is sent instead: the
+  // reminders wait, and go out once EMAIL_FROM is fixed (the server warns at start).
+  const unreadable = senderProblem(from) === 'malformed';
   return {
     async send(email) {
+      if (unreadable) throw new Error(`Email not sent: EMAIL_FROM ${JSON.stringify(from)} isn't an email address or "Name <email@example.com>".`);
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${resendApiKey}`, 'Content-Type': 'application/json' },
