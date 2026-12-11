@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PRICING, INPUT_BLOCK_TOKENS, pricesProblem, requestCredits, type CreditPricing } from '../src/ai/credit-prices.ts';
+import { ACTION_NAMES } from '../src/ai/registry.ts';
 import {
   balanceOf,
   charge,
@@ -92,6 +93,20 @@ describe('prices in AI credits', () => {
     expect(pricesProblem({ quiz: { m: 1.5 } })).toBe('The price of quiz on m must be a whole number of AI credits, 0 or more, not 1.5.');
     expect(pricesProblem({ quiz: { m: -1 } })).toMatch(/quiz on m .* not -1/);
     expect(pricesProblem({ quiz: { m: Number.NaN } })).toMatch(/not NaN/);
+  });
+
+  it('prices every request at 1 credit on the free model production runs, so none is left on the placeholder', () => {
+    const free = 'nvidia/nemotron-3.5-super-vl:free';
+    const source = { NODE_ENV: 'test', AI_MODEL: free, AI_FAST_MODEL: free, AI_VISION_MODEL: free };
+    const { ai } = readEnv(source);
+    const requests = [...ACTION_NAMES, 'handwriting-import:read', 'handwriting-import:organize', 'handwriting-import:extras', 'handwriting-import:draw'];
+    for (const name of requests) expect([name, requestCredits(ai, name, free, 1_000)]).toEqual([name, 1]);
+    expect(new Set(Object.values(priceList(ai)).flatMap((models) => Object.values(models)))).toEqual(new Set([1]));
+    expect(unpricedRequests(ai)).toEqual([]);
+    // A long input still costs once for every started block.
+    expect(requestCredits(ai, 'chat', free, INPUT_BLOCK_TOKENS + 1)).toBe(2);
+    // On another model, the placeholder still applies.
+    expect(requestCredits(ai, 'chat', 'some-other-model', 1_000)).toBe(20);
   });
 
   it('uses the price table in the code, and warns about the settings from before plans', () => {

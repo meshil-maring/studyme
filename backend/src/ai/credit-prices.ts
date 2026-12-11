@@ -15,11 +15,29 @@ export type CreditPricing = {
   blockTokens: number;
 };
 
+/** The model production runs every AI request on (AI_MODEL, AI_FAST_MODEL and AI_VISION_MODEL alike). */
+const FREE_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
+
 /**
- * PLACEHOLDER: empty until measured. Fill it in from production with `npm run ai:caps`, which prints
- * each action's real cost on each model, and a suggested price, as lines to paste here.
+ * Every request the app charges for, as named in ai_requests: the in-app actions (src/ai/registry.ts)
+ * and the handwriting import's requests (src/handwriting/worker.ts). avatar-moderation is never charged.
  */
-export const CREDIT_PRICES: CreditPricing['prices'] = {};
+const CHARGED_REQUESTS = [
+  'make_note', 'enhance_note', 'ask_selection', 'chat', 'summarize', 'quiz', 'learning_insights', 'flashcards',
+  'explain_card', 'related_cards', 'topic_cards', 'key_points', 'questions', 'path_plan', 'path_lesson',
+  'path_exercises', 'path_code_review', 'path_review_answer', 'path_insights', 'plan_reminders', 'voice_text',
+  'read_handwriting', 'handwriting-import:read', 'handwriting-import:organize', 'handwriting-import:extras',
+  'handwriting-import:draw',
+] as const;
+
+/**
+ * Decided 2026-12-11: the pilot stays on the free model, which costs nothing (npm run ai:caps on
+ * production: $0 a request over the last 30 days). What runs out is OpenRouter's daily quota of free-model
+ * requests, shared by every student (50 a day, or 1,000 once the account has bought US$10 of credits;
+ * 20 a minute), so 1 credit is 1 request. A long input still costs once for every started block.
+ * With a paid model, price each action from `npm run ai:caps` instead.
+ */
+export const CREDIT_PRICES: CreditPricing['prices'] = Object.fromEntries(CHARGED_REQUESTS.map((name) => [name, { [FREE_MODEL]: 1 }]));
 
 /**
  * PLACEHOLDER, for an action and model with no price above: 1 credit on the fast model (Haiku 5.5 by

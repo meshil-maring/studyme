@@ -16,7 +16,7 @@ AI apps' daily changes and the feature locks.
 **Where things stand:**
 - All the work is on the branch and none of it is on `main`.
 - The branch is on GitHub; `git log origin/plans-credits-trial..` lists any commits not pushed yet.
-- No live AI request has been made, and the credit prices are placeholders.
+- No live AI request has been made by me. The credit prices are set for the free model production runs (B1).
 
 ## 0. Rehearse on staging first (decided 2026-12-09)
 
@@ -40,8 +40,8 @@ taken on real Postgres, without changing anyone's account.
     connecting ChatGPT or Claude fails: the token request answers 500, and the log says `Failed to decrypt
     private key`. Better Auth makes a new key when the first AI app connects. (Tried on a scratch database
     on 2026-12-11: 500 before, connected after.)
-  - [ ] Its own OpenRouter key with a spending limit, for the live smoke test (section 4: at most about
-    US$5).
+  - [ ] Its own OpenRouter key, for the live smoke test (section 4). On the free model its requests cost
+    nothing, but they count against OpenRouter's daily free-model quota (B1), which more keys don't raise.
   - [ ] `ADMIN_EMAILS`: your email, verified (B3). The copy has your account as production had it.
 - [ ] **Point an app at it:** a development build or `npx expo start`, with `EXPO_PUBLIC_API_URL` set to
   the staging address.
@@ -65,36 +65,37 @@ taken on real Postgres, without changing anyone's account.
 
 ## 1. Blockers: before any pilot student uses it
 
-- [ ] **B1. Set real AI credit prices.** Today `CREDIT_PRICES` (`src/ai/credit-prices.ts`) is empty, so
-  every request costs the placeholder: 1 credit on the fast model and 20 on any other. Free gets 3 credits
-  a day, Starter (the trial) 10 and Plus 15, so **students on those plans can't run any action on the
-  smart model.** That rules out chat, making notes, quizzes, enhancing notes, topic cards, related cards,
-  asking about a selection, every learning-path action but explaining a path's progress, handwriting
-  reading, detailed, exam and quick summaries, and voice notes in note style. Only Pro (100) and Pro Max
-  (500) can.
-  - You: run `npm run ai:caps` against production (it only reads) and send me the output. How, on your
-    computer, in `backend/` on this branch:
-    - Set `DATABASE_URL` to production's database address for this one command (and `DATABASE_CA_CERT`,
-      if production sets one). A value set in the terminal wins over `.env`; the rest still comes from
-      `.env`. In PowerShell: `$env:DATABASE_URL = '…'; npm run ai:caps; Remove-Item Env:DATABASE_URL`.
-      In Git Bash: `DATABASE_URL='…' npm run ai:caps`.
-    - Check that `.env` has production's `AI_MODEL`, `AI_FAST_MODEL`, `AI_VISION_MODEL`,
-      `AI_VISION_FALLBACK_MODEL` and `AI_MODEL_PRICES`, or set them the same way. The report marks rows
-      "configured", lists what still has no price, and prices requests the provider gave no cost for,
-      all by those settings.
-    - **Before the deploy, don't run `ai:costs` or `avatar:review` against production from this branch**
-      (`ai:caps` and `launch:check` only read). They bring the database up to date when they start, so they would apply migrations
-      `0012` to `0020` to production early. Those only add tables and columns, so the server running now
-      would keep working, but it would happen before the backup (B2).
-    - The output has no student data (only actions, models, token counts, costs and the plans), so it is
-      fine to paste here.
-  - Me: fill in `CREDIT_PRICES` and `OUTPUT_CAPS`, and show what each plan's daily credits buy before
-    anything changes (the output ends with that table). The decision on prices stays yours. It runs on
-    production as it is today: it reads `ai_requests`, and the plans from `plan_versions`, or from the
-    code while production has no such table.
-  - Its output ends with the requests it had no answered ones to measure (likely most actions on the
-    fast model, which is also what the AI ceiling switches to). Those need a price chosen by hand, or
-    they keep the placeholder.
+- [x] **B1. AI credit prices.** Done 2026-12-11. `npm run ai:caps` on production showed every request of the
+  last 30 days on the free model `nvidia/nemotron-3.5-super-vl:free` (61 requests, US$0 in all), and you chose to
+  stay on it. Every request on it now costs 1 credit (`CREDIT_PRICES`, `src/ai/credit-prices.ts`), so a plan's
+  daily credits are its requests a day: Free 3, Starter (the trial) 10, Plus 15, Pro 100, Pro Max 500 (a long
+  input counts once for every started 20,000 tokens). `OUTPUT_CAPS` stays empty: a cap saves nothing on a free
+  model, and 1 to 11 answers an action are too few to set one from.
+  - [ ] **What runs out is OpenRouter's quota for free models, shared by every student:** 20 requests a
+    minute, and 50 a day, or 1,000 a day once the OpenRouter account has bought at least US$10 of credits in
+    all. The day resets at midnight UTC (5:30 in India). More keys or accounts don't raise it. (OpenRouter's
+    "Limits" page, read 2026-12-11.) Past it, OpenRouter answers 429: the student sees "The AI is busy right
+    now. Try again in a minute." and is charged nothing. On launch day every account gets the trial's 10
+    a day, so at 50 a day five students can use up everyone's AI. Check on openrouter.ai how much the account
+    has bought, and if it is under US$10, buy enough to reach it.
+  - [ ] Nothing read here says what the free model's provider does with what students send (logged, or used
+    for training): OpenRouter's model page doesn't say. Check the account's privacy settings on openrouter.ai,
+    and take the answer to the lawyer (B6).
+  - [ ] **Before the backup (B2), send me what production's database already has.** `ai:caps` stopped at its
+    last table because production has a `plan_versions` table with no plans in it. `main` never makes that
+    table; this release's migration `0013` makes it and fills it in one step. So something has already changed
+    production's database. Run these on it (they only read, and show no student data) and paste the answers:
+
+    ```sql
+    select id, created_at from drizzle.__drizzle_migrations order by created_at;
+    select count(*) from plan_versions;
+    select count(*) from subscriptions;
+    ```
+
+  - With a paid model later: run `npm run ai:caps` against production as before (set `DATABASE_URL` to
+    production's public database address in the terminal for that one command), and price each action from it.
+    Before the deploy, don't run `ai:costs` or `avatar:review` against production from this branch: they bring
+    the database up to date when they start (`ai:caps` and `launch:check` only read).
 - [ ] **B2. Back up the production database** before deploying. The server applies migrations
   `0012_ai_credits` to `0020_deleted_ai_spend` when it starts (`src/db/client.ts`).
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
@@ -141,7 +142,8 @@ taken on real Postgres, without changing anyone's account.
   nothing about the fast model. It needs `RESEND_API_KEY` for the emails. The spend
   is read once a minute, so it can go a little past the budget: also set a credit limit on the OpenRouter
   key itself, if OpenRouter offers one (verify), a little above the budget. The 40%-of-revenue rule waits
-  for billing ([billing-design.md](billing-design.md)).
+  for billing ([billing-design.md](billing-design.md)). On the free model (B1) the month's spend stays at
+  US$0, so the ceiling never stops anything; set it anyway, for the day a paid model is used.
 - [ ] **B6. Legal minimum for a pilot.** Ask a lawyer whether a pilot needs the privacy policy and terms
   published first, and consent from a parent for students under 18. Both documents are placeholders
   ([legal/README.md](legal/README.md)). If the pilot app is handed out through a Google Play testing
@@ -229,7 +231,7 @@ taken on real Postgres, without changing anyone's account.
 
 ## 2. Deploy, in this order
 
-- [x] Push the branch: done 2026-12-10 (`plans-credits-trial` on GitHub). Merge it to `main` only after B1, because Railway
+- [x] Push the branch: done 2026-12-10 (`plans-credits-trial` on GitHub). Merge it to `main` only once section 1 is done, because Railway
   deploys `main` to production. Storage limits, AI apps' daily limits, AI credits and the trial must go out
   together, and they will, because they are all on this branch. Shipping storage limits without the trial
   would drop existing users from 1 GB to Free's 100 MB. On 2026-12-11 `main` was still at `66f26d6`, where
@@ -297,17 +299,16 @@ page ("End now"). Also check:
   verified, or is the testing address.
 - [ ] **A new test account.** It shows the Starter free trial, 7 days, on Account → Your plan.
 - [ ] **An existing account.** Its trial started on launch day.
-- [ ] **The live AI smoke test.** Give your own test account Pro Max on the admin pages (500 AI credits a
-  day, the most of any plan), then run each AI screen once, with each summary format, voice-note style and
-  handwriting style: 30 requests (the 6 summary formats; Tidied up, Study notes, and My words into another
-  language; Tidy study note and Word for word; the 19 other actions once each), plus one handwriting import
-  of 2 pages. These are real AI calls on your key; I make none.
-  - Credits, at the placeholder prices (until B1's are in): the 30 requests take 372, and the import 40 to
-    180 by its options (it shows its estimate before it starts), so a day's 500 can run out near the end:
-    finish the next day. With B1's prices, the last table of `npm run ai:caps` shows what a day buys.
-  - Cost, at the model prices in `src/ai/pricing.ts` with the default models: about US$5 if every answer
-    ran to its output limit, at the longest lengths and largest counts; most stop well short of it. Check
-    the total with `npm run ai:costs`.
+- [ ] **The live AI smoke test.** Give your own test account Pro on the admin pages (100 AI credits a
+  day), then run each AI screen once, with each summary format, voice-note style and handwriting style: 30
+  requests (the 6 summary formats; Tidied up, Study notes, and My words into another language; Tidy study note
+  and Word for word; the 19 other actions once each), plus one handwriting import of 2 pages. These are real
+  AI calls on your key; I make none.
+  - At 1 credit a request (B1), the 30 take 30 credits and the import 2 to 9 by its options (it shows its
+    estimate before it starts).
+  - On the free model it costs nothing, but its 32 to 39 requests come out of OpenRouter's daily free-model
+    quota, shared with every student (B1): at 50 a day, that is most of a day's AI for everyone. Run it once
+    the account has the 1,000 a day, or when students aren't using the app.
 - [ ] **Out of credits.** On a Starter account after B1, spending the day's credits shows the
   out-of-credits message with the reset time. When it fits, the lighter version is offered.
 - [ ] **Admin pages.**

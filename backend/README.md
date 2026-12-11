@@ -403,9 +403,13 @@ AI credits** for its action and model, whatever it really cost us: provider toke
 student pays (`src/ai/credits.ts`, `src/ai/credit-prices.ts`).
 
 - **Prices.** `CREDIT_PRICES` in `src/ai/credit-prices.ts`: action → model (as named in `AI_MODEL`,
-  `AI_FAST_MODEL`, `AI_VISION_MODEL`) → whole credits. **It is empty until filled in from production with
-  `npm run ai:caps` (below), so every price is a placeholder until then:** `UNPRICED_CREDITS`, 1 credit on
-  `AI_FAST_MODEL` and 20 on any other. The server warns at startup while any request in use has no price, and
+  `AI_FAST_MODEL`, `AI_VISION_MODEL`) → whole credits. **Decided 2026-12-11: production runs every request on
+  the free model `nvidia/nemotron-3.5-super-vl:free`, and every request on it costs 1 credit.** It costs us
+  nothing; what runs out is OpenRouter's quota for free models, shared by every student: 20 requests a minute,
+  and 50 a day, or 1,000 once the account has bought US$10 of credits (OpenRouter's "Limits" page, read
+  2026-12-11). A request on any other model has no price yet and costs the placeholder, `UNPRICED_CREDITS`:
+  1 credit on `AI_FAST_MODEL` and 20 on any other. For a paid model, price each action from `npm run ai:caps`
+  (below). The server warns at startup while any request in use has no price, and
   won't start with a price that isn't a whole number of 0 or more. A request costs its price once for every
   started 20,000 input tokens (`INPUT_BLOCK_TOKENS`, estimated from its messages on the high side: 1 token per
   3 plain characters, 1 per other character, 5,000 per picture or PDF page), so pasting in a book costs more

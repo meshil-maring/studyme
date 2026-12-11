@@ -213,6 +213,15 @@ Checked and right: each plan's credits, storage and AI-app changes; credits comi
 the hourly trial sweep; the AI ceiling reading the month's spend once a minute; `main`'s 1 GB storage; and the
 Dockerfile's `NODE_ENV=production`, so a staging service without `RESEND_API_KEY` sends no trial reminders.
 
+B1, on 2026-12-11: `npm run ai:caps` on production showed every request of the last 30 days (61) on the free
+model `nvidia/nemotron-3.5-super-vl:free`, at US$0. You chose to stay on it, so `CREDIT_PRICES` prices every
+charged request (the 22 actions and the 4 kinds of handwriting-import request) at 1 credit on that model. A new
+test in `test/credits.test.ts` checks that, with production's three model settings on that model, no request is
+left without a price; taking one action's price out fails it (an earlier version of the test missed that,
+because with the fast and smart models the same, the placeholder is also 1). `OUTPUT_CAPS` stays empty. The
+report ended with an error: production's database has a `plan_versions` table with no plans in it, which `main`
+never makes (checklist B1 asks what else it has).
+
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
 to `0019`. Every test passed but one, `path-parity`'s "300 random topics": `main`'s known bug (above), which
