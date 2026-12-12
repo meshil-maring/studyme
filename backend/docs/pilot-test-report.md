@@ -10,7 +10,7 @@ with Node v22.23.2. It is for the pilot checklist ([pilot-checklist.md](pilot-ch
 - The app tests mock the server.
 - The one live test (Cloudflare R2) runs only with `R2_INTEGRATION=1`, which wasn't set.
 - The only live AI requests for this work were `npm run moderation:probe`'s, which you ran with your key on
-  2026-12-11, with your approval: 30 requests to the free model, US$0 (below).
+  2026-12-11 and 2026-12-12, with your approval: 30 requests to the free model each time, US$0 (below).
 
 ## Results
 
@@ -282,18 +282,24 @@ thinking turned down (OpenRouter's `reasoning` setting), on ten pictures it draw
   today's request as well as the changed ones. The other 10 couldn't reach OpenRouter from your computer.
   Cost: US$0.
 - The probe now prints the provider's error details and the network error's code, and stops after 3
-  failures in a row. It waits for a second run.
+  failures in a row.
+- Its second run, on 2026-12-12, got an answer to all 30 requests, US$0. None was cut off, today's
+  included: today's checks used 167 to 474 tokens (96 to 403 thinking). With `effort: none` the provider
+  took the setting and every check used 70 tokens, none thinking, in about a second. `effort: low` used
+  as many as today's (median 363). Every drawn picture scored 0.00 with each. So the drawn pictures
+  didn't bring on production's cut-offs, and the cause isn't confirmed on real photos; you chose to skip
+  a run on your own photos and go with `none` (checklist B1).
 - Added after `9def247`, so not in the counts above: `MODERATION_REASONING_EFFORT`, off unless set. Set to
   a level, every photo check, by the first model and the second, sends it as OpenRouter's
   `reasoning.effort`, so once the probe finds a level that answers, it is switched on without a code change
-  (on production from the deploy on: `main` doesn't read it). 3 more tests in `test/moderation-probe.test.ts` (14 in all): the setting read from the
-  environment (case and spaces ignored), with a start-up warning for a value not in the list and for
+  (on production from the deploy on: `main` doesn't read it). 3 more tests in
+  `test/moderation-probe.test.ts` (14 in all): the setting read from the environment (case and spaces
+  ignored), with a start-up warning for a value not in the list and for
   `AI_PROVIDER=openai`; the server's checks with it set are exactly the probe's `effort-none` request, for
   both models; no other provider gets it. It was broken 6 ways on purpose (never sent; sent to every
   provider; not sent by the second model; not passed to the check; case and spaces kept; no warning), and
   the tests caught each. With them the server suite gave 584 passed, 1 skipped (369 s), and the server's and
   the 8 scripts' typechecks no errors. The app wasn't run again: nothing under `mobile/` changed.
-  Whether the free model's provider accepts each level isn't known until the probe gets answers.
 
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`
@@ -318,7 +324,7 @@ its reason before the migrations, and passed after them.
   staging comes first (checklist, section 0).
 - **Real AI.** Answer quality, and whether 1 credit a request fits once the model isn't free. Production
   runs the free model `nvidia/nemotron-3.5-super-vl:free` at US$0 (`npm run ai:caps` on production, checklist
-  B1). The only live requests for this work were the moderation probe's (above), and none was answered.
+  B1). The only live requests for this work were the moderation probe's (above): photo checks only.
   Whether that model's provider is up often enough isn't known. Every AI feature runs on it, and on
   2026-12-11 it answered nothing for a while. The live smoke test is in checklist section 4.
 - **The AI ceiling on real spend.** Its spend, pauses and fast model were tested on logged requests made
