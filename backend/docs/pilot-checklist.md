@@ -84,6 +84,15 @@ taken on real Postgres, without changing anyone's account.
   - [ ] Nothing read here says what the free model's provider does with what students send (logged, or used
     for training): OpenRouter's model page doesn't say. Check the account's privacy settings on openrouter.ai,
     and take the answer to the lawyer (B6).
+  - [ ] **Profile photos: most checks on the free model get no answer.** On production, 7 of 10 photo checks
+    used up their 4000-token limit thinking, and the photo was refused as if moderation were down (README
+    "Account & profile", "Checks cut off by thinking"). `main` does the same, so it happens now. Run
+    `npm run moderation:probe -- --yes` again (at most 30 requests, to the free model, US$0) and paste what it
+    prints. If an `effort-*` line answers every picture, set `MODERATION_REASONING_EFFORT` to that level
+    (`effort-none` is `none`) on staging and upload a photo there, then on production with B3. `main` doesn't
+    read the setting, so on production it works from the deploy on. If no level answers, the choices are a
+    higher limit (the probe's `limit-12000`, a code change) or another vision model in `MODERATION_MODEL`
+    (the probe's `-- --model`, then the same steps).
   - `ai:caps` stopped at its last table: production's database has a `plan_versions` table with no plans.
     Found out on 2026-12-11; the fix is B2.
   - With a paid model later: run `npm run ai:caps` against production as before (set `DATABASE_URL` to
@@ -146,6 +155,8 @@ taken on real Postgres, without changing anyone's account.
     `FILE_QUOTA_MB`, `AI_DAILY_TOKENS`, `AI_DAILY_LIMIT`, `AI_CREDIT_TOKENS`, `AI_SMART_WEIGHT`,
     `AI_DAILY_CREDITS`.
   - [ ] Optional: `MCP_FLAG_WRITES_PER_DAY` (default 2000) flags heavy AI-app use for review.
+  - [ ] `MODERATION_REASONING_EFFORT`: the level B1's moderation probe found, once staging took it.
+    Unset if none was found.
 - [ ] **B4. Resend's limits.** Every existing account's trial starts in the same hour, so all their
   reminders fall due together, on day 5 and on day 7. How many: `npm run launch:check` on the staging copy
   says "every account (N) has had its free trial"; N is about the number of reminders due on each of those

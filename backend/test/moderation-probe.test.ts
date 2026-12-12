@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { visionCheck } from '../src/account/moderation.ts';
+import { checkRequest, createModerator, visionCheck } from '../src/account/moderation.ts';
 import {
   classify,
   createSender,
@@ -18,9 +18,9 @@ import {
   type Reply,
   type Variant,
 } from '../src/account/moderation-probe.ts';
-import { chatCompletionsModel } from '../src/ai/model.ts';
+import { chatCompletionsModel, requestBody } from '../src/ai/model.ts';
 import { openDatabase, type Database } from '../src/db/client.ts';
-import { readEnv } from '../src/env.ts';
+import { configWarnings, readEnv } from '../src/env.ts';
 import { runNode } from './helpers.ts';
 
 // npm run moderation:probe sends the server's profile-photo check to a free model as it is and with one
@@ -219,6 +219,50 @@ describe('npm run moderation:probe', () => {
         new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))) as typeof fetch,
     });
     expect(await slow({})).toEqual({ status: 0, body: { error: { message: 'no answer in 0.02 s' } } });
+  });
+
+  it('MODERATION_REASONING_EFFORT: read in any case, and a warning, not a crash, for a value it is not', () => {
+    const moderation = (source: NodeJS.ProcessEnv) => readEnv({ OPENROUTER_API_KEY: 'test-key', ...source }).account.moderation;
+    expect(moderation({}).reasoningEffort).toBeNull();
+    expect(moderation({ MODERATION_REASONING_EFFORT: 'low' }).reasoningEffort).toBe('low');
+    expect(moderation({ MODERATION_REASONING_EFFORT: ' NONE ' }).reasoningEffort).toBe('none');
+
+    const warningsFor = (source: NodeJS.ProcessEnv) => {
+      const all = { OPENROUTER_API_KEY: 'test-key', ...source };
+      return configWarnings(all, readEnv(all)).filter((w) => w.includes('MODERATION_REASONING_EFFORT'));
+    };
+    expect(warningsFor({})).toEqual([]);
+    expect(warningsFor({ MODERATION_REASONING_EFFORT: 'minimal' })).toEqual([]);
+    expect(warningsFor({ MODERATION_REASONING_EFFORT: 'off' })).toEqual([
+      'MODERATION_REASONING_EFFORT "off" isn\'t one of none, minimal, low, medium, high, so profile-photo checks think as the model does by default.',
+    ]);
+    expect(warningsFor({ MODERATION_REASONING_EFFORT: 'none', AI_PROVIDER: 'openai', AI_BASE_URL: 'https://api.example.com/v1' })).toEqual([
+      'MODERATION_REASONING_EFFORT only works through OpenRouter, and AI_PROVIDER is openai: profile-photo checks think as the model does by default.',
+    ]);
+  });
+
+  it("with MODERATION_REASONING_EFFORT, the server's checks (both models) send exactly the probe's variant", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const unsure = ZEROS.replace('"violence_graphic":0', '"violence_graphic":0.5');
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return Response.json({ model: DEFAULT_MODEL, ...answer(sent.length === 1 ? unsure : ZEROS).body });
+    });
+    const env = readEnv({ OPENROUTER_API_KEY: 'test-key', MODERATION_REASONING_EFFORT: 'none', MODERATION_MODEL: DEFAULT_MODEL, MODERATION_SECOND_MODEL: 'other/vision-model:free' });
+    const moderator = createModerator(env.account.moderation, chatCompletionsModel(env.ai, 'http://localhost:4000'), database.db);
+    const photo = images[1]!.bytes;
+    // The first model is unsure (0.5 is over MODERATION_REVIEW_AT), so the second looks again.
+    expect(await moderator.check(photo, 'student')).toMatchObject({ outcome: 'approved' });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toEqual(probeBody('effort-none', DEFAULT_MODEL, photo));
+    expect(sent[1]).toEqual(probeBody('effort-none', 'other/vision-model:free', photo));
+  });
+
+  it('sends no reasoning setting to a provider other than OpenRouter', () => {
+    const request = checkRequest(DEFAULT_MODEL, images[0]!.bytes, 'low');
+    expect(requestBody(request, true)).toMatchObject({ reasoning: { effort: 'low' } });
+    expect(requestBody(request, false)).not.toHaveProperty('reasoning');
+    expect(requestBody(checkRequest(DEFAULT_MODEL, images[0]!.bytes), true)).not.toHaveProperty('reasoning');
   });
 
   it('without --yes, the script says what it would send, sends nothing and never prints the key', async () => {

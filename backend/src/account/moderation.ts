@@ -1,5 +1,5 @@
 import { logRequest } from '../ai/log.ts';
-import { AiError, answerOf, failedSpend, type AiModel, type ModelRequest } from '../ai/model.ts';
+import { AiError, answerOf, failedSpend, type AiModel, type ModelRequest, type ReasoningEffort } from '../ai/model.ts';
 import type { Db } from '../db/client.ts';
 import type { AccountConfig } from '../env.ts';
 import { AccountError } from './errors.ts';
@@ -114,13 +114,18 @@ Answer with JSON only, every key present, numbers between 0 and 1:
  */
 export const CHECK_MAX_TOKENS = 4000;
 
-/** What a photo check asks the vision model. npm run moderation:probe sends the same (src/account/moderation-probe.ts). */
-export function checkRequest(modelName: string, image: Uint8Array): ModelRequest {
+/**
+ * What a photo check asks the vision model, thinking as much as `reasoningEffort` says
+ * (MODERATION_REASONING_EFFORT; unset, as the model does). npm run moderation:probe sends the same
+ * (src/account/moderation-probe.ts).
+ */
+export function checkRequest(modelName: string, image: Uint8Array, reasoningEffort?: ReasoningEffort | null): ModelRequest {
   const dataUrl = `data:image/webp;base64,${Buffer.from(image).toString('base64')}`;
   return {
     model: modelName,
     json: true,
     maxTokens: CHECK_MAX_TOKENS,
+    ...(reasoningEffort ? { reasoningEffort } : {}),
     messages: [
       { role: 'system', content: PROMPT },
       { role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl, detail: 'low' } }] },
@@ -132,11 +137,11 @@ export function checkRequest(modelName: string, image: Uint8Array): ModelRequest
  * A check by a vision model through the app's AI provider. Its use is logged like other AI requests
  * (ai_requests, as action "avatar-moderation") but not charged to the student's daily AI tokens.
  */
-export function visionCheck(model: AiModel, modelName: string, db: Db): ImageCheck {
+export function visionCheck(model: AiModel, modelName: string, db: Db, reasoningEffort?: ReasoningEffort | null): ImageCheck {
   return async (image, userId) => {
     const started = Date.now();
     try {
-      const answer = answerOf(await model(checkRequest(modelName, image)));
+      const answer = answerOf(await model(checkRequest(modelName, image, reasoningEffort)));
       await logRequest(db, {
         userId,
         action: 'avatar-moderation',
@@ -213,9 +218,9 @@ export type Moderator = { check: (image: Uint8Array, userId: string) => Promise<
 /** The configured checks (MODERATION_PROVIDER), with a second look when the first is unsure. */
 export function createModerator(config: AccountConfig['moderation'], model: AiModel, db: Db, fetcher?: typeof fetch): Moderator {
   const first: ImageCheck[] = [];
-  if (config.provider !== 'openai') first.push(visionCheck(model, config.model, db));
+  if (config.provider !== 'openai') first.push(visionCheck(model, config.model, db, config.reasoningEffort));
   if (config.provider !== 'ai' && config.openaiApiKey) first.push(openAiCheck(config.openaiApiKey, config.openaiModel, fetcher));
-  const second = config.secondModel && config.secondModel !== config.model ? visionCheck(model, config.secondModel, db) : null;
+  const second = config.secondModel && config.secondModel !== config.model ? visionCheck(model, config.secondModel, db, config.reasoningEffort) : null;
 
   return {
     async check(image, userId) {

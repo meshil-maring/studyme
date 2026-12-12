@@ -25,12 +25,21 @@ export type ContentPart =
 
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string | ContentPart[] };
 
+/**
+ * How much a thinking model may think before it answers: OpenRouter's `reasoning.effort`
+ * (openrouter.ai/docs/use-cases/reasoning-tokens). Its thinking counts against maxTokens.
+ */
+export const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
 export type ModelRequest = {
   model: string;
   messages: ChatMessage[];
   maxTokens: number;
   /** Ask for a JSON object as the answer. */
   json?: boolean;
+  /** How much to think first (OpenRouter only; other providers don't get it). Unset: the model's default. */
+  reasoningEffort?: ReasoningEffort;
   /** Stops the request (a student cancelled the import it belongs to); it is then not retried. */
   signal?: AbortSignal;
 };
@@ -117,7 +126,7 @@ type Completion = {
  * The chat completions request body for a request. npm run moderation:probe sends the same, with one
  * change at a time (src/account/moderation-probe.ts).
  */
-export function requestBody({ model, messages, maxTokens, json }: ModelRequest, openRouter: boolean) {
+export function requestBody({ model, messages, maxTokens, json, reasoningEffort }: ModelRequest, openRouter: boolean) {
   return {
     model,
     messages,
@@ -125,6 +134,7 @@ export function requestBody({ model, messages, maxTokens, json }: ModelRequest, 
     ...(json ? { response_format: { type: 'json_object' } } : {}),
     // OpenRouter adds the request's cost to `usage`.
     ...(openRouter ? { usage: { include: true } } : {}),
+    ...(openRouter && reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
   };
 }
 
@@ -136,7 +146,7 @@ export function createModel(config: AiConfig, appURL: string): AiModel {
 /** A provider that speaks the OpenAI chat completions API (OpenRouter, or another given its base URL). */
 export function chatCompletionsModel(config: AiConfig, appURL: string): AiModel {
   const openRouter = config.provider === 'openrouter';
-  return async ({ model, messages, maxTokens, json, signal }) => {
+  return async ({ model, messages, maxTokens, json, reasoningEffort, signal }) => {
     if (!config.apiKey) throw new AiError('The AI assistant is not set up on this server yet.', 503);
     if (signal?.aborted) throw new AiError('Stopped.', 400);
     let res: Response;
@@ -149,7 +159,7 @@ export function chatCompletionsModel(config: AiConfig, appURL: string): AiModel 
           // Shown on OpenRouter's dashboard, to tell this app's requests apart.
           ...(openRouter ? { 'HTTP-Referer': appURL, 'X-Title': 'StudyMeAI' } : {}),
         },
-        body: JSON.stringify(requestBody({ model, messages, maxTokens, json }, openRouter)),
+        body: JSON.stringify(requestBody({ model, messages, maxTokens, json, reasoningEffort }, openRouter)),
         signal: signal ? AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), signal]) : AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {

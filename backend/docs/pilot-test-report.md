@@ -283,6 +283,17 @@ thinking turned down (OpenRouter's `reasoning` setting), on ten pictures it draw
   Cost: US$0.
 - The probe now prints the provider's error details and the network error's code, and stops after 3
   failures in a row. It waits for a second run.
+- Added after `9def247`, so not in the counts above: `MODERATION_REASONING_EFFORT`, off unless set. Set to
+  a level, every photo check, by the first model and the second, sends it as OpenRouter's
+  `reasoning.effort`, so once the probe finds a level that answers, it is switched on without a code change
+  (on production from the deploy on: `main` doesn't read it). 3 more tests in `test/moderation-probe.test.ts` (14 in all): the setting read from the
+  environment (case and spaces ignored), with a start-up warning for a value not in the list and for
+  `AI_PROVIDER=openai`; the server's checks with it set are exactly the probe's `effort-none` request, for
+  both models; no other provider gets it. It was broken 6 ways on purpose (never sent; sent to every
+  provider; not sent by the second model; not passed to the check; case and spaces kept; no warning), and
+  the tests caught each. With them the server suite gave 584 passed, 1 skipped (369 s), and the server's and
+  the 8 scripts' typechecks no errors. The app wasn't run again: nothing under `mobile/` changed.
+  Whether the free model's provider accepts each level isn't known until the probe gets answers.
 
 **`main`'s own tests on this release's tables** (rollback step 1, "it runs with them in place"): `main`
 (`66f26d6`) with this release's `drizzle/` folder put in its place, so its test databases had migrations `0000`

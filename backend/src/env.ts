@@ -2,6 +2,7 @@
 
 import { DEFAULT_PRICING, pricesProblem, type CreditPricing } from './ai/credit-prices.ts';
 import { BUILT_IN_PRICES, missingPrices, parsePrices, type Prices } from './ai/pricing.ts';
+import { REASONING_EFFORTS, type ReasoningEffort } from './ai/model.ts';
 import { senderProblem } from './email.ts';
 
 function list(value: string | undefined): string[] {
@@ -140,6 +141,11 @@ export type AccountConfig = {
     reviewAt: number;
     /** Days a photo waiting for review is kept before it is dropped (MODERATION_REVIEW_DAYS). */
     reviewDays: number;
+    /**
+     * How much the vision models think before they score a photo (MODERATION_REASONING_EFFORT, OpenRouter
+     * only); null: as the model does by default. A thinking model can spend its whole limit thinking.
+     */
+    reasoningEffort: ReasoningEffort | null;
   };
   /** Shortest new password (PASSWORD_MIN_LENGTH, at least 8; default 12). */
   passwordMinLength: number;
@@ -155,6 +161,12 @@ export type AccountConfig = {
   /** Days the account audit log is kept (ACCOUNT_AUDIT_DAYS). */
   auditDays: number;
 };
+
+/** One of REASONING_EFFORTS, or null (unset, or not one of them: configWarnings says so). */
+function reasoningEffortOf(value: string | undefined): ReasoningEffort | null {
+  const effort = value?.trim().toLowerCase() ?? '';
+  return (REASONING_EFFORTS as readonly string[]).includes(effort) ? (effort as ReasoningEffort) : null;
+}
 
 function readAccount(source: NodeJS.ProcessEnv, ai: AiConfig, isDev: boolean): AccountConfig {
   const number = (value: string | undefined, fallback: number, min = 0) => {
@@ -190,6 +202,7 @@ function readAccount(source: NodeJS.ProcessEnv, ai: AiConfig, isDev: boolean): A
       rejectAt,
       reviewAt,
       reviewDays: Math.floor(number(source.MODERATION_REVIEW_DAYS, 14, 1)),
+      reasoningEffort: reasoningEffortOf(source.MODERATION_REASONING_EFFORT),
     },
     passwordMinLength: Math.floor(number(source.PASSWORD_MIN_LENGTH, 12, 8)),
     passwordMaxLength: Math.floor(number(source.PASSWORD_MAX_LENGTH, 128, 32)),
@@ -337,6 +350,15 @@ export function aiConfigWarnings(source: NodeJS.ProcessEnv, ai: AiConfig): strin
 export function configWarnings(source: NodeJS.ProcessEnv, env: Env): string[] {
   const warnings = aiConfigWarnings(source, env.ai);
   if (source.FILE_QUOTA_MB) warnings.push('FILE_QUOTA_MB no longer does anything: how much each user may store comes from their plan (README "Plans").');
+  const effort = source.MODERATION_REASONING_EFFORT?.trim();
+  if (effort && !env.account.moderation.reasoningEffort) {
+    warnings.push(
+      `MODERATION_REASONING_EFFORT ${JSON.stringify(effort)} isn't one of ${REASONING_EFFORTS.join(', ')}, so profile-photo checks think as the model does by default.`,
+    );
+  }
+  if (env.account.moderation.reasoningEffort && env.ai.provider !== 'openrouter') {
+    warnings.push('MODERATION_REASONING_EFFORT only works through OpenRouter, and AI_PROVIDER is openai: profile-photo checks think as the model does by default.');
+  }
   if (!env.isDev && !env.email.resendApiKey) {
     warnings.push('RESEND_API_KEY is not set, so no emails are sent: password resets, account notices, free trial reminders and AI ceiling alerts.');
   }

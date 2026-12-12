@@ -156,6 +156,11 @@ routes are closed over HTTP (`ACCOUNT_SERVICE_PATHS` in `src/auth/auth.ts`) so t
     Without `-- --yes` it only says what it would send. It sends at most 30 requests, to `:free` models only,
     stops after 3 failures in a row (printing what the provider answered), and logs nothing
     (`src/account/moderation-probe.ts`).
+    `MODERATION_REASONING_EFFORT` (none, minimal, low, medium or high) sends that level with both models'
+    checks, exactly as the probe's `effort-*` runs send it; unset, the checks are sent as before. Only
+    OpenRouter gets it. A value not in that list, or `AI_PROVIDER=openai`, leaves it off, and the server says
+    so at start. If the provider refuses the level, every check fails and photos are refused, so set it on
+    staging and upload a photo there first.
 - **Email change**: needs the current password (or, for Google/Microsoft/Facebook-only accounts, a sign-in in
   the last day). The new address gets a single-use link (1 hour) to `/account/verify-email`, a page whose button
   confirms it (mail scanners that open links can't use it up); the old address gets a notice with a link to stop
