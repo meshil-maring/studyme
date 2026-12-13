@@ -174,6 +174,9 @@ warning while developing too, resend.dev found by substring or with its case kep
 set, the sender checked without a key, quotes or spaces let into the address): all 9 caught, the quotes only once a
 case with a stray `"` was added.
 
+Correction, 2026-12-13: Microsoft sign-in is off on production (`/api/config` there lists only `google`), so the
+hole below isn't open there, and B7 is closed. The live server hadn't been checked before.
+
 Checklist B7, closing the Microsoft sign-in hole on production before the merge, read against Microsoft's
 documentation and Better Auth 1.7.28 (the version on `main` and this branch) on 2026-12-11. B7 said to check
 `removeUnverifiedEmailClaim` on the app's Manifest page; Microsoft documents it only through Microsoft Graph, so B7

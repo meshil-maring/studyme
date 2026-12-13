@@ -20,6 +20,10 @@ AI apps' daily changes and the feature locks.
 
 ## 0. Rehearse on staging first (decided 2026-12-09)
 
+**Skipped, decided 2026-12-13:** there are no real users yet (5 accounts, yours and testers'), so the deploy goes
+straight to production and section 4's checks are made there. The boxes below stay open; use them if a later
+release needs a rehearsal with real students' data.
+
 Before anything reaches production, run the branch on a staging server with a copy of the production
 database. This is the only way to see the migrations and the trial start run on real data, and credits
 taken on real Postgres, without changing anyone's account.
@@ -99,22 +103,46 @@ taken on real Postgres, without changing anyone's account.
   - `ai:caps` stopped at its last table: production's database has a `plan_versions` table with no plans.
     Found out on 2026-12-11; the fix is B2.
   - With a paid model later: run `npm run ai:caps` against production as before (set `DATABASE_URL` to
-    production's public database address in the terminal for that one command), and price each action from it.
+    production's database address in the terminal for that one command), and price each action from it.
     No script brings the tables up to date (only the server does), so any of them can run against production
     before the deploy.
-- [ ] **B2. Back up production's database, then take out what development put in it.** Found 2026-12-11:
+- [x] **B2. Back up production's database, then take out what development put in it.** Done 2026-12-13: step 3 run on
+  production, then `schema:check` there says `MATCHES main`. You skipped the backup (step 2), as there are no real
+  users yet (5 accounts, yours and testers'). Found 2026-12-11:
   your local `npm run dev` used production's database (`DATABASE_URL` in `backend/.env`), so it applied this
   branch's migrations `0012` to `0019` there as they were written, an early draft of `0015` too, and
   `plan_versions` has no plans (they were added to `0013` after it had run there). Deployed like that, the
   server would apply only `0020`, and with no plans every AI request, upload and plan screen would fail and no
   trial could start. Rehearse steps 3 and 4 on staging first (section 0).
-  1. Point `backend/.env` away from production: leave `DATABASE_URL` empty for a database on your computer.
+  The live database is on **Supabase** (Singapore, `aws-1-ap-southeast-1.pooler.supabase.com:5432`, confirmed
+  2026-12-13); Railway runs only the server. Its address is the server's `DATABASE_URL` in Railway's Variables.
+  1. Done 2026-12-13.
+     Point `backend/.env` away from production: leave `DATABASE_URL` empty for a database on your computer.
      `npm run dev` now refuses a database that isn't on your computer: it says so and stops. The scripts
      (`ai:caps`, `ai:costs`, `avatar:review`, `launch:check`, `schema:check`) never change the tables, so they
      are safe on production. The accounts, notes and AI requests you made while testing are in production too.
-  2. Back up the database (how Railway backs up its Postgres: verify). The deploy then applies
-     `0012_ai_credits` to `0020_deleted_ai_spend` when the server starts (`src/db/client.ts`).
-  3. Run this on production's database, as one piece. It takes out this release's tables and columns, and
+  2. Back up the database. Supabase says it backs up Pro, Team and Enterprise projects daily, and recommends
+     that Free ones export their own ("Database Backups", read 2026-12-13), so make one whatever the plan is.
+     Docker Desktop must be running. In PowerShell, in `backend`, run this line by itself and paste the
+     address from Railway when it asks (it shows only stars):
+
+     ```powershell
+     $s = Read-Host "Paste DATABASE_URL" -AsSecureString; $env:DATABASE_URL = [Net.NetworkCredential]::new('', $s).Password.Trim()
+     ```
+
+     Then the backup. It only reads, and checks that it is talking to Supabase (`certs/supabase-ca.crt`):
+
+     ```powershell
+     New-Item -ItemType Directory -Force F:\studyme-backups | Out-Null
+     docker run --rm -e DATABASE_URL -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/certs/supabase-ca.crt -v "${PWD}\certs:/certs:ro" -v "F:\studyme-backups:/backup" postgres:17 sh -c 'pg_dump -d $DATABASE_URL -Fc --no-owner --no-privileges -n public -n drizzle -f /backup/studyme.dump && pg_restore --list /backup/studyme.dump | grep -c TABLE.DATA && ls -l /backup/studyme.dump && echo BACKUP-OK'
+     ```
+
+     It ends with `BACKUP-OK`. A second run overwrites the file, so rename the first. The file holds every
+     student's data: keep it out of the repository and off shared drives, and delete it when it is no longer
+     needed. Photos and files are in R2, not in it. Tried on 2026-12-13 on throwaway databases: backed up,
+     restored, reset with step 3, then `MATCHES main`. The deploy then applies `0012_ai_credits` to
+     `0020_deleted_ai_spend` when the server starts (`src/db/client.ts`).
+  3. Run this on production's database, as one piece, in Supabase's SQL Editor. It takes out this release's tables and columns, and
      their migration records, leaving the tables as `main`'s migrations make them. `main`'s server, running
      now, reads none of them. What is in them came from testing: no plans and no trials. Run twice, the
      second time changes nothing.
@@ -130,37 +158,41 @@ taken on real Postgres, without changing anyone's account.
      commit;
      ```
 
-  4. `npm run schema:check`, with `DATABASE_URL` set to production's public address in the terminal (as for
-     `ai:caps`). It only reads, and must say `MATCHES main`. If it says `MATCHES NEITHER`, don't deploy:
+  4. `npm run schema:check`, in the terminal where step 2 set `DATABASE_URL`, after
+     `$env:DATABASE_CA_CERT = "certs/supabase-ca.crt"`. It only reads, and must say `MATCHES main`. If it says `MATCHES NEITHER`, don't deploy:
      send me its list (table and column names only).
 
   `test/production-reset.test.ts` runs step 3 as written here, on a database made the way production's was.
 - [ ] **B3. Production settings on Railway** (names only, from `.env.example`):
-  - [ ] `ADMIN_EMAILS`: your own email. Without it the admin pages are off, and you can't give pilot
+  - [x] `ADMIN_EMAILS`: set 2026-12-13, its account's email verified. Your own email. Without it the admin pages are off, and you can't give pilot
     students their plans. Your account must have that email verified, or the admin pages say "Not an admin".
     An account made by signing in with Google usually has it verified; one made with an email and password
     never does, until its email is changed in the app and the change confirmed (Account → Security → Email).
-    To check, on Railway's database (it only reads):
+    To check, in Supabase's SQL Editor (it only reads):
     `select email, email_verified from "user" where email = 'you@example.com';`
     If it says `false`, change the account's email there to another address of yours and confirm it from
     that inbox, then put that address in `ADMIN_EMAILS`, or change it back the same way, which confirms the
     first one. The confirmation goes by email, so it needs emails working (the next item). `main` has the
     same screen, so this can be done now.
-  - [ ] `RESEND_API_KEY`, and `EMAIL_FROM` on your own domain, verified in Resend (resend.com/domains), as
+  - [x] Set 2026-12-13: `mail.studymeai.com` is verified in Resend, and `EMAIL_FROM` is on it.
+    `RESEND_API_KEY`, and `EMAIL_FROM` on your own domain, verified in Resend (resend.com/domains), as
     `StudyMeAI <address@your-domain>`. Resend's testing address `onboarding@resend.dev` (the value in
     `.env.example`, and what an unset `EMAIL_FROM` means) only sends to your Resend account's own email, so
     students would get no password resets, account notices or trial reminders. The server warns at start
     when the key is missing, when `EMAIL_FROM` is the testing address, and when it isn't an email address
     (then nothing is sent, and the reminders wait until it is fixed).
-  - [ ] `TRIAL_DAYS`: leave unset for 7 days, or set the length you want. On the first start, every
+  - [x] `TRIAL_DAYS`: unset, so 7 days. Leave unset for 7 days, or set the length you want. On the first start, every
     existing account starts its trial.
-  - [ ] Remove settings that no longer do anything (the server names any that are left at start):
+  - [ ] **After the deploy, not before** (`main`'s server still reads most of them): remove settings that no longer
+    do anything (the server names any that are left at start):
     `FILE_QUOTA_MB`, `AI_DAILY_TOKENS`, `AI_DAILY_LIMIT`, `AI_CREDIT_TOKENS`, `AI_SMART_WEIGHT`,
     `AI_DAILY_CREDITS`.
   - [ ] Optional: `MCP_FLAG_WRITES_PER_DAY` (default 2000) flags heavy AI-app use for review.
-  - [ ] `MODERATION_REASONING_EFFORT=none` (B1, profile photos), once a photo upload on staging worked
-    with it.
-- [ ] **B4. Resend's limits.** Every existing account's trial starts in the same hour, so all their
+  - [x] `MODERATION_REASONING_EFFORT=none` (B1, profile photos): set 2026-12-13. Upload a photo after the deploy.
+  - [x] `AI_MODEL_PRICES=nvidia/nemotron-3.5-super-vl:free=0/0`: set 2026-12-13, so a request whose cost the
+    provider doesn't report isn't logged at the dearest price.
+- [x] **B4. Resend's limits.** Fine for now: Resend's free plan sends 100 emails a day and 3,000 a month (its
+  documentation, read 2026-12-13), and there are 5 accounts. Look again before inviting many students. Every existing account's trial starts in the same hour, so all their
   reminders fall due together, on day 5 and on day 7. How many: `npm run launch:check` on the staging copy
   says "every account (N) has had its free trial"; N is about the number of reminders due on each of those
   days. Resend's free plan has a daily quota; paid plans have only a monthly one (Resend's errors page, read
@@ -173,7 +205,7 @@ taken on real Postgres, without changing anyone's account.
   Pick a plan whose quota covers them, N on each of those two days, with room left for account emails.
   Password reset emails are the ones anyone can ask for: Better Auth takes 3 requests a minute from one IP
   address, and the server sends one account at most 5 an hour (`RESET_EMAILS_PER_HOUR`).
-- [ ] **B5. The AI ceiling.** Set `AI_MONTHLY_BUDGET_USD` to what a month's AI may cost (README "AI
+- [x] **B5. The AI ceiling.** `AI_MONTHLY_BUDGET_USD=5` set 2026-12-13. Set `AI_MONTHLY_BUDGET_USD` to what a month's AI may cost (README "AI
   ceiling"). Once the month's spend reaches it, AI on the free plan and reading handwriting pause, and
   everyone else gets the fast model, until the month ends (India time); `ADMIN_EMAILS` get an email at 80%
   and at 100%, and the admin pages show the spend. Students see it under the AI credits line of each AI
@@ -183,20 +215,23 @@ taken on real Postgres, without changing anyone's account.
   key itself, if OpenRouter offers one (verify), a little above the budget. The 40%-of-revenue rule waits
   for billing ([billing-design.md](billing-design.md)). On the free model (B1) the month's spend stays at
   US$0, so the ceiling never stops anything; set it anyway, for the day a paid model is used.
-- [ ] **B6. Legal minimum for a pilot.** Ask a lawyer whether a pilot needs the privacy policy and terms
+- [ ] **B6. Legal minimum for a pilot.** Needed before the first real student, not for a deploy only you and your
+  testers use. Ask a lawyer whether a pilot needs the privacy policy and terms
   published first, and consent from a parent for students under 18. Both documents are placeholders
   ([legal/README.md](legal/README.md)). If the pilot app is handed out through a Google Play testing
   track, Play asks for a privacy policy address (verify).
-- [ ] **B7. Microsoft sign-in can't claim someone else's email. Do this now, not at the merge: production is
-  open today.** Decided 2026-12-11: close it at Microsoft's end, or turn Microsoft sign-in off, until the merge;
-  no hotfix to `main`.
-  - Why: production (`main`) joins a Microsoft sign-in to any account with the same email. It takes that email
+- [x] **B7. Microsoft sign-in can't claim someone else's email.** Closed 2026-12-13: Microsoft sign-in is off on
+  production (`https://api.studymeai.com/api/config` lists only `google`), and you said nobody ever used it, as
+  it was never launched. This item used to say production was open: that was read from `main`'s code, and the
+  live server hadn't been checked. **Keep `MICROSOFT_CLIENT_ID` unset on Railway until the merge.** The rest of
+  this item is only for turning Microsoft sign-in on before then.
+  - Why: with it on, `main` joins a Microsoft sign-in to any account with the same email. It takes that email
     from the `email` claim in Microsoft's sign-in token (Better Auth 1.7.28, on `main` and this branch, reads no
     other), and a work or school account's email is whatever its organisation typed. With `MICROSOFT_TENANT_ID`
     unset or `common` (the default), any organisation's accounts can sign in, so whoever runs one could sign in
     as any student. This release joins a Microsoft sign-in only when Microsoft says the email is verified
     (`src/auth/auth.ts`), but only from the merge.
-  - [ ] **Either: Microsoft leaves unverified emails out.** With `removeUnverifiedEmailClaim` set on the app
+  - **Either: Microsoft leaves unverified emails out.** With `removeUnverifiedEmailClaim` set on the app
     registration, Microsoft leaves the `email` claim out when the email's domain isn't verified. Its documentation
     says that is the default "except for single-tenant apps and for multitenant apps with previous sign-in
     activity with unverified emails", so set it yourself. It is changed with Microsoft Graph: Microsoft's
@@ -214,7 +249,7 @@ taken on real Postgres, without changing anyone's account.
     to an account it was joined to before: Better Auth refuses a Microsoft sign-in that brings no email. (On
     `main` the sign-in just fails; after the merge it ends on the sign-in problem page.) They can use "Forgot
     password".
-  - [ ] **Or: turn Microsoft sign-in off** until the merge: remove `MICROSOFT_CLIENT_ID` on Railway and deploy
+  - **Or: turn Microsoft sign-in off again** until the merge: remove `MICROSOFT_CLIENT_ID` on Railway and deploy
     the change (production starts again on the same `main`). The app then shows no Microsoft button (`main`'s app
     shows the sign-ins `/api/config` lists). Students already signed in stay signed in while they use the app (a
     sign-in lasts 7 days and is renewed with use). One who signs in only with Microsoft can't sign in again until
@@ -227,9 +262,9 @@ taken on real Postgres, without changing anyone's account.
 
     Set `MICROSOFT_CLIENT_ID` again after the merge: from then on the server refuses unverified emails itself.
   - "Forgot password" helps only while emails reach students (B3: `EMAIL_FROM` on a domain verified in Resend).
-  - [ ] **Then, either way: did anyone already get in?** Until this is done, a Microsoft sign-in joins any account
+  - **Then, either way: did anyone already get in?** Until this is done, a Microsoft sign-in joins any account
     with the same email. If Microsoft sign-in has been on in production, list the accounts that got a Microsoft
-    sign-in after they were made, on Railway's database (it only reads; it shows students' emails, so keep the
+    sign-in after they were made, in Supabase's SQL Editor (it only reads; it shows students' emails, so keep the
     output to yourself):
 
     ```sql
@@ -374,7 +409,7 @@ page ("End now"). Also check:
 - [ ] Railway log: errors, and AI requests failing (`ai_requests.status = 'error'`).
 - [ ] AI requests that took too long (over 3 minutes). They are logged with no cost, because the provider
   never says, but it may still have billed them (verify with OpenRouter), so the AI ceiling and the admin cost
-  table leave them out. Count the last day's on Railway's database (it only reads):
+  table leave them out. Count the last day's in Supabase's SQL Editor (it only reads):
   `select count(*) from ai_requests where error like 'The AI took too long%' and created_at > now() - interval '1 day';`
   More than a few a day: tell me, and look at the OpenRouter key's spend against `npm run ai:costs`.
 - [ ] Resend: bounced and refused emails (trial reminders on day 5 and day 7 of the trial).

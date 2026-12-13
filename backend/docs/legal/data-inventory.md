@@ -55,7 +55,7 @@ id, and only the admin's own `admin_actions` row the email.
 | Google, Microsoft, Facebook | the sign-in itself | social sign-in (`src/auth/auth.ts`) | which are switched on in production |
 | AI apps the student connects (ChatGPT, Claude) | name and email; the notes, cards and paths the student asks them to read or change | the MCP server (`src/mcp/`) | none: the student connects and disconnects them |
 | Cloudflare (R2 storage, the website) | stored files; website visits | `src/files/storage.ts`, `mobile/wrangler.jsonc` | region |
-| Hosting of the server and database (Railway per the project notes; the database host isn't in the code) | everything above | | provider and region |
+| Hosting of the server (Railway) and the database (Supabase, Singapore: confirmed 2026-12-13) | everything above | the server's settings on Railway | Railway's region |
 | Expo (app updates) | the app's update checks | `expo-updates` in `mobile/package.json` | what EAS Update logs |
 | The phone's or browser's speech service | the student's voice when they dictate | `mobile/src/services/speech.ts` | whether the audio leaves the device |
 
