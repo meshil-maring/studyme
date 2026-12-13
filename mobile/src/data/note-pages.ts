@@ -37,12 +37,20 @@ export async function listNotePages(
  */
 export const ORIGINAL_HANDWRITING = { page: 'hw:original', title: 'Original handwriting' } as const;
 
-/** The first original-handwriting page of the note that has nothing kept on it. */
-async function freeOriginalPage(db: SQLiteDatabase, noteId: string): Promise<{ page: string; title: string }> {
-  const rows = await db.getAllAsync<{ page: string }>(
-    "SELECT page FROM note_pages WHERE note_id = ? AND deleted_at IS NULL AND page LIKE 'hw:original%'",
+/** Whether a page keeps a typed-out note's own writing, rather than writing for a heading or question. */
+export const isOriginalPage = (page: string) => page.startsWith(ORIGINAL_HANDWRITING.page);
+
+/**
+ * The first original-handwriting page of the note that has nothing kept on it, or null when this
+ * same writing is kept already (typing it out was undone, then done again).
+ */
+async function freeOriginalPage(db: SQLiteDatabase, noteId: string, sheets: Ink[]): Promise<{ page: string; title: string } | null> {
+  const rows = await db.getAllAsync<{ page: string; ink: string }>(
+    "SELECT page, ink FROM note_pages WHERE note_id = ? AND deleted_at IS NULL AND page LIKE 'hw:original%'",
     noteId,
   );
+  const ink = serializeSheets(sheets);
+  if (rows.some((r) => r.ink === ink)) return null;
   const taken = new Set(rows.map((r) => r.page));
   for (let n = 1; ; n++) {
     const page = n === 1 ? ORIGINAL_HANDWRITING.page : `${ORIGINAL_HANDWRITING.page}-${n}`;
@@ -65,8 +73,8 @@ export async function typeOutNote(db: SQLiteDatabase, noteId: string, body: stri
     if (note?.style !== 'handwritten') return;
     const sheets = parseSheets(note.body);
     if (sheetsHaveInk(sheets)) {
-      const kept = await freeOriginalPage(db, noteId);
-      await saveNotePage(db, noteId, kept.page, kept.title, sheets);
+      const kept = await freeOriginalPage(db, noteId, sheets);
+      if (kept) await saveNotePage(db, noteId, kept.page, kept.title, sheets);
     }
     await db.runAsync(
       "UPDATE notes SET style = 'plain', body = ?, updated_at = ? WHERE id = ?",

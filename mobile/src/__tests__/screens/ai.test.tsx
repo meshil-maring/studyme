@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import type { ReactNode } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { useEffect, type ReactNode } from 'react';
 
 import AiNoteScreen from '@/app/ai-note';
 import NoteAiScreen from '@/app/note-ai';
@@ -16,6 +16,7 @@ import type { Note } from '@/data/types';
 import { AI_AUTHOR, noteForAi } from '@/lib/ai';
 import { useAccount, useOptionalAccount } from '@/providers/account-context';
 import { AiRequestError, fetchAiStatus, runAi } from '@/services/ai-api';
+import { clearNoteAiJob, getWriteJob, useNoteAiJobs, type NoteAiJob } from '@/services/note-ai-jobs';
 import { mockRouter } from '@/test-utils/mock-router';
 import { createTestQueryClient, TestQueryProvider } from '@/test-utils/query';
 
@@ -51,6 +52,7 @@ jest.mock('@/data/notes', () => ({
 }));
 jest.mock('@/data/note-tabs', () => ({
   listNoteTabs: jest.fn(async () => []),
+  getNoteTab: jest.fn(async () => null),
   createNoteTab: jest.fn(async () => 'tab-1'),
   updateNoteTab: jest.fn(async () => undefined),
 }));
@@ -195,6 +197,57 @@ describe('Make a note with AI', () => {
 describe('AI assistant for a note', () => {
   beforeEach(() => {
     mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n1' });
+  });
+  afterEach(async () => {
+    const left = getWriteJob('n1');
+    if (left) await act(async () => clearNoteAiJob(left.id));
+  });
+
+  it('keeps working when the screen is left, and shows the new version on coming back', async () => {
+    let answer: (value: unknown) => void = () => {};
+    jest.mocked(runAi).mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    const first = await render(wrap(<NoteAiScreen />));
+    await fireEvent.press(await screen.findByLabelText('Simplify: Easier words'));
+    await fireEvent.press(screen.getByText('Ask AI'));
+    expect(screen.getByText(/You can go back to the note: the AI keeps working/)).toBeTruthy();
+    await first.unmount();
+    expect(getWriteJob('n1')).toMatchObject({ status: 'working', task: { kind: 'enhance', mode: 'simplify' } });
+
+    await act(async () => answer({ body: 'Plants use light to make food.', usage }));
+    await render(wrap(<NoteAiScreen />));
+    expect(await screen.findByText('Plants use light to make food.')).toBeTruthy();
+    expect(screen.queryByText(/You changed the note after asking/)).toBeNull();
+    expect(runAi).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByText('Replace my note'));
+    await waitFor(() => expect(mockRouter.router.back).toHaveBeenCalled());
+    expect(getWriteJob('n1')).toBeNull();
+  });
+
+  it('says when the note was changed while the AI wrote, before that is replaced', async () => {
+    jest.mocked(runAi).mockResolvedValue({ body: 'Short.', usage } as never);
+    const first = await render(wrap(<NoteAiScreen />));
+    await fireEvent.press(await screen.findByLabelText('Shorten: Only what matters for exams'));
+    await fireEvent.press(screen.getByText('Ask AI'));
+    await screen.findByText('Short.');
+    await first.unmount();
+
+    jest.mocked(notes.getNote).mockResolvedValue({ ...NOTE, body: `${NOTE.body} They also need water.` });
+    await render(wrap(<NoteAiScreen />));
+    expect(await screen.findByText(/You changed the note after asking for this/)).toBeTruthy();
+  });
+
+  it('says why it failed, and asks again', async () => {
+    jest.mocked(runAi).mockRejectedValueOnce(new AiRequestError('The AI is busy. Try again.', 503));
+    await render(wrap(<NoteAiScreen />));
+    await fireEvent.press(await screen.findByLabelText('Simplify: Easier words'));
+    await fireEvent.press(screen.getByText('Ask AI'));
+    expect(await screen.findByText('The AI is busy. Try again.')).toBeTruthy();
+
+    jest.mocked(runAi).mockResolvedValueOnce({ body: 'Easier words.', usage } as never);
+    await fireEvent.press(screen.getByText('Ask AI'));
+    expect(await screen.findByText('Easier words.')).toBeTruthy();
+    expect(screen.queryByText('The AI is busy. Try again.')).toBeNull();
   });
 
   it('simplifies the note and replaces its text', async () => {
@@ -417,6 +470,69 @@ describe('Ask AI about selected text', () => {
     expect(await screen.findByText('Plants turn light into food.')).toBeTruthy();
     expect(screen.queryByText('Replace selected text')).toBeNull();
     expect(screen.getByText('Copy')).toBeTruthy();
+  });
+
+  // A note of its own: the other tests leave their answers open.
+  const closed: Note = { ...NOTE, id: 'n-closed' };
+  /** What the note is shown as having going on with AI. */
+  const jobs: { now: NoteAiJob[] } = { now: [] };
+  function Jobs() {
+    const now = useNoteAiJobs(closed.id);
+    useEffect(() => {
+      jobs.now = now;
+    }, [now]);
+    return null;
+  }
+
+  it('keeps working when closed, and opens again at the answer', async () => {
+    let answer: (value: unknown) => void = () => {};
+    jest.mocked(runAi).mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    const onClose = jest.fn();
+    const first = await render(
+      wrap(
+        <>
+          <Jobs />
+          <SelectionAiSheet note={closed} selection={selection} onChange={jest.fn()} onClose={onClose} />
+        </>,
+      ),
+    );
+    await fireEvent.press(await screen.findByText('Simplify it'));
+    expect(screen.getByText(/You can close this and keep reading/)).toBeTruthy();
+    await fireEvent.press(screen.getAllByLabelText('Close').at(-1)!);
+    expect(onClose).toHaveBeenCalled();
+    expect(jobs.now).toEqual([expect.objectContaining({ kind: 'ask', status: 'working', request: 'Simplify it', selection, tabId: null })]);
+    await act(async () => answer({ kind: 'rewrite', text: 'sugar from sunlight', usage }));
+    expect(jobs.now[0]).toMatchObject({ status: 'ready' });
+    const { id } = jobs.now[0];
+    await first.unmount();
+
+    // Opened again from the note: the answer, even with no connection now. Closing it is the end of it.
+    jest.mocked(fetchAiStatus).mockRejectedValue(new AiRequestError('Could not reach StudyMeAI.', 0));
+    await render(
+      wrap(
+        <>
+          <Jobs />
+          <SelectionAiSheet note={closed} selection={selection} jobId={id} onChange={jest.fn()} onClose={onClose} />
+        </>,
+      ),
+    );
+    expect(screen.getByText('sugar from sunlight')).toBeTruthy();
+    await fireEvent.press(screen.getAllByLabelText('Close').at(-1)!);
+    expect(jobs.now).toEqual([]);
+    expect(runAi).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why it failed, and tries again with the same request', async () => {
+    jest.mocked(runAi).mockRejectedValueOnce(new AiRequestError('The AI is busy. Try again.', 503));
+    await open();
+    await fireEvent.press(await screen.findByText('Explain it'));
+    expect(await screen.findByText('The AI is busy. Try again.')).toBeTruthy();
+    expect(screen.getByLabelText('What should AI do?').props.value).toBe('Explain it');
+
+    jest.mocked(runAi).mockResolvedValueOnce({ kind: 'answer', text: 'Light makes food.', usage } as never);
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(await screen.findByText('Light makes food.')).toBeTruthy();
+    expect(runAi).toHaveBeenLastCalledWith('ask_selection', expect.objectContaining({ request: 'Explain it' }));
   });
 
   it('asks a guest to sign in', async () => {

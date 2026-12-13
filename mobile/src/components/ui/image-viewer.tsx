@@ -22,22 +22,28 @@ const TAP_SCALE = 2.5;
 
 /**
  * Full-screen image viewer: pinch or double-tap to zoom, drag to look around a zoomed image,
- * − / + for a mouse, and ‹ › between a note's images. Shows the caption underneath.
+ * − / + for a mouse, and ‹ › between a note's images. Shows the caption underneath. With `onDelete`
+ * (a note's own images) there is a bin too.
  */
 export function ImageViewer({
   images,
   index,
   onIndexChange,
   onClose,
+  onDelete,
 }: {
   images: ViewerImage[];
   /** The image showing; null = closed. */
   index: number | null;
   onIndexChange: (index: number) => void;
   onClose: () => void;
+  /** Asks first, then deletes the image; true once it is gone from `images`. */
+  onDelete?: (image: ViewerImage) => Promise<boolean>;
 }) {
   const insets = useSafeAreaInsets();
-  const image = index !== null ? images[index] : undefined;
+  // After the last of several was deleted, the one before it shows.
+  const shown = index !== null ? Math.min(index, images.length - 1) : null;
+  const image = shown !== null ? images[shown] : undefined;
   // Shared values are read and written with get() / set(), which the React Compiler allows.
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
@@ -46,6 +52,7 @@ export function ImageViewer({
   const savedX = useSharedValue(0);
   const savedY = useSharedValue(0);
   const [zoomed, setZoomed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   /** Back to the whole picture, centred (also when the gestures zoom all the way out). */
   function unzoom() {
@@ -116,13 +123,26 @@ export function ImageViewer({
   const count = images.length;
   // Another image, or closing, starts again from the whole picture.
   const go = (step: number) => {
-    if (index === null) return;
+    if (shown === null) return;
     reset();
-    onIndexChange((index + step + count) % count);
+    onIndexChange((shown + step + count) % count);
   };
   const close = () => {
     reset();
     onClose();
+  };
+  /** The next image takes its place, or the one before it; the viewer closes after the only one. */
+  const remove = async () => {
+    if (!image || shown === null || !onDelete || deleting) return;
+    setDeleting(true);
+    try {
+      if (!(await onDelete(image))) return;
+      if (count <= 1) return close();
+      reset();
+      onIndexChange(Math.min(shown, count - 2));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -132,8 +152,9 @@ export function ImageViewer({
           <View className="flex-row items-center gap-2 px-3 py-2">
             <Text className="flex-1 text-sm font-semibold text-white" numberOfLines={1}>
               {image?.name}
-              {count > 1 && index !== null ? `  ·  ${index + 1} of ${count}` : ''}
+              {count > 1 && shown !== null ? `  ·  ${shown + 1} of ${count}` : ''}
             </Text>
+            {onDelete ? <ViewerButton icon="trash-outline" label="Delete image" onPress={() => void remove()} /> : null}
             <ViewerButton icon="remove" label="Zoom out" onPress={() => zoomTo(savedScale.get() / 1.5)} />
             <ViewerButton icon="add" label="Zoom in" onPress={() => zoomTo(savedScale.get() * 1.5)} />
             <ViewerButton icon="close" label="Close image" onPress={close} />
@@ -174,7 +195,7 @@ export function ImageViewer({
   );
 }
 
-function ViewerButton({ icon, label, onPress }: { icon: 'add' | 'remove' | 'close' | 'chevron-back' | 'chevron-forward'; label: string; onPress: () => void }) {
+function ViewerButton({ icon, label, onPress }: { icon: 'add' | 'remove' | 'close' | 'trash-outline' | 'chevron-back' | 'chevron-forward'; label: string; onPress: () => void }) {
   const colors = useColors();
   return (
     <Pressable

@@ -9,10 +9,11 @@ import { InkCanvas, InkToolbar, useFullScreen, useInkEditor, useInkSheets } from
 import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { textbookBody } from '@/components/notes/textbook-note';
-import { Icon, useColors } from '@/components/ui';
+import { Icon, IconButton, useColors } from '@/components/ui';
 import { getNote } from '@/data/notes';
-import { getNotePage, saveNotePage } from '@/data/note-pages';
+import { getNotePage, isOriginalPage, saveNotePage } from '@/data/note-pages';
 import type { Note } from '@/data/types';
+import { confirm } from '@/lib/confirm';
 import { emptyInk, serializeSheets, type Ink } from '@/lib/ink';
 import { buildTextbook, notePages, parseChapterTitle } from '@/lib/textbook';
 
@@ -22,7 +23,8 @@ const SAVE_AFTER_MS = 700;
 /**
  * A handwriting page for one heading or question of a note (tap "1 Learning objectives" in the
  * textbook view). URL: /note-page?noteId=…&page=…&title=… Saves as you write; Previous / Next
- * go to the pages of the headings and questions around it.
+ * go to the pages of the headings and questions around it. The page a typed-out note's own handwriting
+ * is kept on has Delete in its header, for when the typed text is all that's needed.
  */
 export default function NotePageScreen() {
   // Out of the way of the pen.
@@ -104,13 +106,34 @@ export default function NotePageScreen() {
     ),
   );
 
+  async function deleteOriginal() {
+    const sure = await confirm(
+      'Delete this handwriting?',
+      `"${heading}" will be taken off this note for good. What's typed in the note stays.`,
+    );
+    if (!sure) return;
+    // Emptied on the screen too, so leaving it doesn't save the writing again.
+    loadSheets([emptyInk()]);
+    await saveNotePage(db, noteId, page, heading, [emptyInk()]);
+    router.back();
+  }
+
   const go = (to: { page: string; title: string }) =>
     router.replace({ pathname: '/note-page', params: { noteId, page: to.page, title: to.title } });
 
   return (
     <View className="flex-1 bg-page" style={full ? { paddingTop: insets.top } : undefined}>
       {/* Full screen: just the tools and the page, without the header, titles or Previous / Next. */}
-      <Stack.Screen options={{ title: heading, headerShown: !full }} />
+      <Stack.Screen
+        options={{
+          title: heading,
+          headerShown: !full,
+          headerRight: () =>
+            loaded && isOriginalPage(page) ? (
+              <IconButton icon="trash-outline" label="Delete this handwriting" tone="danger" onPress={() => void deleteOriginal()} />
+            ) : null,
+        }}
+      />
       {full ? <StatusBar hidden /> : null}
       {loaded ? (
         <ScrollView

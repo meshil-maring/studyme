@@ -82,6 +82,16 @@ describe('typing out a handwritten note', () => {
     ]);
   });
 
+  it('keeps the same writing once when typing it out was undone and done again', async () => {
+    const id = await createNote(db, null, { title: 'Leaf', style: 'handwritten', body: serializeSheets([written(1)]) });
+    await typeOutNote(db, id, 'First');
+    await updateNote(db, id, { title: 'Leaf', style: 'handwritten', body: serializeSheets([written(1)]) });
+
+    expect(await typeOutNote(db, id, 'Again')).toBe(true);
+    expect((await getNote(db, id))!.body).toBe('Again');
+    expect(await listNotePages(db, id)).toEqual([{ page: 'hw:original', title: 'Original handwriting', sheets: [written(1)] }]);
+  });
+
   it('has no page to keep when nothing was written, and leaves the kept one as it is', async () => {
     const id = await createNote(db, null, { title: 'Leaf', style: 'handwritten', body: serializeSheets([written(1)]) });
     await typeOutNote(db, id, 'First');

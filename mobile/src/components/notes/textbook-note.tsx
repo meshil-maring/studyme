@@ -9,7 +9,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ToastAndroid, View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
-import { SelectionAiSheet } from '@/components/ai/selection-ai';
 import { openImageSource } from '@/components/notes/note-images';
 import { SelectionEditSheet } from '@/components/notes/selection-edit';
 import TextbookReader from '@/components/textbook/textbook-reader';
@@ -33,7 +32,7 @@ import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import type { Handwriting } from '@/lib/ink';
 import { bodyWithoutTitle, convertNote } from '@/lib/notes';
 import type { QuizQuestion } from '@/lib/quiz';
-import { cardFromSelection, questionFromSelection, selectionWords, toggleSelectionHighlight } from '@/lib/selection';
+import { cardFromSelection, questionFromSelection, selectionWords, toggleSelectionHighlight, type ReaderSelection } from '@/lib/selection';
 import { newQuestionId } from '@/lib/tab-quiz';
 import { isAnchorPage } from '@/lib/ink-anchors';
 import { tabTextbookBody, type NoteTab } from '@/lib/note-tabs';
@@ -80,6 +79,11 @@ const SIZE_FROM_READING: Record<string, number> = { sm: 0, base: 1, lg: 2, xl: 3
 export function textbookBody(note: Note): string {
   if (note.style !== 'cornell') return bodyWithoutTitle(note.body, note.title);
   return convertNote(note, 'plain').body.replace(/^## Summary\n([\s\S]*)$/m, ':::summary\n$1\n:::');
+}
+
+/** What the reader shows: the note, or one of its tabs as a plain note of its own. */
+export function readerNote(note: Note, tab: NoteTab | null): Note {
+  return tab ? { ...note, style: 'plain', title: tab.title, body: tabTextbookBody(tab), createdBy: tab.createdBy } : note;
 }
 
 /**
@@ -143,6 +147,8 @@ export function TextbookNote({
   onOpenAi,
   onAddQuestions,
   onMakeQuestion,
+  onAskAi,
+  onDeleteImage,
 }: {
   note: Note;
   path: FolderCrumb[];
@@ -176,14 +182,14 @@ export function TextbookNote({
   onAddQuestions?: (how: 'own' | 'ai') => void;
   /** Make question on selected text: a question for the note's Quiz tab, to check and save. */
   onMakeQuestion?: (question: QuizQuestion) => void;
+  /** AI on selected text: opens the Ask AI pop-up (components/ai/selection-ai.tsx) about it. */
+  onAskAi?: (selection: ReaderSelection) => void;
+  /** Delete in the full-screen viewer, by attachment id; true once the image is gone. */
+  onDeleteImage?: (id: string) => Promise<boolean>;
 }) {
   const db = useSQLiteContext();
   const colors = useColors();
-  // What the reader shows: the note, or one of its tabs as a plain note of its own.
-  const shown = useMemo<Note>(
-    () => (tab ? { ...note, style: 'plain', title: tab.title, body: tabTextbookBody(tab), createdBy: tab.createdBy } : note),
-    [note, tab],
-  );
+  const shown = useMemo(() => readerNote(note, tab), [note, tab]);
   // The reader's own id: bookmarks and the page it opened are kept apart for each tab.
   const readerId = tab ? `${note.id}/${tab.id}` : note.id;
   const { theme } = useUniwind();
@@ -250,8 +256,6 @@ export function TextbookNote({
   // where it was on the page comes from the last report (when it is about the same text).
   const selection = useRef<ReaderSelectionInfo | null>(null);
   const [clearSelection, setClearSelection] = useState(0);
-  // Selected text the AI pop-up is open for.
-  const [asking, setAsking] = useState<ReaderSelectionInfo | null>(null);
   // Selected text the edit pop-up is open for.
   const [editing, setEditing] = useState<ReaderSelectionInfo | null>(null);
   const onSelectionChange = useCallback((info: ReaderSelectionInfo | null) => {
@@ -272,7 +276,7 @@ export function TextbookNote({
         if (picked.page && onOpenPage) onOpenPage(picked.page.key, picked.page.title);
         else notify('Pick text under a heading or question to write about it by hand');
       } else if (action === 'ai') {
-        setAsking(picked);
+        onAskAi?.(picked);
       } else if (action === 'edit') {
         setEditing(picked);
       } else if (action === 'question') {
@@ -282,7 +286,7 @@ export function TextbookNote({
         router.push({ pathname: '/note-cards', params: { noteId: note.id, front: card.front, back: card.back } });
       }
     },
-    [note.id, shown, onHighlight, onOpenPage, onMakeQuestion],
+    [note.id, shown, onHighlight, onOpenPage, onMakeQuestion, onAskAi],
   );
   const onCustomMenuSelection = useCallback(
     (event: { nativeEvent: { key: string; selectedText: string } }) => {
@@ -395,13 +399,13 @@ export function TextbookNote({
           containerStyle: { flex: 1 },
         }}
       />
-      <SelectionAiSheet note={shown} selection={asking} onClose={() => setAsking(null)} onChange={onHighlight} />
       <SelectionEditSheet note={shown} selection={editing} onClose={() => setEditing(null)} onChange={onHighlight} />
       <ImageViewer
         images={viewable.map((v) => ({ key: v.id, uri: v.uri, name: v.name, caption: v.caption, altText: v.altText }))}
         index={viewing}
         onIndexChange={setViewing}
         onClose={() => setViewing(null)}
+        onDelete={onDeleteImage && ((image) => onDeleteImage(image.key))}
       />
     </View>
   );

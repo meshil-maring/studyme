@@ -20,11 +20,13 @@ import { RichText } from '@/components/ui/rich-text';
 import type { Note } from '@/data/types';
 import { noteForAi } from '@/lib/ai';
 import { replaceSelection, type ReaderSelection } from '@/lib/selection';
-import { AiRequestError, runAi, type SelectionAnswer } from '@/services/ai-api';
+import { clearNoteAiJob, startAsking, useAskJob, type AskJob } from '@/services/note-ai-jobs';
 
 // The pop-up that opens from "AI" on the reader's selection bar: the student types what they want
 // done with the selected text ("make it short", "make a flashcard", "explain it"), and the AI
-// works out whether to rewrite it, make flashcards from it, or answer.
+// works out whether to rewrite it, make flashcards from it, or answer. The request runs in the
+// background (services/note-ai-jobs.ts): closing the pop-up while the AI works doesn't stop it, and
+// the note shows how it is going (components/notes/note-ai-bar.tsx) and opens the pop-up again.
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
@@ -42,43 +44,74 @@ export const SELECTION_SUGGESTIONS = [
 
 export function SelectionAiSheet({
   note,
+  tabId = null,
   selection,
+  jobId = null,
   onClose,
   onChange,
 }: {
   note: Note;
+  /** The note's tab the text is in; null = the note itself. */
+  tabId?: string | null;
   /** The selected text; the pop-up shows while there is one. */
   selection: ReaderSelection | null;
+  /** A request about it sent earlier, to open again: still being worked on, or done. */
+  jobId?: number | null;
   onClose: () => void;
   /** The note with the selected text replaced, to save. */
   onChange: (next: Note) => void;
 }) {
+  // The request sent since the pop-up opened, if any; else the one it was opened for.
+  const [sentId, setSentId] = useState<number | null>(null);
+  const job = useAskJob(sentId ?? jobId);
+
+  function close() {
+    // Still being worked on: it carries on without the pop-up. Anything else has been seen.
+    if (job && job.status !== 'working') clearNoteAiJob(job.id);
+    setSentId(null);
+    onClose();
+  }
+
   return (
-    <Modal visible={selection !== null} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={selection !== null} transparent animationType="fade" onRequestClose={close}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 items-center justify-center bg-black/50 px-4 py-8"
       >
-        <Pressable className="absolute inset-0" onPress={onClose} accessibilityLabel="Close" />
+        <Pressable className="absolute inset-0" onPress={close} accessibilityLabel="Close" />
         {/* Mounted only while open, so each selection starts fresh. */}
-        {selection ? <SelectionAi note={note} selection={selection} onClose={onClose} onChange={onChange} /> : null}
+        {selection ? (
+          <SelectionAi
+            note={note}
+            tabId={tabId}
+            selection={selection}
+            job={job}
+            onSent={setSentId}
+            onClose={close}
+            onChange={onChange}
+          />
+        ) : null}
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
-function SelectionAi({
-  note,
-  selection,
-  onClose,
-  onChange,
-}: {
+type AskProps = {
   note: Note;
+  tabId: string | null;
   selection: ReaderSelection;
+  /** What was asked, and how it is going; null before anything is. */
+  job: AskJob | null;
+  onSent: (jobId: number) => void;
   onClose: () => void;
   onChange: (next: Note) => void;
-}) {
+};
+
+function SelectionAi(props: AskProps) {
+  const { selection, job, onClose } = props;
   const colors = useColors();
+  // Opened for something asked already: shown even when the AI can't be reached any more.
+  const [reopened] = useState(job !== null);
   return (
     <View className="max-h-full w-full max-w-lg gap-3 rounded-3xl bg-card p-4 shadow-xl" testID="selection-ai">
       <View className="flex-row items-center gap-3">
@@ -93,30 +126,26 @@ function SelectionAi({
           {selection.text}
         </Text>
       </View>
-      <AiInlineGate onLeave={onClose}>
-        <Ask note={note} selection={selection} onClose={onClose} onChange={onChange} />
-      </AiInlineGate>
+      {reopened ? (
+        <Ask {...props} />
+      ) : (
+        <AiInlineGate onLeave={onClose}>
+          <Ask {...props} />
+        </AiInlineGate>
+      )}
     </View>
   );
 }
 
-function Ask({
-  note,
-  selection,
-  onClose,
-  onChange,
-}: {
-  note: Note;
-  selection: ReaderSelection;
-  onClose: () => void;
-  onChange: (next: Note) => void;
-}) {
+function Ask({ note, tabId, selection, job, onSent, onClose, onChange }: AskProps) {
   const colors = useColors();
   const updateUsage = useUpdateAiUsage();
-  const [request, setRequest] = useState('');
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [answer, setAnswer] = useState<SelectionAnswer | null>(null);
+  const [request, setRequest] = useState(job?.request ?? '');
+  const working = job?.status === 'working';
+  const answer = job?.answer ?? null;
+  /** The new version couldn't be put in the note. */
+  const [notFound, setNotFound] = useState<string | null>(null);
+  const error = notFound ?? job?.error ?? null;
   const [copied, setCopied] = useState(false);
   /** The student's own changes to the AI's text, while or after editing it. */
   const [draft, setDraft] = useState<string | null>(null);
@@ -124,38 +153,33 @@ function Ask({
   const [draftCards, setDraftCards] = useState<Card[] | null>(null);
   const [editing, setEditing] = useState(false);
 
-  async function ask(text: string) {
-    const wish = text.trim();
-    if (!wish || working) return;
-    setRequest(wish);
-    setWorking(true);
-    setError(null);
-    setAnswer(null);
+  /** Back to asking, with nothing kept from the last answer. */
+  function startOver() {
+    if (job) clearNoteAiJob(job.id);
+    setNotFound(null);
     setCopied(false);
     setDraft(null);
     setDraftCards(null);
     setEditing(false);
-    try {
-      const { usage, ...result } = await runAi('ask_selection', {
-        title: note.title,
-        body: noteForAi(note) || undefined,
-        passage: selection.text,
-        request: wish,
-      });
-      updateUsage(usage);
-      setAnswer(result as SelectionAnswer);
-    } catch (e) {
-      if (e instanceof AiRequestError) updateUsage(e.usage);
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
-    } finally {
-      setWorking(false);
-    }
+  }
+
+  function ask(text: string) {
+    const wish = text.trim();
+    if (!wish || working) return;
+    startOver();
+    setRequest(wish);
+    onSent(
+      startAsking(
+        { noteId: note.id, tabId, selection, request: wish, title: note.title, body: noteForAi(note) || undefined },
+        updateUsage,
+      ),
+    );
   }
 
   function replace(text: string) {
     const next = replaceSelection(note, selection, text);
     if (!next) {
-      setError("Couldn't find the selected text in the note. Copy the new version instead.");
+      setNotFound("Couldn't find the selected text in the note. Copy the new version instead.");
       return;
     }
     onChange(next);
@@ -180,19 +204,14 @@ function Ask({
       <View className="items-center gap-2 py-6">
         <ActivityIndicator size="large" color={colors.primary} />
         <Text className="text-base font-semibold text-ink">Working on “{request}”…</Text>
-        <Text className="text-xs text-muted">This can take up to a minute.</Text>
+        <Text className="text-center text-xs leading-4 text-muted">
+          This can take up to a minute. You can close this and keep reading: the note shows when it&apos;s ready.
+        </Text>
       </View>
     );
   }
 
   if (answer) {
-    const again = () => {
-      setAnswer(null);
-      setCopied(false);
-      setDraft(null);
-      setDraftCards(null);
-      setEditing(false);
-    };
     const text = answer.kind === 'flashcards' ? '' : (draft ?? answer.text);
     const cards = answer.kind === 'flashcards' ? (draftCards ?? answer.cards) : [];
     // Cards the student emptied out are left behind.
@@ -303,7 +322,7 @@ function Ask({
             icon="chatbubble-ellipses-outline"
             variant="secondary"
             className="flex-1"
-            onPress={again}
+            onPress={startOver}
           />
         </View>
         {error ? <AiErrorBox message={error} /> : null}
@@ -335,12 +354,12 @@ function Ask({
             };
             if (Platform.OS === 'web' && key.key === 'Enter' && !key.shiftKey) {
               (e as unknown as { preventDefault?: () => void }).preventDefault?.();
-              void ask(request);
+              ask(request);
             }
           }}
         />
         <Pressable
-          onPress={() => void ask(request)}
+          onPress={() => ask(request)}
           disabled={!request.trim()}
           accessibilityRole="button"
           accessibilityLabel="Send"
@@ -353,7 +372,7 @@ function Ask({
         {SELECTION_SUGGESTIONS.map((suggestion) => (
           <Pressable
             key={suggestion}
-            onPress={() => void ask(suggestion)}
+            onPress={() => ask(suggestion)}
             accessibilityRole="button"
             className="rounded-full border border-line bg-surface px-3 py-1.5 active:bg-primary-soft"
           >
@@ -361,7 +380,7 @@ function Ask({
           </Pressable>
         ))}
       </View>
-      {error ? <AiErrorBox message={error} onRetry={() => void ask(request)} /> : null}
+      {error ? <AiErrorBox message={error} onRetry={() => ask(request)} /> : null}
       <AiUsageLine />
     </>
   );

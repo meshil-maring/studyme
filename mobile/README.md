@@ -252,6 +252,17 @@ improve; a handwritten note's ⋮ → Type it with AI instead), Notes → select
 and Stats → Learning Insights. Help → "AI tools in
 the app" explains them (`lib/guide.ts`).
 
+**While AI works on a note** (`services/note-ai-jobs.ts`): the reader's Ask AI pop-up and the note's AI screen
+(`app/note-ai.tsx`) ask through a store outside the screens, so closing them doesn't stop it. The bar over the
+note (`components/notes/note-ai-bar.tsx`) shows it working, ready or failed, and opens it again. It is in memory
+only: closing the app drops it.
+
+**Undo and Redo** (`services/ai-edits.ts`): a change AI makes to a note's or a tab's text is saved through
+`changeWithUndo`, which keeps the text before and after it (in memory, up to 20 steps for each text). The
+student's own changes in the reader after it are steps too. If the text was changed anywhere else since (the
+editor, a sync), the history is dropped, so undo never takes back something newer. Save new AI changes to a
+note through it as well.
+
 ## Plans and AI credits
 
 The server decides everything (backend/README.md, "Plans" and "AI credits"); the app only shows it.
@@ -308,7 +319,8 @@ summarize), which offer it instead of turning the note away.
 - **Saving:** **Make this a typed note** (`typeOutNote` in `data/note-pages.ts`) makes the note plain with that
   text and keeps the handwriting as one of its handwriting pages (`hw:original`; `hw:original-2` and so on if it
   is typed out again), so it shows after the text under My handwriting, syncs and exports like the others. It
-  does nothing if the note isn't handwritten any more (typed out on another device meanwhile). **Save as a new
+  does nothing if the note isn't handwritten any more (typed out on another device meanwhile). The bin on that
+  page (`app/note-page.tsx`) deletes the writing and leaves the typed text. **Save as a new
   note** keeps the handwritten note and adds "<title> (typed)" beside it. Help: the `handwriting` topic in
   `lib/guide.ts`.
 
@@ -359,6 +371,9 @@ backend/README.md); the app only sends the files and shows what the server made,
   "word [?]", a page that couldn't be read says so, and drawings become their pictures (`lib/handwriting-import.ts`
   `noteBody`). Then `POST …/saved` tells the server which files the note uses, so it keeps them and removes the
   rest. Help: the `import-handwriting` topic in `lib/guide.ts`.
+- **Deleting a photo afterwards:** the bin in the note's full-screen viewer (`components/ui/image-viewer.tsx`, shown
+  when it gets `onDelete`) asks first, then takes off the image and its `:::image` lines (`deleteNoteImage` in
+  `data/notes.ts`). It works for any image in a note; PDFs come off in the editor.
 
 **Releasing:** deploy the server first (migration `0010_handwriting_imports` and the `/api/handwriting` routes),
 then the app. Nothing native is new (expo-image-picker already asks for the camera), so an update over the air

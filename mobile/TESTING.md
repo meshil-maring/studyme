@@ -26,6 +26,7 @@ npx jest --watch    # re-run tests when files change
 | Textbook model | `src/lib/__tests__/textbook.test.ts` | chapter titles, section / definition / example / equation / figure numbering, worked-example steps, when a note opens as a textbook |
 | Textbook reader | `src/components/textbook/__tests__/textbook-view.test.tsx` | KaTeX output (fractions, matrices, integrals, cases, align, \ce…), broken LaTeX fallback, nothing from a note runs, light / dark tokens, layouts, tables, code, diagrams, images, a whole sample chapter |
 | Note screen views | `src/__tests__/screens/notes.test.tsx` | maths notes open as a textbook, ordinary notes stay standard, the choice is remembered, Cornell notes as chapters, next chapter |
+| AI in a note | `src/__tests__/screens/note-with-ai.test.tsx`, `src/services/__tests__/note-ai-jobs.test.ts`, `src/services/__tests__/ai-edits.test.ts`, `src/__tests__/screens/ai.test.tsx` | AI keeps working with the pop-up or the AI screen closed, the bar shows working, ready and failed and opens it again, undo and redo of what AI changed (note and tabs), never over something newer, deleting an image in the full-screen viewer |
 | Calendar reminder rules | `src/lib/__tests__/calendar-reminders.test.ts` | days a reminder falls on (weekly, monthly on the 31st, until a day), alert times across days, phone notifications (done, snoozed, the cap), banners ringing, revision days, words, saved values read back |
 | Calendar agenda | `src/lib/__tests__/calendar.test.ts` | reminders, path sessions, Recall me cards, reviews and Memories coming due, and study put on their days in order; month marks and cells, exams ahead, filters |
 | Calendar reminders data | `src/data/__tests__/calendar-reminders.test.ts` | add, edit, delete with revision days, tick off a day, snooze, plan revision days once, synced through the outbox |
@@ -125,6 +126,15 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Hints and solutions in exercises open and close; diagrams enlarge; attached images open full screen
 - [ ] Previous / Next at the end of a chapter opens the next note in the folder
 - [ ] Android: the first textbook note opens within a second or two (it runs in a web view)
+
+**AI in a note** (signed in, StudyMe AI on; on a phone and in a browser)
+- [ ] In the textbook view, select text → Ask AI → pick one, and close it while it works: the bar over the text says Working on …, then … is ready; tapping it shows the answer without asking (or paying) again
+- [ ] The same from ⋮ → AI tools → Improve: go back while it works, then open it from the bar
+- [ ] Close it while it works and turn the internet off: the bar says it didn't work; tapping it says why and can try again
+- [ ] Replace the text with the AI version: Undo and Redo show over the note; Undo puts the old text back, Redo the new one; also in a tab, where they are only for that tab
+- [ ] After that, change the note in Edit: Undo and Redo are gone and the change stays
+- [ ] A note imported from photos: tap a photo, then the bin: it asks, then the photo is gone from the note and from another device after a sync; the typed text stays. With several photos the next one shows
+- [ ] A handwritten note made typed: open My handwriting at the end, then the bin: it asks, then the handwriting is gone and the typed text stays
 
 **Notifications** (on a phone; set the alert times a few minutes ahead to see them)
 - [ ] The bell on Home and More → More tools → Notifications open Notifications; the bell's dot shows only when something is new, and goes once it's been opened

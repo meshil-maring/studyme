@@ -14,16 +14,13 @@ import { createNote, getNote, updateNote } from '@/data/notes';
 import type { Note } from '@/data/types';
 import { AI_AUTHOR, CARD_COUNTS, ENHANCE_OPTIONS, noteForAi } from '@/lib/ai';
 import { defaultTabTitle, MAX_TABS_PER_NOTE, parseQuestions, type NoteTab } from '@/lib/note-tabs';
-import { AiRequestError, runAi, type EnhanceMode } from '@/services/ai-api';
+import { changeWithUndo } from '@/services/ai-edits';
+import { clearNoteAiJob, getWriteJob, startWriting, useWriteJob, type WriteTask } from '@/services/note-ai-jobs';
 import { clearQuestionJob, getQuestionJob, startWritingQuestions, useQuestionJob } from '@/services/question-writer';
 
-type Job =
-  | { kind: 'enhance'; mode: EnhanceMode }
-  | { kind: 'key_points' }
-  | { kind: 'questions' }
-  | { kind: 'flashcards' };
+type Job = WriteTask | { kind: 'flashcards' };
 
-type Result = { job: Job; body: string };
+type Result = { job: WriteTask; body: string };
 
 const REVISE_OPTIONS: { job: Job; label: string; hint: string; icon: IconName }[] = [
   { job: { kind: 'flashcards' }, label: 'Make flashcards', hint: 'Check them, then add to a deck', icon: 'copy-outline' },
@@ -174,23 +171,28 @@ function NoteAi() {
   const [job, setJob] = useState<Job | null>(null);
   const [instructions, setInstructions] = useState('');
   const [count, setCount] = useState(10);
-  const [localWorking, setWorking] = useState(false);
   const [localError, setError] = useState<string | null>(null);
-  const [localResult, setResult] = useState<Result | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // More questions for a tab are written in the background (services/question-writer.ts), so the
-  // student can go back to the tab while they are written; it shows them as being written.
+  // The AI writes in the background, so the student can go back to the note while it does. More
+  // questions for a tab (services/question-writer.ts) show in that tab as being written, anything
+  // else (services/note-ai-jobs.ts) in the note. Either is still here when they come back.
   const background = questionsOnly && !!tabId;
-  const written = useQuestionJob(background ? tabId : null);
-  const working = background ? written?.status === 'writing' : localWorking;
-  const error = (background && written?.status === 'failed' ? written.error : null) ?? localError;
+  const questions = useQuestionJob(background ? tabId : null);
+  const write = useWriteJob(background ? null : noteId);
+  const working = background ? questions?.status === 'writing' : write?.status === 'working';
+  const error = localError ?? (background ? questions?.error : write?.error) ?? null;
   const result: Result | null = background
-    ? written?.status === 'ready' && written.body
-      ? { job: { kind: 'questions' }, body: written.body }
+    ? questions?.status === 'ready' && questions.body
+      ? { job: { kind: 'questions' }, body: questions.body }
       : null
-    : localResult;
-  const clearResult = () => (background ? clearQuestionJob(tabId!) : setResult(null));
+    : write?.status === 'ready' && write.body !== null
+      ? { job: write.task, body: write.body }
+      : null;
+  function clearResult() {
+    if (background) clearQuestionJob(tabId!);
+    else if (write) clearNoteAiJob(write.id);
+  }
 
   useEffect(() => {
     let live = true;
@@ -213,6 +215,12 @@ function NoteAi() {
       if (running) {
         setCount(running.count);
         setInstructions(running.instructions);
+      }
+      const writing = questionsOnly && tabId ? null : getWriteJob(noteId);
+      if (writing) {
+        setJob(writing.task);
+        setCount(writing.count);
+        setInstructions(writing.instructions);
       }
     });
     return () => {
@@ -258,17 +266,20 @@ function NoteAi() {
   function addingTo(of: Job): NoteTab | null {
     const kind = of.kind === 'questions' ? 'qa' : of.kind === 'key_points' ? 'key_points' : null;
     if (!kind) return null;
-    const from = tabs.find((t) => t.id === tabId);
+    const fromId = write ? write.tabId : tabId;
+    const from = tabs.find((t) => t.id === fromId);
     return from?.kind === kind ? from : (tabs.find((t) => t.kind === kind) ?? null);
   }
 
   function choose(next: Job) {
     setJob(next);
     setError(null);
+    // Another choice after one that didn't work: its message goes.
+    if (write?.status === 'failed') clearNoteAiJob(write.id);
     setCount(next.kind === 'questions' ? 10 : 15);
   }
 
-  async function run() {
+  function run() {
     if (!job || working) return;
     if (job.kind === 'flashcards') {
       // The flashcard screen asks the AI itself, so the cards can be checked and put in a deck.
@@ -284,22 +295,7 @@ function NoteAi() {
       startWritingQuestions(tabId!, { ...base, count }, { shownInstructions: instructions, onUsage: updateUsage });
       return;
     }
-    setWorking(true);
-    try {
-      const answer =
-        job.kind === 'enhance'
-          ? await runAi('enhance_note', { ...base, mode: job.mode })
-          : job.kind === 'key_points'
-            ? await runAi('key_points', base)
-            : await runAi('questions', { ...base, count });
-      updateUsage(answer.usage);
-      setResult({ job, body: answer.body });
-    } catch (e) {
-      if (e instanceof AiRequestError) updateUsage(e.usage);
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
-    } finally {
-      setWorking(false);
-    }
+    startWriting({ noteId, tabId: tabId ?? null, task: job, instructions, count, request: base }, updateUsage);
   }
 
   async function saveWith(work: () => Promise<void>) {
@@ -315,7 +311,10 @@ function NoteAi() {
 
   const replaceNote = () =>
     saveWith(async () => {
-      await updateNote(db, current.id, { title: current.title, style: 'plain', body: result!.body });
+      await changeWithUndo(db, { noteId: current.id, tabId: null }, 'ai', () =>
+        updateNote(db, current.id, { title: current.title, style: 'plain', body: result!.body }),
+      );
+      clearResult();
       router.back();
     });
 
@@ -327,6 +326,7 @@ function NoteAi() {
         body: result!.body,
         createdBy: AI_AUTHOR,
       });
+      clearResult();
       router.replace({ pathname: '/note/[id]', params: { id } });
     });
 
@@ -334,11 +334,13 @@ function NoteAi() {
   // The tab new questions or points go into: the one it was opened from, or else the first of the kind.
   const sameKindTab = result ? addingTo(result.job) : null;
   const tabsFull = tabs.length >= MAX_TABS_PER_NOTE;
+  // The note can be edited while the AI writes: say so before those edits are replaced.
+  const changedSince = result?.job.kind === 'enhance' && current.style === 'plain' && write !== null && write.source !== text;
 
   const addTab = () =>
     saveWith(async () => {
       await createNoteTab(db, current.id, { kind: tabKind, title: defaultTabTitle(tabKind), body: result!.body, createdBy: AI_AUTHOR });
-      if (background) clearQuestionJob(tabId!);
+      clearResult();
       router.back();
     });
 
@@ -348,14 +350,19 @@ function NoteAi() {
       // The tab as it is now: it may have changed while the questions were written.
       const now = (await listNoteTabs(db, current.id)).find((t) => t.id === sameKindTab!.id) ?? sameKindTab!;
       const before = now.body.trim();
-      await updateNoteTab(db, now.id, { body: before ? `${before}\n\n${result!.body.trim()}` : result!.body });
-      if (background) clearQuestionJob(tabId!);
+      await changeWithUndo(db, { noteId: current.id, tabId: now.id }, 'ai', () =>
+        updateNoteTab(db, now.id, { body: before ? `${before}\n\n${result!.body.trim()}` : result!.body }),
+      );
+      clearResult();
       router.back();
     });
 
   const replaceTab = () =>
     saveWith(async () => {
-      await updateNoteTab(db, sameKindTab!.id, { body: result!.body });
+      await changeWithUndo(db, { noteId: current.id, tabId: sameKindTab!.id }, 'ai', () =>
+        updateNoteTab(db, sameKindTab!.id, { body: result!.body }),
+      );
+      clearResult();
       router.back();
     });
 
@@ -468,11 +475,11 @@ function NoteAi() {
         {working ? (
           <>
             <AiWorking label={questionsOnly ? 'Writing questions…' : `${job ? jobLabel(job) : 'Working'}…`} />
-            {background ? (
-              <Text className="px-2 text-center text-sm leading-5 text-muted">
-                You can go back to the tab: it keeps writing, and the tab shows when they are ready.
-              </Text>
-            ) : null}
+            <Text className="px-2 text-center text-sm leading-5 text-muted">
+              {background
+                ? 'You can go back to the tab: it keeps writing, and the tab shows when they are ready.'
+                : 'You can go back to the note: the AI keeps working, and the note shows when it is ready.'}
+            </Text>
           </>
         ) : result ? (
           <>
@@ -489,6 +496,12 @@ function NoteAi() {
                 AI can make mistakes.
               </Text>
             </View>
+            {changedSince ? (
+              <Text className="px-2 text-sm leading-5 text-ink">
+                You changed the note after asking for this. &quot;Replace my note&quot; takes those changes out too (Undo in the note brings them
+                back).
+              </Text>
+            ) : null}
             <View className="rounded-3xl border border-line bg-card p-4">
               <RichText text={result.body} />
             </View>

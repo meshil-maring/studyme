@@ -1537,12 +1537,14 @@ describe('Handwritten notes', () => {
 
 jest.mock('@/data/note-tabs', () => ({
   listNoteTabs: jest.fn(() => Promise.resolve([])),
+  getNoteTab: jest.fn(() => Promise.resolve(null)),
   createNoteTab: jest.fn(() => Promise.resolve('t-new')),
   updateNoteTab: jest.fn(() => Promise.resolve()),
   deleteNoteTab: jest.fn(() => Promise.resolve()),
 }));
 
 jest.mock('@/data/note-pages', () => ({
+  ...jest.requireActual('@/data/note-pages'),
   getNotePage: jest.fn(() => Promise.resolve(null)),
   listNotePages: jest.fn(() => Promise.resolve([])),
   saveNotePage: jest.fn(() => Promise.resolve()),
@@ -1608,6 +1610,32 @@ describe('Handwriting pages for headings and questions', () => {
       params: { noteId: 'n-1', page: 'h:introduction', title: 'Introduction' },
     });
     expect(screen.getByLabelText('No previous heading')).toBeDisabled();
+  });
+
+  it('has no Delete on a heading’s page, and one on the handwriting a typed-out note kept', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'Cells', body: 'Typed out.' }));
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1', page: 'h:objectives', title: 'Objectives' });
+    const heading = await render(<NotePageScreen />);
+    await screen.findByText('Saved');
+    expect(screen.queryByLabelText('Delete this handwriting')).toBeNull();
+    await heading.unmount();
+
+    const original = writing('hw:original', 'Original handwriting');
+    jest.mocked(notePages.getNotePage).mockResolvedValue(original.sheets);
+    mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1', page: original.page, title: original.title });
+    const screenShown = await render(<NotePageScreen />);
+    await fireEvent.press(await screen.findByLabelText('Delete this handwriting'));
+    await waitFor(() => expect(mockRouter.router.back).toHaveBeenCalled());
+    await screenShown.unmount();
+
+    // Emptied, which takes the page off the note; leaving doesn't put the writing back.
+    const saves = jest.mocked(notePages.saveNotePage).mock.calls;
+    expect(saves.length).toBeGreaterThan(0);
+    for (const [, noteId, page, , sheets] of saves) {
+      expect([noteId, page]).toEqual(['n-1', 'hw:original']);
+      expect(sheets.flatMap((sheet) => sheet.strokes)).toEqual([]);
+    }
+    jest.mocked(notePages.getNotePage).mockResolvedValue(null);
   });
 
   it('opens a heading’s page from the note', async () => {

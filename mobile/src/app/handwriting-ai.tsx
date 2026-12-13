@@ -15,6 +15,7 @@ import { AI_AUTHOR } from '@/lib/ai';
 import { handwritingParts, joinParts, partPages, unreadWords, type HandwritingStyle } from '@/lib/handwriting-ai';
 import { hasInk, inkPreviews, parseSheets } from '@/lib/ink';
 import { AiRequestError, runAi } from '@/services/ai-api';
+import { changeWithUndo } from '@/services/ai-edits';
 
 const STYLES: { style: HandwritingStyle; label: string; hint: string; icon: IconName }[] = [
   { style: 'tidy', label: 'Tidy study note', hint: 'Headings and bullet points, spelling fixed. Nothing added', icon: 'sparkles-outline' },
@@ -157,7 +158,7 @@ function TypeHandwriting() {
 
   const makeTyped = () =>
     saveWith(async () => {
-      if (!(await typeOutNote(db, current.id, body))) {
+      if (!(await changeWithUndo(db, { noteId: current.id, tabId: null }, 'ai', () => typeOutNote(db, current.id, body)))) {
         setSaving(false);
         setError("This note isn't handwritten any more, so it was left as it is. You can save the text as a new note.");
         return;

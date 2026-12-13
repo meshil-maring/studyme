@@ -5,6 +5,7 @@ import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react
 import { Alert, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SelectionAiSheet } from '@/components/ai/selection-ai';
 import { AttachmentList } from '@/components/cards/attachments';
 import { AiBadge, FolderTrail } from '@/components/notes/folder-browser';
 import { FocusReader } from '@/components/notes/focus-reader';
@@ -12,10 +13,11 @@ import { HandwrittenPage } from '@/components/notes/handwriting';
 import { NoteHighlighter } from '@/components/notes/highlighter';
 import { HandwritingList } from '@/components/notes/inline-handwriting';
 import { ArticleHeader, ArticleNote, CornellPaper } from '@/components/notes/note-layouts';
+import { NoteAiBar } from '@/components/notes/note-ai-bar';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
 import { NoteTabActions, NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
 import { ShareSheet } from '@/components/notes/share-sheet';
-import { TextbookNote } from '@/components/notes/textbook-note';
+import { readerNote, TextbookNote } from '@/components/notes/textbook-note';
 import { ReadAloudButton, ReadAloudPlayer, useReadAloud } from '@/components/notes/read-aloud';
 import { FocusSoundButton } from '@/components/study/focus-sound';
 import { useHideStudyPill } from '@/components/study/study-pill';
@@ -52,6 +54,7 @@ import { listTagsForNotes } from '@/data/tags';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import { useReadingTime } from '@/hooks/use-reading-time';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
+import { removeFile } from '@/lib/attachment-files';
 import { confirm } from '@/lib/confirm';
 import { MAX_TABS_PER_NOTE, tabBodyFromTextbook, type NoteTab } from '@/lib/note-tabs';
 import type { QuizQuestion } from '@/lib/quiz';
@@ -59,7 +62,15 @@ import { useOptionalAccount } from '@/providers/account-context';
 import { bodyWithoutTitle, isGoodToKnow, suggestCards } from '@/lib/notes';
 import { looksLikeTextbook } from '@/lib/textbook';
 import { inkPreviews, parseSheets, sheetsHaveInk, type Handwriting } from '@/lib/ink';
+import type { ReaderSelection } from '@/lib/selection';
 import { sortNotes } from '@/lib/sort';
+import { changeWithUndo, checkEdits, deleteImageFromNote, stepEdit, type EditTarget } from '@/services/ai-edits';
+import { useNoteAiJobs, type NoteAiJob } from '@/services/note-ai-jobs';
+
+function say(title: string, message: string) {
+  if (Platform.OS === 'web') window.alert(message);
+  else Alert.alert(title, message);
+}
 
 /**
  * Reading a note. Read it aloud, step through the folder, and (from the ⋮ menu) make flashcards, favourite, edit or delete it.
@@ -89,6 +100,10 @@ export default function NoteScreen() {
   const [activeTab, setActiveTab] = useState<string | null>(startTab ?? null);
   // A question made from selected text, waiting for the student to pick which Quiz tab it goes in.
   const [newQuestion, setNewQuestion] = useState<QuizQuestion | null>(null);
+  // The Ask AI pop-up: the selected text it is about, the tab that text is in (null = the note), and
+  // the request it was opened again for. AI's work goes on with it closed, shown by the bar over the text.
+  const [asking, setAsking] = useState<{ tabId: string | null; selection: ReaderSelection; jobId: number | null } | null>(null);
+  const aiJobs = useNoteAiJobs(id);
   // How many flashcards were made from this note (Make flashcards); they open from the header.
   const [cardCount, setCardCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -119,6 +134,8 @@ export default function NoteScreen() {
   const [fontLoaded] = useFonts({ PatrickHand_400Regular });
 
   const load = useCallback(async () => {
+    // Changed in the editor or by a sync since AI changed it: no undo that would take that back.
+    void checkEdits(db, id).catch(() => {});
     const n = await getNote(db, id);
     // Shown under "Continue Studying" on Home.
     if (n) void markNoteRead(db, n.id);
@@ -254,9 +271,30 @@ export default function NoteScreen() {
     setHighlighting(true);
   }
 
-  async function saveHighlights(next: Note) {
+  /** A change made in the reader or the highlighter, by the student or by AI at their word. */
+  async function saveText(next: Note, by: 'student' | 'ai' = 'student') {
     setNote(next);
-    await updateNote(db, next.id, next);
+    await changeWithUndo(db, { noteId: next.id, tabId: null }, by, () => updateNote(db, next.id, next));
+  }
+
+  /** Delete in the full-screen viewer, e.g. on the page a note was typed from. True once it is gone. */
+  async function deleteImage(imageId: string): Promise<boolean> {
+    const image = images.find((i) => i.id === imageId);
+    if (!image) return false;
+    const sure = await confirm(
+      'Delete this image?',
+      `"${image.name || 'Image'}" will be taken off this note for good. What's written in the note stays.`,
+    );
+    if (!sure) return false;
+    try {
+      await deleteImageFromNote(db, current.id, image);
+    } catch {
+      say('Could not delete the image', 'Could not delete the image. Please try again.');
+      return false;
+    }
+    removeFile(image.uri);
+    await load();
+    return true;
   }
 
   async function handleDelete() {
@@ -299,20 +337,41 @@ export default function NoteScreen() {
     if (quizTabs.length > 1) setNewQuestion(question);
     else if (quizTabs.length === 1) openQuestion(question, quizTabs[0]);
     else if (tabs.length < MAX_TABS_PER_NOTE) openQuestion(question, null);
-    else {
-      const message = `This note has ${MAX_TABS_PER_NOTE} tabs already. Delete one to add a Quiz tab.`;
-      if (Platform.OS === 'web') window.alert(message);
-      else Alert.alert('No room for a Quiz tab', message);
-    }
+    else say('No room for a Quiz tab', `This note has ${MAX_TABS_PER_NOTE} tabs already. Delete one to add a Quiz tab.`);
   }
 
   // A highlight or edit made in a tab shown in the textbook reader: saved to the tab.
-  async function saveTab(tab: NoteTab, next: Note) {
+  async function saveTab(tab: NoteTab, next: Note, by: 'student' | 'ai' = 'student') {
     const body = tabBodyFromTextbook(tab, next.body);
     if (body === null || body === tab.body) return;
     setTabs((all) => all.map((t) => (t.id === tab.id ? { ...t, body } : t)));
-    await updateNoteTab(db, tab.id, { body });
+    await changeWithUndo(db, { noteId: current.id, tabId: tab.id }, by, () => updateNoteTab(db, tab.id, { body }));
   }
+
+  // Ask AI about selected text. The tab it is in may have been deleted while the AI worked.
+  const askingTab = tabs.find((t) => t.id === asking?.tabId) ?? null;
+  const askingHere = asking !== null && (asking.tabId === null || askingTab !== null) ? asking : null;
+  const shownJobs = asking ? [] : aiJobs.filter((j) => j.kind === 'write' || j.tabId === null || tabs.some((t) => t.id === j.tabId));
+  function openJob(job: NoteAiJob) {
+    if (job.kind === 'ask') {
+      // Over the text it is about, where its answer goes.
+      setActiveTab(job.tabId);
+      setAsking({ tabId: job.tabId, selection: job.selection, jobId: job.id });
+    } else {
+      router.push({ pathname: '/note-ai', params: { noteId: current.id, ...(job.tabId ? { tabId: job.tabId } : {}) } });
+    }
+  }
+  // The text on the screen: in focus mode the standard view has the note's only, the reader the tab's too.
+  const editTarget: EditTarget = { noteId: current.id, tabId: (textbook ? openTab : shownTab)?.id ?? null };
+  async function undoOrRedo(way: 'undo' | 'redo') {
+    const result = await stepEdit(db, editTarget, way);
+    await load();
+    if (result === 'changed') {
+      say(`Can't ${way} this`, `The text was changed somewhere else since, so it was left as it is. Nothing was ${way === 'undo' ? 'undone' : 'redone'}.`);
+    }
+  }
+  const aiBar = <NoteAiBar jobs={shownJobs} target={editTarget} onOpenJob={openJob} onStep={(way) => void undoOrRedo(way)} />;
+
   const tabBar =
     tabs.length > 0 && !focus ? <NoteTabBar tabs={tabs} active={shownTab?.id ?? null} onSelect={setActiveTab} onAdd={addTab} /> : null;
 
@@ -323,6 +382,14 @@ export default function NoteScreen() {
 
   const menu = (
     <>
+    <SelectionAiSheet
+      note={readerNote(current, askingTab)}
+      tabId={asking?.tabId ?? null}
+      selection={askingHere?.selection ?? null}
+      jobId={asking?.jobId ?? null}
+      onClose={() => setAsking(null)}
+      onChange={(next) => void (askingTab ? saveTab(askingTab, next, 'ai') : saveText(next, 'ai'))}
+    />
     <ActionSheet
       visible={newQuestion !== null}
       title="Add the question to"
@@ -523,7 +590,7 @@ export default function NoteScreen() {
     return (
       <>
         <Stack.Screen options={{ headerShown: false }} />
-        <NoteHighlighter note={current} onChange={(next) => void saveHighlights(next)} onDone={stopHighlighting} />
+        <NoteHighlighter note={current} onChange={(next) => void saveText(next)} onDone={stopHighlighting} />
       </>
     );
   }
@@ -536,6 +603,7 @@ export default function NoteScreen() {
       <View className="flex-1 bg-page">
         {header}
         {tabBar}
+        {aiBar}
         <NoteTabView
           tab={shownTab}
           bottomInset={insets.bottom}
@@ -563,6 +631,7 @@ export default function NoteScreen() {
           header
         )}
         {tabBar}
+        {aiBar}
         {openTab && !focus ? (
           <NoteTabActions
             tab={openTab}
@@ -585,11 +654,13 @@ export default function NoteScreen() {
           onUseStandard={() => void chooseView('standard')}
           handwriting={pageWriting}
           showHandwriting={showPages}
-          onHighlight={(next) => void (openTab ? saveTab(openTab, next) : saveHighlights(next))}
+          onHighlight={(next) => void (openTab ? saveTab(openTab, next) : saveText(next))}
           openSettings={openSettings}
           onOpenAi={openAi}
           onAddQuestions={(how) => openTab && addQuestions(openTab, how)}
           onMakeQuestion={makeQuestion}
+          onAskAi={(selection) => setAsking({ tabId: openTab?.id ?? null, selection, jobId: null })}
+          onDeleteImage={deleteImage}
         />
         {readAloud.open || (files.length > 0 && !focus) ? (
           <View className="gap-3 border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
@@ -612,7 +683,7 @@ export default function NoteScreen() {
         <Stack.Screen options={{ headerShown: false }} />
         <StatusBar hidden />
         <NoteLookProvider look={look}>
-          <NoteImagesProvider images={images} sync={imageSync}>
+          <NoteImagesProvider images={images} sync={imageSync} onDelete={deleteImage}>
             <FocusReader
               note={current}
               onExit={exitFocus}
@@ -635,9 +706,10 @@ export default function NoteScreen() {
     <View className="flex-1 bg-page">
       {header}
       {tabBar}
+      {aiBar}
 
       <NoteLookProvider look={look}>
-      <NoteImagesProvider images={images} sync={imageSync}>
+      <NoteImagesProvider images={images} sync={imageSync} onDelete={deleteImage}>
       <ScrollView ref={scroll} contentContainerClassName="w-full max-w-3xl self-center gap-4 px-5 pb-8 pt-2">
         <View className="gap-1">
           <FolderTrail path={path} />

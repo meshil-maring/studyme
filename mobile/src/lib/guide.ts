@@ -305,6 +305,7 @@ The AI can read your handwriting and type it out. Then you can search it, read i
 2. Choose **Tidy study note** (headings and bullet points, spelling fixed) or **Word for word**. Under **Anything else?** you can add, for example, which language it's in.
 3. Check the text. Tap **My handwriting** to look at your pages again. **[?]** marks a word the AI couldn't read.
 4. Tap **Make this a typed note**. Your handwriting stays with the note, at the end under **My handwriting**. Or tap **Save as a new note** to keep the handwritten note as it is.
+5. To remove your handwriting later, tap it at the end of the note, then tap the **bin** at the top. The typed text stays.
 
 A long note is read a few pages at a time. Each part uses AI credits.
 
@@ -349,6 +350,8 @@ You can leave the screen while it is being read. It shows at the top of **Notes*
 - Tap **Save note**. Words you didn't check are saved with **[?]** after them, so you can fix them later.
 
 The note is then like any other: open it, edit it, search it and move it. The tabs are at the top of the note. With **Keep the original pages** on, your photos and PDFs are attached to it.
+
+Don't need a photo any more? In the note, tap it to open it full screen, then tap the **bin** at the top. The typed text stays. To remove a PDF, tap **Edit** on the note.
 
 ==Tip:== bright, flat photos with the whole page in them read best. AI can make mistakes, so check names, numbers and formulas against your pages.`,
   },
@@ -664,6 +667,12 @@ Open **More → Account** and sign in. Everything you made as a guest moves into
 - **Import handwritten notes**: photos or PDFs of notes written on paper, typed into a note with tabs for key points, questions and a quiz. Check the words the AI wasn't sure of, then save it in a folder.
 
 On a note, they are under **⋮ → AI tools** (on a handwritten note, **⋮ → Type it with AI**). Select a note or folder in Notes and tap **More** for them too.
+
+## While it works
+In a note, you don't have to wait. Close **Ask AI**, or go back to the note, and the AI carries on. A bar at the top of the note says what it is **working on**, and when it **is ready**: tap it to see the answer. If it didn't work, tap it to see why and try again. ==Keep the app open until it is ready.==
+
+## Undo what the AI changed
+After the AI changes a note, **Undo** and **Redo** show at the top of it. Undo puts the text back as it was, one change at a time. They stay until you close the app, tap **✕** beside them, or change the note in **Edit** or on another device.
 
 ## You stay in control
 Everything the AI makes is shown to you first. You can change it, remove parts, or not save it. It never changes your cards' progress.

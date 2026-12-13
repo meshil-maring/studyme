@@ -2,6 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { isGoodToKnow, withoutGoodToKnowSection } from '@/lib/notes';
+import { removeImageRefs } from '@/lib/rich-text';
 
 import { compareNames, getFolderPath, listAllFolders, pathFromFolders, toFolder } from './folders';
 import { getSetting, setSetting, SETTINGS } from './settings';
@@ -448,6 +449,43 @@ export async function addNoteAttachment(
 
 export async function deleteNoteAttachment(db: SQLiteDatabase, id: string): Promise<void> {
   await db.runAsync('UPDATE note_attachments SET deleted_at = ? WHERE id = ?', new Date().toISOString(), id);
+}
+
+/** What a note says, without its title. */
+export type NoteText = Pick<Note, 'style' | 'body' | 'rows' | 'summary'>;
+
+/** The note's text without the lines that show this image (its ":::image" lines, e.g. in a Cornell row). */
+export function textWithoutImage(text: NoteText, image: Pick<NoteAttachment, 'id' | 'remoteKey'>): NoteText {
+  if (text.style === 'handwritten') return text; // a drawing has no such lines
+  // A line names an image by its attachment's id or its stored file's.
+  const refs = [image.id, image.remoteKey?.split('/').pop() ?? ''].filter(Boolean);
+  const clean = (part: string) => removeImageRefs(part, refs);
+  return {
+    style: text.style,
+    body: clean(text.body),
+    rows: text.rows.map(({ cue, notes }) => ({ cue, notes: clean(notes) })),
+    summary: clean(text.summary),
+  };
+}
+
+/** Takes an image off a note: out of its text, where the text shows it, and off its attachments. */
+export async function deleteNoteImage(
+  db: SQLiteDatabase,
+  noteId: string,
+  image: Pick<NoteAttachment, 'id' | 'remoteKey'>,
+): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const note = await getNote(db, noteId);
+    if (note) {
+      const { style, body, rows, summary } = note;
+      const text = textWithoutImage({ style, body, rows, summary }, image);
+      // A note that doesn't show it in its text isn't edited.
+      if (JSON.stringify(text) !== JSON.stringify({ style, body, rows, summary })) {
+        await updateNote(db, noteId, { title: note.title, ...text });
+      }
+    }
+    await deleteNoteAttachment(db, image.id);
+  });
 }
 
 /** Remembers this note as the last one read, for "Continue Studying" on Home. */

@@ -19,6 +19,7 @@ import {
   createNote,
   deleteNote,
   deleteNoteAttachment,
+  deleteNoteImage,
   filterNotes,
   getLastReadNote,
   getNote,
@@ -216,6 +217,30 @@ describe('notes', () => {
     expect((await listNoteAttachments(db, id)).map((x) => x.kind)).toEqual(['image', 'pdf']);
     await deleteNoteAttachment(db, a);
     expect((await listNoteAttachments(db, id)).map((x) => x.name)).toEqual(['b.pdf']);
+  });
+
+  it('deletes an image with the line that shows it in the text, and edits the note only then', async () => {
+    const id = await createNote(db, null, {
+      title: 'Roads',
+      style: 'cornell',
+      rows: [{ cue: 'Crossroads', notes: 'Two roads meet.\n:::image up-1\nGive way.' }],
+      summary: ':::image other',
+    });
+    const image = await addNoteAttachment(db, id, { kind: 'image', uri: 'file:///a.jpg', name: 'a.jpg' });
+    const page = await addNoteAttachment(db, id, { kind: 'image', uri: 'file:///b.jpg', name: 'b.jpg' });
+    const before = (await getNote(db, id))!;
+
+    // Not in the text: the note isn't edited.
+    await deleteNoteImage(db, id, { id: page, remoteKey: null });
+    expect(await getNote(db, id)).toEqual(before);
+    // Named by its stored file's id, as AI apps and imports do.
+    await deleteNoteImage(db, id, { id: image, remoteKey: 'u/user-1/up-1' });
+    expect(await getNote(db, id)).toMatchObject({
+      title: 'Roads',
+      rows: [{ cue: 'Crossroads', notes: 'Two roads meet.\nGive way.' }],
+      summary: ':::image other',
+    });
+    expect(await listNoteAttachments(db, id)).toEqual([]);
   });
 
   it('keeps attachments in order, new ones after those an AI app added', async () => {

@@ -53,10 +53,13 @@ const Images = createContext<ImagesContext | null>(null);
 export function NoteImagesProvider({
   images,
   sync,
+  onDelete,
   children,
 }: {
   images: NoteAttachment[];
   sync: ImageSyncState;
+  /** Delete in the full-screen viewer, by attachment id; true once the image is gone. */
+  onDelete?: (id: string) => Promise<boolean>;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -78,6 +81,7 @@ export function NoteImagesProvider({
         index={open}
         onIndexChange={setOpen}
         onClose={() => setOpen(null)}
+        onDelete={onDelete && ((image) => onDelete(image.key))}
       />
     </Images.Provider>
   );
