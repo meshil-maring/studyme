@@ -605,6 +605,27 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE learning_paths ADD COLUMN completed_at TEXT;
   `,
+  // v30: decks and cards go in the recycle bin too, like notes and folders (v24): a card's
+  // attachments are deleted when it is purged, not when it goes in the bin. Decks and cards deleted
+  // before this already lost their attachments, so they count as purged. That is marked on this
+  // device only ('applying' keeps the sync triggers quiet): another device may have put some of
+  // them in its bin since, and sending this would empty them from it. The account is read again
+  // from the start instead, which brings those back as they are there.
+  `
+  ALTER TABLE decks ADD COLUMN purged_at TEXT;
+  ALTER TABLE cards ADD COLUMN purged_at TEXT;
+  DROP TRIGGER IF EXISTS cards_delete_attachments;
+  INSERT OR REPLACE INTO sync_state (key, value) VALUES ('applying', '1');
+  UPDATE decks SET purged_at = deleted_at WHERE deleted_at IS NOT NULL;
+  UPDATE cards SET purged_at = deleted_at WHERE deleted_at IS NOT NULL;
+  DELETE FROM sync_state WHERE key = 'applying';
+  CREATE TRIGGER IF NOT EXISTS cards_purge_attachments AFTER UPDATE OF purged_at ON cards
+  WHEN NEW.purged_at IS NOT NULL AND OLD.purged_at IS NULL
+  BEGIN
+    UPDATE attachments SET deleted_at = NEW.purged_at WHERE card_id = NEW.id AND deleted_at IS NULL;
+  END;
+  UPDATE sync_state SET value = '0' WHERE key = 'cursor';
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

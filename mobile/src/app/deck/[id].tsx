@@ -42,12 +42,14 @@ import {
   setAutoNextPauseOnAnswer,
   setLastCustomAutoNext,
 } from '@/data/settings';
+import { TRASH_DAYS } from '@/data/trash';
 import type { Attachment, AttachmentKind, Card, CardGroup, Deck, DeckWithCount } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { cardsInGroup, sectionCards, type CardSection } from '@/lib/card-groups';
 import { confirm } from '@/lib/confirm';
 import { setClip, useClip, type ClipMode } from '@/lib/clipboard';
 import { fullDate } from '@/lib/details';
+import { snippet } from '@/lib/notes';
 import { cardMatches, filterCards, RATING_FILTERS, RATING_LABELS, ratingOf, type RatingFilter } from '@/lib/revision';
 import { sortCards } from '@/lib/sort';
 import { formatStudyTotal } from '@/hooks/use-study-timer';
@@ -305,7 +307,11 @@ export default function DeckScreen() {
   }
 
   async function deletePicked() {
-    const ok = await confirm(`Delete ${plural(picked.size, 'card')}?`, 'The selected cards will be deleted.');
+    const ok = await confirm(
+      `Delete ${plural(picked.size, 'card')}?`,
+      `${picked.size === 1 ? 'The selected card' : 'The selected cards'} will be moved to the recycle bin. ` +
+        `You can restore ${picked.size === 1 ? 'it' : 'them'} from there for ${TRASH_DAYS} days.`,
+    );
     if (!ok) return;
     await deleteCards(db, [...picked]);
     stopSelecting();
@@ -412,7 +418,11 @@ export default function DeckScreen() {
   }
 
   async function handleDelete(card: Card) {
-    const ok = await confirm('Delete card?', `"${card.front}" will be deleted.`);
+    const question = snippet(card.front, '');
+    const ok = await confirm(
+      'Delete card?',
+      `${question ? `"${question}"` : 'This card'} will be moved to the recycle bin. You can restore it from there for ${TRASH_DAYS} days.`,
+    );
     if (!ok) return;
     await deleteCard(db, card.id);
     await refresh();

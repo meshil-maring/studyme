@@ -55,7 +55,7 @@ StudyMeAI picks an icon from the name, so a deck called "Chemistry" gets a flask
 
 ## Change or delete a deck
 - Tap the **pencil** on a deck to rename it or change its description.
-- Tap the **bin** to delete it. You will be asked first, because ==deleting a deck also deletes all its cards==.
+- Tap the **bin** to delete it. You will be asked first, because ==deleting a deck also deletes all its cards==. Deleted decks and cards go to the **Recycle bin**: tap the **bin** at the top of the Flashcards tab to get them back within 30 days.
 - **Press and hold** a deck for **Details** (when it was made and changed) or **Make a copy**.
 - In Notes, or inside a deck, press and hold to select, then **Copy**, or **More** then **Cut**. Open another folder or deck and tap **Paste here**.
 
@@ -833,8 +833,8 @@ Go to **More → Help → App tour**.
 ## How do I get the tips back?
 Each screen shows a short tip until you tap **Got it**. To see them all again, go to **More → Help → Help & guide** and tap **Show tips again**.
 
-## I deleted a deck by mistake
-Deleting a deck cannot be undone yet, which is why StudyMeAI always asks first.
+## I deleted a deck or card by mistake
+Open the Flashcards tab, tap the **bin** at the top, and tap the **restore** arrow next to the deck. Its cards come back with it, pictures and recordings too. Single cards you deleted are there as well. Decks and cards stay in the bin for 30 days.
 
 ## I deleted a note or folder by mistake
 Open the Notes tab, tap **Bin** (the bin icon) next to **Favourite** at the top, and tap the **restore** arrow next to it. Notes and folders stay in the bin for 30 days.`,

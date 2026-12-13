@@ -106,7 +106,7 @@ export function pickContinueDeck(decks: DeckWithCount[]): DeckWithCount | null {
   return studied[0] ?? withCards[0] ?? null; // listDecks is already newest-first
 }
 
-/** Soft-deletes the deck and all of its cards and card groups. */
+/** Puts the deck in the recycle bin with all of its cards and card groups (data/trash.ts). */
 export async function deleteDeck(db: SQLiteDatabase, id: string): Promise<void> {
   const now = new Date().toISOString();
   await db.withTransactionAsync(async () => {

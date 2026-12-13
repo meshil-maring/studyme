@@ -4,13 +4,14 @@ import { useCallback, useState } from 'react';
 import { FlatList, Platform, Pressable, Text, View } from 'react-native';
 
 import { ActionSheet } from '@/components/ui/action-sheet';
-import { FileIcon } from '@/components/ui/file-icon';
+import { FileIcon, type FileKind } from '@/components/ui/file-icon';
 import { EmptyState, Icon, plural, useColors } from '@/components/ui';
 import {
   daysLeft,
   deleteForever,
   emptyTrash,
   listTrash,
+  purgeOldTrash,
   restoreFromTrash,
   TRASH_DAYS,
   type TrashItem,
@@ -19,11 +20,31 @@ import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
 import { syncedAgo } from '@/lib/dates';
 import { tell } from '@/lib/dialogs';
-import { isGoodToKnow } from '@/lib/notes';
+import { isGoodToKnow, snippet } from '@/lib/notes';
 
 /** "Notes" or "Class 10 › Physics". */
 function placeName(path: TrashItem['path']): string {
   return path.length > 0 ? path.map((p) => p.name).join(' › ') : 'Notes';
+}
+
+const KIND_NAMES: Record<TrashItem['kind'], string> = { folder: 'Folder', note: 'Note', deck: 'Deck', card: 'Card' };
+
+/** What the item is called: a card is called by the start of its question. */
+function itemName(item: TrashItem): string {
+  return (item.kind === 'card' ? snippet(item.name, '') : item.name) || 'Untitled';
+}
+
+function iconKind(item: TrashItem): FileKind {
+  if (item.kind === 'folder') return 'folder';
+  if (item.kind === 'note') return isGoodToKnow({ title: item.name }) ? 'tips' : 'note';
+  return 'deck';
+}
+
+/** Where it was and what went in the bin with it: "2 notes · From Class 10", "Deck · 12 cards". */
+function aboutItem(item: TrashItem): string {
+  if (item.kind === 'deck') return `Deck · ${plural(item.cardCount ?? 0, 'card')}`;
+  if (item.kind === 'card') return `Card · From ${item.deckName || 'Untitled'}`;
+  return `${item.kind === 'folder' ? `${contents(item)} · ` : ''}From ${placeName(item.path)}`;
 }
 
 /** "3 folders · 12 notes", "Empty". */
@@ -39,7 +60,7 @@ function leftText(item: TrashItem): string {
   return days <= 1 ? 'Gone for good within a day' : `Gone for good in ${days} days`;
 }
 
-/** Deleted notes and folders, which can be restored for TRASH_DAYS days. */
+/** Deleted notes, folders, decks and cards, which can be restored for TRASH_DAYS days. */
 export default function BinScreen() {
   const colors = useColors();
   const db = useSQLiteContext();
@@ -47,6 +68,8 @@ export default function BinScreen() {
   const [menuFor, setMenuFor] = useState<TrashItem | null>(null);
 
   const refresh = useCallback(async () => {
+    // A sync can bring things deleted long ago, e.g. on a newly signed-in device.
+    await purgeOldTrash(db);
     setItems(await listTrash(db));
   }, [db]);
 
@@ -60,6 +83,10 @@ export default function BinScreen() {
   async function restore(item: TrashItem) {
     const placedIn = await restoreFromTrash(db, item.kind, item.id);
     await refresh();
+    if (item.deckDeleted) {
+      tell('Restored with its deck', `The card was in "${item.deckName}", which was deleted too, so that deck is back with it.`, 'done');
+      return;
+    }
     const wasIn = item.path.length > 0 ? item.path[item.path.length - 1].id : null;
     if (wasIn !== placedIn) {
       tell('Restored to Notes', `The folder "${item.name}" was in is deleted, so it is back at the top of Notes.`, 'done');
@@ -67,7 +94,9 @@ export default function BinScreen() {
   }
 
   async function removeForever(item: TrashItem) {
-    const what = item.kind === 'folder' ? `"${item.name}" and everything in it` : `"${item.name}"`;
+    const inside =
+      item.kind === 'folder' ? ' and everything in it' : item.cardCount ? ` and its ${plural(item.cardCount, 'card')}` : '';
+    const what = `"${itemName(item)}"${inside}`;
     const ok = await confirm(
       'Delete forever?',
       `${what} will be deleted for good. This can't be undone.`,
@@ -121,8 +150,8 @@ export default function BinScreen() {
             <View className="mb-3 flex-row items-start gap-2 rounded-2xl bg-surface p-3">
               <Icon name="information-circle-outline" size={20} color={colors.muted} />
               <Text className="flex-1 text-sm text-muted">
-                Deleted notes and folders stay here for {TRASH_DAYS} days, then they are deleted for good. Tap one to
-                restore it.
+                Deleted notes, folders, decks and cards stay here for {TRASH_DAYS} days, then they are deleted for
+                good. Tap one to restore it.
               </Text>
             </View>
           ) : undefined
@@ -131,7 +160,7 @@ export default function BinScreen() {
           <EmptyState
             icon="trash-outline"
             title="The bin is empty"
-            text={`Notes and folders you delete stay here for ${TRASH_DAYS} days, so you can get them back.`}
+            text={`Notes, folders, decks and cards you delete stay here for ${TRASH_DAYS} days, so you can get them back.`}
           />
         }
         renderItem={({ item }) => (
@@ -140,19 +169,16 @@ export default function BinScreen() {
             <Pressable
               onPress={() => setMenuFor(item)}
               accessibilityRole="button"
-              accessibilityLabel={`${item.kind === 'folder' ? 'Folder' : 'Note'} ${item.name}, deleted ${syncedAgo(item.deletedAt)}`}
+              accessibilityLabel={`${KIND_NAMES[item.kind]} ${itemName(item)}, deleted ${syncedAgo(item.deletedAt)}`}
               className="flex-1 flex-row items-center gap-3 rounded-2xl p-3 active:opacity-80"
             >
-              <FileIcon
-                kind={item.kind === 'folder' ? 'folder' : isGoodToKnow({ title: item.name }) ? 'tips' : 'note'}
-                size={40}
-              />
+              <FileIcon kind={iconKind(item)} size={40} />
               <View className="flex-1 gap-0.5">
                 <Text className="text-base font-semibold text-ink" numberOfLines={1}>
-                  {item.name || 'Untitled'}
+                  {itemName(item)}
                 </Text>
                 <Text className="text-sm text-muted" numberOfLines={1}>
-                  {item.kind === 'folder' ? `${contents(item)} · ` : ''}From {placeName(item.path)}
+                  {aboutItem(item)}
                 </Text>
                 <Text className="text-xs text-muted" numberOfLines={1}>
                   Deleted {syncedAgo(item.deletedAt)} · {leftText(item)}
@@ -163,7 +189,7 @@ export default function BinScreen() {
               onPress={() => void restore(item)}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={`Restore ${item.name}`}
+              accessibilityLabel={`Restore ${itemName(item)}`}
               className="h-10 w-10 items-center justify-center rounded-full active:bg-surface"
             >
               <Icon name="arrow-undo-outline" size={22} color={colors.primary} />
@@ -174,8 +200,8 @@ export default function BinScreen() {
 
       <ActionSheet
         visible={menuFor !== null}
-        title={menuFor?.name || 'Untitled'}
-        subtitle={menuFor ? `From ${placeName(menuFor.path)}` : undefined}
+        title={menuFor ? itemName(menuFor) : ''}
+        subtitle={menuFor ? aboutItem(menuFor) : undefined}
         onClose={() => setMenuFor(null)}
         actions={
           menuFor

@@ -26,7 +26,9 @@ import {
   type SyncRequest,
   type SyncResponse,
 } from '@/data/sync';
+import { migrateDbIfNeeded } from '@/data/db';
 import { createTag, listTagsForNotes, setNoteTags } from '@/data/tags';
+import { deleteForever, listTrash, restoreFromTrash } from '@/data/trash';
 import { createTestDb } from '@/test-utils/test-db';
 
 /**
@@ -428,12 +430,86 @@ describe('attachment sync', () => {
     expect(await countPendingChanges(phone)).toBe(1);
   });
 
-  it("deletes a card's attachments with it", async () => {
+  it("keeps a card's attachments while it is in the bin, and deletes them with it for good", async () => {
     const { cardId, attachmentId } = await cardWithImage(phone);
     await runSync(phone, 'user-1', server.sync, fakeFiles('phone').files);
     await deleteCard(phone, cardId);
     await runSync(phone, 'user-1', server.sync, fakeFiles('phone').files);
+    expect(server.rows.get(`attachments/${attachmentId}`)!.data.deleted_at).toBeNull();
+
+    await deleteForever(phone, 'card', cardId);
+    await runSync(phone, 'user-1', server.sync, fakeFiles('phone').files);
     expect(server.rows.get(`attachments/${attachmentId}`)!.data.deleted_at).toBeTruthy();
+  });
+
+  it('restores on one device what was deleted on another', async () => {
+    const { cardId } = await cardWithImage(phone);
+    const { files, store } = fakeFiles('phone');
+    await runSync(phone, 'user-1', server.sync, files);
+    const deckId = (await listDecks(phone))[0].id;
+    await deleteDeck(phone, deckId);
+    await runSync(phone, 'user-1', server.sync, files);
+
+    await runSync(tablet, 'user-1', server.sync, fakeFiles('tablet', store).files);
+    expect(await listTrash(tablet)).toEqual([expect.objectContaining({ kind: 'deck', id: deckId, cardCount: 1 })]);
+    await restoreFromTrash(tablet, 'deck', deckId);
+    await runSync(tablet, 'user-1', server.sync, fakeFiles('tablet', store).files);
+    expect((await listAttachmentsForCards(tablet, [cardId])).get(cardId)).toHaveLength(1);
+
+    await runSync(phone, 'user-1', server.sync, files);
+    expect((await listCards(phone, deckId)).map((c) => c.id)).toEqual([cardId]);
+    expect(await listTrash(phone)).toEqual([]);
+  });
+
+  describe('a device updated later than the others (v30)', () => {
+    /** The device's database as version 29 left it. */
+    const beforeBin = (db: SQLiteDatabase) =>
+      db.execAsync(`
+        DROP TRIGGER cards_purge_attachments;
+        ALTER TABLE cards DROP COLUMN purged_at;
+        ALTER TABLE decks DROP COLUMN purged_at;
+        CREATE TRIGGER cards_delete_attachments AFTER UPDATE OF deleted_at ON cards
+        WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
+        BEGIN
+          UPDATE attachments SET deleted_at = NEW.deleted_at WHERE card_id = NEW.id AND deleted_at IS NULL;
+        END;
+        PRAGMA user_version = 29;
+      `);
+
+    it('does not empty what was put in the bin on another device', async () => {
+      const { files, store } = fakeFiles('phone');
+      const old = await createTestDb();
+      await beforeBin(old);
+      // Made and deleted on the old version: gone, as it was then.
+      const goneId = await createDeck(old, { name: 'Gone' });
+      await deleteDeck(old, goneId);
+      const { cardId } = await cardWithImage(old);
+      const deckId = (await listDecks(old))[0].id;
+      await runSync(old, 'user-1', server.sync, files);
+
+      // Deleted on an updated device, and the old one hears of it.
+      await runSync(tablet, 'user-1', server.sync, fakeFiles('tablet', store).files);
+      await deleteDeck(tablet, deckId);
+      await runSync(tablet, 'user-1', server.sync, fakeFiles('tablet', store).files);
+      await runSync(old, 'user-1', server.sync, files);
+      expect(await listDecks(old)).toEqual([]);
+
+      // Now the old one updates. A new connection, as after a restart: sync keeps the columns it saw.
+      await migrateDbIfNeeded(old);
+      const updated = { ...old } as SQLiteDatabase;
+      expect(await countPendingChanges(updated)).toBe(0); // it has nothing to tell the others
+      await runSync(updated, 'user-1', server.sync, files);
+      await runSync(tablet, 'user-1', server.sync, fakeFiles('tablet', store).files);
+      expect((await listTrash(tablet)).map((i) => i.id)).toContain(deckId);
+      expect((await listTrash(updated)).map((i) => i.id)).toEqual([deckId]);
+
+      // Restored there, with its picture.
+      await restoreFromTrash(updated, 'deck', deckId);
+      await runSync(updated, 'user-1', server.sync, files);
+      expect((await listAttachmentsForCards(updated, [cardId])).get(cardId)).toHaveLength(1);
+      await runSync(tablet, 'user-1', server.sync, fakeFiles('tablet', store).files);
+      expect((await listDecks(tablet)).map((d) => d.id)).toEqual([deckId]);
+    });
   });
 
   it('syncs a deleted attachment', async () => {

@@ -19,6 +19,7 @@ import { listRecallCards, searchCards } from '@/data/cards';
 import { duplicateDeck } from '@/data/copy';
 import { createDeck, deleteDeck, listDecks, updateDeck } from '@/data/decks';
 import type { ViewLayout } from '@/data/settings';
+import { TRASH_DAYS } from '@/data/trash';
 import type { DeckWithCount, FavoriteCard } from '@/data/types';
 import { useRefocus } from '@/hooks/use-refocus';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
@@ -109,7 +110,8 @@ export default function FlashcardsScreen() {
   async function handleDelete(deck: DeckWithCount) {
     const ok = await confirm(
       'Delete deck?',
-      `"${deck.name}" and its ${deck.cardCount} card(s) will be deleted.`,
+      `"${deck.name}"${deck.cardCount > 0 ? ` and its ${plural(deck.cardCount, 'card')}` : ''} will be moved to the recycle bin. ` +
+        `You can restore it from there for ${TRASH_DAYS} days.`,
     );
     if (!ok) return;
     await deleteDeck(db, deck.id);
@@ -134,6 +136,7 @@ export default function FlashcardsScreen() {
           <HeaderHomeButton />
         </View>
         <TopBarTitle>Flashcards</TopBarTitle>
+        <IconButton icon="trash-outline" label="Open the recycle bin" onPress={() => router.push('/bin')} />
         <TopBarAction label="New deck" onPress={() => setForm({ mode: 'create' })} />
       </TopBar>
       {list.length > 0 ? (

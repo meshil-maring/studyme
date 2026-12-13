@@ -4,6 +4,7 @@ import FlashcardsScreen from '@/app/(tabs)/flashcards';
 import * as cards from '@/data/cards';
 import * as decks from '@/data/decks';
 import type { DeckWithCount } from '@/data/types';
+import { confirm } from '@/lib/confirm';
 import { mockRouter } from '@/test-utils/mock-router';
 
 jest.mock('expo-router', () => jest.requireActual('@/test-utils/mock-router').mockRouter);
@@ -18,6 +19,7 @@ jest.mock('expo-sqlite', () => {
 });
 jest.mock('@/data/decks');
 jest.mock('@/data/cards');
+jest.mock('@/lib/confirm', () => ({ confirm: jest.fn(() => Promise.resolve(true)) }));
 
 const mockedDecks = jest.mocked(decks);
 
@@ -49,6 +51,24 @@ describe('Flashcards screen', () => {
     await render(<FlashcardsScreen />);
 
     expect(await screen.findByText('No decks yet')).toBeOnTheScreen();
+  });
+
+  it('opens the recycle bin, also when every deck is deleted', async () => {
+    mockedDecks.listDecks.mockResolvedValue([]);
+    await render(<FlashcardsScreen />);
+    await fireEvent.press(await screen.findByLabelText('Open the recycle bin'));
+    expect(mockRouter.router.push).toHaveBeenCalledWith('/bin');
+  });
+
+  it('says a deleted deck goes to the recycle bin', async () => {
+    mockedDecks.listDecks.mockResolvedValue([deck({ id: 'a', name: 'Biology', cardCount: 12 })]);
+    await render(<FlashcardsScreen />);
+    await fireEvent.press(await screen.findByLabelText('Delete deck'));
+    await waitFor(() => expect(mockedDecks.deleteDeck).toHaveBeenCalledWith(expect.anything(), 'a'));
+    expect(confirm).toHaveBeenCalledWith(
+      'Delete deck?',
+      '"Biology" and its 12 cards will be moved to the recycle bin. You can restore it from there for 30 days.',
+    );
   });
 
   it('lists decks with their card counts', async () => {

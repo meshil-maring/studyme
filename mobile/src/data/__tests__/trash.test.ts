@@ -1,5 +1,9 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { addAttachment, listAttachmentsForCards } from '@/data/attachments';
+import { createGroup, deleteGroup, listGroups } from '@/data/card-groups';
+import { createCard, deleteCard, deleteCards, getCard, listCards } from '@/data/cards';
+import { createDeck, deleteDeck, getDeck, listDecks } from '@/data/decks';
 import { createFolder, deleteFolder, getFolder, listFolders } from '@/data/folders';
 import { addNoteAttachment, createNote, deleteNote, getNote, listNoteAttachments, listNotes } from '@/data/notes';
 import {
@@ -137,6 +141,122 @@ describe('recycle bin', () => {
 
     expect(await purgeOldTrash(db)).toBe(1);
     expect((await listTrash(db)).map((i) => i.id)).toEqual([speed]);
+  });
+
+  describe('decks and cards', () => {
+    const later = () => new Promise((r) => setTimeout(r, 5));
+
+    /** Biology: a group "Cells" with one card (with a picture), and a card in no group. */
+    async function makeDeck() {
+      const deck = await createDeck(db, { name: 'Biology' });
+      const group = await createGroup(db, deck, 'Cells');
+      const grouped = await createCard(db, deck, { front: 'What is a **cell**?', back: 'Unit of life', groupId: group });
+      const loose = await createCard(db, deck, { front: 'What is DNA?', back: 'A molecule' });
+      await addAttachment(db, grouped, { side: 'front', kind: 'image', uri: 'file:///cell.png', name: 'cell.png' });
+      return { deck, group, grouped, loose };
+    }
+    const pictures = async (cardId: string) => (await listAttachmentsForCards(db, [cardId])).get(cardId) ?? [];
+
+    it('keeps a deleted card in the bin and restores it to its deck and group, picture included', async () => {
+      const { deck, group, grouped, loose } = await makeDeck();
+      await deleteCard(db, grouped);
+      expect((await listCards(db, deck)).map((c) => c.id)).toEqual([loose]);
+      expect(await listTrash(db)).toEqual([
+        expect.objectContaining({ kind: 'card', id: grouped, name: 'What is a **cell**?', deckName: 'Biology', deckDeleted: false }),
+      ]);
+      expect(await countTrash(db)).toBe(1);
+
+      await restoreFromTrash(db, 'card', grouped);
+      expect(await getCard(db, grouped)).toMatchObject({ deckId: deck, groupId: group });
+      expect(await pictures(grouped)).toHaveLength(1);
+      expect(await countTrash(db)).toBe(0);
+    });
+
+    it('lists cards deleted together one by one', async () => {
+      const { grouped, loose } = await makeDeck();
+      await deleteCards(db, [grouped, loose]);
+      expect((await listTrash(db)).map((i) => i.id).sort()).toEqual([grouped, loose].sort());
+    });
+
+    it('shows a deleted deck once, and restores its cards and groups with it', async () => {
+      const { deck, group, grouped, loose } = await makeDeck();
+      await deleteDeck(db, deck);
+      expect(await listTrash(db)).toEqual([expect.objectContaining({ kind: 'deck', id: deck, name: 'Biology', cardCount: 2 })]);
+      expect(await countTrash(db)).toBe(1);
+
+      await restoreFromTrash(db, 'deck', deck);
+      expect((await listDecks(db)).map((d) => [d.id, d.cardCount])).toEqual([[deck, 2]]);
+      expect((await listCards(db, deck)).map((c) => c.id).sort()).toEqual([grouped, loose].sort());
+      expect((await listGroups(db, deck)).map((g) => g.id)).toEqual([group]);
+      expect(await pictures(grouped)).toHaveLength(1);
+    });
+
+    it('leaves a card deleted before its deck out of the deck, and brings the deck back with the card', async () => {
+      const { deck, grouped, loose } = await makeDeck();
+      await deleteCard(db, loose);
+      await later();
+      await deleteDeck(db, deck);
+      const bin = await listTrash(db);
+      expect(bin.find((i) => i.kind === 'deck')).toMatchObject({ id: deck, cardCount: 1 });
+      expect(bin.find((i) => i.kind === 'card')).toMatchObject({ id: loose, deckDeleted: true });
+
+      await restoreFromTrash(db, 'card', loose);
+      expect((await listCards(db, deck)).map((c) => c.id).sort()).toEqual([grouped, loose].sort());
+      expect(await listTrash(db)).toEqual([]);
+    });
+
+    it('brings back a deck that is gone for good with only the restored card', async () => {
+      const { deck, loose } = await makeDeck();
+      await deleteCard(db, loose);
+      await later();
+      await deleteDeck(db, deck);
+      await deleteForever(db, 'deck', deck);
+      expect((await listTrash(db)).map((i) => i.id)).toEqual([loose]);
+
+      await restoreFromTrash(db, 'card', loose);
+      expect(await getDeck(db, deck)).toMatchObject({ name: 'Biology' });
+      expect((await listCards(db, deck)).map((c) => c.id)).toEqual([loose]);
+      expect(await listTrash(db)).toEqual([]);
+      // It can be deleted and restored again like any deck.
+      await later();
+      await deleteDeck(db, deck);
+      expect((await listTrash(db)).map((i) => [i.id, i.cardCount])).toEqual([[deck, 1]]);
+    });
+
+    it('restores a card whose group was deleted meanwhile to no group', async () => {
+      const { group, grouped } = await makeDeck();
+      await deleteCard(db, grouped);
+      await deleteGroup(db, group);
+      await restoreFromTrash(db, 'card', grouped);
+      expect((await getCard(db, grouped))?.groupId).toBeNull();
+    });
+
+    it('deletes for good with the pictures, and then it cannot be restored', async () => {
+      const { deck, grouped } = await makeDeck();
+      await deleteDeck(db, deck);
+      const left = () => db.getFirstAsync<{ deleted_at: string | null }>('SELECT deleted_at FROM attachments WHERE card_id = ?', grouped);
+      expect((await left())?.deleted_at).toBeNull();
+
+      await emptyTrash(db);
+      expect((await left())?.deleted_at).not.toBeNull();
+      expect(await countTrash(db)).toBe(0);
+      await restoreFromTrash(db, 'deck', deck);
+      await restoreFromTrash(db, 'card', grouped);
+      expect(await listDecks(db)).toEqual([]);
+    });
+
+    it(`empties decks and cards deleted more than ${TRASH_DAYS} days ago`, async () => {
+      const { deck, loose } = await makeDeck();
+      const other = await createDeck(db, { name: 'History' });
+      await deleteCard(db, loose);
+      await deleteDeck(db, other);
+      const old = new Date(Date.now() - (TRASH_DAYS + 1) * 86_400_000).toISOString();
+      await db.runAsync('UPDATE cards SET deleted_at = ? WHERE id = ?', old, loose);
+      await db.runAsync('UPDATE decks SET deleted_at = ? WHERE id = ?', old, other);
+      expect(await purgeOldTrash(db)).toBe(2);
+      expect(await listTrash(db)).toEqual([]);
+      expect(await getDeck(db, deck)).not.toBeNull();
+    });
   });
 
   it('counts the days left', () => {

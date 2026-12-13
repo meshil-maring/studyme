@@ -137,6 +137,7 @@ export async function setCardGroup(db: SQLiteDatabase, id: string, groupId: stri
   await db.runAsync('UPDATE cards SET group_id = ?, updated_at = ? WHERE id = ?', groupId, new Date().toISOString(), id);
 }
 
+/** Puts the card in the recycle bin (data/trash.ts). */
 export async function deleteCard(db: SQLiteDatabase, id: string): Promise<void> {
   const now = new Date().toISOString();
   await db.runAsync('UPDATE cards SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);
@@ -277,6 +278,7 @@ export async function moveCardsToDeck(db: SQLiteDatabase, ids: string[], deckId:
   });
 }
 
+/** Puts the cards in the recycle bin, each as its own item. */
 export async function deleteCards(db: SQLiteDatabase, ids: string[]): Promise<void> {
   const now = new Date().toISOString();
   await db.withTransactionAsync(async () => {

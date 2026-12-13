@@ -53,6 +53,9 @@ describe('study activity', () => {
       ALTER TABLE cards DROP COLUMN recall_at;
       ALTER TABLE reminders DROP COLUMN end_minute;
       ALTER TABLE learning_paths DROP COLUMN completed_at;
+      DROP TRIGGER cards_purge_attachments;
+      ALTER TABLE cards DROP COLUMN purged_at;
+      ALTER TABLE decks DROP COLUMN purged_at;
       PRAGMA user_version = 16;
     `);
 

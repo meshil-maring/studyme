@@ -342,7 +342,10 @@ describe('Deck screen', () => {
       await fireEvent(screen.getByText('Question 1'), 'longPress');
       await fireEvent.press(screen.getByLabelText('Delete selected cards'));
       await waitFor(() => expect(cards.deleteCards).toHaveBeenCalledWith(expect.anything(), ['card-1']));
-      expect(confirm).toHaveBeenCalledWith('Delete 1 card?', 'The selected cards will be deleted.');
+      expect(confirm).toHaveBeenCalledWith(
+        'Delete 1 card?',
+        'The selected card will be moved to the recycle bin. You can restore it from there for 30 days.',
+      );
     });
   });
 });

@@ -1,34 +1,44 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { recallsChanged } from '@/lib/recall-events';
+
 import type { FolderCrumb, NoteStyle } from './types';
 
-// The recycle bin for notes and folders.
+// The recycle bin for notes, folders, decks and cards.
 //
-// Deleting a note or folder only sets deleted_at, so it is gone from every list (and from AI
-// apps), but it stays in the bin and can be restored. A folder goes in with everything inside
-// it, all with the same deleted_at, so the bin shows the folder once and restores or empties
-// it as one item. purged_at marks what was emptied from the bin, or deleted more than
-// TRASH_DAYS ago: it is gone for good, and its attachments' files are removed (see db.ts, v24).
+// Deleting one only sets deleted_at, so it is gone from every list (and from AI apps), but it
+// stays in the bin and can be restored. A folder goes in with everything inside it, and a deck
+// with its cards, all with the same deleted_at, so the bin shows the folder or deck once and
+// restores or empties it as one item. purged_at marks what was emptied from the bin, or deleted
+// more than TRASH_DAYS ago: it is gone for good, and its attachments' files are removed (see
+// db.ts, v24 and v30).
 
-/** How long a deleted note or folder stays in the bin. */
+/** How long something deleted stays in the bin. */
 export const TRASH_DAYS = 30;
 
 export type TrashItem = {
-  kind: 'folder' | 'note';
+  kind: 'folder' | 'note' | 'deck' | 'card';
   id: string;
-  /** A folder's name or a note's title. */
+  /** A folder's or deck's name, a note's title or a card's question (with its formatting marks). */
   name: string;
   deletedAt: string;
-  /** Where it was, top level first (empty = the top level). */
+  /** Notes and folders: where it was, top level first (empty = the top level). */
   path: FolderCrumb[];
   /** Notes only. */
   style?: NoteStyle;
   /** Folders only: what went in the bin with it, at any depth. */
   folderCount?: number;
   noteCount?: number;
+  /** Decks only: the cards that went in the bin with it. */
+  cardCount?: number;
+  /** Cards only: the deck it was in, and whether that is deleted too (restoring brings it back). */
+  deckName?: string;
+  deckDeleted?: boolean;
 };
 
 type Kind = TrashItem['kind'];
+
+const TABLES: Record<Kind, string> = { folder: 'folders', note: 'notes', deck: 'decks', card: 'cards' };
 
 // The folder and the folders deleted with it, at any depth (same deleted_at, still in the bin).
 const DELETED_SUBTREE = `WITH RECURSIVE subtree(id) AS (
@@ -38,22 +48,34 @@ const DELETED_SUBTREE = `WITH RECURSIVE subtree(id) AS (
    WHERE f.deleted_at = ? AND f.purged_at IS NULL
 )`;
 
-// In the bin, and not there only because the folder it was in was deleted at the same moment.
-const IN_BIN = (alias: string, parentColumn: string) => `
+// In the bin, and not there only because the folder or deck it was in was deleted at the same moment.
+const IN_BIN = (alias: string, parentColumn: string, parents = 'folders') => `
   ${alias}.deleted_at IS NOT NULL AND ${alias}.purged_at IS NULL
   AND NOT EXISTS (
-    SELECT 1 FROM folders p
+    SELECT 1 FROM ${parents} p
      WHERE p.id = ${alias}.${parentColumn} AND p.deleted_at = ${alias}.deleted_at AND p.purged_at IS NULL
   )`;
+const DECK_IN_BIN = 'd.deleted_at IS NOT NULL AND d.purged_at IS NULL';
+const CARD_IN_BIN = IN_BIN('c', 'deck_id', 'decks');
 
-/** Folders and notes in the bin, most recently deleted first. */
+/** What is in the bin, most recently deleted first. */
 export async function listTrash(db: SQLiteDatabase): Promise<TrashItem[]> {
-  const [folders, notes] = await Promise.all([
+  const [folders, notes, decks, cards] = await Promise.all([
     db.getAllAsync<{ id: string; parent_id: string | null; name: string; deleted_at: string }>(
       `SELECT id, parent_id, name, deleted_at FROM folders f WHERE ${IN_BIN('f', 'parent_id')}`,
     ),
     db.getAllAsync<{ id: string; folder_id: string | null; title: string; style: NoteStyle; deleted_at: string }>(
       `SELECT id, folder_id, title, style, deleted_at FROM notes n WHERE ${IN_BIN('n', 'folder_id')}`,
+    ),
+    db.getAllAsync<{ id: string; name: string; deleted_at: string; card_count: number }>(
+      `SELECT id, name, deleted_at,
+              (SELECT COUNT(*) FROM cards c
+                WHERE c.deck_id = d.id AND c.deleted_at = d.deleted_at AND c.purged_at IS NULL) AS card_count
+         FROM decks d WHERE ${DECK_IN_BIN}`,
+    ),
+    db.getAllAsync<{ id: string; front: string; deleted_at: string; deck_name: string | null; deck_deleted_at: string | null }>(
+      `SELECT c.id, c.front, c.deleted_at, d.name AS deck_name, d.deleted_at AS deck_deleted_at
+         FROM cards c LEFT JOIN decks d ON d.id = c.deck_id WHERE ${CARD_IN_BIN}`,
     ),
   ]);
   const items: TrashItem[] = [];
@@ -79,6 +101,20 @@ export async function listTrash(db: SQLiteDatabase): Promise<TrashItem[]> {
       path: await pathOf(db, n.folder_id),
     });
   }
+  for (const d of decks) {
+    items.push({ kind: 'deck', id: d.id, name: d.name, deletedAt: d.deleted_at, path: [], cardCount: d.card_count });
+  }
+  for (const c of cards) {
+    items.push({
+      kind: 'card',
+      id: c.id,
+      name: c.front,
+      deletedAt: c.deleted_at,
+      path: [],
+      deckName: c.deck_name ?? '',
+      deckDeleted: c.deck_deleted_at !== null,
+    });
+  }
   return items.sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : a.deletedAt > b.deletedAt ? -1 : 0));
 }
 
@@ -86,7 +122,9 @@ export async function listTrash(db: SQLiteDatabase): Promise<TrashItem[]> {
 export async function countTrash(db: SQLiteDatabase): Promise<number> {
   const row = await db.getFirstAsync<{ n: number }>(
     `SELECT (SELECT COUNT(*) FROM folders f WHERE ${IN_BIN('f', 'parent_id')})
-          + (SELECT COUNT(*) FROM notes n WHERE ${IN_BIN('n', 'folder_id')}) AS n`,
+          + (SELECT COUNT(*) FROM notes n WHERE ${IN_BIN('n', 'folder_id')})
+          + (SELECT COUNT(*) FROM decks d WHERE ${DECK_IN_BIN})
+          + (SELECT COUNT(*) FROM cards c WHERE ${CARD_IN_BIN}) AS n`,
   );
   return row?.n ?? 0;
 }
@@ -151,15 +189,69 @@ async function freeFolderName(db: SQLiteDatabase, parentId: string | null, name:
   }
 }
 
+/** Brings back a deck in the bin, with the cards and card groups that went in with it. */
+async function restoreDeck(db: SQLiteDatabase, id: string, deletedAt: string, now: string): Promise<void> {
+  await db.runAsync(
+    'UPDATE cards SET deleted_at = NULL, updated_at = ? WHERE deck_id = ? AND deleted_at = ? AND purged_at IS NULL',
+    now,
+    id,
+    deletedAt,
+  );
+  await db.runAsync(
+    'UPDATE card_groups SET deleted_at = NULL, updated_at = ? WHERE deck_id = ? AND deleted_at = ?',
+    now,
+    id,
+    deletedAt,
+  );
+  await db.runAsync('UPDATE decks SET deleted_at = NULL, updated_at = ? WHERE id = ?', now, id);
+}
+
+/**
+ * Brings back a card in the bin. A card is always in a deck, so if its deck is in the bin that
+ * comes back with it, and if its deck is gone for good the deck comes back with only this card.
+ */
+async function restoreCard(db: SQLiteDatabase, id: string, now: string): Promise<void> {
+  const card = await db.getFirstAsync<{ deck_id: string; deck_deleted_at: string | null; deck_purged_at: string | null }>(
+    `SELECT c.deck_id, d.deleted_at AS deck_deleted_at, d.purged_at AS deck_purged_at
+       FROM cards c JOIN decks d ON d.id = c.deck_id
+      WHERE c.id = ? AND c.deleted_at IS NOT NULL AND c.purged_at IS NULL`,
+    id,
+  );
+  if (!card) return;
+  if (card.deck_purged_at) {
+    await db.runAsync('UPDATE decks SET deleted_at = NULL, purged_at = NULL, updated_at = ? WHERE id = ?', now, card.deck_id);
+  } else if (card.deck_deleted_at) {
+    await restoreDeck(db, card.deck_id, card.deck_deleted_at, now);
+  }
+  // Its group may have been deleted since: then it is in no group, like the others that were in it.
+  await db.runAsync(
+    `UPDATE cards SET deleted_at = NULL, updated_at = ?,
+            group_id = (SELECT g.id FROM card_groups g WHERE g.id = cards.group_id AND g.deleted_at IS NULL)
+      WHERE id = ?`,
+    now,
+    id,
+  );
+}
+
 /**
  * Takes an item out of the bin, back where it was. If the folder it was in has been deleted
  * since, it goes to the top level instead. A restored folder whose name is now used there
- * gets a number added: "Physics (2)". Returns the folder it went into (null = top level).
+ * gets a number added: "Physics (2)". Returns the folder it went into (null = top level, and
+ * for decks and cards).
  */
 export async function restoreFromTrash(db: SQLiteDatabase, kind: Kind, id: string): Promise<string | null> {
   const now = new Date().toISOString();
   let placedIn: string | null = null;
   await db.withTransactionAsync(async () => {
+    if (kind === 'card') return restoreCard(db, id, now);
+    if (kind === 'deck') {
+      const deck = await db.getFirstAsync<{ deleted_at: string }>(
+        'SELECT deleted_at FROM decks WHERE id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL',
+        id,
+      );
+      if (deck) await restoreDeck(db, id, deck.deleted_at, now);
+      return;
+    }
     if (kind === 'note') {
       const note = await db.getFirstAsync<{ folder_id: string | null }>(
         'SELECT folder_id FROM notes WHERE id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL',
@@ -198,6 +290,8 @@ export async function restoreFromTrash(db: SQLiteDatabase, kind: Kind, id: strin
       await db.runAsync('UPDATE notes SET deleted_at = NULL, updated_at = ? WHERE id = ?', now, noteId);
     }
   });
+  // A card that is back may be waiting for its "Recall me" time.
+  if (kind === 'deck' || kind === 'card') recallsChanged();
   return placedIn;
 }
 
@@ -207,14 +301,21 @@ export async function deleteForever(db: SQLiteDatabase, kind: Kind, id: string):
 }
 
 async function purge(db: SQLiteDatabase, kind: Kind, id: string, now: string): Promise<void> {
-  const table = kind === 'note' ? 'notes' : 'folders';
   const row = await db.getFirstAsync<{ deleted_at: string }>(
-    `SELECT deleted_at FROM ${table} WHERE id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL`,
+    `SELECT deleted_at FROM ${TABLES[kind]} WHERE id = ? AND deleted_at IS NOT NULL AND purged_at IS NULL`,
     id,
   );
   if (!row) return;
-  if (kind === 'note') {
-    await db.runAsync('UPDATE notes SET purged_at = ? WHERE id = ?', now, id);
+  if (kind !== 'folder') {
+    if (kind === 'deck') {
+      await db.runAsync(
+        'UPDATE cards SET purged_at = ? WHERE deck_id = ? AND deleted_at = ? AND purged_at IS NULL',
+        now,
+        id,
+        row.deleted_at,
+      );
+    }
+    await db.runAsync(`UPDATE ${TABLES[kind]} SET purged_at = ? WHERE id = ?`, now, id);
     return;
   }
   const { folderIds, noteIds } = await deletedWith(db, id, row.deleted_at);
