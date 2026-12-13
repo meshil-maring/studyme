@@ -15,7 +15,7 @@ import { HandwritingList } from '@/components/notes/inline-handwriting';
 import { ArticleHeader, ArticleNote, CornellPaper } from '@/components/notes/note-layouts';
 import { NoteAiBar } from '@/components/notes/note-ai-bar';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
-import { NoteTabActions, NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
+import { askToDeleteTab, NoteTabActions, NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
 import { ShareSheet } from '@/components/notes/share-sheet';
 import { readerNote, TextbookNote } from '@/components/notes/textbook-note';
 import { ReadAloudButton, ReadAloudPlayer, useReadAloud } from '@/components/notes/read-aloud';
@@ -94,6 +94,8 @@ export default function NoteScreen() {
   // Counts up to open the textbook reader's reading settings (from the ⋮ menu).
   const [openSettings, setOpenSettings] = useState(0);
   const [activeTab, setActiveTab] = useState<string | null>(startTab ?? null);
+  // The tab whose menu (Edit, Delete) is open.
+  const [tabMenu, setTabMenu] = useState<NoteTab | null>(null);
   // A question made from selected text, waiting for the student to pick which Quiz tab it goes in.
   const [newQuestion, setNewQuestion] = useState<QuizQuestion | null>(null);
   // The Ask AI pop-up: the selected text it is about, the tab that text is in (null = the note), and
@@ -312,6 +314,9 @@ export default function NoteScreen() {
     router.push({ pathname: '/note-ai', params: openTab ? { noteId: current.id, tabId: openTab.id } : { noteId: current.id } });
   const shownTab = focus ? null : openTab;
   const editTab = (tab: NoteTab) => router.push({ pathname: '/note-tab', params: { noteId: current.id, tabId: tab.id } });
+  async function deleteTab(tab: NoteTab) {
+    if (await askToDeleteTab(db, tab)) await load();
+  }
   // After a Q&A tab's last question: a new blank question in the tab editor, or the AI assistant.
   const addQuestions = (tab: NoteTab, how: 'own' | 'ai') =>
     router.push({
@@ -369,7 +374,9 @@ export default function NoteScreen() {
   const aiBar = <NoteAiBar jobs={shownJobs} target={editTarget} onOpenJob={openJob} onStep={(way) => void undoOrRedo(way)} />;
 
   const tabBar =
-    tabs.length > 0 && !focus ? <NoteTabBar tabs={tabs} active={shownTab?.id ?? null} onSelect={setActiveTab} onAdd={addTab} /> : null;
+    tabs.length > 0 && !focus ? (
+      <NoteTabBar tabs={tabs} active={shownTab?.id ?? null} onSelect={setActiveTab} onMenu={setTabMenu} onAdd={addTab} />
+    ) : null;
 
   const steps =
     previous || next ? (
@@ -385,6 +392,26 @@ export default function NoteScreen() {
       jobId={asking?.jobId ?? null}
       onClose={() => setAsking(null)}
       onChange={(next) => void (askingTab ? saveTab(askingTab, next, 'ai') : saveText(next, 'ai'))}
+    />
+    <ActionSheet
+      visible={tabMenu !== null}
+      title={tabMenu?.title ?? ''}
+      subtitle={`Tab · ${current.title || 'Untitled'}`}
+      onClose={() => setTabMenu(null)}
+      actions={
+        tabMenu
+          ? [
+              { icon: 'create-outline', label: 'Edit tab', tint: 'primary', onPress: () => editTab(tabMenu) },
+              {
+                icon: 'trash-outline',
+                label: 'Delete tab',
+                tone: 'danger',
+                // After this sheet has closed: a pop-up opening at once can fail on iOS.
+                onPress: () => setTimeout(() => void deleteTab(tabMenu), Platform.OS === 'ios' ? 350 : 0),
+              },
+            ]
+          : []
+      }
     />
     <ActionSheet
       visible={newQuestion !== null}
@@ -520,7 +547,13 @@ export default function NoteScreen() {
             { icon: 'create-outline', label: 'Edit note', onPress: edit },
           ].map((action, i) => (i === 0 ? { ...action, divider: true } : action)) as SheetAction[],
         )
-        .concat([{ icon: 'trash-outline', label: 'Delete note', tone: 'danger', onPress: handleDelete }])}
+        .concat([
+          // With a tab open, so "Delete note" isn't taken for it.
+          ...(shownTab
+            ? [{ icon: 'trash-outline' as const, label: 'Delete this tab', tone: 'danger' as const, onPress: () => void deleteTab(shownTab) }]
+            : []),
+          { icon: 'trash-outline', label: shownTab ? 'Delete the whole note' : 'Delete note', tone: 'danger', onPress: handleDelete },
+        ])}
     />
     <DetailsSheet
       visible={detailsOpen}

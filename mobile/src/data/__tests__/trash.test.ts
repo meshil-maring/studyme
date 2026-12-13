@@ -5,6 +5,8 @@ import { createGroup, deleteGroup, listGroups } from '@/data/card-groups';
 import { createCard, deleteCard, deleteCards, getCard, listCards } from '@/data/cards';
 import { createDeck, deleteDeck, getDeck, listDecks } from '@/data/decks';
 import { createFolder, deleteFolder, getFolder, listFolders } from '@/data/folders';
+import { listNotePages, saveNotePage } from '@/data/note-pages';
+import { createNoteTab, deleteNoteTab, listNoteTabs } from '@/data/note-tabs';
 import { addNoteAttachment, createNote, deleteNote, getNote, listNoteAttachments, listNotes } from '@/data/notes';
 import {
   countTrash,
@@ -24,6 +26,7 @@ beforeEach(async () => {
   db = await createTestDb();
 });
 
+const later = () => new Promise((r) => setTimeout(r, 5));
 const note = (folderId: string | null, title: string) => createNote(db, folderId, { title, style: 'plain', body: 'text' });
 
 /** Class 10 › Physics (with a note) › Motion (with a note) */
@@ -143,9 +146,127 @@ describe('recycle bin', () => {
     expect((await listTrash(db)).map((i) => i.id)).toEqual([speed]);
   });
 
-  describe('decks and cards', () => {
-    const later = () => new Promise((r) => setTimeout(r, 5));
+  describe('tabs and handwriting of a note', () => {
+    const ink = { v: 1 as const, paper: 'lined' as const, height: 1414, strokes: [{ c: '#1f2933', w: 5, p: [1, 2, 3, 4] }] };
+    const addTab = async (noteId: string, title: string) => (await createNoteTab(db, noteId, { kind: 'custom', title, body: `About ${title}` }))!;
+    const tabs = async (noteId: string) => (await listNoteTabs(db, noteId)).map((t) => t.title);
+    const pages = async (noteId: string) => (await listNotePages(db, noteId)).map((p) => p.page);
 
+    it('come back with the note', async () => {
+      const { forces } = await makeTree();
+      await addTab(forces, 'Key points');
+      await addTab(forces, 'Quiz');
+      await saveNotePage(db, forces, 'h:intro', 'Intro', [ink]);
+      await deleteNote(db, forces);
+      // Only the note is listed, not each tab.
+      expect((await listTrash(db)).map((i) => i.kind)).toEqual(['note']);
+      expect(await countTrash(db)).toBe(1);
+
+      await restoreFromTrash(db, 'note', forces);
+      expect(await tabs(forces)).toEqual(['Key points', 'Quiz']);
+      expect(await pages(forces)).toEqual(['h:intro']);
+      expect(await countTrash(db)).toBe(0);
+    });
+
+    it('come back with the folder the note was in, each note staying in its own folder', async () => {
+      const { physics, motion, forces, speed } = await makeTree();
+      await addTab(forces, 'Key points');
+      await addTab(speed, 'Formulas');
+      await saveNotePage(db, speed, 'h:intro', 'Intro', [ink]);
+      await deleteFolder(db, physics);
+      expect((await listTrash(db)).map((i) => i.kind)).toEqual(['folder']);
+
+      await restoreFromTrash(db, 'folder', physics);
+      expect(await tabs(forces)).toEqual(['Key points']);
+      expect(await tabs(speed)).toEqual(['Formulas']);
+      expect(await pages(speed)).toEqual(['h:intro']);
+      expect((await getNote(db, forces))?.folderId).toBe(physics);
+      expect((await getNote(db, speed))?.folderId).toBe(motion);
+    });
+
+    it('leaves out what was deleted before the note', async () => {
+      const { forces } = await makeTree();
+      const old = await addTab(forces, 'Old');
+      await addTab(forces, 'Key points');
+      await saveNotePage(db, forces, 'h:intro', 'Intro', [ink]);
+      await saveNotePage(db, forces, 'h:intro', 'Intro', []); // cleared
+      await deleteNoteTab(db, old);
+      await later();
+      await deleteNote(db, forces);
+
+      await restoreFromTrash(db, 'note', forces);
+      expect(await tabs(forces)).toEqual(['Key points']);
+      expect(await pages(forces)).toEqual([]);
+      expect((await listTrash(db)).map((i) => i.id)).toEqual([old]);
+    });
+
+    it('keeps a deleted tab in the bin and restores it to its place', async () => {
+      const { physics, forces } = await makeTree();
+      const key = await addTab(forces, 'Key points');
+      await addTab(forces, 'Quiz');
+      await deleteNoteTab(db, key);
+      expect(await tabs(forces)).toEqual(['Quiz']);
+      expect(await listTrash(db)).toEqual([
+        expect.objectContaining({ kind: 'tab', id: key, name: 'Key points', noteTitle: 'Forces', noteDeleted: false }),
+      ]);
+      expect(await countTrash(db)).toBe(1);
+
+      expect(await restoreFromTrash(db, 'tab', key)).toBe(physics);
+      expect((await listNoteTabs(db, forces)).map((t) => [t.title, t.body])).toEqual([
+        ['Key points', 'About Key points'],
+        ['Quiz', 'About Quiz'],
+      ]);
+      expect(await countTrash(db)).toBe(0);
+    });
+
+    it('brings a deleted note back with its tab, at the top level when its folder is deleted', async () => {
+      const { physics, forces } = await makeTree();
+      const key = await addTab(forces, 'Key points');
+      await addTab(forces, 'Quiz');
+      await deleteNoteTab(db, key);
+      await later();
+      await deleteFolder(db, physics);
+      expect((await listTrash(db)).find((i) => i.kind === 'tab')).toMatchObject({ id: key, noteDeleted: true });
+
+      expect(await restoreFromTrash(db, 'tab', key)).toBeNull();
+      expect((await getNote(db, forces))?.folderId).toBeNull();
+      expect(await tabs(forces)).toEqual(['Key points', 'Quiz']);
+      // The folder is still in the bin, with what is left in it.
+      expect(await listTrash(db)).toEqual([expect.objectContaining({ kind: 'folder', id: physics, noteCount: 1 })]);
+    });
+
+    it('deletes a tab for good, and the tabs of a note deleted for good with it', async () => {
+      const { forces } = await makeTree();
+      const key = await addTab(forces, 'Key points');
+      const quiz = await addTab(forces, 'Quiz');
+      await deleteNoteTab(db, key);
+      await deleteForever(db, 'tab', key);
+      expect(await listTrash(db)).toEqual([]);
+      await restoreFromTrash(db, 'tab', key);
+      expect(await tabs(forces)).toEqual(['Quiz']);
+
+      await deleteNoteTab(db, quiz);
+      await later();
+      await deleteNote(db, forces);
+      await deleteForever(db, 'note', forces);
+      expect(await listTrash(db)).toEqual([]);
+      expect(await countTrash(db)).toBe(0);
+      await restoreFromTrash(db, 'tab', quiz);
+      expect(await getNote(db, forces)).toBeNull();
+    });
+
+    it(`empties a tab deleted more than ${TRASH_DAYS} days ago`, async () => {
+      const { forces } = await makeTree();
+      const key = await addTab(forces, 'Key points');
+      await deleteNoteTab(db, key);
+      const old = new Date(Date.now() - (TRASH_DAYS + 1) * 86_400_000).toISOString();
+      await db.runAsync('UPDATE note_tabs SET deleted_at = ? WHERE id = ?', old, key);
+      expect(await purgeOldTrash(db)).toBe(1);
+      expect(await listTrash(db)).toEqual([]);
+    });
+  });
+
+  describe('decks and cards', () => {
     /** Biology: a group "Cells" with one card (with a picture), and a card in no group. */
     async function makeDeck() {
       const deck = await createDeck(db, { name: 'Biology' });

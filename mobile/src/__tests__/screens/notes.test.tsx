@@ -25,6 +25,7 @@ import type { FolderWithCounts, Note, Tag } from '@/data/types';
 import * as dialogs from '@/lib/dialogs';
 import type { NoteTab } from '@/lib/note-tabs';
 import type { QuizQuestion } from '@/lib/quiz';
+import { confirm } from '@/lib/confirm';
 import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
 import * as noteImport from '@/services/note-import';
 import * as noteShare from '@/services/note-share';
@@ -1812,6 +1813,69 @@ describe('Tabs of a note', () => {
 
     await fireEvent.press(screen.getByRole('tab', { name: /Notes/ }));
     expect(screen.getByText('Some text.')).toBeOnTheScreen();
+  });
+
+  describe('deleting one', () => {
+    const asked = [
+      'Delete tab?',
+      '"Key points" will be moved to the recycle bin. You can restore it from there for 30 days. The note stays.',
+    ];
+    beforeEach(() => {
+      jest.mocked(confirm).mockClear();
+      jest.mocked(noteTabs.deleteNoteTab).mockClear();
+      mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+      jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Some text.' }));
+      jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([tab({}), tab({ id: 't-2', kind: 'custom', title: 'Formulas', body: 'v = u + at' })]);
+    });
+
+    it('holds a tab, or taps the open one, for Edit and Delete', async () => {
+      await render(<NoteScreen />);
+      // Held: its menu opens over the note, without opening the tab.
+      await fireEvent(await screen.findByRole('tab', { name: /Formulas/ }), 'longPress');
+      await fireEvent.press(screen.getByRole('button', { name: 'Edit tab' }));
+      expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-tab', params: { noteId: 'n-1', tabId: 't-2' } });
+      expect(screen.getByText('Some text.')).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByRole('tab', { name: /Key points/ }));
+      expect(screen.queryByText('Delete tab')).toBeNull();
+      await fireEvent.press(screen.getByRole('tab', { name: /Key points/ }));
+      jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([tab({ id: 't-2', kind: 'custom', title: 'Formulas', body: 'v = u + at' })]);
+      await fireEvent.press(screen.getByRole('button', { name: 'Delete tab' }));
+
+      // Back on the note, the tab gone.
+      expect(await screen.findByText('Some text.')).toBeOnTheScreen();
+      expect(screen.queryByRole('tab', { name: /Key points/ })).toBeNull();
+      expect(confirm).toHaveBeenCalledWith(...asked);
+      expect(noteTabs.deleteNoteTab).toHaveBeenCalledWith(expect.anything(), 't-1');
+      expect(notes.deleteNote).not.toHaveBeenCalled();
+    });
+
+    it('is in the ⋮ menu with a tab open, told apart from the note, and does nothing on Cancel', async () => {
+      jest.mocked(confirm).mockResolvedValueOnce(false);
+      await render(<NoteScreen />);
+      await screen.findByText('Some text.');
+      await fireEvent.press(screen.getByLabelText('More options'));
+      expect(screen.queryByText('Delete this tab')).toBeNull();
+      expect(screen.getByText('Delete note')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByLabelText('Close menu'));
+
+      await fireEvent.press(screen.getByRole('tab', { name: /Key points/ }));
+      await fireEvent.press(screen.getByLabelText('More options'));
+      expect(screen.getByText('Delete the whole note')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Delete this tab'));
+      await waitFor(() => expect(confirm).toHaveBeenCalledWith(...asked));
+      expect(noteTabs.deleteNoteTab).not.toHaveBeenCalled();
+      expect(screen.getByText('One instruction')).toBeOnTheScreen();
+    });
+
+    it('works from the tab editor too', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1', tabId: 't-1' });
+      await render(<NoteTabScreen />);
+      await fireEvent.press(await screen.findByLabelText('Delete tab'));
+      await waitFor(() => expect(noteTabs.deleteNoteTab).toHaveBeenCalledWith(expect.anything(), 't-1'));
+      expect(confirm).toHaveBeenCalledWith(...asked);
+      expect(mockRouter.router.back).toHaveBeenCalled();
+    });
   });
 
   it('adds a questions tab from the tab screen', async () => {

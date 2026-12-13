@@ -5,7 +5,8 @@ import { MAX_TABS_PER_NOTE, type NoteTab, type TabKind } from '@/lib/note-tabs';
 import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
 import { isLocked } from '@/services/feature-locks';
 
-// A note's extra tabs (see lib/note-tabs.ts). Deleting a note deletes its tabs (db.ts, v19).
+// A note's extra tabs (see lib/note-tabs.ts). Deleting a note deletes its tabs (db.ts, v19), and
+// restoring it brings them back (data/trash.ts).
 // On a plan without Memories (services/feature-locks.ts) a new quiz is saved out of Memories, and
 // one that is out can't be put in; one already in stays in. Every way the app saves tabs comes here.
 
@@ -97,6 +98,7 @@ export async function getNoteTab(db: SQLiteDatabase, id: string): Promise<NoteTa
   return row ? toTab(row) : null;
 }
 
+/** Moves a tab to the recycle bin (data/trash.ts). Its note stays. */
 export async function deleteNoteTab(db: SQLiteDatabase, id: string): Promise<void> {
   const now = new Date().toISOString();
   await db.runAsync('UPDATE note_tabs SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id);

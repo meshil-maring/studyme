@@ -27,7 +27,7 @@ function placeName(path: TrashItem['path']): string {
   return path.length > 0 ? path.map((p) => p.name).join(' › ') : 'Notes';
 }
 
-const KIND_NAMES: Record<TrashItem['kind'], string> = { folder: 'Folder', note: 'Note', deck: 'Deck', card: 'Card' };
+const KIND_NAMES: Record<TrashItem['kind'], string> = { folder: 'Folder', note: 'Note', tab: 'Tab', deck: 'Deck', card: 'Card' };
 
 /** What the item is called: a card is called by the start of its question. */
 function itemName(item: TrashItem): string {
@@ -37,6 +37,7 @@ function itemName(item: TrashItem): string {
 function iconKind(item: TrashItem): FileKind {
   if (item.kind === 'folder') return 'folder';
   if (item.kind === 'note') return isGoodToKnow({ title: item.name }) ? 'tips' : 'note';
+  if (item.kind === 'tab') return 'note';
   return 'deck';
 }
 
@@ -44,6 +45,7 @@ function iconKind(item: TrashItem): FileKind {
 function aboutItem(item: TrashItem): string {
   if (item.kind === 'deck') return `Deck · ${plural(item.cardCount ?? 0, 'card')}`;
   if (item.kind === 'card') return `Card · From ${item.deckName || 'Untitled'}`;
+  if (item.kind === 'tab') return `Tab · From ${item.noteTitle || 'Untitled'}`;
   return `${item.kind === 'folder' ? `${contents(item)} · ` : ''}From ${placeName(item.path)}`;
 }
 
@@ -60,7 +62,7 @@ function leftText(item: TrashItem): string {
   return days <= 1 ? 'Gone for good within a day' : `Gone for good in ${days} days`;
 }
 
-/** Deleted notes, folders, decks and cards, which can be restored for TRASH_DAYS days. */
+/** Deleted notes, note tabs, folders, decks and cards, which can be restored for TRASH_DAYS days. */
 export default function BinScreen() {
   const colors = useColors();
   const db = useSQLiteContext();
@@ -88,6 +90,11 @@ export default function BinScreen() {
       return;
     }
     const wasIn = item.path.length > 0 ? item.path[item.path.length - 1].id : null;
+    if (item.noteDeleted) {
+      const where = wasIn === placedIn ? '' : ', at the top of Notes because its folder is deleted';
+      tell('Restored with its note', `The tab was in "${item.noteTitle || 'Untitled'}", which was deleted too, so that note is back with it${where}.`, 'done');
+      return;
+    }
     if (wasIn !== placedIn) {
       tell('Restored to Notes', `The folder "${item.name}" was in is deleted, so it is back at the top of Notes.`, 'done');
     }
@@ -150,8 +157,8 @@ export default function BinScreen() {
             <View className="mb-3 flex-row items-start gap-2 rounded-2xl bg-surface p-3">
               <Icon name="information-circle-outline" size={20} color={colors.muted} />
               <Text className="flex-1 text-sm text-muted">
-                Deleted notes, folders, decks and cards stay here for {TRASH_DAYS} days, then they are deleted for
-                good. Tap one to restore it.
+                Deleted notes, note tabs, folders, decks and cards stay here for {TRASH_DAYS} days, then they are
+                deleted for good. Tap one to restore it.
               </Text>
             </View>
           ) : undefined
@@ -160,7 +167,7 @@ export default function BinScreen() {
           <EmptyState
             icon="trash-outline"
             title="The bin is empty"
-            text={`Notes, folders, decks and cards you delete stay here for ${TRASH_DAYS} days, so you can get them back.`}
+            text={`Notes, note tabs, folders, decks and cards you delete stay here for ${TRASH_DAYS} days, so you can get them back.`}
           />
         }
         renderItem={({ item }) => (

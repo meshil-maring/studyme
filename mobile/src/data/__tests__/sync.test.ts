@@ -461,6 +461,29 @@ describe('attachment sync', () => {
     expect(await listTrash(phone)).toEqual([]);
   });
 
+  it('restores a note with its tabs and handwriting on another device', async () => {
+    const noteId = await createNote(phone, null, { title: 'Waves', style: 'plain', body: 'x' });
+    await createNoteTab(phone, noteId, { kind: 'key_points', title: 'Key points', body: '- One' });
+    await saveNotePage(phone, noteId, 'h:intro', 'Intro', [{ v: 1, paper: 'lined', height: 1414, strokes: [{ c: '#1f2933', w: 5, p: [1, 2, 3, 4] }] }]);
+    const sync = async () => {
+      await runSync(phone, 'user-1', server.sync, fakeFiles('phone').files);
+      await runSync(tablet, 'user-1', server.sync, fakeFiles('tablet').files);
+    };
+    await sync();
+    await deleteNote(phone, noteId);
+    await sync();
+    expect((await listTrash(tablet)).map((i) => [i.kind, i.id])).toEqual([['note', noteId]]);
+
+    await restoreFromTrash(tablet, 'note', noteId);
+    await runSync(tablet, 'user-1', server.sync, fakeFiles('tablet').files);
+    await runSync(phone, 'user-1', server.sync, fakeFiles('phone').files);
+    for (const db of [phone, tablet]) {
+      expect((await listNoteTabs(db, noteId)).map((t) => t.title)).toEqual(['Key points']);
+      expect(await listNotePages(db, noteId)).toHaveLength(1);
+      expect(await listTrash(db)).toEqual([]);
+    }
+  });
+
   describe('a device updated later than the others (v30)', () => {
     /** The device's database as version 29 left it. */
     const beforeBin = (db: SQLiteDatabase) =>
@@ -468,6 +491,7 @@ describe('attachment sync', () => {
         DROP TRIGGER cards_purge_attachments;
         ALTER TABLE cards DROP COLUMN purged_at;
         ALTER TABLE decks DROP COLUMN purged_at;
+        ALTER TABLE note_tabs DROP COLUMN purged_at;
         CREATE TRIGGER cards_delete_attachments AFTER UPDATE OF deleted_at ON cards
         WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
         BEGIN

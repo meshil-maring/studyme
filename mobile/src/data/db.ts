@@ -626,6 +626,13 @@ const MIGRATIONS: string[] = [
   END;
   UPDATE sync_state SET value = '0' WHERE key = 'cursor';
   `,
+  // v31: the recycle bin for a note's tabs too (data/trash.ts). Tabs deleted before this show in it as
+  // well, as their text was always kept. The account is read again from the start, for tabs a device
+  // with this version emptied from the bin.
+  `
+  ALTER TABLE note_tabs ADD COLUMN purged_at TEXT;
+  UPDATE sync_state SET value = '0' WHERE key = 'cursor';
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

@@ -2,12 +2,16 @@
 // tab's page: text for "Key points" and other tabs, questions with their answers hidden until
 // tapped for "Questions & answers" (which can also be made into flashcards in one go), or
 // questions to answer and check for a "Quiz" (components/notes/quiz-tab.tsx).
+import type { SQLiteDatabase } from 'expo-sqlite';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { QuizTabPage } from '@/components/notes/quiz-tab';
 import { Icon, plural, useColors, type IconName } from '@/components/ui';
 import { RichText } from '@/components/ui/rich-text';
+import { deleteNoteTab } from '@/data/note-tabs';
+import { TRASH_DAYS } from '@/data/trash';
+import { confirm } from '@/lib/confirm';
 import { MAX_TABS_PER_NOTE, parseQuestions, type NoteTab, type TabKind } from '@/lib/note-tabs';
 import { useQuestionJob } from '@/services/question-writer';
 
@@ -18,33 +22,53 @@ const TAB_ICONS: Record<TabKind, IconName> = {
   custom: 'document-text-outline',
 };
 
-/** Notes, then the note's tabs, then + to add one. `active` null = the note itself. */
+/** Asks, then moves the tab to the recycle bin. True once it is there. */
+export async function askToDeleteTab(db: SQLiteDatabase, tab: NoteTab): Promise<boolean> {
+  const ok = await confirm(
+    'Delete tab?',
+    `"${tab.title}" will be moved to the recycle bin. You can restore it from there for ${TRASH_DAYS} days. The note stays.`,
+  );
+  if (ok) await deleteNoteTab(db, tab.id);
+  return ok;
+}
+
+/**
+ * Notes, then the note's tabs, then + to add one. `active` null = the note itself. Tapping the tab
+ * that is already open (it has a small arrow), or holding any tab, opens its menu.
+ */
 export function NoteTabBar({
   tabs,
   active,
   onSelect,
+  onMenu,
   onAdd,
 }: {
   tabs: NoteTab[];
   active: string | null;
   onSelect: (id: string | null) => void;
+  onMenu: (tab: NoteTab) => void;
   onAdd: () => void;
 }) {
   const colors = useColors();
-  const item = (id: string | null, label: string, icon: IconName) => {
+  const item = (tab: NoteTab | null, label: string, icon: IconName) => {
+    const id = tab?.id ?? null;
     const selected = active === id;
+    const openMenu = tab ? () => onMenu(tab) : undefined;
     return (
       <Pressable
         key={id ?? 'notes'}
-        onPress={() => onSelect(id)}
+        onPress={selected && openMenu ? openMenu : () => onSelect(id)}
+        onLongPress={openMenu}
         accessibilityRole="tab"
         accessibilityState={{ selected }}
+        accessibilityHint={selected && tab ? 'Opens its menu, to edit or delete it' : undefined}
         className={`flex-row items-center gap-1.5 rounded-full px-3.5 py-2 ${selected ? 'bg-primary' : 'bg-card active:bg-primary-soft'}`}
       >
         <Icon name={icon} size={16} color={selected ? colors.white : colors.muted} />
         <Text className={`text-sm font-semibold ${selected ? 'text-white' : 'text-ink'}`} numberOfLines={1}>
           {label}
         </Text>
+        {selected && tab ? <Icon name="chevron-down" size={14} color={colors.white} /> : null}
       </Pressable>
     );
   };
@@ -59,7 +83,7 @@ export function NoteTabBar({
         contentContainerClassName="gap-2 px-4 py-2"
       >
         {item(null, 'Notes', 'reader-outline')}
-        {tabs.map((tab) => item(tab.id, tab.title, TAB_ICONS[tab.kind]))}
+        {tabs.map((tab) => item(tab, tab.title, TAB_ICONS[tab.kind]))}
         {tabs.length < MAX_TABS_PER_NOTE ? (
           <Pressable
             onPress={onAdd}

@@ -144,6 +144,14 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Delete forever, and Empty: gone here and, after a sync, on another device
 - [ ] Delete a deck in the browser while the phone has an older app version, then update the phone: the deck is still in the bin on both
 
+**Deleting a note's tab, and restoring notes**
+- [ ] Hold a tab, or tap the one that is open (it has a small arrow): its menu has Edit tab and Delete tab; the same in the textbook view
+- [ ] ⋮ with a tab open: Delete this tab is above Delete the whole note
+- [ ] Delete a tab: the note shows again; the bin lists it as "Tab · From" the note; restore puts it back in its place
+- [ ] Delete a tab, then its note, then restore the tab: the note comes back with it, and a message says so
+- [ ] Delete a note with tabs and handwriting under its headings, then restore it: they are all back, here and, after a sync, on another device
+- [ ] The same for a folder with such a note in it
+
 **Pop-ups** (on an iPhone, an Android phone and in a browser, light and dark)
 - [ ] Delete a note, a deck and a card: the app's own pop-up asks, with a bin, Cancel and a red Delete; Cancel, a tap outside, Back (Android) and Escape (browser) change nothing
 - [ ] It shows over other pop-ups: the bin in the full-screen image viewer, and a folder name that is already used (the form stays open under it)

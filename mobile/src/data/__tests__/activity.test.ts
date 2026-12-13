@@ -56,6 +56,7 @@ describe('study activity', () => {
       DROP TRIGGER cards_purge_attachments;
       ALTER TABLE cards DROP COLUMN purged_at;
       ALTER TABLE decks DROP COLUMN purged_at;
+      ALTER TABLE note_tabs DROP COLUMN purged_at;
       PRAGMA user_version = 16;
     `);
 

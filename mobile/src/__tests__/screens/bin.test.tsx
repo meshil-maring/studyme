@@ -4,6 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import BinScreen from '@/app/bin';
 import { createCard, deleteCard, listCards } from '@/data/cards';
 import { createDeck, deleteDeck, listDecks } from '@/data/decks';
+import { createNoteTab, deleteNoteTab, listNoteTabs } from '@/data/note-tabs';
 import { createNote, deleteNote } from '@/data/notes';
 import { listTrash } from '@/data/trash';
 import { confirm } from '@/lib/confirm';
@@ -64,6 +65,35 @@ describe('Recycle bin', () => {
     );
     expect((await listDecks(mockDb)).map((d) => d.cardCount)).toEqual([1]);
     expect(await screen.findByText('The bin is empty')).toBeOnTheScreen();
+  });
+
+  it('restores a tab to its note, and says so when its deleted note comes back with it', async () => {
+    const note = await createNote(mockDb, null, { title: 'Waves', style: 'plain', body: 'x' });
+    const key = (await createNoteTab(mockDb, note, { kind: 'key_points', title: 'Key points', body: '- One' }))!;
+    const quiz = (await createNoteTab(mockDb, note, { kind: 'custom', title: 'Formulas', body: 'v = fλ' }))!;
+    await deleteNoteTab(mockDb, key);
+    await deleteNoteTab(mockDb, quiz);
+
+    await render(<BinScreen />);
+    expect(await screen.findAllByText('Tab · From Waves')).toHaveLength(2);
+    await fireEvent.press(screen.getByLabelText('Restore Key points'));
+    await waitFor(() => expect(screen.queryByText('Key points')).toBeNull());
+    expect((await listNoteTabs(mockDb, note)).map((t) => t.title)).toEqual(['Key points']);
+    expect(tell).not.toHaveBeenCalled();
+    await screen.unmount();
+
+    await later();
+    await deleteNote(mockDb, note);
+    await render(<BinScreen />);
+    await fireEvent.press(await screen.findByLabelText('Restore Formulas'));
+    await waitFor(() =>
+      expect(tell).toHaveBeenCalledWith(
+        'Restored with its note',
+        'The tab was in "Waves", which was deleted too, so that note is back with it.',
+        'done',
+      ),
+    );
+    expect((await listNoteTabs(mockDb, note)).map((t) => t.title)).toEqual(['Key points', 'Formulas']);
   });
 
   it('asks before deleting a deck for good, naming its cards', async () => {

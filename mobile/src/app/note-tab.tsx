@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, type ScrollViewInstance, type TextStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { askToDeleteTab } from '@/components/notes/note-tabs';
 import { QuizQuestionEditor } from '@/components/notes/quiz-question-editor';
 import { Icon, IconButton, useColors } from '@/components/ui';
 import { RichTextInput } from '@/components/ui/rich-text-input';
 import { VoiceButton } from '@/components/ui/voice-input';
-import { createNoteTab, deleteNoteTab, listNoteTabs, updateNoteTab } from '@/data/note-tabs';
-import { confirm } from '@/lib/confirm';
+import { createNoteTab, listNoteTabs, updateNoteTab } from '@/data/note-tabs';
 import { useFeature } from '@/services/feature-locks';
 import { appendSpoken } from '@/lib/dictation';
 import {
@@ -172,10 +172,7 @@ export default function NoteTabScreen() {
   }
 
   async function remove() {
-    if (!tab) return;
-    if (!(await confirm('Delete tab?', `"${tab.title}" will be deleted. The note stays.`))) return;
-    await deleteNoteTab(db, tab.id);
-    router.back();
+    if (tab && (await askToDeleteTab(db, tab))) router.back();
   }
 
   const screenTitle = tab ? 'Edit tab' : 'Add a tab';

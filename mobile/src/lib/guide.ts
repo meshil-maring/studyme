@@ -219,7 +219,8 @@ Under **Sort by** in the same menu, order folders and notes by name, **Newest**,
 
 ## Rename, delete and search
 - Press and hold a folder to **Delete** it, or tap **More** to **Rename** it. ==Deleting a folder also deletes everything in it.==
-- Deleted notes and folders go to the **Recycle bin**: tap **Bin** (the bin icon) next to **Favourite** at the top of the Notes tab. Tap the **restore** arrow to put one back where it was, or **Delete forever**. ==Anything left in the bin for 30 days is deleted for good.==
+- To delete one of a note's tabs (like **Key points**), **press and hold** it, or tap the tab you are on, and choose **Delete tab**. The note stays.
+- Deleted notes, tabs and folders go to the **Recycle bin**: tap **Bin** (the bin icon) next to **Favourite** at the top of the Notes tab. Tap the **restore** arrow to put one back where it was, or **Delete forever**. ==Anything left in the bin for 30 days is deleted for good.==
 - In **Options**, turn off **Separate folders and notes** to show them in one list without headings.
 - To work on many at once, tap **Options** then **Select** (or press and hold a note or folder). Tick the ones you want, then **Group** them together in a new folder, **Copy** or **Delete** them, or tap **More** to **Cut**, **Move** or **Favourite** them (with one ticked, also **Rename** it or see its **Details**: dates, tags and size). After Copy or Cut, open a folder and tap **Paste here**.
 - Tap the **search** button at the top of the Notes tab to find any note, folder or tag. Tap **Cancel** to close the search.
@@ -836,8 +837,8 @@ Each screen shows a short tip until you tap **Got it**. To see them all again, g
 ## I deleted a deck or card by mistake
 Open the Flashcards tab, tap the **bin** at the top, and tap the **restore** arrow next to the deck. Its cards come back with it, pictures and recordings too. Single cards you deleted are there as well. Decks and cards stay in the bin for 30 days.
 
-## I deleted a note or folder by mistake
-Open the Notes tab, tap **Bin** (the bin icon) next to **Favourite** at the top, and tap the **restore** arrow next to it. Notes and folders stay in the bin for 30 days.`,
+## I deleted a note, a tab or a folder by mistake
+Open the Notes tab, tap **Bin** (the bin icon) next to **Favourite** at the top, and tap the **restore** arrow next to it. A note comes back with its tabs and handwriting, and a tab goes back into its note. They stay in the bin for 30 days.`,
   },
 ];
 
