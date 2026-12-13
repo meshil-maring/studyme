@@ -2,7 +2,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Alert, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SelectionAiSheet } from '@/components/ai/selection-ai';
@@ -56,6 +56,7 @@ import { useReadingTime } from '@/hooks/use-reading-time';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { removeFile } from '@/lib/attachment-files';
 import { confirm } from '@/lib/confirm';
+import { tell } from '@/lib/dialogs';
 import { MAX_TABS_PER_NOTE, tabBodyFromTextbook, type NoteTab } from '@/lib/note-tabs';
 import type { QuizQuestion } from '@/lib/quiz';
 import { useOptionalAccount } from '@/providers/account-context';
@@ -66,11 +67,6 @@ import type { ReaderSelection } from '@/lib/selection';
 import { sortNotes } from '@/lib/sort';
 import { changeWithUndo, checkEdits, deleteImageFromNote, stepEdit, type EditTarget } from '@/services/ai-edits';
 import { useNoteAiJobs, type NoteAiJob } from '@/services/note-ai-jobs';
-
-function say(title: string, message: string) {
-  if (Platform.OS === 'web') window.alert(message);
-  else Alert.alert(title, message);
-}
 
 /**
  * Reading a note. Read it aloud, step through the folder, and (from the ⋮ menu) make flashcards, favourite, edit or delete it.
@@ -289,7 +285,7 @@ export default function NoteScreen() {
     try {
       await deleteImageFromNote(db, current.id, image);
     } catch {
-      say('Could not delete the image', 'Could not delete the image. Please try again.');
+      tell('Could not delete the image', 'Please try again.');
       return false;
     }
     removeFile(image.uri);
@@ -337,7 +333,7 @@ export default function NoteScreen() {
     if (quizTabs.length > 1) setNewQuestion(question);
     else if (quizTabs.length === 1) openQuestion(question, quizTabs[0]);
     else if (tabs.length < MAX_TABS_PER_NOTE) openQuestion(question, null);
-    else say('No room for a Quiz tab', `This note has ${MAX_TABS_PER_NOTE} tabs already. Delete one to add a Quiz tab.`);
+    else tell('No room for a Quiz tab', `This note has ${MAX_TABS_PER_NOTE} tabs already. Delete one to add a Quiz tab.`);
   }
 
   // A highlight or edit made in a tab shown in the textbook reader: saved to the tab.
@@ -367,7 +363,7 @@ export default function NoteScreen() {
     const result = await stepEdit(db, editTarget, way);
     await load();
     if (result === 'changed') {
-      say(`Can't ${way} this`, `The text was changed somewhere else since, so it was left as it is. Nothing was ${way === 'undo' ? 'undone' : 'redone'}.`);
+      tell(`Can't ${way} this`, `The text was changed somewhere else since, so it was left as it is. Nothing was ${way === 'undo' ? 'undone' : 'redone'}.`);
     }
   }
   const aiBar = <NoteAiBar jobs={shownJobs} target={editTarget} onOpenJob={openJob} onStep={(way) => void undoOrRedo(way)} />;

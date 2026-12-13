@@ -1,7 +1,7 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Alert, Platform, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { NoteRow } from '@/components/notes/folder-browser';
 import { TagFormModal } from '@/components/tags/tag-form';
@@ -11,6 +11,7 @@ import { deleteTag, getTag, TagNameTakenError, updateTag } from '@/data/tags';
 import type { NoteWithPath, Tag } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
+import { tell } from '@/lib/dialogs';
 import { tagColor } from '@/lib/tags';
 
 /** Every note with one tag, from any folder. The tag can be renamed, recoloured or deleted here. */
@@ -116,8 +117,7 @@ export default function TagScreen() {
             await updateTag(db, current.id, values);
           } catch (error) {
             if (!(error instanceof TagNameTakenError)) throw error;
-            if (Platform.OS === 'web') window.alert(`Name already used\n\n${error.message}`);
-            else Alert.alert('Name already used', error.message);
+            tell('Name already used', error.message);
             return;
           }
           setEditing(false);

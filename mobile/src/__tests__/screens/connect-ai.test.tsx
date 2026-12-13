@@ -103,7 +103,7 @@ describe('Connect AI screen', () => {
     withConnections(connected);
     await render(<ConnectAiScreen />);
     await fireEvent.press(screen.getByText('Disconnect'));
-    expect(confirm).toHaveBeenCalledWith('Disconnect ChatGPT?', expect.stringContaining('stop being able'));
+    expect(confirm).toHaveBeenCalledWith('Disconnect ChatGPT?', expect.stringContaining('stop being able'), 'Disconnect');
     expect(mutate).toHaveBeenCalledWith('c1', expect.anything());
   });
 

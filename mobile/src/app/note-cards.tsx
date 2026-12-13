@@ -2,14 +2,12 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   Text,
   TextInput,
-  ToastAndroid,
   View,
   type TextStyle,
 } from 'react-native';
@@ -23,6 +21,7 @@ import { listNoteTabs } from '@/data/note-tabs';
 import { getNote } from '@/data/notes';
 import type { DeckWithCount, Note } from '@/data/types';
 import { AI_AUTHOR, noteForAi } from '@/lib/ai';
+import { tell, toast } from '@/lib/dialogs';
 import { parseQuestions } from '@/lib/note-tabs';
 import { suggestCards } from '@/lib/notes';
 import { AiRequestError, runAi } from '@/services/ai-api';
@@ -177,15 +176,14 @@ export default function NoteCardsScreen() {
         // Back to reading where the text was picked.
         const name = deckId === NEW_DECK ? deckName.trim() : decks.find((d) => d.id === deckId)?.name;
         const message = `${ready.length === 1 ? 'Card' : plural(ready.length, 'card')} added to ${name ?? 'the deck'}`;
-        if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
         router.back();
+        toast(message);
       } else {
         router.replace({ pathname: '/deck/[id]', params: { id: target } });
       }
     } catch {
       setSaving(false);
-      if (Platform.OS === 'web') window.alert('Could not add the cards. Please try again.');
-      else Alert.alert('Could not add the cards', 'Please try again.');
+      tell('Could not add the cards', 'Please try again.');
     }
   }
 

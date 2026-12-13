@@ -6,7 +6,7 @@ import { File } from 'expo-file-system';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, ToastAndroid, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
 import { openImageSource } from '@/components/notes/note-images';
@@ -29,6 +29,7 @@ import { ImageViewer } from '@/components/ui/image-viewer';
 import { useReadingSize } from '@/components/ui/rich-text';
 import { getNoteBookmarks, getTextbookPrefs, setNoteBookmarks, setTextbookPrefs } from '@/data/settings';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
+import { toast } from '@/lib/dialogs';
 import type { Handwriting } from '@/lib/ink';
 import { bodyWithoutTitle, convertNote } from '@/lib/notes';
 import type { QuizQuestion } from '@/lib/quiz';
@@ -61,13 +62,6 @@ const readerTheme = (prefs: TextbookPrefs, app: string | undefined): TextbookThe
 const MENU_ITEMS = SELECTION_ACTIONS.map(({ action, label }) => ({ key: action, label }));
 // A tab has no handwriting pages of its own, so no Write by hand.
 const TAB_MENU_ITEMS = MENU_ITEMS.filter((item) => item.key !== 'write');
-
-/** A short message: a toast on Android, an alert elsewhere. */
-function notify(message: string) {
-  if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
-  else if (Platform.OS === 'web') window.alert(message);
-  else Alert.alert(message);
-}
 
 const NO_HANDWRITING: Handwriting[] = [];
 
@@ -267,14 +261,14 @@ export function TextbookNote({
       if (action === 'copy') {
         void Clipboard.setStringAsync(picked.text);
         // Android 13 and later show their own "copied" notice.
-        if (Platform.OS === 'android' && Number(Platform.Version) < 33) notify('Copied');
+        if (Platform.OS === 'android' && Number(Platform.Version) < 33) toast('Copied');
       } else if (action === 'highlight') {
         const next = toggleSelectionHighlight(shown, picked);
         if (next) onHighlight(next);
-        else notify("That part can't be highlighted");
+        else toast("That part can't be highlighted");
       } else if (action === 'write') {
         if (picked.page && onOpenPage) onOpenPage(picked.page.key, picked.page.title);
-        else notify('Pick text under a heading or question to write about it by hand');
+        else toast('Pick text under a heading or question to write about it by hand');
       } else if (action === 'ai') {
         onAskAi?.(picked);
       } else if (action === 'edit') {

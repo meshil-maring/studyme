@@ -1,7 +1,7 @@
 import { Stack, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Alert, FlatList, Platform, Pressable, Text, View } from 'react-native';
+import { FlatList, Platform, Pressable, Text, View } from 'react-native';
 
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { FileIcon } from '@/components/ui/file-icon';
@@ -18,13 +18,8 @@ import {
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { confirm } from '@/lib/confirm';
 import { syncedAgo } from '@/lib/dates';
+import { tell } from '@/lib/dialogs';
 import { isGoodToKnow } from '@/lib/notes';
-
-/** Shows a short message. Uses window.alert on web, where Alert doesn't show. */
-function tell(title: string, message: string) {
-  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
-  else Alert.alert(title, message);
-}
 
 /** "Notes" or "Class 10 › Physics". */
 function placeName(path: TrashItem['path']): string {
@@ -67,7 +62,7 @@ export default function BinScreen() {
     await refresh();
     const wasIn = item.path.length > 0 ? item.path[item.path.length - 1].id : null;
     if (wasIn !== placedIn) {
-      tell('Restored to Notes', `The folder "${item.name}" was in is deleted, so it is back at the top of Notes.`);
+      tell('Restored to Notes', `The folder "${item.name}" was in is deleted, so it is back at the top of Notes.`, 'done');
     }
   }
 

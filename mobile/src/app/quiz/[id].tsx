@@ -56,6 +56,7 @@ export default function QuizScreen() {
         'Take out of Quizzes?',
         `The questions stay in the Quiz tab of “${fromTab.title}”, with your scores. Turn Quizzes back on there to bring it back.`,
         'Take out',
+        'default',
       );
       if (!ok) return;
       await hideTabQuiz(db, current.id);

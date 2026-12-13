@@ -2,7 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 
 import { ImportsInProgress } from '@/components/handwriting-import/imports-banner';
 import { FolderPicker } from '@/components/notes/folder-picker';
@@ -36,6 +36,7 @@ import { useNoteSections } from '@/hooks/use-note-sections';
 import { useSortOrder } from '@/hooks/use-sort-order';
 import { useViewLayout } from '@/hooks/use-view-layout';
 import { confirm } from '@/lib/confirm';
+import { tell } from '@/lib/dialogs';
 import { setClip, useClip, type ClipMode } from '@/lib/clipboard';
 import { GOOD_TO_KNOW_TITLE, isGoodToKnow, notePreview } from '@/lib/notes';
 import { SORT_OPTIONS, sortFolders, sortLabel, sortNotes, type SortOrder } from '@/lib/sort';
@@ -57,12 +58,6 @@ const LINK_FIELDS: FormField[] = [{ key: 'link', label: 'Link', placeholder: 'Pa
 
 /** Runs after a sheet has closed: on iOS another sheet or the file picker can't open while one is closing. */
 const afterSheet = (run: () => void) => setTimeout(run, Platform.OS === 'ios' ? 350 : 0);
-
-/** Shows a short message. Uses window.alert on web, where Alert doesn't show. */
-function tell(title: string, message: string) {
-  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
-  else Alert.alert(title, message);
-}
 
 /** "2 folders and 3 notes" */
 function listWhat(folders: number, notes: number): string {
@@ -380,7 +375,7 @@ export function FolderBrowser({
       if (result.noteIds.length === 1 && result.folderIds.length === 0 && result.skippedFiles === 0) {
         router.push({ pathname: '/note/[id]', params: { id: result.noteIds[0] } });
       } else {
-        tell('Notes imported', importedMessage(file, result));
+        tell('Notes imported', importedMessage(file, result), 'done');
       }
     } catch (error) {
       tell("Couldn't import the notes", error instanceof Error ? error.message : 'Try again.');

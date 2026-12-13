@@ -2,11 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Platform, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 
 import { AiBadge } from '@/components/notes/folder-browser';
 import { FolderPicker } from '@/components/notes/folder-picker';
 import { Button, EmptyState, Icon, plural, useColors, type IconName } from '@/components/ui';
+import { tell } from '@/lib/dialogs';
 import { parseQuestions } from '@/lib/note-tabs';
 import { bodyWithoutTitle, toPlainText } from '@/lib/rich-text';
 import type { FileNote, FileTab } from '@/lib/studyme-file';
@@ -39,11 +40,6 @@ function excerpt(note: FileNote): string {
   return toPlainText(text).replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
 }
 
-function tell(title: string, message: string) {
-  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
-  else Alert.alert(title, message);
-}
-
 export default function SharedNoteScreen() {
   const { token, folderId } = useLocalSearchParams<{ token: string; folderId?: string }>();
   const db = useSQLiteContext();
@@ -63,7 +59,7 @@ export default function SharedNoteScreen() {
       const result = await importIntoFolder(db, file, target);
       if (result.noteIds.length === 0) throw new Error('There was nothing to save.');
       router.replace({ pathname: '/note/[id]', params: { id: result.noteIds[0] } });
-      if (result.skippedFiles > 0) tell('Note saved', importedMessage(file, result));
+      if (result.skippedFiles > 0) tell('Note saved', importedMessage(file, result), 'done');
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Couldn't save the note. Try again.");
       setSaving(false);

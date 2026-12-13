@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import * as Speech from 'expo-speech';
 import type { ReactElement } from 'react';
-import { Alert, Share } from 'react-native';
+import { Share } from 'react-native';
 
 import NoteScreen from '@/app/note/[id]';
 import NotesScreen from '@/app/(tabs)/notes';
@@ -22,6 +22,7 @@ import * as notes from '@/data/notes';
 import * as settings from '@/data/settings';
 import * as tags from '@/data/tags';
 import type { FolderWithCounts, Note, Tag } from '@/data/types';
+import * as dialogs from '@/lib/dialogs';
 import type { NoteTab } from '@/lib/note-tabs';
 import type { QuizQuestion } from '@/lib/quiz';
 import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
@@ -433,7 +434,7 @@ describe('Notes tab', () => {
   it('keeps the form open when the folder name is already used', async () => {
     const { FolderNameTakenError } = jest.requireActual('@/data/folders');
     jest.mocked(folders.createFolder).mockRejectedValue(new FolderNameTakenError('Class 10'));
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const alert = jest.spyOn(dialogs, 'tell').mockImplementation(() => {});
 
     await render(<NotesScreen />);
     await fireEvent.press(await screen.findByLabelText('Create'));
@@ -557,7 +558,7 @@ describe('Notes tab', () => {
       const { FolderNameTakenError } = jest.requireActual('@/data/folders');
       jest.mocked(folders.listAllFolders).mockResolvedValue([folder({}), folder({ id: 'f-2', name: 'Class 9' })]);
       jest.mocked(folders.moveFolders).mockRejectedValue(new FolderNameTakenError('Class 9'));
-      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const alert = jest.spyOn(dialogs, 'tell').mockImplementation(() => {});
 
       await render(<NotesScreen />);
       await fireEvent.press(await screen.findByLabelText('List options'));
@@ -2117,7 +2118,7 @@ describe('Sharing and importing', () => {
 
   it('says why a file can’t be imported', async () => {
     jest.spyOn(noteShare, 'pickImportFile').mockResolvedValue({ name: 'photo.jpg', text: 'xx' });
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const alert = jest.spyOn(dialogs, 'tell').mockImplementation(() => undefined);
 
     await render(<NotesScreen />);
     await fireEvent.press(await screen.findByLabelText('Create'));
@@ -2128,7 +2129,7 @@ describe('Sharing and importing', () => {
   });
 
   it('opens a shared link pasted in the Create menu, and says when it isn’t one', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const alert = jest.spyOn(dialogs, 'tell').mockImplementation(() => undefined);
 
     await render(<NotesScreen />);
     await fireEvent.press(await screen.findByLabelText('Create'));

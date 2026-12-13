@@ -13,6 +13,7 @@ import { BannerStack } from '@/components/notifications/reminder-banner';
 import { ReminderKeeper } from '@/components/notifications/reminder-keeper';
 import { PathCalendarKeeper } from '@/components/paths/calendar-keeper';
 import { StudyPill } from '@/components/study/study-pill';
+import { DialogHost } from '@/components/ui/dialog-host';
 import { HeaderHomeButton } from '@/components/ui/header-home-button';
 import { useColors } from '@/components/ui';
 import { FocusSoundProvider } from '@/providers/focus-sound';
@@ -176,6 +177,8 @@ function RootStack() {
         <ReminderKeeper />
         <RecallKeeper />
       </BannerStack>
+      {/* Every question, message and short notice, over whatever is showing (components/ui/dialog-host.tsx). */}
+      <DialogHost />
     </>
   );
 }

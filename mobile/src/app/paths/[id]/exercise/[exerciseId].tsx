@@ -174,7 +174,7 @@ function Exercise() {
   }
 
   async function showSolution() {
-    const ok = await confirm('Show the solution?', 'Trying it yourself is how it sticks. After you see the solution, solving it won’t count as done on your own.', 'Show it');
+    const ok = await confirm('Show the solution?', 'Trying it yourself is how it sticks. After you see the solution, solving it won’t count as done on your own.', 'Show it', 'default');
     if (!ok) return;
     await recordReveal(db, ex.id, { solution: true });
     await load();

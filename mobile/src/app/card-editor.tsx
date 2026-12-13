@@ -2,7 +2,6 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -33,6 +32,7 @@ import {
   removeFile,
   type PickedFile,
 } from '@/lib/attachment-files';
+import { tell } from '@/lib/dialogs';
 import { appendSpoken } from '@/lib/dictation';
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
@@ -42,11 +42,6 @@ type Draft = AttachmentItem & { side: CardSide; savedId?: string };
 
 let draftCounter = 0;
 const newKey = () => `draft-${(draftCounter += 1)}`;
-
-function showError(title: string, message: string) {
-  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
-  else Alert.alert(title, message);
-}
 
 /**
  * Create or edit a card: question, formatted answer, and pictures, PDFs or audio on
@@ -129,7 +124,7 @@ export default function CardEditorScreen() {
     try {
       addDraft(side, await pick());
     } catch {
-      showError('Could not attach file', 'Please try again.');
+      tell('Could not attach file', 'Please try again.');
     }
   }
 
@@ -163,7 +158,7 @@ export default function CardEditorScreen() {
       router.back();
     } catch {
       setSaving(false);
-      showError('Could not save the card', 'Please try again.');
+      tell('Could not save the card', 'Please try again.');
     }
   }
 

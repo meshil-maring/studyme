@@ -1,13 +1,14 @@
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { Icon, scaled, useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
 import type { AttachmentKind } from '@/data/types';
 import { openFile } from '@/lib/attachment-files';
 import { claimAudio, releaseAudio } from '@/lib/audio-focus';
+import { tell } from '@/lib/dialogs';
 
 /** What's needed to show an attachment, saved or not yet saved. */
 export type AttachmentItem = {
@@ -143,9 +144,7 @@ function FileChip({ item, tone }: { item: AttachmentItem; tone: Tone }) {
     try {
       await openFile(item.uri, item.mimeType, item.name);
     } catch {
-      const message = 'There is no app on this device that can open this file.';
-      if (Platform.OS === 'web') window.alert(message);
-      else Alert.alert('Could not open file', message);
+      tell('Could not open file', 'There is no app on this device that can open this file.');
     }
   }
   return (

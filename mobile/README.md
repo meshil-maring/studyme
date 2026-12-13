@@ -243,6 +243,22 @@ can't reach the session, storage or API).
 them), then the website (it serves `/pyodide/`, open without the access code), then the app. Session
 reminders need a build with expo-notifications, like the study reminder.
 
+## Pop-ups
+
+Questions, messages and short notices are the app's own, the same on phones and the web, in light and dark; never
+use `Alert`, `ToastAndroid` or `window.confirm` / `alert` (a test checks that). Anything can open one, also code
+outside a screen:
+
+- `confirm(title, message, 'Delete')` (`lib/confirm.ts`): a yes/no question, answered as a promise. The yes button is
+  red; pass `'default'` as the fourth argument when nothing is lost. Cancel, Back, Escape or a tap outside is a no.
+- `tell(title, message)` (`lib/dialogs.ts`): a message with OK, for what went wrong; `'done'` as the third argument
+  for how something turned out.
+- `toast('Card added to Biology')` (`lib/dialogs.ts`): a few words that go away by themselves.
+
+`components/ui/dialog-host.tsx`, once in the root layout, draws them over every screen and every other pop-up, one
+at a time. An iPhone shows only one `Modal` at a time from the root, so there it uses react-native-screens'
+`FullWindowOverlay` (tests and the web can't show that: check it on a phone after changing it).
+
 ## AI tools hub
 
 `app/ai.tsx` lists every in-app AI tool by what it helps with (understand, test yourself, flashcards, write and

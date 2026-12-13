@@ -3,7 +3,6 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -44,6 +43,7 @@ import {
   removeFile,
   type PickedFile,
 } from '@/lib/attachment-files';
+import { tell } from '@/lib/dialogs';
 import { appendSpoken } from '@/lib/dictation';
 import { parseSheets, serializeSheets } from '@/lib/ink';
 import { convertNote, GOOD_TO_KNOW_TITLE } from '@/lib/notes';
@@ -59,11 +59,6 @@ type RowDraft = { key: string; cue: string; notes: string };
 let counter = 0;
 const newKey = () => `draft-${(counter += 1)}`;
 const emptyRow = (): RowDraft => ({ key: newKey(), cue: '', notes: '' });
-
-function showError(title: string, message: string) {
-  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
-  else Alert.alert(title, message);
-}
 
 const STYLES: { style: NoteStyle; label: string; icon: IconName; hint: string }[] = [
   { style: 'plain', label: 'Plain', icon: 'document-text-outline', hint: 'One page of notes' },
@@ -165,7 +160,7 @@ export default function NoteEditorScreen() {
       const file = await pick();
       if (file) setDrafts((prev) => [...prev, { ...file, key: newKey() }]);
     } catch {
-      showError('Could not attach file', 'Please try again.');
+      tell('Could not attach file', 'Please try again.');
     }
   }
 
@@ -225,7 +220,7 @@ export default function NoteEditorScreen() {
       else router.replace({ pathname: '/note/[id]', params: { id } });
     } catch {
       setSaving(false);
-      showError('Could not save the note', 'Please try again.');
+      tell('Could not save the note', 'Please try again.');
     }
   }
 

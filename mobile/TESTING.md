@@ -27,6 +27,7 @@ npx jest --watch    # re-run tests when files change
 | Textbook reader | `src/components/textbook/__tests__/textbook-view.test.tsx` | KaTeX output (fractions, matrices, integrals, cases, align, \ce…), broken LaTeX fallback, nothing from a note runs, light / dark tokens, layouts, tables, code, diagrams, images, a whole sample chapter |
 | Note screen views | `src/__tests__/screens/notes.test.tsx` | maths notes open as a textbook, ordinary notes stay standard, the choice is remembered, Cornell notes as chapters, next chapter |
 | AI in a note | `src/__tests__/screens/note-with-ai.test.tsx`, `src/services/__tests__/note-ai-jobs.test.ts`, `src/services/__tests__/ai-edits.test.ts`, `src/__tests__/screens/ai.test.tsx` | AI keeps working with the pop-up or the AI screen closed, the bar shows working, ready and failed and opens it again, undo and redo of what AI changed (note and tabs), never over something newer, deleting an image in the full-screen viewer |
+| Pop-ups | `src/components/ui/__tests__/dialog-host.test.tsx` | questions, messages and short notices on iPhone and Android, Cancel / Back / a tap outside is a no, one at a time, nothing uses the browser's or the phone's own |
 | Calendar reminder rules | `src/lib/__tests__/calendar-reminders.test.ts` | days a reminder falls on (weekly, monthly on the 31st, until a day), alert times across days, phone notifications (done, snoozed, the cap), banners ringing, revision days, words, saved values read back |
 | Calendar agenda | `src/lib/__tests__/calendar.test.ts` | reminders, path sessions, Recall me cards, reviews and Memories coming due, and study put on their days in order; month marks and cells, exams ahead, filters |
 | Calendar reminders data | `src/data/__tests__/calendar-reminders.test.ts` | add, edit, delete with revision days, tick off a day, snooze, plan revision days once, synced through the outbox |
@@ -135,6 +136,12 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] After that, change the note in Edit: Undo and Redo are gone and the change stays
 - [ ] A note imported from photos: tap a photo, then the bin: it asks, then the photo is gone from the note and from another device after a sync; the typed text stays. With several photos the next one shows
 - [ ] A handwritten note made typed: open My handwriting at the end, then the bin: it asks, then the handwriting is gone and the typed text stays
+
+**Pop-ups** (on an iPhone, an Android phone and in a browser, light and dark)
+- [ ] Delete a note, a deck and a card: the app's own pop-up asks, with a bin, Cancel and a red Delete; Cancel, a tap outside, Back (Android) and Escape (browser) change nothing
+- [ ] It shows over other pop-ups: the bin in the full-screen image viewer, and a folder name that is already used (the form stays open under it)
+- [ ] With the keyboard open on a phone, the keyboard closes and the whole pop-up shows
+- [ ] Textbook view: select text → Flashcard → add it: "Card added to …" shows at the bottom and goes away
 
 **Notifications** (on a phone; set the alert times a few minutes ahead to see them)
 - [ ] The bell on Home and More → More tools → Notifications open Notifications; the bell's dot shows only when something is new, and goes once it's been opened

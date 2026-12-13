@@ -96,6 +96,7 @@ function ConnectedApps({ userId }: { userId: string }) {
     const ok = await confirm(
       `Disconnect ${app.name}?`,
       `${app.name} will stop being able to use your StudyMeAI account straight away. What it already made stays. You can connect it again at any time.`,
+      'Disconnect',
     );
     if (!ok) return;
     setFailed(null);
