@@ -187,7 +187,7 @@ function Practice() {
         <Card>
           <CardTitle>{exercises.length ? 'More exercises' : 'Make exercises'}</CardTitle>
           {working ? (
-            <AiWorking label={working} />
+            <AiWorking label={working} action="path_exercises" />
           ) : (
             <AiInlineGate>
               <View className="flex-row flex-wrap gap-2" accessibilityLabel="Kinds of exercise">

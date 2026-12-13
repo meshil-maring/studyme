@@ -203,7 +203,7 @@ function NewQuiz() {
         ) : null}
 
         {working ? (
-          <AiWorking label="Writing and checking questions…" />
+          <AiWorking label="Writing and checking questions…" action="quiz" />
         ) : draft ? (
           <>
             <View className="flex-row items-start gap-3 rounded-2xl bg-calm-soft p-4">

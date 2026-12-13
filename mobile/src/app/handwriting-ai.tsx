@@ -185,7 +185,7 @@ function TypeHandwriting() {
   let content;
   let footer;
   if (working) {
-    content = <AiWorking label={parts.length > 1 ? `Reading ${partPages(parts[reading])} of ${sheets.length}…` : 'Reading your handwriting…'} />;
+    content = <AiWorking label={parts.length > 1 ? `Reading ${partPages(parts[reading])} of ${sheets.length}…` : 'Reading your handwriting…'} action="read_handwriting" />;
     footer = <Button label="Working…" icon="sparkles" variant="cta" disabled onPress={() => undefined} />;
   } else if (done && !nothingFound) {
     content = (

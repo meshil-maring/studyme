@@ -8,7 +8,7 @@ import type { PathExercise, PathNode } from '@/lib/paths';
 import { createFolder, findFolderByName, getFolder, moveFolders } from './folders';
 import { createNoteTab, listNoteTabs, updateNoteTab } from './note-tabs';
 import { createNote, getNote, updateNote } from './notes';
-import { addExercises, deleteExercise, getNode, getPath, listNodes, setExerciseSpec, setNodeState, updateNode, updatePath } from './paths';
+import { addExercises, deleteExercise, getNode, getPath, listExercises, listNodes, setExerciseSpec, setNodeState, updateNode, updatePath } from './paths';
 
 // A learning path's lessons are ordinary notes, so they open in the reader with its tabs,
 // highlights and the study assistant, and stay when the path is deleted. They live in folders,
@@ -94,15 +94,20 @@ export async function saveLesson(db: SQLiteDatabase, nodeId: string, lesson: { b
   return noteId;
 }
 
-/** Saves checked exercises for a topic (see lib/path-practice.ts verifyExercises). */
+/**
+ * Saves checked exercises for a topic (see lib/path-practice.ts verifyExercises). Ones it has already
+ * are left out: asking again for exercises still being written gets the same ones twice.
+ */
 export async function saveGeneratedExercises(db: SQLiteDatabase, nodeId: string, exercises: GeneratedExercise[]): Promise<string[]> {
   const node = await getNode(db, nodeId);
   if (!node) throw new Error('That topic no longer exists.');
+  const same = (e: { title: string; prompt: string }) => JSON.stringify([e.title.trim(), e.prompt.trim()]);
+  const has = new Set((await listExercises(db, { nodeId })).map(same));
   return addExercises(
     db,
     node.pathId,
     nodeId,
-    exercises.map((e) => ({ kind: e.kind, title: e.title, prompt: e.prompt, language: e.language, spec: e.spec, difficulty: e.difficulty })),
+    exercises.filter((e) => !has.has(same(e))).map((e) => ({ kind: e.kind, title: e.title, prompt: e.prompt, language: e.language, spec: e.spec, difficulty: e.difficulty })),
   );
 }
 

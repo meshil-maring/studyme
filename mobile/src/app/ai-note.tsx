@@ -178,7 +178,7 @@ function MakeNote() {
         keyboardShouldPersistTaps="handled"
       >
         {working ? (
-          <AiWorking label={draft ? 'Writing it again…' : 'Writing your note…'} />
+          <AiWorking label={draft ? 'Writing it again…' : 'Writing your note…'} action="make_note" />
         ) : draft ? (
           <>
             <View className="flex-row items-start gap-3 rounded-2xl bg-primary-soft p-4">

@@ -221,7 +221,7 @@ export default function NoteCardsScreen() {
           </Text>
         </View>
 
-        {fromAi && aiState === 'working' ? <AiWorking label="Writing flashcards…" /> : null}
+        {fromAi && aiState === 'working' ? <AiWorking label="Writing flashcards…" action="flashcards" /> : null}
         {fromAi && aiState === 'error' ? <AiErrorBox message={aiError} onRetry={() => void askAi(note)} /> : null}
 
         {cards.map((card, index) => (

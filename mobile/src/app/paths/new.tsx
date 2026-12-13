@@ -238,7 +238,7 @@ function NewPath() {
         {!working ? <StepHeader steps={STEP_NAMES} current={STEPS.indexOf(step)} /> : null}
         {working ? (
           <>
-            <AiWorking label={working} />
+            <AiWorking label={working} action="path_plan" />
             <Card>
               <View className="flex-row items-start gap-3">
                 <Icon name="information-circle-outline" size={20} color={colors.primary} />

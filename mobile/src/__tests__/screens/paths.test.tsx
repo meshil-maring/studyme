@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ReactNode } from 'react';
@@ -20,6 +20,7 @@ import { addExercises, addNodes, createPath, getNode, getPath, listExerciseAttem
 import type { PathPlan } from '@/lib/path-plan';
 import { useAccount, useOptionalAccount } from '@/providers/account-context';
 import { fetchAiStatus, runAi } from '@/services/ai-api';
+import { startWaiting } from '@/services/ai-waiting';
 import { mockRouter } from '@/test-utils/mock-router';
 import { createTestQueryClient, TestQueryProvider } from '@/test-utils/query';
 import { createTestDb } from '@/test-utils/test-db';
@@ -333,6 +334,32 @@ describe('a topic', () => {
     expect(node!.state).toBe('in_progress');
     expect((await getNote(mockDb, node!.noteId!))!.body).toContain('A variable is a name');
     expect(screen.getByText('Learning')).toBeTruthy();
+  });
+
+  it('keeps showing the lesson as being written while the server still answers the request before', async () => {
+    const id = await startedPath();
+    mockRouter.useLocalSearchParams.mockReturnValue({ id, nodeId: 'a' });
+    const still = 'This request is still being answered. Wait a moment, then try again.';
+    let answer: (lesson: unknown) => void = () => undefined;
+    jest.mocked(runAi).mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    await render(wrap(<TopicScreen />));
+
+    await fireEvent.press(await screen.findByText('Make the lesson'));
+    expect(await screen.findByText('Writing your lesson…')).toBeTruthy();
+    expect(screen.getByText('This can take up to a minute.')).toBeTruthy();
+    let stop: () => void = () => undefined;
+    await act(async () => {
+      stop = startWaiting('path_lesson', still);
+    });
+    expect(screen.getByText('Writing your lesson…')).toBeTruthy();
+    expect(screen.getByText(still)).toBeTruthy();
+
+    await act(async () => {
+      stop();
+      answer({ body: 'A variable is a name for a value.', keyPoints: [], usage });
+    });
+    expect(await screen.findByText('Lesson ready in your notes')).toBeTruthy();
+    expect(screen.queryByText(still)).toBeNull();
   });
 });
 

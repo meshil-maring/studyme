@@ -208,7 +208,7 @@ function Summarize() {
         </View>
 
         {working ? (
-          <AiWorking label={`Writing the ${formatLabel(format).toLowerCase()}…`} />
+          <AiWorking label={`Writing the ${formatLabel(format).toLowerCase()}…`} action="summarize" />
         ) : result ? (
           <>
             <View className="flex-row items-start gap-3 rounded-2xl bg-calm-soft p-4">

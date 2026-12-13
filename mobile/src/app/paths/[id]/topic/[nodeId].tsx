@@ -260,7 +260,7 @@ export default function TopicScreen() {
           <CardTitle right={mastery ? <MasteryBadge level={mastery.level} /> : null}>
             Your steps <Text className="text-sm font-normal text-muted">· {allDone ? 'all done' : `${doneCount} of ${steps.length} done`}</Text>
           </CardTitle>
-          {working ? <AiWorking label={working} /> : null}
+          {working ? <AiWorking label={working} action="path_lesson" /> : null}
           <View className="gap-1">
             {steps.map((s, i) => (
               <StepRow key={s.key} step={s} number={i + 1} next={s === next && !working} nowLabel={s === forSession ? 'This session' : 'Up next'} />

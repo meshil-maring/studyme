@@ -1,5 +1,8 @@
+import { act, renderHook } from '@testing-library/react-native';
+
 import { confirm } from '@/lib/confirm';
 import { AiRequestError, requestPrint, runAi } from '@/services/ai-api';
+import { useStillAnswering } from '@/services/ai-waiting';
 
 jest.mock('@/services/auth-fetch', () => ({ signedInFetchOptions: async () => ({ credentials: 'omit', headers: {} }) }));
 jest.mock('@/lib/confirm', () => ({ confirm: jest.fn(async () => false) }));
@@ -33,6 +36,9 @@ function serve(...answers: ({ status: number; body: object } | 'offline' | 'cut 
 const usage = { used: 1, limit: 10, left: 9, cost: 1 };
 const ok = { status: 200, body: { cards: [], usage } };
 const input = { title: 'Cells', body: 'The cell is the unit of life.', count: 5 };
+const tooMany = { status: 429, body: { error: "That's a lot of AI requests at once. Try again in 20 seconds." } };
+const STILL = 'This request is still being answered. Wait a moment, then try again.';
+const running = { status: 409, body: { error: STILL, code: 'still_running' } };
 
 afterEach(() => {
   global.fetch = realFetch;
@@ -50,10 +56,11 @@ describe('AI requests sent again', () => {
   });
 
   it('sends the same request again with the same key when its answer never came', async () => {
-    serve('offline', { status: 504, body: {} }, { status: 409, body: { error: 'This request is still being answered.', code: 'still_running' } }, ok, ok);
+    serve('offline', { status: 504, body: {} }, tooMany, ok, ok);
     await expect(runAi('flashcards', input)).rejects.toMatchObject({ status: 0 });
     await expect(runAi('flashcards', input)).rejects.toMatchObject({ status: 504 });
-    await expect(runAi('flashcards', input)).rejects.toMatchObject({ status: 409, code: 'still_running' });
+    // Refused for too many at once, which says nothing about the one sent before.
+    await expect(runAi('flashcards', input)).rejects.toMatchObject({ status: 429 });
     await runAi('flashcards', input);
     expect(new Set(sent.map((s) => s.key)).size).toBe(1);
 
@@ -94,6 +101,72 @@ describe('AI requests sent again', () => {
     expect(requestPrint('/flashcards', 'abc')).toBe(requestPrint('/flashcards', 'abc'));
     expect(requestPrint('/flashcards', 'abc')).not.toBe(requestPrint('/flashcards', 'abd'));
     expect(requestPrint('/flashcards', 'abc')).not.toBe(requestPrint('/flashcards?fresh=1', 'abc'));
+  });
+});
+
+describe('a request still being answered', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+  it('is waited for, saying so meanwhile, and gives its answer without paying twice', async () => {
+    const { result: shown } = await renderHook(() => useStillAnswering('flashcards'));
+    const { result: other } = await renderHook(() => useStillAnswering('quiz'));
+    serve(running, running, tooMany, ok);
+    const done = jest.fn();
+    const asked = runAi('flashcards', input).then(done);
+
+    await pass(0);
+    expect(shown.current).toBe(STILL);
+    expect(other.current).toBeNull();
+    expect(sent).toHaveLength(1);
+    await pass(5_000);
+    expect(sent).toHaveLength(2);
+    await pass(10_000);
+    expect(sent).toHaveLength(3);
+    expect(done).not.toHaveBeenCalled();
+    await pass(15_000);
+    await asked;
+    expect(done).toHaveBeenCalledWith({ cards: [], usage });
+    expect(new Set(sent.map((s) => s.key)).size).toBe(1);
+    expect(shown.current).toBeNull();
+  });
+
+  it("stops after a few minutes with the server's message, and keeps the key", async () => {
+    const { result: shown } = await renderHook(() => useStillAnswering('flashcards'));
+    serve(...Array.from({ length: 60 }, () => running));
+    const failed = expect(runAi('flashcards', input)).rejects.toMatchObject({ status: 409, code: 'still_running', message: STILL });
+    await pass(5 * 60_000);
+    await failed;
+    expect(shown.current).toBeNull();
+    // Never more than the server's 10 requests a minute allows.
+    expect(sent.length).toBeLessThan(20);
+
+    const before = sent[0].key;
+    serve(ok);
+    await runAi('flashcards', input);
+    expect(sent[0].key).toBe(before);
+  });
+
+  it('gets over a short loss of connection, but not a long one', async () => {
+    serve(running, 'offline', 'offline', ok);
+    const asked = runAi('flashcards', input);
+    await pass(60_000);
+    await expect(asked).resolves.toMatchObject({ usage });
+
+    serve(running, 'offline', 'offline', 'offline', ok);
+    const failed = expect(runAi('flashcards', input)).rejects.toMatchObject({ status: 0 });
+    await pass(60_000);
+    await failed;
+    expect(sent).toHaveLength(4);
+  });
+
+  it("gives up when the AI fails, without asking it again", async () => {
+    serve(running, { status: 502, body: { error: 'The AI gave an empty answer. Try again.' } }, ok);
+    const failed = expect(runAi('flashcards', input)).rejects.toMatchObject({ status: 502 });
+    await pass(60_000);
+    await failed;
+    expect(sent).toHaveLength(2);
   });
 });
 

@@ -370,7 +370,7 @@ function Exercise() {
           </Card>
         ) : null}
 
-        {working ? <AiWorking label={working} /> : null}
+        {working ? <AiWorking label={working} action={ex.kind === 'coding' ? 'path_code_review' : 'path_review_answer'} /> : null}
         {feedback ? (
           <Card>
             <CardTitle>Feedback</CardTitle>

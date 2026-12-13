@@ -9,6 +9,7 @@ import type { PathPlan, PlanRequest } from '@/lib/path-plan';
 import type { AnswerReview, CodeReview, CodeReviewRequest, ExercisesRequest, GeneratedExercise, LessonRequest } from '@/lib/path-practice';
 import type { Difficulty, QuestionType, QuizQuestion } from '@/lib/quiz';
 import { API_URL } from '@/services/api';
+import { startWaiting } from '@/services/ai-waiting';
 import { signedInFetchOptions } from '@/services/auth-fetch';
 
 // The AI assistant inside the app (backend/src/ai/). It only writes text: the screens show it
@@ -230,8 +231,9 @@ export function fetchAiStatus(): Promise<AiStatus> {
 // Each request goes with an Idempotency-Key (backend README, "AI credits"). When its answer doesn't
 // arrive (no connection, or the connection dropped while the AI wrote), the server may still have
 // answered it and taken its credits. Sending the same request again with the same key then gets
-// that answer without paying again, or "still being answered". The server keeps keys for a day;
-// the app for an hour, and only for requests that may have run.
+// that answer without paying again, or "still being answered": then runAi keeps asking until the
+// answer is there (answerOnceReady). The server keeps keys for a day; the app for an hour, and only
+// for requests that may have run.
 
 const KEEP_KEYS_MS = 60 * 60 * 1000;
 const keptKeys = new Map<string, { key: string; at: number }>();
@@ -256,9 +258,59 @@ function keyFor(print: string, now = Date.now()): string {
   return key;
 }
 
-/** Whether a request that failed like this may still have run on the server, so its key is kept. */
+/** Too many requests in a minute (429 without a code; out of AI credits has one): nothing about the request itself. */
+const tooManyAtOnce = (e: AiRequestError) => e.status === 429 && !e.code;
+
+/**
+ * Whether a request that failed like this may still have run on the server, so its key is kept. One
+ * refused for too many at once may have been sent before, and run then.
+ */
 const mayHaveRun = (e: unknown) =>
-  e instanceof AiRequestError && (e.status === 0 || e.status === 408 || (e.status >= 502 && e.status <= 504) || e.code === 'still_running');
+  e instanceof AiRequestError &&
+  (e.status === 0 || e.status === 408 || (e.status >= 502 && e.status <= 504) || e.code === 'still_running' || tooManyAtOnce(e));
+
+// How long a request still being answered is waited for: the server gives the AI three minutes. Past
+// that, it stopped while answering (a restart), and the student is told instead.
+const WAIT_MS = 4 * 60 * 1000;
+/** The time before asking again: 5 s, 10 s, then every 15 s, well inside the server's 10 requests a minute. */
+const waitBefore = (attempt: number) => Math.min(5000 * attempt, 15_000);
+/** Times in a row the server can't be reached while waiting, before the student is told. */
+const MAX_UNREACHED = 3;
+
+/**
+ * Sends a request; while the server is still answering the same one, sent before (the connection
+ * dropped, or the student left and came back), asks again until its answer is there. Meanwhile the
+ * screen says so, with the server's message (useStillAnswering).
+ */
+async function answerOnceReady<T>(action: AiAction, send: () => Promise<T>): Promise<T> {
+  let running: AiRequestError;
+  try {
+    return await send();
+  } catch (e) {
+    if (!(e instanceof AiRequestError && e.code === 'still_running')) throw e;
+    running = e;
+  }
+  const until = Date.now() + WAIT_MS;
+  const stopWaiting = startWaiting(action, running.message);
+  let unreached = 0;
+  try {
+    for (let attempt = 1; ; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, waitBefore(attempt)));
+      try {
+        return await send();
+      } catch (e) {
+        if (!(e instanceof AiRequestError)) throw e;
+        unreached = e.status === 0 ? unreached + 1 : 0;
+        const wait = e.code === 'still_running' || tooManyAtOnce(e) || (e.status === 0 && unreached < MAX_UNREACHED);
+        if (!wait) throw e;
+        // Checked after asking, so an app that slept in the background past the time still asks once more.
+        if (Date.now() >= until) throw running;
+      }
+    }
+  } finally {
+    stopWaiting();
+  }
+}
 
 /**
  * Runs an AI action. Actions the server keeps answers for may answer the same request from that
@@ -267,6 +319,8 @@ const mayHaveRun = (e: unknown) =>
  *
  * When there aren't enough AI credits left but the lighter version would fit, the student is asked
  * whether to use it (unless `offerLighter` is false); no, and the server's message is thrown.
+ *
+ * A request the server is still answering is waited for (answerOnceReady), so it can take a few minutes.
  */
 export async function runAi<A extends AiAction>(
   action: A,
@@ -278,7 +332,9 @@ export async function runAi<A extends AiAction>(
   const body = JSON.stringify(input);
   const print = requestPrint(path, body);
   const send = (key: string) =>
-    call<Actions[A]['output'] & { usage: AiUsage; cached?: boolean }>(path, { method: 'POST', body, headers: { 'Idempotency-Key': key } });
+    answerOnceReady(action, () =>
+      call<Actions[A]['output'] & { usage: AiUsage; cached?: boolean }>(path, { method: 'POST', body, headers: { 'Idempotency-Key': key } }),
+    );
   try {
     let result;
     try {

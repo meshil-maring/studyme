@@ -59,7 +59,7 @@ export default function PathProgressScreen() {
         <Card>
           <CardTitle>In words</CardTitle>
           {working ? (
-            <AiWorking label={working} />
+            <AiWorking label={working} action="path_insights" />
           ) : explained ? (
             <>
               <Text className="text-sm leading-5 text-ink">{explained.summary}</Text>

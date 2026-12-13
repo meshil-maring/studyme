@@ -6,7 +6,8 @@ import { Button, EmptyState, Icon, type IconName, useColors } from '@/components
 import { VoiceButton } from '@/components/ui/voice-input';
 import { appendSpoken } from '@/lib/dictation';
 import { useAccount } from '@/providers/account-context';
-import { useAiStatus } from '@/services/ai-api';
+import { useAiStatus, type AiAction } from '@/services/ai-api';
+import { useStillAnswering } from '@/services/ai-waiting';
 
 // Pieces the AI assistant's screens share (app/ai-note.tsx, app/note-ai.tsx, app/note-cards.tsx).
 
@@ -99,14 +100,27 @@ export function AiInlineGate({ children, onLeave }: { children: ReactNode; onLea
   return <>{children}</>;
 }
 
-/** Shown while the AI writes. */
-export function AiWorking({ label }: { label: string }) {
+/**
+ * Shown while the AI writes: `label` says what ("Writing your lesson…"). When the server is still
+ * answering the same request from before, its message says so too, until `action`'s answer comes.
+ */
+export function AiWorking({ label, action }: { label: string; action: AiAction }) {
   const colors = useColors();
+  const still = useStillAnswering(action);
   return (
     <View className="items-center gap-3 rounded-3xl border border-line bg-card px-6 py-10">
       <ActivityIndicator size="large" color={colors.primary} />
       <Text className="text-center text-base font-semibold text-ink">{label}</Text>
-      <Text className="text-center text-sm text-muted">This can take up to a minute.</Text>
+      {still ? (
+        <>
+          <Text className="text-center text-sm leading-5 text-ink" accessibilityLiveRegion="polite">
+            {still}
+          </Text>
+          <Text className="text-center text-sm text-muted">No need to tap again: this finishes by itself.</Text>
+        </>
+      ) : (
+        <Text className="text-center text-sm text-muted">This can take up to a minute.</Text>
+      )}
     </View>
   );
 }

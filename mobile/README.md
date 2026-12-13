@@ -309,9 +309,14 @@ The server decides everything (backend/README.md, "Plans" and "AI credits"); the
 - **Credits left** (`components/ai/ai-usage.tsx`) under each AI screen: "Used 2 AI credits · 8 of 10 left today",
   with what's carried over; none left links to Plans.
 - **Asking again without paying twice** (`services/ai-api.ts`): every AI request goes with an `Idempotency-Key`.
-  When its answer never comes (no connection, a dropped connection, 502–504, still being answered), the key is
-  kept for an hour, so sending the same request again (Try again) gets the server's answer without paying
-  twice. A refused request, an answered one, or any other request gets a new key.
+  When its answer never comes (no connection, a dropped connection, 502–504, still being answered, too many
+  requests at once), the key is kept for an hour, so sending the same request again (Try again) gets the server's
+  answer without paying twice. A refused request, an answered one, or any other request gets a new key.
+- **Still being answered:** sent again while the server is still answering it (409 `still_running`), a request is
+  waited for: `runAi` asks again after 5 s, 10 s, then every 15 s, for up to 4 minutes, and then shows the
+  server's message as an error. Meanwhile the screen keeps its spinner and label ("Writing your lesson…") with
+  that message under it (`AiWorking`'s `action`, `services/ai-waiting.ts`). An AI screen that saves its answer by
+  itself must not save the same one twice: the request before may still be running in the app too.
 - **The lighter version:** when there aren't enough credits for a request but the lighter (Haiku) version
   would fit, `runAi` asks the student whether to use it (`lib/confirm.ts`) and sends it with `?model=fast`; no,
   and the server's message shows as before. `offerLighter: false` turns the question off.

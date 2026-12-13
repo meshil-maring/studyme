@@ -187,7 +187,7 @@ function AiCards() {
         </View>
 
         {working ? (
-          <AiWorking label="Writing cards…" />
+          <AiWorking label="Writing cards…" action={related ? 'related_cards' : 'topic_cards'} />
         ) : drafts ? (
           <>
             <View className="flex-row items-start gap-3 rounded-2xl bg-calm-soft p-4">

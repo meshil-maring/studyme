@@ -231,5 +231,9 @@ describe('saving lessons and exercises', () => {
     const { kept } = await verifyExercises([twice], runner);
     await saveGeneratedExercises(db, 'b', kept);
     expect(await listExercises(db, { nodeId: 'b' })).toEqual([expect.objectContaining({ title: 'Double each', language: 'javascript', spec: expect.objectContaining({ verified: true }) })]);
+
+    // The same answer again (asked twice while it was being written) adds nothing; a new one does.
+    await saveGeneratedExercises(db, 'b', [...kept, { ...kept[0], title: 'Another' }]);
+    expect((await listExercises(db, { nodeId: 'b' })).map((x) => x.title)).toEqual(['Double each', 'Another']);
   });
 });

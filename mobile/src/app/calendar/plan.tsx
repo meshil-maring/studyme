@@ -146,7 +146,7 @@ function PlanWithStudyMe({ day }: { day?: string }) {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
       <ScrollView className="flex-1" contentContainerClassName="w-full max-w-2xl self-center gap-3 px-4 pb-8 pt-2" keyboardShouldPersistTaps="handled">
         {working ? (
-          <AiWorking label="Planning your reminders…" />
+          <AiWorking label="Planning your reminders…" action="plan_reminders" />
         ) : plans ? (
           <>
             {message ? (

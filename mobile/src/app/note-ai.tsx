@@ -181,6 +181,7 @@ function NoteAi() {
   const questions = useQuestionJob(background ? tabId : null);
   const write = useWriteJob(background ? null : noteId);
   const working = background ? questions?.status === 'writing' : write?.status === 'working';
+  const writing = !write ? 'questions' : write.task.kind === 'enhance' ? 'enhance_note' : write.task.kind;
   const error = localError ?? (background ? questions?.error : write?.error) ?? null;
   const result: Result | null = background
     ? questions?.status === 'ready' && questions.body
@@ -474,7 +475,7 @@ function NoteAi() {
 
         {working ? (
           <>
-            <AiWorking label={questionsOnly ? 'Writing questions…' : `${job ? jobLabel(job) : 'Working'}…`} />
+            <AiWorking label={questionsOnly ? 'Writing questions…' : `${job ? jobLabel(job) : 'Working'}…`} action={writing} />
             <Text className="px-2 text-center text-sm leading-5 text-muted">
               {background
                 ? 'You can go back to the tab: it keeps writing, and the tab shows when they are ready.'

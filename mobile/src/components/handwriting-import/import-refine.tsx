@@ -112,7 +112,7 @@ export function RefineSheet({
   if (working) {
     content = (
       <>
-        <AiWorking label="Refining your note…" />
+        <AiWorking label="Refining your note…" action="enhance_note" />
         <Text className="px-1 text-center text-xs leading-4 text-muted">You can close this: it carries on, and Refine shows when it&apos;s done.</Text>
       </>
     );
