@@ -33,6 +33,28 @@ const TEXT_WORDS = new Set(['is', 'in', 'of', 'to', 'by', 'or', 'an', 'as', 'at'
 
 const stripBold = (token: string) => token.replace(/\*\*/g, '');
 
+/** Functions of maths with names as long as words: "sin(x) / cos(x)" is a formula. */
+const MATH_FUNCTIONS = new Set(
+  'sin cos tan cot sec csc cosec sinh cosh tanh arcsin arccos arctan asin acos atan log exp lim max min gcd lcm hcf det dim deg arg mod var cov sgn sqrt Var Cov Corr'.split(' '),
+);
+
+/** Whether a token calls a function of code, not of maths: "Display()", "Insert(index,n)". */
+const callsCode = (token: string) =>
+  /\w\(\)/.test(token) || [...token.matchAll(/([A-Za-z_]{3,})\(/g)].some(([, name]) => !MATH_FUNCTIONS.has(name));
+
+/** Which tokens are calls of code functions, up to their closing bracket ("Insert(index, n)"). */
+function codeTokens(tokens: string[]): boolean[] {
+  let open = 0;
+  return tokens.map((token) => {
+    if (open === 0 && !callsCode(token)) return false;
+    open = Math.max(0, open + token.split('(').length - token.split(')').length);
+    return true;
+  });
+}
+
+/** Words with a slash between them: "push/pop,", "read/write/execute". */
+const SLASHED_WORDS = /^\(?(?=.*[a-z]{3})[a-z]+(?:\/[a-z]+)+\)?[.,;:]*$/i;
+
 /** Whether a token can be in a formula: a number, a symbol or a short name (fx, Σf, x₁). */
 function mathish(token: string): boolean {
   const t = stripBold(token).replace(/[,;:]$/, '');
@@ -42,18 +64,44 @@ function mathish(token: string): boolean {
   return letters.length <= 2 || /[\dΣ∑()=+×/^]/.test(t);
 }
 
-/** Splits "A / B" style fractions into \frac{A}{B}, where A and B are a bracket or a term. */
+// What can be over or under a fraction line, as pieces of a pattern. Commands are listed by name, so
+// one is never cut in half (\text{min} into \text and {min}).
+const GROUP = String.raw`\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}`;
+const PAREN = String.raw`\((?!\s*\))(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`;
+const GREEK =
+  'alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|phi|varphi|chi|psi|omega|Gamma|Theta|Lambda|Sigma|Phi|Psi|Omega|hbar|ell|infty';
+/** They take what follows them: \sin x, \Delta y, \sqrt 2. */
+const FUNCTIONS =
+  'sin|cos|tan|cot|sec|csc|sinh|cosh|tanh|arcsin|arccos|arctan|log|ln|lg|exp|det|gcd|dim|deg|arg|ker|Delta|partial|nabla|sqrt';
+const WORDS = String.raw`\\(?:text|mathrm|mathbf|operatorname)${GROUP}`;
+/** Indices, powers, primes and factorials: x_{i}^2, f', n!. */
+const SCRIPTS = String.raw`(?:[_^](?:${GROUP}|\\[A-Za-z]+|[A-Za-z0-9])|[!'])*`;
+const NAME = String.raw`(?:[A-Za-z]+(?![A-Za-z])|\\(?:sqrt|bar|hat|vec|overline)${GROUP}|\\(?:${GREEK})(?![A-Za-z]|\s+[A-Za-z0-9(])|${WORDS})`;
+const NUMBER = String.raw`\d+(?:\.\d+)?`;
+const APPLIED = String.raw`(?:(?:\\(?:${FUNCTIONS})(?![A-Za-z{[])${SCRIPTS}|\\(?:mathrm|text)\{d\})\s*)+(?:${PAREN}|(?:${NUMBER})?${NAME}|${NUMBER})${SCRIPTS}`;
+const SUM = String.raw`\\sum(?![A-Za-z])(?:\s*[A-Za-z]+(?![A-Za-z])${SCRIPTS})+`;
+const OVER = String.raw`(?:${SUM}|${APPLIED}|${PAREN}${SCRIPTS}|(?:${NUMBER})?${NAME}${SCRIPTS}(?:${PAREN}${SCRIPTS})?|${NUMBER}${SCRIPTS})`;
+// Under the line only what is surely there: "1/2mv^2" and "a/b(c+d)" can be read two ways.
+const UNDER_NAME = String.raw`(?:${SUM}|${APPLIED}|${PAREN}${SCRIPTS}|${NAME}${SCRIPTS}(?:\([^()+-]+\)${SCRIPTS})?)(?![\w({[^!']|\\(?:${GREEK}|${FUNCTIONS}|sum|bar|hat|vec|overline|text|mathrm)(?![A-Za-z]))`;
+const UNDER_NUMBER = String.raw`${NUMBER}${SCRIPTS}(?![\w^!]|[.,]\d)`;
+/** A term starts here: not in the middle of one, nor under another slash (a/b/c, 12/10/2026). */
+const START = String.raw`(?<!\/\s*)(?:(?<![\^_])(?=\\)|(?<![\w)\]}^.!'|\\]|\d,)(?=[^\\]))`;
+/** Commands whose braces hold words or names, not maths: \text{km/h}. */
+const VERBATIM = String.raw`\\(?:text\w*|math(?:rm|bf|it|sf|tt)|operatorname|mbox|ce|pu|unit|tag|label|begin|end|color)\*?${GROUP}`;
+const FRACTION = new RegExp(`${START}(${OVER})\\s*/\\s*(${UNDER_NAME}|${UNDER_NUMBER})(?!\\s*/)|${VERBATIM}`, 'g');
+const ONLY_PAREN = new RegExp(`^${PAREN}$`);
+const ONLY_WORDS = new RegExp(`^${WORDS}${SCRIPTS}$`);
+
+/**
+ * "a/b" in LaTeX as \frac{a}{b}, where it is clear what is over what. Anywhere else the slash
+ * stays, which is always right. Units and choices of words (\text{km}/\text{h}) keep theirs too.
+ */
 function fractions(latex: string): string {
-  const term = String.raw`(\((?:[^()]|\([^()]*\))*\)|(?:\\[a-z]+\s*)*[A-Za-z0-9.]+(?:\^\{[^}]*\})?)`;
-  const re = new RegExp(`${term}\\s*/\\s*${term}`);
-  let out = latex;
-  for (let guard = 0; guard < 20; guard++) {
-    const m = re.exec(out);
-    if (!m) break;
-    const unwrap = (s: string) => (s.startsWith('(') && s.endsWith(')') ? s.slice(1, -1) : s).trim();
-    out = out.slice(0, m.index) + `\\frac{${unwrap(m[1])}}{${unwrap(m[2])}}` + out.slice(m.index + m[0].length);
-  }
-  return out;
+  return latex.replace(FRACTION, (all: string, over?: string, under?: string) => {
+    if (!over || !under || (ONLY_WORDS.test(over) && ONLY_WORDS.test(under))) return all;
+    const part = (term: string) => fractions((ONLY_PAREN.test(term) ? term.slice(1, -1) : term).trim());
+    return `\\frac{${part(over)}}{${part(under)}}`;
+  });
 }
 
 /** A run of plain-text maths as LaTeX. */
@@ -73,17 +121,18 @@ const HAS_MATH = /\$|\\\(|\\\[|`|^\s*:::/;
 /** One sentence: its formulas as LaTeX, inline; a sentence that is all formula, on its own line. */
 function sentence(text: string): { text: string; display: boolean } {
   const tokens = text.split(/\s+/).filter(Boolean);
+  const code = codeTokens(tokens);
   const out: string[] = [];
   let i = 0;
   let converted = false;
   while (i < tokens.length) {
     // A run of maths tokens; a word straight before "=" belongs to it ("Mean = …").
     let j = i;
-    while (j < tokens.length && (mathish(tokens[j]) || (WORD.test(tokens[j]) && tokens[j + 1] === '='))) j++;
+    while (j < tokens.length && !code[j] && (mathish(tokens[j]) || (WORD.test(tokens[j]) && tokens[j + 1] === '='))) j++;
     const run = tokens.slice(i, j);
     const hasOperator = run.some((t) => OPERATOR.test(t) || /[=×÷Σ∑/^]/.test(stripBold(t)));
     const hasValue = run.some((t) => /[\dA-Za-zΣ∑]/.test(t));
-    if (run.length > 0 && hasOperator && hasValue && !(run.length === 1 && /^[a-z]+\/[a-z]+$/i.test(run[0]))) {
+    if (run.length > 0 && hasOperator && hasValue && !(run.length === 1 && /^[a-z]+\/[a-z]+$/i.test(run[0])) && !run.every((t) => SLASHED_WORDS.test(stripBold(t)))) {
       // The full stop or comma after the formula stays outside it.
       let last = run[run.length - 1];
       const end = /[.,;:]$/.exec(stripBold(last))?.[0] ?? '';
@@ -159,9 +208,22 @@ export function typesetPlainMath(text: string): string {
   return lines.join('\n');
 }
 
+/**
+ * An earlier version cut commands in half ("Max()/min()" became \text{Max}\frac{}{\text}{min}()),
+ * and a tab highlighted or edited in the reader was saved that way. No right formula looks like
+ * that, so it is put back as it was.
+ */
+const CUT_FRACTION = new RegExp(String.raw`\\frac(${GROUP})\{(\\[A-Za-z]+)\}(?=\{)`, 'g');
+
 /** "a/b" inside $…$ or $$…$$ as \frac{a}{b}. */
 function fractionsInMath(line: string): string {
-  return line.replace(/(\${1,2})([^$]+)\1/g, (all, fence: string, math: string) =>
-    math.includes('/') && !/\\frac/.test(math) ? `${fence}${fractions(math)}${fence}` : all,
-  );
+  return line.replace(/(\${1,2})([^$]+)\1/g, (all, fence: string, written: string) => {
+    const math = written.replace(CUT_FRACTION, (_, over: string, command: string) => `(${over.slice(1, -1)})/${command}`);
+    if (math !== written && math.includes('()')) {
+      // It was a list of code functions, not a formula: text again.
+      const words = math.replace(/\\text\{([^{}]*)\}/g, '$1');
+      if (!words.includes('\\')) return words;
+    }
+    return math.includes('/') && !/\\frac/.test(math) ? `${fence}${fractions(math)}${fence}` : `${fence}${math}${fence}`;
+  });
 }
