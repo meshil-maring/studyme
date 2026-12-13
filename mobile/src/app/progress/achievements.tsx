@@ -36,9 +36,10 @@ const EARN: [string, string][] = [
   ['Unbreakable badge earned', `+${XP.unbreakable}`],
 ];
 
-const LOSE: [string, string][] = [
-  ['Missing a planned path session', `${XP.missedSession} (not if you studied the path ${XP.missedExcuseMinutes}+ min that day, and back when you make it up)`],
-  [`Losing a streak of ${XP.lostStreakDays}+ days`, `${XP.lostStreak} (a streak freeze saves it)`],
+/** What it is, how to avoid it, and the XP. */
+const LOSE: [string, string, string][] = [
+  ['Missing a planned path session', `Not if you studied the path ${XP.missedExcuseMinutes}+ min that day, and back when you make it up`, signed(XP.missedSession)],
+  [`Losing a streak of ${XP.lostStreakDays}+ days`, 'A streak freeze saves it', signed(XP.lostStreak)],
 ];
 
 const dateText = (day: string) => `${shortDate(fromDayKey(day))}, ${day.slice(0, 4)}`;
@@ -101,8 +102,8 @@ function Achievements({ data }: { data: StudyData }) {
           <Row key={label} label={label} value={value} />
         ))}
         <Text className="pt-1 text-sm font-bold text-ink">You lose XP for</Text>
-        {LOSE.map(([label, value]) => (
-          <Row key={label} label={label} value={value} />
+        {LOSE.map(([label, detail, value]) => (
+          <Row key={label} label={label} detail={detail} value={value} />
         ))}
       </Section>
 

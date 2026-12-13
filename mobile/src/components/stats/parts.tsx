@@ -101,6 +101,7 @@ export function Tile(props: { icon: DashboardIcon; label: string; value: string;
   return <StatTile {...props} />;
 }
 
+/** A label with its value on the right. The value never takes more than 60%, so the label always has room. */
 export function Row({ label, detail, value, onPress }: { label: string; detail?: string; value?: string; onPress?: () => void }) {
   const colors = useColors();
   const body = (
@@ -109,7 +110,7 @@ export function Row({ label, detail, value, onPress }: { label: string; detail?:
         <Text className="text-base font-bold text-ink">{label}</Text>
         {detail ? <Text className="text-xs text-muted">{detail}</Text> : null}
       </View>
-      {value ? <Text className="text-sm text-ink">{value}</Text> : null}
+      {value ? <Text className="max-w-[60%] text-right text-sm text-ink">{value}</Text> : null}
       {onPress ? <Glyph name="chevron-right" size={30} color={colors.ink} /> : null}
     </>
   );
