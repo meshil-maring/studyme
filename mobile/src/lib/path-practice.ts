@@ -75,6 +75,19 @@ export function lessonRequest(path: LearningPath, node: PathNode, nodes: PathNod
   return request;
 }
 
+/** What a topic is about, as text: to make its quiz from when it has no lesson (the student skipped it). */
+export function topicOutline(node: PathNode): string {
+  return [
+    `# ${node.title}`,
+    node.description,
+    node.objectives.length ? `What the student should be able to do:\n${node.objectives.map((o) => `- ${o}`).join('\n')}` : '',
+    node.details.material.length ? `What it covers:\n${node.details.material.map((m) => `- ${m}`).join('\n')}` : '',
+    node.details.activities.length ? `Practice in it:\n${node.details.activities.map((a) => `- ${a}`).join('\n')}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /** The kinds of practice that suit a topic: code for programming paths, written work otherwise. */
 export function defaultKinds(path: LearningPath, node: PathNode): ExerciseKind[] {
   if (node.kind === 'project') return ['project'];

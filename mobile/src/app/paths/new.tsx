@@ -11,13 +11,14 @@ import { FolderTrail } from '@/components/notes/folder-trail';
 import { NotePicker } from '@/components/notes/note-picker';
 import { Card, CardTitle, ChoiceCards, StepHeader, TimeWindowsEditor, WeekdayPicker } from '@/components/paths/parts';
 import { Stepper } from '@/components/stats/parts';
-import { Button, EmptyState, Icon, IconButton, Pill, useColors } from '@/components/ui';
+import { Button, EmptyState, Icon, IconButton, Pill, useColors, type IconName } from '@/components/ui';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { startPath } from '@/data/path-calendar';
 import { getFolderPath } from '@/data/folders';
 import { createPathFolder, PATHS_FOLDER } from '@/data/path-lessons';
 import { createPath, listPaths, savePlan } from '@/data/paths';
 import type { FolderCrumb, Note } from '@/data/types';
+import { SKIP_COST } from '@/lib/achievements';
 import { noteForAi } from '@/lib/ai';
 import { addDays, dayKey } from '@/lib/dates';
 import {
@@ -133,6 +134,7 @@ function NewPath() {
   const style = [...styleTags, styleExtra.trim()].filter(Boolean).join('; ');
   const [practiceShare, setPracticeShare] = useState(saved?.practiceShare ?? 0.5);
   const [notify, setNotify] = useState(saved?.notify ?? true);
+  const [allowSkip, setAllowSkip] = useState(saved?.allowSkip ?? true);
   const [showMore, setShowMore] = useState(false);
   const [sources, setSources] = useState<Note[]>(saved?.sources ?? []);
   const [picking, setPicking] = useState(false);
@@ -197,7 +199,7 @@ function NewPath() {
       .join('\n\n')
       .trim();
     const request = planRequest({ goal, subject, level, target, availability, startDate: today, endDate, style, syllabus, instructions });
-    const draft: PlanDraft = { goal, subject, level, target, availability, weeks, styleTags, styleExtra, practiceShare, notify, sources, changes, takeTimeFrom: takeTimeFrom ?? [], lessonsParentId };
+    const draft: PlanDraft = { goal, subject, level, target, availability, weeks, styleTags, styleExtra, practiceShare, notify, allowSkip, sources, changes, takeTimeFrom: takeTimeFrom ?? [], lessonsParentId };
     setSaveError(null);
     startPlanning(draft, request, { fresh: Boolean(instructions), onUsage: updateUsage });
   }
@@ -213,7 +215,7 @@ function NewPath() {
         level,
         target,
         availability,
-        preferences: { style, practiceShare, notify, sourceNoteIds: sources.map((n) => n.id) },
+        preferences: { style, practiceShare, notify, allowSkip, sourceNoteIds: sources.map((n) => n.id) },
         startDate: today,
         endDate,
       });
@@ -360,30 +362,22 @@ function NewPath() {
               <ChoiceCards label="How much practice" options={PRACTICE_CHOICES} value={practiceShare} onChange={setPracticeShare} />
             </View>
 
-            {/* The whole row toggles; icon, text and border all show the state. */}
-            <Pressable
-              onPress={() => setNotify(!notify)}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: notify }}
-              accessibilityLabel="Remind me before each session"
-              className={`flex-row items-center gap-3 rounded-2xl border p-3 ${notify ? 'border-primary bg-primary/10' : 'border-line bg-card active:bg-surface'}`}
-            >
-              <View className={`h-10 w-10 items-center justify-center rounded-full ${notify ? 'bg-primary' : 'bg-surface'}`}>
-                <Icon name={notify ? 'notifications' : 'notifications-off-outline'} size={20} color={notify ? colors.white : colors.muted} />
-              </View>
-              <View className="flex-1">
-                <Text className="text-sm font-semibold text-ink">Session reminders</Text>
-                <Text className="text-xs text-muted">{notify ? 'On · 10 minutes before each session' : 'Off · no reminders'}</Text>
-              </View>
-              <Switch
-                value={notify}
-                onValueChange={setNotify}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-                trackColor={{ false: colors.line, true: colors.primary }}
-                thumbColor={colors.white}
-              />
-            </Pressable>
+            <SwitchRow
+              title="Session reminders"
+              label="Remind me before each session"
+              detail={notify ? 'On · 10 minutes before each session' : 'Off · no reminders'}
+              icon={notify ? 'notifications' : 'notifications-off-outline'}
+              value={notify}
+              onChange={setNotify}
+            />
+            <SwitchRow
+              title="Allow skipping steps"
+              label="Allow skipping steps"
+              detail={allowSkip ? `On · skip a lesson, practice or quiz you don’t need, at a cost of ${SKIP_COST} XP` : 'Off · every step of a topic is there to be done'}
+              icon={allowSkip ? 'play-skip-forward' : 'play-skip-forward-outline'}
+              value={allowSkip}
+              onChange={setAllowSkip}
+            />
 
             {/* Where the lessons go in Notes, shown like a folder on a computer. */}
             <View className="gap-1.5">
@@ -561,5 +555,50 @@ function NewPath() {
         }}
       />
     </KeyboardAvoidingView>
+  );
+}
+
+/** A setting to turn on or off: the whole row toggles, and its icon, text and border all show the state. */
+function SwitchRow({
+  title,
+  detail,
+  label,
+  icon,
+  value,
+  onChange,
+}: {
+  title: string;
+  detail: string;
+  label: string;
+  icon: IconName;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  const colors = useColors();
+  return (
+    <Pressable
+      onPress={() => onChange(!value)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      accessibilityLabel={label}
+      accessibilityHint={detail}
+      className={`flex-row items-center gap-3 rounded-2xl border p-3 ${value ? 'border-primary bg-primary/10' : 'border-line bg-card active:bg-surface'}`}
+    >
+      <View className={`h-10 w-10 items-center justify-center rounded-full ${value ? 'bg-primary' : 'bg-surface'}`}>
+        <Icon name={icon} size={20} color={value ? colors.white : colors.muted} />
+      </View>
+      <View className="flex-1">
+        <Text className="text-sm font-semibold text-ink">{title}</Text>
+        <Text className="text-xs text-muted">{detail}</Text>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+        trackColor={{ false: colors.line, true: colors.primary }}
+        thumbColor={colors.white}
+      />
+    </Pressable>
   );
 }

@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import * as serverMastery from '../src/paths/mastery.ts';
+import { planCalendar } from '../src/paths/calendar.ts';
 import * as serverSchedule from '../src/paths/schedule.ts';
+import * as serverSkip from '../src/paths/skip.ts';
 import type { Availability, ExerciseAttempt, PathExercise, PathNode, PathSession, SessionKind } from '../src/paths/model.ts';
 
 // The server's learning path rules are ports of the app's (src/paths/schedule.ts and mastery.ts).
@@ -14,11 +16,13 @@ import type { Availability, ExerciseAttempt, PathExercise, PathNode, PathSession
 const appFile = (name: string) => fileURLToPath(new URL(`../../mobile/src/lib/${name}.ts`, import.meta.url));
 type ScheduleModule = typeof serverSchedule;
 type MasteryModule = typeof serverMastery;
-let app: { schedule: ScheduleModule; mastery: MasteryModule };
+type SkipModule = typeof serverSkip;
+let app: { schedule: ScheduleModule; mastery: MasteryModule; skip: SkipModule };
 beforeAll(async () => {
   app = {
     schedule: (await import(/* @vite-ignore */ appFile('path-schedule'))) as ScheduleModule,
     mastery: (await import(/* @vite-ignore */ appFile('path-mastery'))) as MasteryModule,
+    skip: (await import(/* @vite-ignore */ appFile('path-skip'))) as SkipModule,
   };
 });
 
@@ -119,6 +123,48 @@ describe('the server\'s scheduler matches the app\'s', () => {
       expect(serverSchedule.pastPlanned(sessions, '2026-11-20', 600)).toEqual(app.schedule.pastPlanned(sessions, '2026-11-20', 600));
       expect(serverSchedule.findOverlaps(sessions)).toEqual(app.schedule.findOverlaps(sessions));
     }
+  });
+});
+
+describe('steps the student skipped', () => {
+  const at = '2026-11-20T10:00:00.000Z';
+
+  it('leave out the same sessions as in the app', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = random(seed * 31);
+      const a = availability(r);
+      const share = pick(r, [0.2, 0.5, 0.8]);
+      const nodes = Array.from({ length: int(r, 1, 10) }, (_, i) => {
+        const skipped = { ...(r() < 0.4 ? { learn: at } : {}), ...(r() < 0.4 ? { practise: at } : {}), ...(r() < 0.4 ? { quiz: at } : {}) };
+        return { ...node(r, i), noteId: r() < 0.3 ? 'note' : null, details: { material: [], activities: [], skipped } };
+      });
+      for (const n of nodes) expect(serverSkip.skippedSteps(n), `seed ${seed}`).toEqual(app.skip.skippedSteps(n));
+      expect(serverSkip.skippedSessions(nodes, a, share), `seed ${seed}`).toEqual(app.skip.skippedSessions(nodes, a, share));
+    }
+  });
+
+  it('are not planned again by the server', () => {
+    const r = random(5);
+    const topic = { ...node(r, 0), kind: 'topic' as const, state: 'not_started' as const, estMinutes: 120, completedAt: null };
+    const kinds = (details: PathNode['details']) =>
+      new Set(
+        planCalendar({
+          pathId: 'p',
+          availability: { days: [0, 1, 2, 3, 4, 5, 6], windows: [{ from: 18 * 60, to: 20 * 60 }], minutesPerDay: 120, breakMinutes: 10, maxSessionMinutes: 45 },
+          practiceShare: 0.5,
+          endDate: null,
+          nodes: [{ ...topic, details }],
+          sessionRows: [],
+          sessions: [],
+          others: [],
+          today: '2026-12-01',
+          nowMinute: 600,
+          at,
+        }).added.map((s) => s.kind),
+      );
+    expect(kinds({ material: [], activities: [] })).toEqual(new Set(['learn', 'practice', 'quiz', 'revision']));
+    expect(kinds({ material: [], activities: [], skipped: { learn: at } })).toEqual(new Set(['practice', 'quiz', 'revision']));
+    expect(kinds({ material: [], activities: [], skipped: { quiz: at } })).toEqual(new Set(['learn', 'practice']));
   });
 });
 

@@ -19,6 +19,7 @@ const draft: PlanDraft = {
   styleExtra: '',
   practiceShare: 0.5,
   notify: true,
+  allowSkip: true,
   sources: [],
   changes: '',
 };

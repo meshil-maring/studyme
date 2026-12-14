@@ -71,9 +71,15 @@ export async function movePathFolder(db: SQLiteDatabase, pathId: string, parentI
 /**
  * Saves a topic's lesson as its note (a new one, or the topic's note rewritten, e.g. "explain it
  * more simply"), with its key points as the note's Key points tab. Opening a lesson starts the
- * topic; it never completes it, let alone masters it.
+ * topic; it never completes it, let alone masters it. `createdBy`: who wrote it, when that isn't
+ * StudyMe AI (an answer pasted from another AI).
  */
-export async function saveLesson(db: SQLiteDatabase, nodeId: string, lesson: { body: string; keyPoints: string[] }): Promise<string> {
+export async function saveLesson(
+  db: SQLiteDatabase,
+  nodeId: string,
+  lesson: { body: string; keyPoints: string[] },
+  createdBy: string = AI_AUTHOR,
+): Promise<string> {
   const node = await getNode(db, nodeId);
   if (!node) throw new Error('That topic no longer exists.');
   const keyPoints = lesson.keyPoints.map((k) => `- ${k}`).join('\n');
@@ -82,12 +88,13 @@ export async function saveLesson(db: SQLiteDatabase, nodeId: string, lesson: { b
   if (noteId) {
     await updateNote(db, noteId, { title: node.title, style: 'plain', body: lesson.body });
     const tab = (await listNoteTabs(db, noteId)).find((t) => t.kind === 'key_points');
-    if (tab) await updateNoteTab(db, tab.id, { body: keyPoints });
-    else if (keyPoints) await createNoteTab(db, noteId, { kind: 'key_points', title: 'Key points', body: keyPoints, createdBy: AI_AUTHOR });
+    // A lesson without key points (another AI left them out) keeps the ones there are.
+    if (tab && keyPoints) await updateNoteTab(db, tab.id, { body: keyPoints });
+    else if (keyPoints) await createNoteTab(db, noteId, { kind: 'key_points', title: 'Key points', body: keyPoints, createdBy });
   } else {
     const folderId = await lessonFolder(db, node);
-    noteId = await createNote(db, folderId, { title: node.title, style: 'plain', body: lesson.body, createdBy: AI_AUTHOR });
-    if (keyPoints) await createNoteTab(db, noteId, { kind: 'key_points', title: 'Key points', body: keyPoints, createdBy: AI_AUTHOR });
+    noteId = await createNote(db, folderId, { title: node.title, style: 'plain', body: lesson.body, createdBy });
+    if (keyPoints) await createNoteTab(db, noteId, { kind: 'key_points', title: 'Key points', body: keyPoints, createdBy });
     await updateNode(db, nodeId, { noteId });
   }
   if (node.state === 'not_started') await setNodeState(db, nodeId, 'in_progress');

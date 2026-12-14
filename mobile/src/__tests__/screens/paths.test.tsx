@@ -184,6 +184,10 @@ describe('planning a path', () => {
     expect(screen.getByText('Step 3 of 4 · How you learn')).toBeTruthy();
     await fireEvent.press(screen.getByText('Examples first'));
     await fireEvent.press(screen.getByText('Lots of practice'));
+    // Skipping a topic's steps is allowed unless it is turned off here.
+    expect(screen.getByText('On · skip a lesson, practice or quiz you don’t need, at a cost of 5 to 10 XP')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Allow skipping steps'));
+    expect(screen.getByText('Off · every step of a topic is there to be done')).toBeTruthy();
     await fireEvent.press(screen.getByText('Add more details (optional)'));
     await fireEvent.changeText(screen.getByLabelText('Anything else?'), 'Analogies help');
     await fireEvent.press(screen.getByText('Hands-on'));
@@ -201,7 +205,7 @@ describe('planning a path', () => {
 
     await waitFor(() => expect(mockRouter.router.replace).toHaveBeenCalled());
     const [path] = await listPaths(mockDb);
-    expect(path).toMatchObject({ title: 'Python for data', status: 'active', level: 'intermediate', preferences: { codeLanguage: 'python', practiceShare: 0.65 } });
+    expect(path).toMatchObject({ title: 'Python for data', status: 'active', level: 'intermediate', preferences: { codeLanguage: 'python', practiceShare: 0.65, allowSkip: false } });
     expect(path.availability).toMatchObject({ windows: [{ from: 18 * 60, to: 19 * 60 }, { from: 20 * 60, to: 21 * 60 }], minutesPerDay: 120 });
     expect((await listNodes(mockDb, path.id)).map((n) => n.title)).not.toContain('Loops');
     expect((await listSessions(mockDb, path.id)).length).toBeGreaterThan(0);

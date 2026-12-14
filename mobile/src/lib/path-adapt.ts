@@ -5,6 +5,7 @@
 // back only when there are new results.
 import { addDays, dayKey } from './dates';
 import { STRONG_SIGNALS, STUCK_ATTEMPTS, type TopicMastery } from './path-mastery';
+import { isSkipped } from './path-skip';
 import type { Decision, PathNode, PathSession } from './paths';
 
 export type RecType =
@@ -122,19 +123,19 @@ export function recommendations(input: AdaptInput): Recommendation[] {
       }
     }
 
-    // More practice since the last quiz, and the quiz not passed yet: check again.
-    if (m.level === 'struggling' || m.level === 'learning') {
+    // More practice since the last quiz, and the quiz not passed yet: check again (unless it was skipped).
+    if ((m.level === 'struggling' || m.level === 'learning') && !isSkipped(node, 'quiz')) {
       if (m.quiz.attempts > 0 && m.quiz.passedAt === null && m.exercises.solved > 0) {
         add({ type: 'reassess', nodeId: node.id, title: `Take a new quiz on ${node.title}`, reason: cap(`${quizText}; ${m.exercises.solved} exercise${m.exercises.solved > 1 ? 's' : ''} solved since`) }, mark);
       }
     }
 
-    // The work is done but there is no evidence yet.
+    // The work is done but there is no evidence yet. Steps skipped on purpose aren't asked for.
     const workDone = node.state === 'completed' || (sessions.some((s) => s.nodeId === node.id) && planned(node.id).filter((s) => s.kind !== 'revision').length === 0);
-    if (workDone && node.kind === 'topic' && m.quiz.attempts === 0) {
+    if (workDone && node.kind === 'topic' && m.quiz.attempts === 0 && !isSkipped(node, 'quiz')) {
       add({ type: 'take_quiz', nodeId: node.id, title: `Quiz yourself on ${node.title}`, reason: 'Its sessions are done, but there is no quiz result to show it is learned' }, mark);
     }
-    if (workDone && m.exercises.attempted === 0) {
+    if (workDone && m.exercises.attempted === 0 && !isSkipped(node, 'practise')) {
       add({ type: 'try_exercises', nodeId: node.id, title: `Practise ${node.title}`, reason: 'Its sessions are done, but no exercise has been tried' }, mark);
     }
 

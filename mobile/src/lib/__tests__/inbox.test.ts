@@ -147,6 +147,21 @@ describe('Notifications list', () => {
     expect(recent[1].detail).toBe('Friday missed the daily goal.');
   });
 
+  it('says what skipping a step cost, and how to get it back', () => {
+    const data = studyData({
+      activity: activity(['2026-12-08', 0, 1800]),
+      wins: [
+        { kind: 'skipped', id: 'a:learn', step: 'learn', pathId: 'p1', day: '2026-12-08' },
+        { kind: 'skipped', id: 'a:quiz', step: 'quiz', pathId: 'p1', day: '2026-12-08' },
+      ],
+    });
+    expect(inboxItems(input({ data }), NOW).find((item) => item.id === 'loss:skipped:2026-12-08')).toMatchObject({
+      title: '−15 XP: 2 steps skipped',
+      detail: 'Do a skipped step after all and its XP comes back.',
+      href: '/paths',
+    });
+  });
+
   it('tells what has not been seen yet', () => {
     const items = inboxItems(input({ data: studyData({ activity: activity(['2026-12-08', 0, 1800]) }), memories: { due: 1, fresh: 0 } }), NOW);
     expect(items.map((item) => item.id)).toEqual(['streak:2026-12-09', 'memories:2026-12-09', 'badge:first-session']);

@@ -772,7 +772,7 @@ Remove StudyMeAI from the AI app's connector settings.`,
     section: 'Good to know',
     icon: 'map-outline',
     title: 'Learning paths with ChatGPT or Claude',
-    summary: 'Plan a learning path in ChatGPT or Claude, check it, then study it here.',
+    summary: 'Plan a learning path in ChatGPT or Claude, make its lessons, practice and quizzes with any AI, or skip a step.',
     body: `ChatGPT or Claude can plan a whole **learning path** for you: a roadmap from where you are to your goal, with practice, projects and revision, fitted to your study days and times. You study it in StudyMeAI like any other path. It doesn't use your StudyMeAI credits.
 
 First connect the AI app once (see **AI apps (ChatGPT, Claude)**), signed in with the **same account** you use here.
@@ -794,6 +794,21 @@ The AI app shows you the roadmap first: its stages, topics, projects, how long i
 - The path shows up in **Learning paths** within about 20 seconds while the app is open, with its study sessions on your **Calendar**.
 - If it says **Draft**, open it and tap **Start this path** to plan your sessions from today.
 - Open a topic to study it. **Make the lesson** writes it with StudyMe AI, or ask the AI app to write it.
+
+## One step at a time, with any AI
+Each step of a topic (**Learn it**, **Practise**, **Pass the quiz**, **Revise it later**) can be made by ChatGPT, Claude, Gemini or any other AI, without connecting it. It uses none of your AI credits.
+
+1. Open the topic and tap **Copy prompt for another AI** under the step, or in its **⋯** menu.
+2. Tap **Copy prompt**, or an AI app to open it, and send the prompt there.
+3. Copy its whole answer, come back and tap **Paste the answer**.
+4. Check what it made, remove anything you don't want, and save it.
+
+## Skip a step you don't need
+Tap **Skip** under the step, or in its **⋯** menu. Skipping costs a little XP: 5 for the lesson, 10 for the practice and 10 for the quiz. Its study sessions leave your calendar, and revising later goes with the practice or the quiz.
+
+To undo it, open the step's **⋯** menu and tap **Undo the skip**, or just do the step: either way the XP comes back.
+
+You choose whether steps can be skipped when you make a path (**Allow skipping steps**), and can change it in the path's settings.
 
 ## Ask next, in the same chat
 - "Write the lessons for the first module of my new learning path."

@@ -217,6 +217,17 @@ student does. From More → Learning Paths or AI tools; screens in `app/paths*`.
 - **Mastery is measured, never assumed** (`lib/path-mastery.ts`): passed = the topic quiz at its target and
   the exercises solved without the solution; mastered = passed and still known at a revision check (a quiz,
   or the lesson's flashcards). Opening a lesson only starts a topic. Completion and mastery are shown apart.
+- **Skipping a step** (`lib/path-skip.ts`, `data/path-skip.ts`): Learn it, Practise and Pass the quiz can be
+  skipped when the path allows it (`preferences.allowSkip`, chosen when the path is made and in its settings;
+  on when missing). The skip is kept as `details.skipped` on the node, so it needs no table of its own. It costs
+  XP (`XP.skippedStep`: 5, 10, 10), worked out like all XP and so given back when the skip is undone or the step
+  is done; its sessions leave the calendar, here and when the server plans it (`backend/src/paths/skip.ts`); and
+  suggestions stop asking for it. Revising later goes with the practice or the quiz. A skipped step never counts
+  as known: mastery is unchanged.
+- **Any step with another AI** (`app/paths/[id]/external/[nodeId].tsx`, `lib/external-step.ts`): a prompt to copy
+  for the lesson, exercises, quiz or flashcards, and the answer pasted back, checked by the same rules as
+  StudyMe AI's (`lib/loose-json.ts` reads JSON copied from a chat), previewed and saved. It works with any AI,
+  signed out and without credits. Coding exercises are saved unchecked; Practice runs them before showing them.
 - **Adapting** (`lib/path-adapt.ts`, `data/path-adapt.ts`): suggestions from those results, each with its
   numbers (more practice on the mistakes, a simpler lesson, revision, moving on, harder exercises…). Nothing
   changes until the student accepts; a dismissed one returns only with new results.

@@ -6,6 +6,7 @@ import { saveReview } from '@/data/events';
 import { applyRecommendation, completeRecommendation, dismissRecommendation, pathProgress } from '@/data/path-adapt';
 import { calendarOverlaps, planCalendar, startPath } from '@/data/path-calendar';
 import { saveLesson } from '@/data/path-lessons';
+import { skipStep } from '@/data/path-skip';
 import { addExercises, addNodes, createPath, getNode, listDecisions, listSessions, saveExerciseAttempt, setNodeState } from '@/data/paths';
 import { createQuiz, saveAttempt } from '@/data/quizzes';
 import type { Recommendation } from '@/lib/path-adapt';
@@ -130,6 +131,19 @@ describe('carrying out recommendations', () => {
     const { pathId } = await setup();
     expect(await applyRecommendation(db, pathId, rec('extra_practice'))).toEqual({ done: false, needsAi: 'extra_practice' });
     expect((await listDecisions(db, pathId)).size).toBe(0);
+  });
+});
+
+describe('steps the student skipped', () => {
+  it('are not suggested again', async () => {
+    const { pathId } = await setup();
+    await setNodeState(db, 'b', 'completed');
+    const about = async () => (await pathProgress(db, pathId)).recommendations.filter((r) => r.nodeId === 'b').map((r) => r.type);
+    expect(await about()).toEqual(['take_quiz', 'try_exercises']);
+    await skipStep(db, 'b', 'quiz', { now: MONDAY_5PM });
+    expect(await about()).toEqual(['try_exercises']);
+    await skipStep(db, 'b', 'practise', { now: MONDAY_5PM });
+    expect(await about()).toEqual([]);
   });
 });
 

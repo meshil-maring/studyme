@@ -12,6 +12,7 @@ import { Button, EmptyState, useColors } from '@/components/ui';
 import { pausePath, planCalendar, resumePath, startPath } from '@/data/path-calendar';
 import { deletePath, setPathStatus, updatePath } from '@/data/paths';
 import { usePath, type PathData } from '@/hooks/use-path';
+import { SKIP_COST } from '@/lib/achievements';
 import { confirm } from '@/lib/confirm';
 import { addDays, dayKey, fromDayKey } from '@/lib/dates';
 import { minutesPerWeek } from '@/lib/path-plan';
@@ -174,6 +175,19 @@ function SettingsForm({ data, reload }: { data: PathData; reload: () => Promise<
               value={form.preferences.notify}
               onValueChange={(notify) => change({ preferences: { ...form.preferences, notify } })}
               accessibilityLabel="Remind me before each session"
+              trackColor={{ false: colors.line, true: colors.primary }}
+              thumbColor={colors.white}
+            />
+          </View>
+          <View className="flex-row items-center justify-between gap-3">
+            <View className="flex-1">
+              <Text className="text-sm font-semibold text-ink">Allow skipping steps</Text>
+              <Text className="text-xs text-muted">A lesson, practice or quiz you don’t need. Skipping one costs {SKIP_COST} XP.</Text>
+            </View>
+            <Switch
+              value={form.preferences.allowSkip}
+              onValueChange={(allowSkip) => change({ preferences: { ...form.preferences, allowSkip } })}
+              accessibilityLabel="Allow skipping steps"
               trackColor={{ false: colors.line, true: colors.primary }}
               thumbColor={colors.white}
             />

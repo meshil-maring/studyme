@@ -156,6 +156,7 @@ function RootStack() {
         <Stack.Screen name="paths/[id]/settings" options={{ title: 'Path settings' }} />
         <Stack.Screen name="paths/[id]/topic/[nodeId]" options={{ title: '' }} />
         <Stack.Screen name="paths/[id]/practice/[nodeId]" options={{ title: 'Practice' }} />
+        <Stack.Screen name="paths/[id]/external/[nodeId]" options={{ title: 'Use another AI' }} />
         <Stack.Screen name="paths/[id]/exercise/[exerciseId]" options={{ title: '' }} />
         <Stack.Screen name="assistant" options={{ title: 'Study assistant' }} />
         <Stack.Screen name="assistant/[id]" options={{ title: 'Study assistant' }} />

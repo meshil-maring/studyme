@@ -224,7 +224,9 @@ export function inboxItems(input: InboxInput, now: Date): InboxItem[] {
       day,
       source === 'lostStreak'
         ? { id: `loss:${key}`, icon: 'trending-down', tone: 'alert', title: `${xp}: your ${streak}-day streak ended`, detail: `${WEEKDAY_NAMES[fromDayKey(day).getDay()]} missed the daily goal.`, href: '/consistency' }
-        : { id: `loss:${key}`, icon: 'trending-down', tone: 'alert', title: `${xp}: ${count(list.length, 'planned session')} missed`, detail: 'Their work was planned again. See your learning paths.', href: '/paths' },
+        : source === 'skipped'
+          ? { id: `loss:${key}`, icon: 'trending-down', tone: 'alert', title: `${xp}: ${count(list.length, 'step')} skipped`, detail: 'Do a skipped step after all and its XP comes back.', href: '/paths' }
+          : { id: `loss:${key}`, icon: 'trending-down', tone: 'alert', title: `${xp}: ${count(list.length, 'planned session')} missed`, detail: 'Their work was planned again. See your learning paths.', href: '/paths' },
     );
   }
 

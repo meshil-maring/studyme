@@ -21,6 +21,8 @@ export type PlanDraft = {
   styleExtra: string;
   practiceShare: number;
   notify: boolean;
+  /** Steps of its topics can be skipped (lib/path-skip.ts). */
+  allowSkip: boolean;
   sources: Note[];
   changes: string;
   /** Active paths whose study times this one shares and that give that time to it (the student chose). */

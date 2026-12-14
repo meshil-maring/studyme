@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addDays, dayKey } from '@/lib/dates';
 import { AUTO_PAUSE_DAYS, findOverlaps, missedDaysInARow, overlaps, pastPlanned, remainingWork, schedule, type Busy, type ScheduleResult } from '@/lib/path-schedule';
+import { skippedSessions } from '@/lib/path-skip';
 import { studyItems, type PathSession, type PathStatus } from '@/lib/paths';
 
 import {
@@ -94,7 +95,11 @@ async function plan(db: SQLiteDatabase, pathId: string, now: Date): Promise<Cale
   await removePlannedSessions(db, replace.map((s) => s.id));
 
   sessions = await listSessions(db, pathId);
-  const work = remainingWork(studyItems(await listNodes(db, pathId)), sessions, path.availability, path.preferences.practiceShare);
+  const items = studyItems(await listNodes(db, pathId));
+  const { availability, preferences } = path;
+  // Steps the student skipped aren't planned.
+  const known = [...sessions, ...skippedSessions(items, availability, preferences.practiceShare)];
+  const work = remainingWork(items, known, availability, preferences.practiceShare);
   const others = (await listActiveSessions(db, today, dayKey(addDays(now, LOOKAHEAD_DAYS)))).filter((s) => s.pathId !== pathId);
   const kept = sessions.filter((s) => s.status !== 'missed' && s.day >= today);
   const busy: Busy[] = [...others, ...kept].filter((s) => s.status === 'planned' || s.status === 'done');

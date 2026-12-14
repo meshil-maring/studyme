@@ -7,6 +7,8 @@ import type { Rating } from '@/data/types';
 import { XP } from '@/lib/achievements';
 import { dayKey } from '@/lib/dates';
 import type { GoalChange } from '@/lib/goals';
+import { isSkipped } from '@/lib/path-skip';
+import { parseJson, SKIP_STEPS, tidyDetails, type SkipStep } from '@/lib/paths';
 
 export type Review = { cardId: string; deckId: string; day: string; hour: number; rating: Rating };
 export type TimeSpent = {
@@ -27,10 +29,10 @@ export type DeckInfo = { id: string; name: string; deleted: boolean; studySecond
  * Something done besides cards and time, for experience points: a quiz finished (`percent`), an
  * exercise solved without seeing the solution (`difficulty`), a path topic or project completed,
  * a planned path session done, a whole path finished. Or one lost: a planned session missed (and not
- * made up for since).
+ * made up for since), or a `step` of a path topic skipped (and not done since).
  */
 export type Win = {
-  kind: 'quiz' | 'exercise' | 'topic' | 'project' | 'session' | 'path' | 'missed';
+  kind: 'quiz' | 'exercise' | 'topic' | 'project' | 'session' | 'path' | 'missed' | 'skipped';
   /** The quiz, exercise, topic, session or path. */
   id: string;
   /** The learning path it belongs to, if any. */
@@ -38,6 +40,7 @@ export type Win = {
   day: string;
   percent?: number;
   difficulty?: string;
+  step?: SkipStep;
 };
 
 export type StudyData = {
@@ -118,7 +121,7 @@ export async function loadStudyData(db: SQLiteDatabase): Promise<StudyData> {
 }
 
 async function loadWins(db: SQLiteDatabase): Promise<Win[]> {
-  const [quizzes, exercises, nodes, sessions, paths, missed] = await Promise.all([
+  const [quizzes, exercises, nodes, sessions, paths, missed, skips] = await Promise.all([
     db.getAllAsync<{ id: string; at: string; score: number; total: number; pathId: string | null }>(
       `SELECT a.quiz_id AS id, a.finished_at AS at, a.score, a.total,
               CASE WHEN json_valid(q.source) AND json_extract(q.source, '$.kind') = 'path_topic' THEN json_extract(q.source, '$.pathId') END AS pathId
@@ -161,6 +164,12 @@ async function loadWins(db: SQLiteDatabase): Promise<Win[]> {
           AND NOT EXISTS (SELECT 1 FROM path_sessions r WHERE r.replaces_id = s.id AND r.status = 'done')`,
       dayKey(new Date()),
     ),
+    // Steps skipped, while the path and the topic are there.
+    db.getAllAsync<{ id: string; details: string; noteId: string | null; pathId: string }>(
+      `SELECT n.id, n.details, n.note_id AS noteId, n.path_id AS pathId FROM path_nodes n
+         JOIN learning_paths p ON p.id = n.path_id AND p.deleted_at IS NULL
+        WHERE n.deleted_at IS NULL AND n.details LIKE '%"skipped"%'`,
+    ),
   ]);
   const day = (iso: string) => dayKey(new Date(iso));
   const wins: Win[] = [
@@ -170,6 +179,16 @@ async function loadWins(db: SQLiteDatabase): Promise<Win[]> {
     ...sessions.map((s): Win => ({ kind: 'session', id: s.id, day: s.day, pathId: s.pathId })),
     ...paths.map((p): Win => ({ kind: 'path', id: p.id, day: day(p.at), pathId: p.id })),
     ...missed.map((m): Win => ({ kind: 'missed', id: m.id, day: m.day, pathId: m.pathId })),
+    ...skips.flatMap((n): Win[] => {
+      const details = tidyDetails(parseJson(n.details, {}));
+      return SKIP_STEPS.filter((step) => isSkipped({ details, noteId: n.noteId }, step)).map((step) => ({
+        kind: 'skipped' as const,
+        id: `${n.id}:${step}`,
+        day: day(details.skipped![step]!),
+        pathId: n.pathId,
+        step,
+      }));
+    }),
   ];
   return wins.sort((a, b) => a.day.localeCompare(b.day));
 }

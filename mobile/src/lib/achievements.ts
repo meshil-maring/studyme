@@ -6,6 +6,7 @@ import type { StudyData, Win } from '@/data/analytics';
 import { completedChallenges } from './consistency';
 import { addDays, dayKey, fromDayKey, WEEKDAY_NAMES, weekStart } from './dates';
 import { goalDays, goalsOn } from './goals';
+import type { SkipStep } from './paths';
 import { dayStreakReached, goalStreaks, type Streaks } from './streaks';
 
 export type Category = 'streak' | 'time' | 'cards' | 'paths' | 'practice' | 'quiz' | 'consistency' | 'challenge';
@@ -66,11 +67,19 @@ export const XP = {
   /** Lost: a planned path session missed. Not when a session making up for it is done, or the path
    * was studied that day for at least `missedExcuseMinutes` anyway. */
   missedSession: -5,
+  /** Lost: a step of a path topic skipped; back when the skip is undone or the step is done. */
+  skippedStep: { learn: -5, practise: -10, quiz: -10 } as Record<SkipStep, number>,
   /** Lost: a streak of `lostStreakDays` or more ended (a freeze covering the day saves it). */
   lostStreak: -20,
   lostStreakDays: 3,
   missedExcuseMinutes: 10,
 } as const;
+
+/** What skipping a step costs, in words: "5 to 10". */
+export const SKIP_COST = (() => {
+  const costs = Object.values(XP.skippedStep).map(Math.abs);
+  return `${Math.min(...costs)} to ${Math.max(...costs)}`;
+})();
 
 /** The streak bonus for a real study day at `place` in the streak (1 = its first day). */
 export const streakBonus = (place: number) => Math.min(place, XP.streakDays) * XP.streakDay;
@@ -78,7 +87,7 @@ export const streakBonus = (place: number) => Math.min(place, XP.streakDays) * X
 export const quizXp = (percent: number) => XP.quiz + Math.round((XP.quizScore * Math.max(0, Math.min(100, percent))) / 100);
 export const exerciseXp = (difficulty: string) => XP.exercise[difficulty] ?? XP.exercise.medium;
 
-export type XpSource = 'streak' | 'goals' | 'cards' | 'time' | 'paths' | 'practice' | 'quizzes' | 'challenges' | 'badges' | 'missed' | 'lostStreak';
+export type XpSource = 'streak' | 'goals' | 'cards' | 'time' | 'paths' | 'practice' | 'quizzes' | 'challenges' | 'badges' | 'missed' | 'skipped' | 'lostStreak';
 
 export const XP_SOURCES: Record<XpSource, string> = {
   streak: 'Streak bonus',
@@ -91,11 +100,12 @@ export const XP_SOURCES: Record<XpSource, string> = {
   challenges: 'Challenges',
   badges: 'Badges',
   missed: 'Missed study sessions',
+  skipped: 'Steps skipped',
   lostStreak: 'Streaks lost',
 };
 
 /** The sources that take XP away. */
-export const XP_LOSSES: XpSource[] = ['missed', 'lostStreak'];
+export const XP_LOSSES: XpSource[] = ['missed', 'skipped', 'lostStreak'];
 
 /** For a lost streak, `streak` is how many days it had reached. */
 type Earning = { day: string; source: XpSource; xp: number; kind?: Win['kind']; streak?: number };
@@ -139,6 +149,8 @@ function winEarnings(wins: Win[]): Earning[] {
       out.push({ day: win.day, source: 'practice', xp: exerciseXp(win.difficulty ?? 'medium'), kind: win.kind });
     } else if (win.kind === 'missed') {
       out.push({ day: win.day, source: 'missed', xp: XP.missedSession, kind: win.kind });
+    } else if (win.kind === 'skipped') {
+      if (win.step) out.push({ day: win.day, source: 'skipped', xp: XP.skippedStep[win.step], kind: win.kind });
     } else {
       const xp = win.kind === 'topic' ? XP.topic : win.kind === 'project' ? XP.project : win.kind === 'session' ? XP.session : XP.path;
       out.push({ day: win.day, source: 'paths', xp, kind: win.kind });
@@ -400,7 +412,7 @@ export function achievements(data: StudyData, today: Date) {
 /** A level first reached (at the end of `day`), for the Notifications list. */
 export type LevelReached = { level: number; day: string };
 
-export type PathXpPart = 'topics' | 'sessions' | 'finished' | 'practice' | 'quizzes' | 'time' | 'cards' | 'missed';
+export type PathXpPart = 'topics' | 'sessions' | 'finished' | 'practice' | 'quizzes' | 'time' | 'cards' | 'missed' | 'skipped';
 
 export const PATH_XP_PARTS: Record<PathXpPart, string> = {
   topics: 'Topics finished',
@@ -411,13 +423,14 @@ export const PATH_XP_PARTS: Record<PathXpPart, string> = {
   time: 'Study time',
   cards: 'Flashcards reviewed',
   missed: 'Missed sessions',
+  skipped: 'Steps skipped',
 };
 
 export type PathXp = { total: number; week: number; parts: Record<PathXpPart, number> };
 
 /**
  * The XP one learning path has earned: its topics, sessions, exercises and quizzes, the time spent
- * on it (up to the daily limit) and its flashcards, less its missed sessions. Streak, goal and badge
+ * on it (up to the daily limit) and its flashcards, less its missed sessions and skipped steps. Streak, goal and badge
  * XP belong to studying as a whole, so they aren't shared out among paths.
  */
 export function pathXp(data: StudyData, pathId: string, today: Date): PathXp {
@@ -440,6 +453,7 @@ export function pathXp(data: StudyData, pathId: string, today: Date): PathXp {
     exercise: 'practice',
     quiz: 'quizzes',
     missed: 'missed',
+    skipped: 'skipped',
   };
   for (const e of winEarnings(countedWins(data).filter((w) => w.pathId === pathId))) add(partOf[e.kind!], e.day, e.xp);
 
@@ -474,6 +488,10 @@ export function lossLines(xp: XpSummary): string[] {
   const missed = lost('missed');
   if (missed.length > 0) {
     lines.push(`${total(missed)}: ${missed.length} planned path ${missed.length === 1 ? 'session' : 'sessions'} missed.`);
+  }
+  const skipped = lost('skipped');
+  if (skipped.length > 0) {
+    lines.push(`${total(skipped)}: ${skipped.length} learning path ${skipped.length === 1 ? 'step' : 'steps'} skipped.`);
   }
   return lines;
 }

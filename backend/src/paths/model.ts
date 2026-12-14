@@ -51,7 +51,17 @@ export type Preferences = {
 };
 
 export type MasteryCriteria = { quizPercent: number; exercisesPassed: boolean; revisionAfterDays: number; revisionPercent: number };
-export type TopicDetails = { material: string[]; activities: string[] };
+/** The steps of a topic a student can skip (in the app), and the ones skipped, each with when. */
+export const SKIP_STEPS = ['learn', 'practise', 'quiz'] as const;
+export type SkipStep = (typeof SKIP_STEPS)[number];
+export type SkippedSteps = Partial<Record<SkipStep, string>>;
+
+export type TopicDetails = {
+  material: string[];
+  activities: string[];
+  /** Steps the student skipped (./skip.ts); left out when there are none. */
+  skipped?: SkippedSteps;
+};
 
 export type LearningPath = {
   id: string;
@@ -264,7 +274,17 @@ export function tidyCriteria(value: unknown): MasteryCriteria {
 
 export function tidyDetails(value: unknown): TopicDetails {
   const v = isObject(value) ? value : {};
-  return { material: stringList(v.material, 20), activities: stringList(v.activities, 20) };
+  const was = isObject(v.skipped) ? v.skipped : {};
+  const skipped: SkippedSteps = {};
+  for (const step of SKIP_STEPS) {
+    const at = was[step];
+    if (typeof at === 'string' && Number.isFinite(Date.parse(at))) skipped[step] = at;
+  }
+  return {
+    material: stringList(v.material, 20),
+    activities: stringList(v.activities, 20),
+    ...(Object.keys(skipped).length > 0 ? { skipped } : {}),
+  };
 }
 
 // --- rows → objects --------------------------------------------------------------------------

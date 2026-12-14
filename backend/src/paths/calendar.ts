@@ -2,6 +2,7 @@ import { addDays, clock, dayKey, fromDayKey, WEEKDAY_NAMES } from './dates.ts';
 import { studyItems, type Availability, type PathNode, type PathSession, type SessionKind } from './model.ts';
 import { sessionRow, type NewSession, type RowData } from './rows.ts';
 import { findOverlaps, pastPlanned, remainingWork, schedule, type Busy, type Placed } from './schedule.ts';
+import { skippedSessions } from './skip.ts';
 
 // A path's study calendar, made the way the app makes it (mobile/src/data/path-calendar.ts
 // planCalendar): planned sessions whose time has passed are marked missed (kept as history), the
@@ -63,7 +64,10 @@ export function planCalendar(input: CalendarInput): CalendarPlan {
   const sessions = input.sessions
     .filter((s) => !replaced.has(s.id))
     .map((s) => (missedIds.has(s.id) ? { ...s, status: 'missed' as const } : s));
-  const work = remainingWork(studyItems(input.nodes), sessions, input.availability, input.practiceShare);
+  const items = studyItems(input.nodes);
+  // Steps the student skipped in the app aren't planned.
+  const known = [...sessions, ...skippedSessions(items, input.availability, input.practiceShare)];
+  const work = remainingWork(items, known, input.availability, input.practiceShare);
   const kept = sessions.filter((s) => s.status !== 'missed' && s.day >= today);
   const busy: Busy[] = [...input.others.filter((s) => s.day >= today), ...kept].filter((s) => s.status === 'planned' || s.status === 'done');
 

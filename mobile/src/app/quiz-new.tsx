@@ -26,6 +26,7 @@ import {
   type QuizQuestion,
   type QuizSource,
 } from '@/lib/quiz';
+import { topicOutline } from '@/lib/path-practice';
 import { folderSource } from '@/lib/summaries';
 import { AiRequestError, runAi } from '@/services/ai-api';
 
@@ -36,16 +37,17 @@ async function materialFor(
   db: Parameters<typeof getNote>[0],
   about: { noteId?: string; folderId?: string; noteIds?: string; pathNodeId?: string },
 ): Promise<Material | null> {
-  // A learning-path topic: its lesson, and the quiz counts towards the topic's mastery.
+  // A learning-path topic: its lesson (or, when that was skipped, what the topic is about), and the
+  // quiz counts towards the topic's mastery.
   if (about.pathNodeId) {
     const node = await getNode(db, about.pathNodeId);
     if (!node) return null;
     const lesson = node.noteId ? await getNote(db, node.noteId) : null;
-    const text = lesson ? noteForAi(lesson) : '';
+    const written = lesson ? noteForAi(lesson) : '';
     return {
       source: { kind: 'path_topic', pathId: node.pathId, nodeId: node.id, noteId: lesson?.id ?? null, title: node.title },
-      text,
-      detail: lesson ? 'Learning path topic · its lesson' : 'Learning path topic · make its lesson first',
+      text: written || topicOutline(node),
+      detail: `Learning path topic · ${written ? 'its lesson' : 'from its goals, as it has no lesson yet'}`,
     };
   }
   if (about.noteId) {

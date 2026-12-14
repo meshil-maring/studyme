@@ -57,7 +57,15 @@ export type Preferences = {
   notify: boolean;
   /** The programming language the path is about (lower case), for code exercises; null if none. */
   codeLanguage: string | null;
+  /** The student may skip a topic's steps, for a little XP each (lib/path-skip.ts). */
+  allowSkip: boolean;
 };
+
+/** The steps of a topic a student can skip. */
+export const SKIP_STEPS = ['learn', 'practise', 'quiz'] as const;
+export type SkipStep = (typeof SKIP_STEPS)[number];
+/** The steps skipped, each with when (ISO time). */
+export type SkippedSteps = Partial<Record<SkipStep, string>>;
 
 /** What a topic needs for "mastered" (lib/path-mastery.ts). Opening a lesson never counts. */
 export type MasteryCriteria = {
@@ -75,6 +83,8 @@ export type TopicDetails = {
   material: string[];
   /** Practice to do, in a few words each. */
   activities: string[];
+  /** Steps the student skipped (lib/path-skip.ts); left out when there are none. */
+  skipped?: SkippedSteps;
 };
 
 export type LearningPath = {
@@ -259,7 +269,7 @@ export function tidyWindows(value: unknown): TimeWindow[] {
   return joined.slice(0, MAX_WINDOWS);
 }
 
-export const DEFAULT_PREFERENCES: Preferences = { style: '', practiceShare: 0.5, sourceNoteIds: [], notify: true, codeLanguage: null };
+export const DEFAULT_PREFERENCES: Preferences = { style: '', practiceShare: 0.5, sourceNoteIds: [], notify: true, codeLanguage: null, allowSkip: true };
 
 export const DEFAULT_CRITERIA: MasteryCriteria = { quizPercent: 80, exercisesPassed: true, revisionAfterDays: 3, revisionPercent: 70 };
 
@@ -325,6 +335,8 @@ export function tidyPreferences(value: unknown): Preferences {
     sourceNoteIds: stringList(v.sourceNoteIds, 20),
     notify: v.notify !== false,
     codeLanguage: typeof v.codeLanguage === 'string' && v.codeLanguage.trim() ? v.codeLanguage.trim().toLowerCase().slice(0, 40) : null,
+    // Paths made before this, or by a connected AI app, don't say: steps can be skipped.
+    allowSkip: v.allowSkip !== false,
   };
 }
 
@@ -341,7 +353,17 @@ export function tidyCriteria(value: unknown): MasteryCriteria {
 
 export function tidyDetails(value: unknown): TopicDetails {
   const v = isObject(value) ? value : {};
-  return { material: stringList(v.material, 20), activities: stringList(v.activities, 20) };
+  const was = isObject(v.skipped) ? v.skipped : {};
+  const skipped: SkippedSteps = {};
+  for (const step of SKIP_STEPS) {
+    const at = was[step];
+    if (typeof at === 'string' && Number.isFinite(Date.parse(at))) skipped[step] = at;
+  }
+  return {
+    material: stringList(v.material, 20),
+    activities: stringList(v.activities, 20),
+    ...(Object.keys(skipped).length > 0 ? { skipped } : {}),
+  };
 }
 
 export function tidySpec(value: unknown): ExerciseSpec {

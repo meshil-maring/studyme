@@ -7,21 +7,26 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiErrorBox, AiInlineGate, AiUsageLine, AiWorking } from '@/components/ai/ai-parts';
 import { Card, CardTitle, MasteryBadge } from '@/components/paths/parts';
 import { LessonLocation } from '@/components/paths/path-folders';
-import { Button, EmptyState, Icon, useColors, type IconName } from '@/components/ui';
+import { Button, EmptyState, Icon, IconButton, useColors, type IconName } from '@/components/ui';
+import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
 import { completeRecommendation } from '@/data/path-adapt';
 import { planCalendar } from '@/data/path-calendar';
 import { saveLesson } from '@/data/path-lessons';
 import { finishPathSession, pathDeck, topicCards } from '@/data/path-integration';
+import { doneSinceSkipped, skipStep, unskipSteps } from '@/data/path-skip';
 import { getSession, setNodeState } from '@/data/paths';
 import { loadQuizData } from '@/data/quizzes';
 import { useAiTask, usePath } from '@/hooks/use-path';
 import { useStudyTime } from '@/hooks/use-study-time';
 import { formatDuration } from '@/hooks/use-study-timer';
+import { XP } from '@/lib/achievements';
 import { dayKey } from '@/lib/dates';
+import { toast } from '@/lib/dialogs';
 import { blockedBy } from '@/lib/path-plan';
 import { lessonRequest, type LessonDepth } from '@/lib/path-practice';
+import { isSkipped, revisionSkipped, STEP_SESSIONS, type StepKey } from '@/lib/path-skip';
 import { dayLabel, duration, SESSION_KINDS } from '@/lib/path-view';
-import type { PathSession, SessionKind } from '@/lib/paths';
+import { SKIP_STEPS, type PathSession, type SkipStep } from '@/lib/paths';
 import { runAi } from '@/services/ai-api';
 import { refreshSessionAlerts } from '@/services/path-alerts';
 import { endPathSession, liveSeconds, startPathSession, useActivePathSession } from '@/services/study-clock';
@@ -42,6 +47,8 @@ export default function TopicScreen() {
   const [quizId, setQuizId] = useState<string | null | undefined>(undefined);
   const [cards, setCards] = useState<{ id: string; deckId: string }[]>([]);
   const [showGoals, setShowGoals] = useState(false);
+  /** The step whose menu is open. */
+  const [menu, setMenu] = useState<StepKey | null>(null);
   const autoRun = useRef(false);
 
   useEffect(() => {
@@ -78,6 +85,13 @@ export default function TopicScreen() {
     await reload();
   }
 
+  // A step skipped before and done since isn't skipped any more: its XP comes back.
+  useEffect(() => {
+    if (!data || !node) return;
+    const done = doneSinceSkipped(node, data.progress.mastery.topics.get(node.id));
+    if (done.length > 0) void unskipSteps(db, node.id, done).then(reload);
+  }, [db, data, node, reload]);
+
   // Sent here by a recommendation: do it once.
   useEffect(() => {
     if (!data || !node || autoRun.current || !params.run) return;
@@ -107,6 +121,26 @@ export default function TopicScreen() {
   async function setState(state: 'completed' | 'skipped' | 'in_progress') {
     await setNodeState(db, node!.id, state);
     if (path.status === 'active') await planCalendar(db, path.id);
+    await reload();
+    void refreshSessionAlerts(db).catch(() => undefined);
+  }
+
+  async function skip(step: SkipStep, title: string) {
+    // The session on now was for this step: it ends here, and what was studied stays counted.
+    const forThis = session?.status === 'planned' && STEP_SESSIONS[step].includes(session.kind) ? session : null;
+    if (forThis) {
+      endPathSession(forThis.id);
+      setSession(null);
+    }
+    await skipStep(db, node!.id, step, { sessionId: forThis?.id });
+    toast(`${title}: skipped, ${xpText(XP.skippedStep[step])}`);
+    await reload();
+    void refreshSessionAlerts(db).catch(() => undefined);
+  }
+
+  async function undoSkip(step: SkipStep, title: string) {
+    await unskipSteps(db, node!.id, [step]);
+    toast(`${title}: back in your steps`);
     await reload();
     void refreshSessionAlerts(db).catch(() => undefined);
   }
@@ -183,11 +217,46 @@ export default function TopicScreen() {
       });
     }
   }
+  // Skipping (lib/path-skip.ts): offered for the steps not done yet, when the path allows it.
+  for (const s of steps) {
+    if (s.done) continue;
+    if (s.key === 'revise') {
+      if (!revisionSkipped(node)) continue;
+      s.skipped = true;
+      s.detail = `Skipped with ${isSkipped(node, 'quiz') ? 'the quiz' : 'the practice'}`;
+      continue;
+    }
+    const cost = XP.skippedStep[s.key];
+    s.skipped = isSkipped(node, s.key);
+    if (s.skipped) s.detail = `Skipped · ${xpText(cost)}. Do it after all and the XP comes back`;
+    else if (path.preferences.allowSkip) s.skipCost = cost;
+  }
+  const toDo = (s: Step) => !s.done && !s.waiting && !s.skipped;
   const doneCount = steps.filter((s) => s.done).length;
+  const skippedCount = steps.filter((s) => s.skipped).length;
   // During a session, the step it is for comes first, so the screen asks for one thing only.
-  const forSession = studying ? steps.find((s) => s.key === SESSION_STEP[session!.kind] && !s.done && !s.waiting) : undefined;
-  const next = forSession ?? steps.find((s) => !s.done && !s.waiting);
+  const forSession = studying ? steps.find((s) => STEP_SESSIONS[s.key].includes(session!.kind) && toDo(s)) : undefined;
+  const next = forSession ?? steps.find(toDo);
   const allDone = doneCount === steps.length;
+
+  const openExternal = (step: StepKey) => router.push({ pathname: '/paths/[id]/external/[nodeId]', params: { id: path.id, nodeId: node.id, step } });
+  const inMenu = steps.find((s) => s.key === menu);
+  /** Everything that can be done with a step, for its ⋯ menu. */
+  const menuActions = (s: Step): SheetAction[] => {
+    const close = (then: () => void) => () => {
+      setMenu(null);
+      then();
+    };
+    const skippable = SKIP_STEPS.find((k) => k === s.key);
+    return [
+      { icon: s.action.icon, label: s.action.label, onPress: close(s.action.onPress) },
+      { icon: 'copy-outline', label: 'Copy prompt for another AI', onPress: close(() => openExternal(s.key)) },
+      ...(skippable && s.skipped ? [{ icon: 'arrow-undo-outline' as const, label: 'Undo the skip', onPress: close(() => void undoSkip(skippable, s.title)) }] : []),
+      ...(skippable && s.skipCost !== undefined
+        ? [{ icon: 'play-skip-forward-outline' as const, label: `Skip this step (${xpText(s.skipCost)})`, onPress: close(() => void skip(skippable, s.title)) }]
+        : []),
+    ];
+  };
   // "Completed" next to steps still open reads as a contradiction: say it was marked done.
   const stateText =
     node.state === 'completed' ? (allDone ? 'Completed' : 'Marked done') : node.state === 'skipped' ? 'Skipped' : node.state === 'in_progress' ? 'In progress' : null;
@@ -258,12 +327,21 @@ export default function TopicScreen() {
         {/* The steps, with the one to do now opened up: the only big button on the screen */}
         <Card>
           <CardTitle right={mastery ? <MasteryBadge level={mastery.level} /> : null}>
-            Your steps <Text className="text-sm font-normal text-muted">· {allDone ? 'all done' : `${doneCount} of ${steps.length} done`}</Text>
+            Your steps <Text className="text-sm font-normal text-muted">· {allDone ? 'all done' : `${doneCount} of ${steps.length} done${skippedCount > 0 ? `, ${skippedCount} skipped` : ''}`}</Text>
           </CardTitle>
           {working ? <AiWorking label={working} action="path_lesson" /> : null}
           <View className="gap-1">
             {steps.map((s, i) => (
-              <StepRow key={s.key} step={s} number={i + 1} next={s === next && !working} nowLabel={s === forSession ? 'This session' : 'Up next'} />
+              <StepRow
+                key={s.key}
+                step={s}
+                number={i + 1}
+                next={s === next && !working}
+                nowLabel={s === forSession ? 'This session' : 'Up next'}
+                onExternal={() => openExternal(s.key)}
+                onSkip={s.skipCost !== undefined && s.key !== 'revise' ? () => void skip(s.key as SkipStep, s.title) : undefined}
+                onMenu={() => setMenu(s.key)}
+              />
             ))}
           </View>
           {error ? <AiErrorBox message={error} /> : null}
@@ -313,25 +391,48 @@ export default function TopicScreen() {
           )}
         </View>
       </ScrollView>
+      <ActionSheet visible={inMenu !== undefined} title={inMenu?.title ?? ''} actions={inMenu ? menuActions(inMenu) : []} onClose={() => setMenu(null)} />
     </View>
   );
 }
 
-/** The step each kind of session is for. */
-const SESSION_STEP: Record<SessionKind, Step['key']> = { learn: 'learn', practice: 'practise', project: 'practise', quiz: 'quiz', revision: 'revise' };
+const xpText = (xp: number) => `−${Math.abs(xp)} XP`;
 
 type Step = {
-  key: 'learn' | 'practise' | 'quiz' | 'revise';
+  key: StepKey;
   title: string;
   detail: string;
   done: boolean;
   /** Not open yet (the revision check before its day). */
   waiting?: boolean;
+  skipped?: boolean;
+  /** The XP skipping it costs (negative); left out when it can't be skipped. */
+  skipCost?: number;
   action: { label: string; icon: IconName; onPress: () => void; ai?: boolean };
 };
 
-/** A numbered step: a tick when done; the next one is highlighted with its button. */
-function StepRow({ step, number, next, nowLabel }: { step: Step; number: number; next: boolean; nowLabel: string }) {
+/**
+ * A numbered step: a tick when done; the next one is highlighted with its button, and links to skip
+ * it or have another AI make it. The other steps have those in their ⋯ menu.
+ */
+function StepRow({
+  step,
+  number,
+  next,
+  nowLabel,
+  onExternal,
+  onSkip,
+  onMenu,
+}: {
+  step: Step;
+  number: number;
+  next: boolean;
+  nowLabel: string;
+  onExternal: () => void;
+  /** Left out when the step can't be skipped. */
+  onSkip?: () => void;
+  onMenu: () => void;
+}) {
   const colors = useColors();
   const circle = step.done ? 'bg-calm' : next ? 'bg-primary' : 'border border-line bg-surface';
   const header = (
@@ -339,6 +440,8 @@ function StepRow({ step, number, next, nowLabel }: { step: Step; number: number;
       <View className={`h-8 w-8 items-center justify-center rounded-full ${circle}`}>
         {step.done ? (
           <Icon name="checkmark" size={18} color={colors.white} />
+        ) : step.skipped ? (
+          <Icon name="play-skip-forward-outline" size={14} color={colors.muted} />
         ) : step.waiting ? (
           <Icon name="lock-closed-outline" size={14} color={colors.muted} />
         ) : (
@@ -347,12 +450,11 @@ function StepRow({ step, number, next, nowLabel }: { step: Step; number: number;
       </View>
       <View className="flex-1">
         <View className="flex-row items-center gap-2">
-          <Text className={`text-base font-semibold ${step.done ? 'text-muted' : 'text-ink'}`}>{step.title}</Text>
+          <Text className={`text-base font-semibold ${step.done || step.skipped ? 'text-muted' : 'text-ink'}`}>{step.title}</Text>
           {next ? <Text className="text-xs font-bold uppercase text-primary">{nowLabel}</Text> : null}
         </View>
         <Text className="text-xs text-muted">{step.detail}</Text>
       </View>
-      {!next ? <Icon name="chevron-forward" size={16} color={colors.muted} /> : null}
     </View>
   );
 
@@ -362,17 +464,35 @@ function StepRow({ step, number, next, nowLabel }: { step: Step; number: number;
       <View className="gap-3 rounded-2xl border border-primary bg-primary-soft p-3">
         {header}
         {step.action.ai ? <AiInlineGate>{button}</AiInlineGate> : button}
+        <View className="flex-row flex-wrap items-center justify-center gap-x-5 gap-y-1">
+          <StepLink icon="copy-outline" label="Copy prompt for another AI" onPress={onExternal} />
+          {onSkip ? <StepLink icon="play-skip-forward-outline" label={`Skip (${xpText(step.skipCost!)})`} spoken={`Skip ${step.title}, ${xpText(step.skipCost!)}`} onPress={onSkip} /> : null}
+        </View>
       </View>
     );
   }
   return (
-    <Pressable
-      onPress={step.action.onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Step ${number}, ${step.title}${step.done ? ', done' : ''}: ${step.action.label}`}
-      className="rounded-2xl px-3 py-2.5 active:bg-surface"
-    >
-      {header}
+    <View className="flex-row items-center">
+      <Pressable
+        onPress={step.action.onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`Step ${number}, ${step.title}${step.done ? ', done' : step.skipped ? ', skipped' : ''}: ${step.action.label}`}
+        className="flex-1 rounded-2xl px-3 py-2.5 active:bg-surface"
+      >
+        {header}
+      </Pressable>
+      <IconButton icon="ellipsis-horizontal" label={`More for ${step.title}`} onPress={onMenu} />
+    </View>
+  );
+}
+
+/** A small link under the big button of the step to do now. */
+function StepLink({ icon, label, spoken, onPress }: { icon: IconName; label: string; spoken?: string; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={spoken ?? label} hitSlop={6} className="flex-row items-center gap-1.5 py-1.5">
+      <Icon name={icon} size={16} color={colors.primary} />
+      <Text className="text-sm font-semibold text-primary">{label}</Text>
     </Pressable>
   );
 }

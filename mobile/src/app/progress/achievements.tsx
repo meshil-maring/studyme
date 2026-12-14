@@ -39,6 +39,7 @@ const EARN: [string, string][] = [
 /** What it is, how to avoid it, and the XP. */
 const LOSE: [string, string, string][] = [
   ['Missing a planned path session', `Not if you studied the path ${XP.missedExcuseMinutes}+ min that day, and back when you make it up`, signed(XP.missedSession)],
+  ['Skipping a step of a path topic', 'Back when you undo the skip or do the step', `${signed(XP.skippedStep.learn)} to ${signed(XP.skippedStep.quiz)}`],
   [`Losing a streak of ${XP.lostStreakDays}+ days`, 'A streak freeze saves it', signed(XP.lostStreak)],
 ];
 
@@ -87,7 +88,7 @@ function Achievements({ data }: { data: StudyData }) {
       </Section>
 
       {XP_LOSSES.some((source) => level.bySource[source] < 0) ? (
-        <Section title="XP lost" note="Do the catch-up session your path plans for a missed one and its XP comes back.">
+        <Section title="XP lost" note="Do the catch-up session your path plans for a missed one, or a step you skipped, and its XP comes back.">
           {XP_LOSSES.filter((source) => level.bySource[source] < 0).map((source) => (
             <View key={source} className="flex-row items-center justify-between">
               <Text className="text-base font-bold text-ink">{XP_SOURCES[source]}</Text>
