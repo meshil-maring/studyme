@@ -118,6 +118,10 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Add while still listening: what's on screen goes in
 - [ ] Firefox shows no microphone; a build from before voice typing, after an update over the air, says to update the app
 
+**Where you are in Notes** (the names at the top of a folder or a note; on a phone)
+- [ ] Deep inside long folder names it is one row, "Home › Notes › … › … › 1. Stage 1"; tapping the dots shows every name, each opening its folder, and the arrow at the end makes it one row again
+- [ ] Short names that fit show in full, with no dots; turning the phone sideways shows more when it fits
+
 **Textbook notes** (on a phone and in a browser; `src/test-utils/sample-chapter.ts` is a good note to paste)
 - [ ] A note with `$…$` or `$$…$$` opens as a textbook; an ordinary note looks as before
 - [ ] ⋮ → Read as a standard note / Read as a textbook switches, and stays after reopening the note

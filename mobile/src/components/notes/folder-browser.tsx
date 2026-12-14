@@ -1,8 +1,19 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  BackHandler,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 
 import { ImportsInProgress } from '@/components/handwriting-import/imports-banner';
 import { FolderPicker } from '@/components/notes/folder-picker';
@@ -1160,15 +1171,24 @@ export function FolderPath({ path, prefix }: { path: { id: string; name: string 
   );
 }
 
+/** Dots shown for the folders left out of a way too long for one row ("… › …"): more than two say nothing new. */
+const MAX_DOTS = 2;
+
 /**
  * The way to where you are, "Home › Notes › History › Chapter 1": tap a name to go straight there.
  * `current` is the folder being shown, at the end and not tappable.
+ *
+ * Always one row: when the names don't fit, the folders in the middle are dots, "Home › Notes › … ›
+ * Chapter 1". Tapping the dots shows every name, on as many rows as they need.
  */
 export function FolderTrail({ path, current }: { path: { id: string; name: string }[]; current?: string }) {
   const colors = useColors();
+  const { width, fontScale } = useWindowDimensions();
+  const [open, setOpen] = useState(false);
+  const [measured, setMeasured] = useState<{ what: string; tooLong: boolean } | null>(null);
   // dismissTo goes back to the screen if it's already open, else shows it in place of this one
   // (folder screens are told apart by their id, see app/_layout.tsx).
-  const crumbs = [
+  const crumbs: Crumb[] = [
     { key: 'home', name: 'Home', open: () => router.dismissTo('/') },
     { key: 'notes', name: 'Notes', open: () => router.dismissTo('/notes') },
     ...path.map((folder) => ({
@@ -1177,34 +1197,115 @@ export function FolderTrail({ path, current }: { path: { id: string; name: strin
       open: () => router.dismissTo({ pathname: '/folder/[id]', params: { id: folder.id } }),
     })),
   ];
+
+  // Whether the names fit on one row, for these names on a screen this wide: they are drawn with only
+  // the first row showing, and a last one that went to another row doesn't fit. Null until known.
+  const what = JSON.stringify([width, fontScale, crumbs.map((c) => c.name), current]);
+  const tooLong = measured?.what === what ? measured.tooLong : null;
+  const measure = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    const wrapped = layout.y > layout.height / 2;
+    if (tooLong !== wrapped) setMeasured({ what, tooLong: wrapped });
+  };
+
+  if (tooLong && !open) {
+    const last = current ? null : crumbs[crumbs.length - 1];
+    const middle = crumbs.slice(2, current ? undefined : -1);
+    return (
+      <View className="flex-row items-center gap-x-0.5">
+        <CrumbLink crumb={crumbs[0]} />
+        <TrailArrow />
+        <CrumbLink crumb={crumbs[1]} />
+        {middle.length > 0 ? (
+          <>
+            <TrailArrow />
+            <Pressable
+              onPress={() => setOpen(true)}
+              hitSlop={{ top: 8, bottom: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Show every folder: ${middle.map((c) => c.name).join(', ')}`}
+              className="flex-row items-center gap-x-0.5 rounded-lg py-1 active:bg-surface"
+            >
+              {middle.slice(0, MAX_DOTS).map((crumb, index) => (
+                <Fragment key={crumb.key}>
+                  {index > 0 ? <TrailArrow /> : null}
+                  <Text className="px-1.5 text-sm font-semibold text-primary">…</Text>
+                </Fragment>
+              ))}
+            </Pressable>
+          </>
+        ) : null}
+        <TrailArrow />
+        {/* The last name gets the room that is left. */}
+        <View className="min-w-0 flex-1 flex-row">
+          {last ? (
+            <CrumbLink crumb={last} />
+          ) : (
+            <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityHint="Shows every folder" className="flex-shrink rounded-lg px-1.5 py-1 active:bg-surface">
+              <Text className="text-sm font-bold text-ink" numberOfLines={1}>
+                {current}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    );
+  }
+
   return (
-    // A long way wraps onto more lines, so every name stays tappable.
-    <View className="flex-row flex-wrap items-center gap-x-0.5">
+    <View
+      // Drawn anew for other names or another width, so it is measured again.
+      key={what}
+      className="flex-row flex-wrap items-center gap-x-0.5"
+      style={tooLong === null ? { maxHeight: scaled(30) * fontScale, overflow: 'hidden' } : undefined}
+    >
       {crumbs.map((crumb, index) => (
-        <View key={crumb.key} className="max-w-full flex-row items-center gap-x-0.5">
-          {index > 0 ? <Icon name="chevron-forward" size={14} color={colors.muted} /> : null}
-          <Pressable
-            onPress={crumb.open}
-            hitSlop={{ top: 4, bottom: 4 }}
-            accessibilityRole="link"
-            accessibilityLabel={`Go to ${crumb.name}`}
-            className="flex-shrink rounded-lg px-1.5 py-1 active:bg-surface"
-          >
-            <Text className="text-sm font-semibold text-primary" numberOfLines={1}>
-              {crumb.name}
-            </Text>
-          </Pressable>
+        <View
+          key={crumb.key}
+          testID={!current && index === crumbs.length - 1 ? 'trail-last' : undefined}
+          onLayout={!current && index === crumbs.length - 1 ? measure : undefined}
+          className="max-w-full flex-row items-center gap-x-0.5"
+        >
+          {index > 0 ? <TrailArrow /> : null}
+          <CrumbLink crumb={crumb} />
         </View>
       ))}
       {current ? (
-        <View className="max-w-full flex-row items-center gap-x-0.5">
-          <Icon name="chevron-forward" size={14} color={colors.muted} />
+        <View testID="trail-last" onLayout={measure} className="max-w-full flex-row items-center gap-x-0.5">
+          <TrailArrow />
           <Text className="flex-shrink px-1.5 py-1 text-sm font-bold text-ink" numberOfLines={1}>
             {current}
           </Text>
         </View>
       ) : null}
+      {tooLong ? (
+        <Pressable onPress={() => setOpen(false)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Show on one row" className="rounded-lg px-1.5 py-1 active:bg-surface">
+          <Icon name="chevron-up" size={16} color={colors.primary} />
+        </Pressable>
+      ) : null}
     </View>
+  );
+}
+
+type Crumb = { key: string; name: string; open: () => void };
+
+function TrailArrow() {
+  const colors = useColors();
+  return <Icon name="chevron-forward" size={14} color={colors.muted} />;
+}
+
+function CrumbLink({ crumb }: { crumb: Crumb }) {
+  return (
+    <Pressable
+      onPress={crumb.open}
+      hitSlop={{ top: 4, bottom: 4 }}
+      accessibilityRole="link"
+      accessibilityLabel={`Go to ${crumb.name}`}
+      className="flex-shrink rounded-lg px-1.5 py-1 active:bg-surface"
+    >
+      <Text className="text-sm font-semibold text-primary" numberOfLines={1}>
+        {crumb.name}
+      </Text>
+    </Pressable>
   );
 }
 
