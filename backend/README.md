@@ -187,6 +187,9 @@ routes are closed over HTTP (`ACCOUNT_SERVICE_PATHS` in `src/auth/auth.ts`) so t
   every table afterwards: the account's id is left only there and in its profile photos' checks
   (`avatar_moderation`). Its AI requests go too, their cost first added to each day's total in `deleted_ai_spend`,
   which holds nothing about the account, so the AI ceiling and the admin overview still count it (see "AI ceiling").
+  A Google Play subscription that renews is stopped, so nobody is charged for an account that is gone (the app says
+  so first; if Google can't be reached, the hourly check tries again). What was bought stays in `play_purchases`,
+  without whose it was.
 - **Limits**: `ACCOUNT_SENSITIVE_PER_HOUR` email/password/deletion requests and `AVATAR_UPLOADS_PER_HOUR` photos
   per user per hour (in memory, like `AI_PER_MINUTE`). Better Auth's own rate limit covers `/api/auth/*`.
 - **Audit**: every change (name, photo, email, password, sessions, deletion) is written to `account_audit_log`,
@@ -212,7 +215,9 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage` (and `cached: true` for a kept answer, `replayed: true` for an answer given again for its `Idempotency-Key`; at the AI ceiling, `usage.ceiling`), or `{ error }` to show the student. `?fresh=1` skips kept answers, `?model=fast` asks for the lighter version |
 | `/api/handwriting/*` | Signed-in only. Importing handwritten notes from photos and PDFs (see "Importing handwritten notes") |
 | `GET /api/plans` | `{ currency: 'INR', plans[] }`: every plan's current terms, cheapest first, for anyone (see "Plans") |
-| `GET /api/plans/mine` | Signed-in only. `{ plan, source, endsAt, usage }`: the plan the user has now (`source` is `free`, `trial` or `grant`), `usage.storage` = `{ usedBytes, limitBytes }`, `usage.mcp` = `{ writesToday, limit, resetsAt }` and `usage.ai` = `{ used, limit, left, rollover, resetsAt }` |
+| `GET /api/plans/mine` | Signed-in only. `{ plan, source, endsAt, usage }`: the plan the user has now (`source` is `free`, `trial`, `grant` or `play`; a `play` one also has `renews` and `period`), `usage.storage` = `{ usedBytes, limitBytes }` (and `keptUntil` once a date is set, see "File storage"), `usage.mcp` = `{ writesToday, limit, resetsAt }` and `usage.ai` = `{ used, limit, left, rollover, resetsAt }` |
+| `POST /api/billing/play/purchases` | Signed-in only. `{ purchaseToken }` → the plan, as `GET /api/plans/mine` gives it. `409 purchase_other_account`, `422 purchase_not_active` or `unknown_product`, `502 play_unreachable`; `503 billing_off` while `BILLING_PLAY` is off (see "Buying a plan") |
+| `POST /api/billing/play/notifications` | Google Pub/Sub only (checked): a purchase changed → 204 |
 | `POST /mcp` | MCP (Streamable HTTP, stateless). Needs an OAuth access token from the flow below |
 | `GET /.well-known/oauth-protected-resource/mcp` | Where AI apps find the authorization server (RFC 9728) |
 | `GET /.well-known/oauth-authorization-server/api/auth` | Authorization server metadata (RFC 8414) |
@@ -259,7 +264,7 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
   the database, the code and `GET /api/plans` against it). A change is the plan's next version
   (`publishPlanVersion`, which refuses terms that can't be sold); a version row is never edited or deleted.
 - **Who has which plan.** `subscriptions` holds a user's plans with a start, an optional end and a revoked time:
-  a free trial or a plan given by hand (`addSubscription`); billing will add paid ones. `planOf(db, userId)` gives the
+  a free trial, a plan given by hand (`addSubscription`) or one bought through Google Play. `planOf(db, userId)` gives the
   highest plan in force (and of the same plan, the one that runs longest); with none, Free. A subscription keeps the
   version it started on, so a price rise doesn't change a running period; Free users always get Free's newest version.
 - **Free trial** (`src/plans/trial.ts`). Every account gets 7 days of Starter (`TRIAL_DAYS`; 0 = no new trials)
@@ -291,7 +296,7 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
   "keep Starter" button (marked PLACEHOLDER in `trialReminderEmail`).
 - **What reads them so far.** Storage comes from the plan (see "File storage"), and so do AI apps' daily changes
   (see "Daily changes" under MCP) and the AI credits a day, with Pro Max's rollover (see "AI credits"), and two of
-  the features (below). There is no billing yet; plans are changed on the admin pages (see "Admin").
+  the features (below). Nobody can buy a plan yet; plans are given on the admin pages (see "Admin").
 - **Feature locks** (`src/plans/features.ts`). Two features are checked: **learning paths** and **Memories** (Plus
   and up at launch; the admin pages can change which plans have them). Below a plan with them:
   - **No new learning path.** The `path_plan` AI action (a new path's roadmap) answers 403
@@ -305,9 +310,16 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
   - The message names the cheapest plan that has it ("needs Plus or higher; this account is on Starter") and what
     still works. The app checks the same (mobile README, "Plans and AI credits").
   - Advanced reminders and advanced AI are in the plans but checked nowhere: they aren't defined yet.
-- **Buying a plan** is designed, not built: Google Play billing, in [docs/billing-design.md](docs/billing-design.md),
-  waits for the Play Console account and Google's fee and free-trial rules. The terms, the privacy policy and tax
-  are placeholders, listed in [docs/legal/README.md](docs/legal/README.md); search the code for `PLACEHOLDER (Gate 4`.
+- **Buying a plan** (`src/billing`, [docs/billing-design.md](docs/billing-design.md)): the server's side of Google
+  Play billing is built and **off** (`BILLING_PLAY`), and the app has no Buy button. It waits for the Play Console
+  account.
+  - The server asks Google about every purchase the app or a notification names, and trusts neither. A purchase is a
+    row in `play_purchases`, and gives its buyer a `play` subscription that ends when the paid period does.
+  - Each renewal moves that end on; a payment on hold, a pause or a refund ends it at once.
+  - The hourly sweep asks again about purchases near their end, ones Google wasn't told about yet, and every other
+    live one once a day, in case a notification was lost.
+  - The terms, the privacy policy and tax are placeholders, listed in [docs/legal/README.md](docs/legal/README.md);
+    search the code for `PLACEHOLDER (Gate 4`.
 - **Before the pilot**: [docs/pilot-checklist.md](docs/pilot-checklist.md) (blockers, deploy order, checks by hand,
   what to watch, rolling back) and [docs/pilot-test-report.md](docs/pilot-test-report.md) (the test results).
 - **Undo.** Deploy the previous version (it doesn't read these tables), then run the SQL in the header of
@@ -336,6 +348,8 @@ and password, or Google, Microsoft or Facebook when they're set up). **Without `
 - **An account** (`/admin/users?email=…`): its plan, today's AI credits, changes from AI apps and storage, and all its
   subscriptions, including ended ones. **Give a plan** (Starter to Pro Max, for 1 to 3,660 days or until it is
   ended) or **end one early** (it is revoked; the account falls back to its next plan, else Free). Both need a note.
+  A plan paid for through Google Play says whether it renews, and can't be ended here: Google would go on charging.
+  Cancel or refund it in the Play Console, and it ends here by itself.
 - **Kept.** Every publish, plan given and plan ended is a row in `admin_actions`: who, when, which account, what it
   was before and after, and the note. Rows stay when the admin's account is deleted (the admin's email is kept with
   them) and go with the account they were about.
@@ -898,6 +912,23 @@ nothing is deleted: while the files are over the plan's storage, new files are r
 everything is kept) until deleting some brings them back under. `GET /api/plans/mine` gives `usage.storage`.
 `FILE_QUOTA_MB` no longer does anything; the server warns at start if it is still set.
 
+**How long files over the limit are kept** (`src/files/retention.ts`). For good, except after a **paid** plan: then
+`STORAGE_KEEP_MONTHS` (12; 0 = for good), or someone could pay for one month, store 10 GB and have it kept for ever.
+
+- It counts only accounts on Free that once bought a plan and store more than Free gives. An account on any plan is
+  left alone, and so is one that only had the free trial or a plan given by hand (their emails say nothing is deleted).
+- The hourly sweep sets the date in `storage_overages` when it first sees the account over. Buying a plan again, or
+  deleting files until the rest fit, clears it.
+- Three emails go out, 90, 30 and 7 days before, each with the date and how to keep the files. The app shows the date
+  on "Your plan", and the message for a refused upload gives it.
+- After the date, the oldest uploads are deleted until the rest fit in Free's storage, and the student's devices drop
+  them at their next sync. Notes, flashcards and the text around a deleted picture stay. What went is counted in
+  `account_audit_log` (`storage.extra_files_deleted`).
+- **Nothing is deleted without warning.** The last email must have been accepted by Resend at least 7 days before; a
+  late one moves the date on. An address Resend refuses for good stops the deletion for that account (the log says so,
+  and `storage_overages.error` why). Without `RESEND_API_KEY` in production, nothing is deleted at all.
+- To keep one account's files longer, give it a plan on the admin pages.
+
 The `files` table records who owns each stored file and its size; for images from AI apps also their `name` and,
 until attached, `expires_at`. Images from AI apps are the one case where the server writes to storage itself
 (`FileStorage.put`), since the bytes reach it through MCP.
@@ -984,6 +1015,11 @@ Only the server brings the tables up to date: every script in `scripts/` opens t
 - `0020_deleted_ai_spend`: the `deleted_ai_spend` table (see "AI ceiling"). A new table only, so it is safe while
   the old version still runs; the file says how to undo it.
 
+- `0021_storage_overages`: the `storage_overages` table (see "File storage"). A new table only, so it is safe while
+  the old version still runs; the file says how to undo it.
+- `0022_play_billing`: the `play_purchases` table (see "Buying a plan" under "Plans"). A new table only, so it is safe
+  while the old version still runs. The file says how to undo it: only before anyone has bought a plan.
+
 `test/upgrade.test.ts` applies this release's migrations (`0012` onward) the way the deploy will: on a database
 brought up to date by `main`'s migrations (to `0011_account`) and holding rows written in `main`'s columns, then
 the server's first start (the trial sweep) and an existing student signing in (see "Tests"). It then rolls back
@@ -1030,6 +1066,18 @@ two at once, retries with an `idempotency_key` and the day starting at midnight 
 `test/storage.test.ts` checks each plan's storage at every place files are stored (attachments, uploads finished
 after the plan shrank, AI apps' images, handwriting imports, kept drawings), moving between plans (files kept, nothing
 new while over, room again after deleting) and the messages.
+`test/retention.test.ts` checks how long files over the limit are kept: who is counted and who isn't, what clears the
+date, the three emails (when, once each, late ones, refused ones, an email service that is down), and the deletion
+(oldest first, only until the rest fit, never without the last warning, stopped by buying a plan meanwhile, dropped on
+the student's devices).
+`test/billing.test.ts` checks plans bought through Google Play, with a fake Google (nothing reaches the real one):
+- buying: the plan until the paid period ends, the same purchase sent twice or at once, and the refusals;
+- each of Google's states: renewals seen late, cancelled, a failed payment (kept, on hold, recovered on the same
+  terms), paused, refunded, a bigger plan at once, a smaller one at the renewal;
+- the hourly check, deleting an account, and the two addresses, on and off.
+
+`test/billing-google.test.ts` checks what Google is asked and how its answers are read (with a fake `fetch`), that only
+a notification signed by Google for this server is taken (with keys made in the test), and the settings.
 `test/credits.test.ts` checks AI credits: set prices per action and model (placeholders, blocks of input, prices
 refused), the price list and startup warnings, each plan's credits a day typed out (3, 10, 15, 100, 500), charging
 only what fits, many requests at once, keeping the real cost, refunds (once, past midnight, by the sweep),
@@ -1087,7 +1135,8 @@ tables as they were.
 - headers, and forms without this session's token (none, another secret's, the same admin's other session) refused;
 - publishing a plan's next version: running subscriptions keep theirs, new ones and `GET /api/plans` get it, Free
   changes for everyone at once, and what is refused (bad amounts, unchanged, no note, not confirmed, out of date);
-- finding an account, giving it a plan (for some days or until ended) and ending it, with what is refused;
+- finding an account, giving it a plan (for some days or until ended) and ending it, with what is refused, and one
+  bought through Google Play, which can't be ended there;
 - the overview (plans, AI use, flagged days, what admins did) and escaping what people typed.
 
 `test/features.test.ts` checks the feature locks:

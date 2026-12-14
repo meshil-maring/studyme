@@ -11,6 +11,7 @@ import { createModel, type AiModel } from './ai/model.ts';
 import { aiRoutes } from './ai/routes.ts';
 import type { Auth } from './auth/auth.ts';
 import { accountPages } from './auth/pages.ts';
+import { createPlay, playRoutes, type Play } from './billing/routes.ts';
 import type { Db } from './db/client.ts';
 import { createMailer, type Mailer } from './email.ts';
 import { SOCIAL_PROVIDERS, type Env } from './env.ts';
@@ -68,6 +69,7 @@ export function createApp({
   mailer = createMailer(env),
   moderator,
   ceiling = createCeiling(db, env.ai),
+  play = createPlay(env.billing.play),
 }: {
   db: Db;
   auth: Auth;
@@ -85,6 +87,8 @@ export function createApp({
   moderator?: Moderator;
   /** The AI ceiling (src/ai/ceiling.ts); the server passes the one its import worker and alerts use. */
   ceiling?: Ceiling;
+  /** Google Play billing (src/billing), or null while it is off; the server passes the one its hourly check uses. */
+  play?: Play | null;
 }) {
   const app = new Hono();
   const imports =
@@ -163,7 +167,8 @@ export function createApp({
   if (files.disk) app.route(LOCAL_FILES_PATH, localFileRoutes(files.disk, env.files));
   app.route('/api/files', fileRoutes(db, auth, files.storage, env.files));
   app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel, ceiling));
-  app.route('/api/plans', planRoutes(db, auth));
+  app.route('/api/plans', planRoutes(db, auth, { selling: play !== null }));
+  app.route('/api/billing/play', playRoutes(db, auth, play));
   app.route('/api/handwriting', handwritingRoutes({ db, storage: files.storage, env, auth, worker: imports, ceiling }));
   const imageDeps = { db, storage: files.storage, config: env.files };
   app.route('/api/connections', connectionRoutes(db, auth));
@@ -186,7 +191,7 @@ export function createApp({
   app.route('/api/shared', sharedNoteRoutes(shareDeps));
   app.route(SHARE_PAGE_PATH, sharePageRoutes(shareDeps));
   app.route('/oauth', oauthPages(db, auth, env));
-  app.route('/api/account', accountRoutes({ db, auth, env, storage: files.storage, mailer, model: aiModel, moderator }));
+  app.route('/api/account', accountRoutes({ db, auth, env, storage: files.storage, mailer, model: aiModel, moderator, play: play?.client ?? null }));
   app.route('/account', accountPages(env.account.passwordMinLength, env.mcp.appURL));
   app.route('/account', accountLinkPages());
   // Plans, giving someone a plan, accounts flagged for review: only for ADMIN_EMAILS (src/admin/).

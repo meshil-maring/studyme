@@ -50,7 +50,9 @@ const FEATURE_LABELS: Record<string, string> = {
   advanced_reminders: 'Advanced reminders',
   advanced_ai: 'Advanced AI',
 };
-const SOURCE_LABELS: Record<string, string> = { trial: 'Free trial', grant: 'Given by an admin', free: 'Free (no subscription)' };
+const SOURCE_LABELS: Record<string, string> = { trial: 'Free trial', grant: 'Given by an admin', play: 'Paid through Google Play', free: 'Free (no subscription)' };
+/** The same, after a number of accounts. */
+const SOURCE_COUNTS: Record<string, string> = { trial: 'on a trial', grant: 'given', play: 'paid' };
 const PROVIDER_LABELS: Record<string, string> = { google: 'Google', microsoft: 'Microsoft', facebook: 'Facebook' };
 
 /** Whether this account may open the admin pages: its email is in ADMIN_EMAILS, and verified. */
@@ -272,9 +274,8 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     const onPlan = (id: PlanId) => {
       if (id === 'free') return `${count(Math.max(0, accounts - subscribed))} (everyone else)`;
       const rows = counts.filter((r) => r.plan === id);
-      const trial = rows.filter((r) => r.source === 'trial').reduce((n, r) => n + r.count, 0);
-      const grant = rows.filter((r) => r.source === 'grant').reduce((n, r) => n + r.count, 0);
-      return [trial ? `${count(trial)} on a trial` : '', grant ? `${count(grant)} given` : ''].filter(Boolean).join(', ') || '0';
+      const of = (source: string) => rows.filter((r) => r.source === source).reduce((n, r) => n + r.count, 0);
+      return Object.keys(SOURCE_COUNTS).filter((source) => of(source) > 0).map((source) => `${count(of(source))} ${SOURCE_COUNTS[source]}`).join(', ') || '0';
     };
     const body = `
 <div class="card">
@@ -332,7 +333,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
         : `${id === TRIAL_PLAN ? 'Free trials and plans' : 'Plans'} given from now on get the new terms. Subscriptions already running keep the version they have.`;
     const inForce = (versionId: number) => {
       const rows = counts.filter((r) => r.versionId === versionId);
-      return rows.length ? rows.map((r) => `${count(r.count)} ${r.source === 'trial' ? 'on a trial' : 'given'}`).join(', ') : '—';
+      return rows.length ? rows.map((r) => `${count(r.count)} ${SOURCE_COUNTS[r.source] ?? r.source}`).join(', ') : '—';
     };
     const published = c.req.query('published');
     const body = `
@@ -427,11 +428,17 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     const running = (s: (typeof subs)[number]) => !s.revokedAt && Date.parse(s.startsAt) <= at && (!s.endsAt || Date.parse(s.endsAt) > at);
     const status = (s: (typeof subs)[number]) =>
       s.revokedAt ? `Ended early ${when(s.revokedAt)}` : running(s) ? 'Running' : Date.parse(s.startsAt) > at ? 'Not started' : 'Ended';
-    const endForm = (s: (typeof subs)[number]) =>
-      running(s)
-        ? `<form method="post" action="/admin/subscriptions/${encodeURIComponent(s.id)}/end" class="row">${tokenField(c)}
-             <input name="note" required maxlength="500" placeholder="Why" aria-label="Why end it"><button type="submit" class="secondary">End now</button></form>`
-        : '';
+    /** For a plan paid for through Google Play: whether it renews, and whether it was a tester's. */
+    const how = (s: (typeof subs)[number]) => {
+      const renews = s.purchase && running(s) ? (s.purchase.autoRenewing ? ', renews' : ", doesn't renew") : '';
+      return `${SOURCE_LABELS[s.source] ?? s.source}${renews}${s.purchase?.testPurchase ? ' (test purchase, no money paid)' : ''}`;
+    };
+    const endForm = (s: (typeof subs)[number]) => {
+      if (!running(s)) return '';
+      if (s.source === 'play') return '<span class="small">Cancel or refund it in the Play Console.</span>';
+      return `<form method="post" action="/admin/subscriptions/${encodeURIComponent(s.id)}/end" class="row">${tokenField(c)}
+             <input name="note" required maxlength="500" placeholder="Why" aria-label="Why end it"><button type="submit" class="secondary">End now</button></form>`;
+    };
     const v = (name: string) => (values ? e(field(values, name)) : '');
     const done = c.req.query('done');
     const body = `
@@ -472,7 +479,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
   <h2>Subscriptions</h2>
   ${table(
     ['Plan', 'How', 'From', 'Until', 'Status', ''],
-    subs.map((s) => [e(planLabel(s.plan)), e(SOURCE_LABELS[s.source] ?? s.source), e(when(s.startsAt)), e(s.endsAt ? when(s.endsAt) : 'Until ended'), e(status(s)), endForm(s)]),
+    subs.map((s) => [e(planLabel(s.plan)), e(how(s)), e(when(s.startsAt)), e(s.endsAt ? when(s.endsAt) : 'Until ended'), e(status(s)), endForm(s)]),
     'None: on Free.',
   )}
 </div>
@@ -518,6 +525,10 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     const form = c.get('form');
     const checked = endFrom(form);
     if (!checked.ok) return c.html((await userScreen(c, userId, { error: checked.error }))!, 400);
+    // Ended only here, Google would go on charging for it.
+    if ((await allSubscriptions(db, userId)).some((s) => s.id === id && s.source === 'play')) {
+      return c.html((await userScreen(c, userId, { error: 'That plan is paid for through Google Play. Cancel or refund it in the Play Console, and it ends here by itself.' }))!, 409);
+    }
     const ended = await endSubscription(db, id);
     if (!ended) return c.html((await userScreen(c, userId, { error: 'That subscription had already ended.' }))!, 409);
     await logAction(db, c.get('admin'), 'end_subscription', userId, { subscription: id, source: ended.source, note: checked.value.note });

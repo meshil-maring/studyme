@@ -697,7 +697,9 @@ If a request needs more credits than you have left, StudyMeAI may offer a lighte
 A new account gets a free trial of the Starter plan. **Your plan** shows when it ends. After that you're on Free, and nothing is deleted.
 
 ## File storage
-Pictures, PDFs and other files you add count towards your plan's storage. If you have more than it allows, everything you have is kept: you just can't add new files until you delete some.
+Pictures, PDFs and other files you add count towards your plan's storage. If you have more than it allows, your files stay and still open: you just can't add new ones until you delete some.
+
+When a paid plan ends, files over Free's storage are kept for 12 months. After that, the oldest are deleted until the rest fit. We email you 3 months, 1 month and 1 week before, and **Your plan** shows the date. Your notes and flashcards are never deleted.
 
 ## ChatGPT and Claude
 Changes ChatGPT or Claude make in StudyMeAI (a new deck, a note, a reminder) count towards a daily limit on some plans. Reading your notes doesn't count, and neither uses your AI credits.

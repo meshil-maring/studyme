@@ -100,8 +100,7 @@ function DeleteCard() {
           </Text>
         </View>
       ))}
-      {/* PLACEHOLDER (Gate 4, billing): once plans can be bought, say here that deleting the account
-          doesn't cancel a Google Play subscription, with a link to cancel it (backend/docs/billing-design.md). */}
+      {/* A Google Play subscription that renews is in that list too: the server stops it. */}
       {pending ? (
         <>
           <Message tone="info">{`A link to delete your account is waiting in your email until ${shortDateTime(pending.expiresAt)}.`}</Message>

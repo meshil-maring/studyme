@@ -3,18 +3,23 @@ import { Pressable, Text, View } from 'react-native';
 
 import { useDashboardColors } from '@/components/stats/dashboard-theme';
 import { Icon } from '@/components/ui';
-import { clockText, endsText, percentUsed, usedText } from '@/lib/plans';
+import { clockText, dayText, endsText, percentUsed, usedText } from '@/lib/plans';
 import type { MyPlan } from '@/services/plans-api';
 
 const FULL = '#ec5a5a';
 
-/** What the plan says about itself, under its name: the trial and when it ends, or nothing for Free. */
+/** What the plan says about itself, under its name: where it comes from and when it ends, or nothing for Free. */
 export function planStatus(mine: MyPlan, now = new Date()): string | null {
   const ends = mine.endsAt ? endsText(mine.endsAt, now) : null;
   if (mine.source === 'trial') {
     return ends ? `Free trial. It ends ${ends}, then you're on Free. Nothing is deleted.` : 'Free trial.';
   }
   if (mine.source === 'grant') return ends ? `Given to you by StudyMeAI. It ends ${ends}, then you're on Free.` : 'Given to you by StudyMeAI.';
+  if (mine.source === 'play') {
+    const paid = `Paid${mine.period ? ` ${mine.period}` : ''} through Google Play.`;
+    if (!ends) return paid;
+    return mine.renews ? `${paid} It renews ${ends}.` : `${paid} It ends ${ends}, then you're on Free.`;
+  }
   return null;
 }
 
@@ -30,13 +35,14 @@ export function PlanCard({ mine, now = new Date() }: { mine: MyPlan; now?: Date 
   const aiUsed = Math.max(0, ai.limit - ai.left);
   const resets = ai.resetsAt ? `New credits at ${clockText(new Date(ai.resetsAt))}.` : undefined;
   const carried = ai.rollover === null || ai.rollover === undefined ? undefined : `${ai.rollover.toLocaleString()} carried over (up to ${plan.rolloverCap.toLocaleString()}).`;
-  const { usedBytes, limitBytes } = usage.storage;
+  const { usedBytes, limitBytes, keptUntil } = usage.storage;
   const storage = `${usedText(usedBytes)} of ${usedText(limitBytes)}`;
+  const kept = keptUntil && `Everything is kept until ${dayText(keptUntil)}. After that, your oldest files are deleted until the rest fit in ${usedText(limitBytes)}.`;
   const mcp = usage.mcp.limit === null ? `${usage.mcp.writesToday} today, no daily limit` : `${usage.mcp.writesToday} of ${usage.mcp.limit}`;
 
   const rows: { label: string; value: string; percent: number | null; hint?: string }[] = [
     { label: 'AI credits used today', value: `${aiUsed} of ${ai.limit}`, percent: percentUsed(aiUsed, ai.limit), hint: [carried, resets].filter(Boolean).join(' ') || undefined },
-    { label: 'File storage', value: storage, percent: percentUsed(usedBytes, limitBytes) },
+    { label: 'File storage', value: storage, percent: percentUsed(usedBytes, limitBytes), hint: kept },
     { label: 'Changes by ChatGPT or Claude today', value: mcp, percent: usage.mcp.limit === null ? null : percentUsed(usage.mcp.writesToday, usage.mcp.limit) },
   ];
 
@@ -44,7 +50,7 @@ export function PlanCard({ mine, now = new Date() }: { mine: MyPlan; now?: Date 
     <Pressable
       onPress={() => router.push('/plans')}
       accessibilityRole="button"
-      accessibilityLabel={`${plan.name} plan. ${status ?? ''} ${rows.map((r) => `${r.label}: ${r.value}.`).join(' ')} See all plans`}
+      accessibilityLabel={`${plan.name} plan. ${status ?? ''} ${rows.map((r) => `${r.label}: ${r.value}.`).join(' ')} ${kept ? `${kept} ` : ''}See all plans`}
       className="gap-4 rounded-3xl p-5 active:opacity-90"
       style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line }}
     >

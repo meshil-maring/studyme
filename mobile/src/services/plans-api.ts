@@ -6,8 +6,8 @@ import { signedInFetchOptions } from '@/services/auth-fetch';
 
 // The plans (backend src/plans/routes.ts): GET /api/plans lists every plan's terms, and
 // GET /api/plans/mine says which one the signed-in student has and how much of it they use.
-// Paid plans can't be bought in the app yet (PLACEHOLDER (Gate 4, billing): Google Play billing, designed
-// in backend/docs/billing-design.md, not built).
+// Paid plans can't be bought in the app yet (PLACEHOLDER (Gate 4, billing): the server's side of Google
+// Play billing is built and switched off, backend/docs/billing-design.md; the app has no Buy button).
 
 /** A plan's terms: prices in paise (₹1 = 100), storage in MB, `mcpWritesPerDay: null` = no daily limit. */
 export type Plan = {
@@ -28,17 +28,21 @@ export type Plan = {
 
 export type PlanList = { currency: string; plans: Plan[] };
 
-/** Where the plan comes from: none (Free), the free trial, or given by StudyMeAI. */
-export type PlanSource = 'free' | 'trial' | 'grant';
+/** Where the plan comes from: none (Free), the free trial, given by StudyMeAI, or paid for through Google Play. */
+export type PlanSource = 'free' | 'trial' | 'grant' | 'play';
 
 export type MyPlan = {
   plan: Plan;
   source: PlanSource;
-  /** When it ends (then Free); null when it doesn't. */
+  /** When it ends (then Free), or the next payment is due when it `renews`; null when it doesn't end. */
   endsAt: string | null;
+  /** Only for one paid for through Google Play: whether Google takes the next payment, and how often. */
+  renews?: boolean;
+  period?: 'monthly' | 'yearly' | null;
   usage: {
     ai: AiUsage;
-    storage: { usedBytes: number; limitBytes: number };
+    /** `keptUntil`: after it, the oldest files are deleted until the rest fit (a paid plan ended). */
+    storage: { usedBytes: number; limitBytes: number; keptUntil?: string };
     /** Changes AI apps (ChatGPT, Claude) made today; `limit: null` = no daily limit. */
     mcp: { writesToday: number; limit: number | null; resetsAt: string };
   };

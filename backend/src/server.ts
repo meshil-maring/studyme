@@ -10,11 +10,15 @@ import { createModel } from './ai/model.ts';
 import { creditPriceWarnings } from './ai/price-list.ts';
 import { createApp, createStorage } from './app.ts';
 import { createAuth } from './auth/auth.ts';
+import { sweepPlayPurchases } from './billing/play.ts';
+import { createPlay } from './billing/routes.ts';
 import { openDatabase } from './db/client.ts';
 import { devDatabaseProblem } from './db/connection.ts';
 import { createMailer } from './email.ts';
 import { configWarnings, readEnv } from './env.ts';
 import { fetchImage } from './files/fetch-image.ts';
+import { sizeText } from './files/quota.ts';
+import { deleteExtraFiles, sendOverageWarnings, trackOverages } from './files/retention.ts';
 import { removeExpiredUploads } from './files/uploads.ts';
 import { defaultDiagramSearch } from './handwriting/diagrams.ts';
 import { removeExpiredImports } from './handwriting/jobs.ts';
@@ -42,7 +46,9 @@ const aiModel = createModel(env.ai, env.baseURL);
 const ceiling = createCeiling(db, env.ai);
 // Reads imported handwritten pages in the background (src/handwriting/worker.ts).
 const importWorker = createImportWorker({ db, storage: files.storage, model: aiModel, env, search: defaultDiagramSearch(env), fetchImage, ceiling });
-const app = createApp({ db, auth, env, files, aiModel, importWorker, mailer, ceiling });
+// Plans bought through Google Play (src/billing); null while BILLING_PLAY is off.
+const play = createPlay(env.billing.play);
+const app = createApp({ db, auth, env, files, aiModel, importWorker, mailer, ceiling, play });
 
 // Images AI apps uploaded but never attached to a note are removed after a while.
 const sweep = () =>
@@ -100,6 +106,44 @@ const sweepTrials = async () => {
     trialsRunning = false;
   }
 };
+// Files over Free's storage, long after a paid plan ended (src/files/retention.ts): the date is set, the
+// warnings go out when due, and then the oldest files go. Without a way to send emails nothing is warned
+// about, and so nothing is deleted. Like the trial reminders, runs never overlap.
+let storageRunning = false;
+const sweepStorage = async () => {
+  if (storageRunning) return;
+  storageRunning = true;
+  try {
+    const { started } = await trackOverages(db, env.files.keepMonths);
+    if (started > 0) console.log(`${started} accounts whose paid plan ended store more than Free gives: their extra files are kept ${env.files.keepMonths} months.`);
+    if (!canEmail) return;
+    const run = await sendOverageWarnings(db, mailer, { appURL: env.mcp.appURL });
+    if (run.sent > 0) console.log(`Sent ${run.sent} warnings that files will be deleted.`);
+    if (run.refused > 0) console.warn(`The email service refused ${run.refused} warnings that files will be deleted, so those files stay (see storage_overages.error).`);
+    if (run.error) console.error('Stopped sending warnings that files will be deleted until the next run:', run.error);
+    const deleted = await deleteExtraFiles(db, files.storage);
+    if (deleted.files > 0) console.log(`Deleted ${deleted.files} extra files (${sizeText(deleted.bytes)}) of ${deleted.accounts} accounts whose time to keep them ended.`);
+  } catch (error) {
+    console.error('Could not look after files over the Free storage:', error);
+  } finally {
+    storageRunning = false;
+  }
+};
+// Purchases on Google Play, in case a notification about one was lost (src/billing/play.ts).
+let playRunning = false;
+const sweepPlay = async () => {
+  if (!play || playRunning) return;
+  playRunning = true;
+  try {
+    const run = await sweepPlayPurchases(db, play.client);
+    if (run.stopped > 0) console.log(`Stopped the Google Play renewals of ${run.stopped} deleted accounts.`);
+    if (run.error) console.error('Stopped checking Google Play purchases until the next run:', run.error);
+  } catch (error) {
+    console.error('Could not check Google Play purchases:', error);
+  } finally {
+    playRunning = false;
+  }
+};
 // Admins (ADMIN_EMAILS) are emailed once when this month's AI spend reaches 80% of the AI ceiling,
 // and once at 100%. Like the trial reminders, these wait for RESEND_API_KEY in production.
 const sweepCeiling = () =>
@@ -115,6 +159,8 @@ setInterval(() => {
   void sweepMcp();
   void sweepAccounts();
   void sweepTrials();
+  // Purchases first, so someone who has just renewed isn't counted as over Free's storage.
+  void sweepPlay().then(sweepStorage);
   void sweepCeiling();
 }, 60 * 60 * 1000).unref();
 void sweepImports().then(sweep);
@@ -123,6 +169,7 @@ void sweepCredits();
 void sweepMcp();
 void sweepAccounts();
 void sweepTrials();
+void sweepPlay().then(sweepStorage);
 void sweepCeiling();
 
 // Handwriting imports a stopped server was reading (a restart, a deploy) are picked up again, and

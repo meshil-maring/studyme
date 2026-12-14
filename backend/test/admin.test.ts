@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { paiseOf, planTermsFrom, rupeesInput, rupeesText, sameTerms, wholeOf } from '../src/admin/forms.ts';
 import { formToken, isAdmin } from '../src/admin/pages.ts';
 import { dayOf } from '../src/ai/usage.ts';
-import { adminActions, aiRequests, aiUsage, mcpUsage, planVersions, subscriptions, user } from '../src/db/schema.ts';
+import { adminActions, aiRequests, aiUsage, mcpUsage, planVersions, playPurchases, subscriptions, user } from '../src/db/schema.ts';
 import { readEnv } from '../src/env.ts';
 import { LAUNCH_PLANS } from '../src/plans/catalog.ts';
 import { addSubscription, currentPlan, planOf } from '../src/plans/service.ts';
@@ -244,6 +244,31 @@ describe('the admin pages', () => {
       const kept = await server.db.select().from(adminActions).where(eq(adminActions.userId, id));
       expect(kept.map((a) => a.action).sort()).toEqual(['end_subscription', 'grant_plan']);
       expect(kept.find((a) => a.action === 'end_subscription')?.details).toMatchObject({ subscription: sub.id, source: 'grant', note: 'Pilot over' });
+    });
+
+    it("shows a plan paid for through Google Play, and leaves ending it to the Play Console", async () => {
+      const { id } = await signUpVerified(server, 'payer@example.com');
+      const until = new Date(Date.now() + 30 * 86_400_000);
+      await addSubscription(server.db, { userId: id, plan: 'plus', source: 'play', startsAt: new Date(Date.now() - 1000), endsAt: until });
+      const [sub] = await server.db.select().from(subscriptions).where(eq(subscriptions.userId, id));
+      const purchase = { purchaseToken: 'a-token', userId: id, productId: 'plus', basePlanId: 'monthly', state: 'active', expiresAt: until.toISOString(), autoRenewing: true, subscriptionId: sub.id, checkedAt: new Date().toISOString() };
+      await server.db.insert(playPurchases).values(purchase);
+
+      const page = await (await admin.get(`/admin/users/${id}`)).text();
+      expect(page).toContain('Paid through Google Play, renews');
+      expect(page).toContain('Cancel or refund it in the Play Console.');
+      expect(page).not.toContain('End now');
+      // The purchase token opens the purchase at Google, so it isn't shown.
+      expect(page).not.toContain('a-token');
+      expect(await (await admin.get('/admin')).text()).toContain('1 paid');
+
+      await server.db.update(playPurchases).set({ autoRenewing: false, testPurchase: true });
+      expect(await (await admin.get(`/admin/users/${id}`)).text()).toContain('Paid through Google Play, doesn&#39;t renew (test purchase, no money paid)');
+
+      const ended = await admin.post(`/admin/subscriptions/${sub.id}/end`, { token: await admin.token(), note: 'Refund' });
+      expect(ended.status).toBe(409);
+      expect(await ended.text()).toContain('Cancel or refund it in the Play Console, and it ends here by itself.');
+      expect((await planOf(server.db, id)).source).toBe('play');
     });
 
     it('gives a plan until it is ended, and turns down a wrong one', async () => {

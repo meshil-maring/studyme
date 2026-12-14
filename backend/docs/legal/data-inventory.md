@@ -1,7 +1,7 @@
 # What StudyMeAI does with personal data (facts from the code)
 
 **This is not a privacy policy.** It records what the code did on 2026-12-09, checked again against every
-table on 2026-12-11, for whoever writes the privacy policy, Google Play's Data safety form and any
+table on 2026-12-11 (file limits and purchases added on 2026-12-14), for whoever writes the privacy policy, Google Play's Data safety form and any
 data-protection notice. Each line was checked in the code (file named). "Verify" marks what the code
 can't show: a provider's own handling, and the production settings.
 
@@ -16,7 +16,9 @@ When the code changes what it collects, where data goes or how long it is kept, 
 | Profile photo (resized), and whether to email an alert at each sign-in | object storage, `user_profiles` (`src/account/avatar.ts`) | while the account exists | deleted |
 | Profile photo checks: decision, scores, which check, a hash of the image (not the image) | `avatar_moderation` | indefinitely | **kept** (no link to the account; marked `account_deleted`) |
 | Everything the student makes in the app: notes, note pages and tabs, folders, tags, decks, cards, quizzes and attempts, AI chats, learning paths and exercises with answers, reminders, study days and events | `synced_rows` (the list is `SYNCED_TABLES` in `mobile/src/data/sync.ts`) | while the account exists | deleted |
-| Attached files and handwriting-import photos and PDFs | object storage (Cloudflare R2), `files` | while the account exists; an import not saved as a note: `HANDWRITING_KEEP_DAYS` (7) | deleted |
+| Attached files and handwriting-import photos and PDFs | object storage (Cloudflare R2), `files` | while the account exists; an import not saved as a note: `HANDWRITING_KEEP_DAYS` (7); after a paid plan ends, the oldest files over Free's storage: `STORAGE_KEEP_MONTHS` (12), with three emails before | deleted |
+| That an account stores more than Free gives after a paid plan: since when, when its extra files go, which warnings were sent | `storage_overages` (`src/files/retention.ts`) | until it is back under, or on a plan again | deleted |
+| Plans bought through Google Play (none yet: `BILLING_PLAY` is off): Google's purchase token and order number, the plan, when it is paid until, whether it renews, the buyer's country and currency. No card, name, address or amount | `play_purchases` (`src/billing/play.ts`) | no clean-up found (how long is for an accountant or lawyer) | **kept**, without the account it was for; its renewal is stopped |
 | The text read from imported handwritten pages, and the note made from it | `handwriting_imports`, `handwriting_import_pages` (`src/handwriting/jobs.ts`) | `HANDWRITING_KEEP_DAYS` (7) from when the import was made, saved as a note or not (`removeExpiredImports`) | deleted |
 | Notes shared by link | `note_shares`: anyone with the link sees the note (not the owner) | until the student stops sharing | deleted |
 | Each in-app AI request: action, model, tokens, cost, time, error message, the plan's currency (not the student's text; `country` exists but stays empty until billing) | `ai_requests` (`src/ai/log.ts`) | no clean-up found | deleted; first, what they cost is added to each day's total in `deleted_ai_spend` (next line) |
@@ -31,7 +33,7 @@ When the code changes what it collects, where data goes or how long it is kept, 
 | The AI apps the student connected: which app, what it may do, its refresh tokens | `oauth_consent`, `oauth_refresh_token` (Better Auth's OAuth provider, `src/auth/auth.ts`) | until the student disconnects the app (verify how long Better Auth keeps expired tokens) | deleted |
 | Email links: confirming a new email address, cancelling an email change, deleting the account (a hash of each link; for an email change, the new address) | `account_tokens` (`src/account/tokens.ts`) | a day after it is used or expires (`pruneTokens`) | deleted |
 | Plan, free trial, plans given by admins, trial emails sent | `subscriptions`, `subscription_emails` | while the account exists | deleted |
-| Account security events (changes of name, photo, email, password, sign-outs, deletion; never passwords, tokens or the addresses) | `account_audit_log` (`src/account/audit.ts`) | `ACCOUNT_AUDIT_DAYS` (365) | **kept** |
+| Account security events (changes of name, photo, email, password, sign-outs, deletion, how many extra files were deleted; never passwords, tokens or the addresses) | `account_audit_log` (`src/account/audit.ts`) | `ACCOUNT_AUDIT_DAYS` (365) | **kept** |
 | What admins did to an account: plan given or ended, with the admin's note | `admin_actions` | while the account exists | deleted |
 | An admin's email, on what they did on the admin pages and on each plan version they published | `admin_actions.admin_email`, `plan_versions.created_by` (`src/admin/`, `src/plans/service.ts`) | no clean-up found; plan versions are never removed | **kept** when the admin's own account is deleted |
 
@@ -49,7 +51,8 @@ id, and only the admin's own `admin_actions` row the email.
 |---|---|---|---|
 | OpenRouter, and through it the model's maker (Anthropic by default: `AI_MODEL`, `AI_FAST_MODEL`) | the text, images and notes of each AI request | in-app AI (`src/ai/`), handwriting imports, voice notes made into notes | OpenRouter's and the model maker's retention and training settings for this account; the models used in production |
 | OpenAI's moderation API (only if `OPENAI_MODERATION_API_KEY` is set) | profile photos | photo checks (`src/account/moderation.ts`) | whether it is set in production |
-| Resend | email address, name, and the email's content | account emails, sign-in alerts, trial reminders (`src/account/emails.ts`, `src/plans/trial.ts`) | region and retention |
+| Resend | email address, name, and the email's content | account emails, sign-in alerts, trial reminders, warnings that files will be deleted (`src/account/emails.ts`, `src/plans/trial.ts`, `src/files/retention.ts`) | region and retention |
+| Google Play (only once `BILLING_PLAY` is on) | the purchase tokens it gave out; and, from the app, a hash of the account's id with each purchase | checking purchases, stopping a deleted account's renewal (`src/billing/google.ts`) | what Google keeps about the buyer |
 | Have I Been Pwned | the first 5 characters of a new password's SHA-1 hash | refusing breached passwords (`src/auth/auth.ts`) | none (no personal data leaves) |
 | Wikimedia Commons | search words taken from a handwritten diagram's labels | finding a reference diagram (`src/handwriting/diagrams.ts`; off with `HANDWRITING_WEB_DIAGRAMS`) | whether it is on in production |
 | Google, Microsoft, Facebook | the sign-in itself | social sign-in (`src/auth/auth.ts`) | which are switched on in production |
@@ -66,6 +69,6 @@ id, and only the admin's own `admin_actions` row the email.
 
 ## Not found in the code
 
-No ads, analytics or crash-reporting SDKs, and no payment code (billing is designed in
-[../billing-design.md](../billing-design.md), not built). Free's plan terms have `ads: true`, but the app
+No ads, analytics or crash-reporting SDKs, and no payment library in the app (the server's side of Google Play
+billing is built and off: [../billing-design.md](../billing-design.md)). Free's plan terms have `ads: true`, but the app
 shows no ads. Adding ads would need its own entry here, and consent wording.

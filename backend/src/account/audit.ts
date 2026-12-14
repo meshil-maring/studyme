@@ -23,6 +23,7 @@ export type AccountEvent =
   | 'password.reset_requested'
   | 'sessions.revoked'
   | 'sessions.revoked_others'
+  | 'storage.extra_files_deleted'
   | 'account.deletion_requested'
   | 'account.deleted';
 

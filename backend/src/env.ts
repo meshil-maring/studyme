@@ -31,6 +31,11 @@ export type FilesConfig = {
   maxImageBytes: number;
   /** Most images one user's AI apps may upload in an hour. */
   imageUploadsPerHour: number;
+  /**
+   * Months that files over Free's storage are kept once a paid plan has ended (STORAGE_KEEP_MONTHS,
+   * src/files/retention.ts); 0 = for good.
+   */
+  keepMonths: number;
 };
 
 /** The in-app AI assistant (see src/ai/), through OpenRouter. Off without an API key. */
@@ -74,6 +79,18 @@ export type AiConfig = {
   monthlyBudgetMicroUsd: number | null;
 };
 
+/** Selling plans through Google Play (src/billing, docs/billing-design.md). */
+export type PlayConfig = {
+  /** The Android app's id, as in the Play Console (GOOGLE_PLAY_PACKAGE_NAME). */
+  packageName: string;
+  /** From the service account's JSON key (GOOGLE_PLAY_SERVICE_ACCOUNT), with access to the Play Developer API. */
+  serviceAccount: { clientEmail: string; privateKey: string };
+  /** The audience set on the Pub/Sub push subscription (GOOGLE_PLAY_PUBSUB_AUDIENCE). */
+  pushAudience: string;
+  /** The service account the push subscription signs in as, an email address (GOOGLE_PLAY_PUBSUB_SENDER). */
+  pushSender: string;
+};
+
 export type Env = {
   port: number;
   baseURL: string;
@@ -97,6 +114,8 @@ export type Env = {
    * default 7; 0 = no new trials).
    */
   plans: { trialDays: number };
+  /** Buying plans: `play` is null, and nothing can be bought, unless BILLING_PLAY is on. */
+  billing: { play: PlayConfig | null };
   /**
    * The admin pages (src/admin/): who may open them (ADMIN_EMAILS, lowercased; their accounts' emails
    * must be verified). None: the pages are off.
@@ -390,6 +409,51 @@ function readTrialDays(value: string | undefined): number {
   return days;
 }
 
+/** The service account's JSON key file. It is a secret, so the error never repeats any of it. */
+function readServiceAccount(value: string): PlayConfig['serviceAccount'] {
+  const parse = (): { client_email?: unknown; private_key?: unknown } | null => {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
+  };
+  const key = parse();
+  if (typeof key?.client_email !== 'string' || typeof key.private_key !== 'string') {
+    throw new Error('GOOGLE_PLAY_SERVICE_ACCOUNT must be the whole JSON key file of the service account, with its client_email and private_key.');
+  }
+  return { clientEmail: key.client_email, privateKey: key.private_key };
+}
+
+/**
+ * Google Play billing: off unless BILLING_PLAY is on. Then every setting must be there, or the server
+ * doesn't start: half set up, it would take money it can't match to a student.
+ */
+function readPlay(source: NodeJS.ProcessEnv): PlayConfig | null {
+  const on = source.BILLING_PLAY?.trim().toLowerCase() ?? '';
+  if (on === '' || /^(0|false|off|no)$/.test(on)) return null;
+  if (!/^(1|true|on|yes)$/.test(on)) throw new Error(`BILLING_PLAY must be on or off, not "${source.BILLING_PLAY}".`);
+  const names = ['GOOGLE_PLAY_PACKAGE_NAME', 'GOOGLE_PLAY_SERVICE_ACCOUNT', 'GOOGLE_PLAY_PUBSUB_AUDIENCE', 'GOOGLE_PLAY_PUBSUB_SENDER'] as const;
+  const missing = names.filter((name) => !source[name]?.trim());
+  if (missing.length > 0) throw new Error(`BILLING_PLAY is on, so set ${missing.join(', ')} too (see .env.example).`);
+  return {
+    packageName: source.GOOGLE_PLAY_PACKAGE_NAME!.trim(),
+    serviceAccount: readServiceAccount(source.GOOGLE_PLAY_SERVICE_ACCOUNT!),
+    pushAudience: source.GOOGLE_PLAY_PUBSUB_AUDIENCE!.trim(),
+    pushSender: source.GOOGLE_PLAY_PUBSUB_SENDER!.trim(),
+  };
+}
+
+/** STORAGE_KEEP_MONTHS: 0 (for good), or 4 to 60, so the first warning, 90 days before, always has its place; 12 when unset. */
+function readKeepMonths(value: string | undefined): number {
+  if (value === undefined || value.trim() === '') return 12;
+  const months = Number(value);
+  if (!Number.isInteger(months) || months < 0 || months > 60 || (months > 0 && months < 4)) {
+    throw new Error(`STORAGE_KEEP_MONTHS must be 0, or a whole number of months from 4 to 60, not "${value}".`);
+  }
+  return months;
+}
+
 /** ADMIN_EMAILS: email addresses separated by commas, compared without case. Anything else is refused. */
 function readAdminEmails(value: string | undefined): string[] {
   const emails = list(value).map((email) => email.toLowerCase());
@@ -419,6 +483,7 @@ function readFiles(source: NodeJS.ProcessEnv, isDev: boolean): FilesConfig {
     maxFileBytes: Number(source.MAX_FILE_MB || 25) * MB,
     maxImageBytes: Number(source.MAX_IMAGE_MB || 10) * MB,
     imageUploadsPerHour: Number(source.IMAGE_UPLOADS_PER_HOUR || 60),
+    keepMonths: readKeepMonths(source.STORAGE_KEEP_MONTHS),
   };
 }
 
@@ -455,6 +520,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
       from: source.EMAIL_FROM?.trim() || 'StudyMeAI <onboarding@resend.dev>',
     },
     plans: { trialDays: readTrialDays(source.TRIAL_DAYS) },
+    billing: { play: readPlay(source) },
     admin: { emails: readAdminEmails(source.ADMIN_EMAILS) },
     ai,
     mcp: readMcp(source, corsOrigins),

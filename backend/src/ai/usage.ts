@@ -31,6 +31,12 @@ export function indiaTimeText(at: Date): string {
   return `${WEEKDAYS[india.getUTCDay()]} ${india.getUTCDate()} ${MONTHS[india.getUTCMonth()]} at ${hours % 12 || 12}:${minutes} ${hours < 12 ? 'am' : 'pm'}`;
 }
 
+/** "14 December 2027": the date in India at a moment. */
+export function indiaDateText(at: Date): string {
+  const india = new Date(at.getTime() + IST_OFFSET_MS);
+  return `${india.getUTCDate()} ${MONTHS[india.getUTCMonth()]} ${india.getUTCFullYear()}`;
+}
+
 /** "in 5 h 20 min", "in 12 min", "in 1 min": how long until `then`. */
 export function untilText(then: Date, now = new Date()): string {
   const minutes = Math.max(1, Math.ceil((then.getTime() - now.getTime()) / 60_000));

@@ -421,7 +421,8 @@ page ("End now"). Also check:
 
 | Gap | Status |
 |---|---|
-| No billing: plans only by hand | designed ([billing-design.md](billing-design.md)); waits for the Play Console and the verify list |
+| No billing: plans only by hand | the server's side is built and off (2026-12-14, [billing-design.md](billing-design.md), "Switching it on"); waits for the Play Console account, then the app's Buy buttons |
+| Someone could pay for one month, store 10 GB and have it kept for ever | fixed 2026-12-14, as you chose: after a paid plan, files over Free's storage are kept 12 months, then the oldest go until the rest fit, with three emails first (README "File storage"). It starts only once someone has bought a plan |
 | Terms, privacy policy, GST | placeholders ([legal/README.md](legal/README.md)) |
 | AI ceiling is a budget set by hand, not 40% of revenue | built 2026-12-10 (`AI_MONTHLY_BUDGET_USD`); the revenue rule waits for billing |
 | No country on `ai_requests` | the columns exist (2026-12-10); `currency` is filled (`INR`), `country` waits for billing |

@@ -63,6 +63,12 @@ export function endsText(endsAt: string, now = new Date()): string {
   return `on ${WEEKDAY_NAMES[end.getDay()]} ${end.getDate()} ${MONTH_NAMES[end.getMonth()]} (in ${days} days)`;
 }
 
+/** "14 December 2027": a day that may be a year away. */
+export function dayText(iso: string): string {
+  const day = new Date(iso);
+  return `${day.getDate()} ${MONTH_NAMES[day.getMonth()]} ${day.getFullYear()}`;
+}
+
 /** "₹79 a month or ₹490 a year", or "₹0" for Free. */
 export function priceText(plan: Plan): string {
   if (plan.monthlyPaise === 0 && plan.annualPaise === null) return '₹0';

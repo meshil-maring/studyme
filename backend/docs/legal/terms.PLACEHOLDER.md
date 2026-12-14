@@ -16,6 +16,14 @@
   Unused credits carry over only on Pro Max, up to 5,000. A failed request gives its credits back.
 - **Limits**: storage per plan (files stay after a downgrade; new uploads wait for room), daily changes
   by AI apps, per-minute rate limits, and the feature locks on new learning paths and Memories.
+- **Files after a paid plan ends** (`backend/src/files/retention.ts`, decided 2026-12-14): files over
+  Free's storage are kept for 12 months (`STORAGE_KEEP_MONTHS`). Then the oldest are deleted until the
+  rest fit, after emails 3 months, 1 month and 1 week before. Buying a plan again stops it. Notes and
+  flashcards are never deleted. Nothing is deleted after a free trial or a plan given by an admin. The
+  terms must say this before the first plan is sold.
+- **Paying** (`backend/src/billing/`, built and switched off): through Google Play only, monthly or
+  yearly, renewing until cancelled. A cancelled plan lasts until the paid period ends. A refund ends it
+  at once. Deleting the account stops the renewal.
 - **Admins** (`backend/src/admin/`) can give a plan, end one early, and see an account's AI use and
   whether it is flagged.
 - **Content**: students' notes are theirs. Shared notes are visible to anyone with the link. Profile
@@ -29,7 +37,7 @@
 2. Who may use it: the minimum age, and parental consent. **[VERIFY]**
 3. Plans, prices, AI credits, limits and the free trial, matching the list above.
 4. Paying through Google Play: auto-renewal, cancelling, refunds (Google's rules), and price changes for
-   existing subscribers. **[TO FILL when billing is built; see ../billing-design.md]**
+   existing subscribers. **[TO FILL before billing is switched on; see ../billing-design.md]**
 5. Taxes: whether prices include GST. **[VERIFY with an accountant]**
 6. Acceptable use: what may not be uploaded or shared, and the AI apps' use of the account.
 7. Students' content: who owns it, and the licence StudyMe needs to store it and send it to AI.

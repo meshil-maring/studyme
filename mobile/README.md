@@ -286,13 +286,16 @@ The server decides everything (backend/README.md, "Plans" and "AI credits"); the
 - **Your plan** (`components/account/plan-card.tsx`, on the Account tab between progress and settings): the
   plan, its free trial and when it ends, and today's use as bars: AI credits used of the day's, file storage,
   and changes ChatGPT or Claude made (no bar without a daily limit). Credits carried over show on a plan with
-  rollover (Pro Max). It comes from `GET /api/plans/mine` (`services/plans-api.ts`) and is left out when the
+  rollover (Pro Max). A plan paid for through Google Play says when it renews or ends, and once a paid plan has
+  ended, file storage says until when the files over Free's are kept. It comes from `GET /api/plans/mine`
+  (`services/plans-api.ts`) and is left out when the
   server has no plans yet (an older server), so the app can ship before or after it. Pull to refresh reloads it;
   an AI request marks it out of date.
 - **Plans** (`app/plans.tsx`, URL `/plans`, also for guests): every plan from `GET /api/plans`, its price in
   rupees and what it gives a day, with yours (or your free trial) marked, and New learning paths and Memories on
   the plans that have them. Ads and the features nothing checks yet aren't listed. Nothing can be bought: a
-  PLACEHOLDER for Google Play billing (Gate 4), designed in backend/docs/billing-design.md and not built. Links to
+  PLACEHOLDER for Google Play billing (Gate 4): the server's side is built and off, the Buy buttons aren't built
+  (backend/docs/billing-design.md). Links to
   the terms and privacy policy are PLACEHOLDERs too (sign-up, Account settings, Plans; backend/docs/legal).
 - **Feature locks** (`lib/features.ts`; the server's are in backend/README.md, "Feature locks"). Below a plan with
   them (Plus and up at launch):

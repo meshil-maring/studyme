@@ -1,18 +1,21 @@
 import { and, eq, ne, sql } from 'drizzle-orm';
 
+import { indiaDateText } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
-import { files } from '../db/schema.ts';
+import { files, storageOverages } from '../db/schema.ts';
 import { planOf } from '../plans/service.ts';
 
 // Each user's file storage: what they store, and what their plan gives them (src/plans). Everything
 // stored for a user counts (attachments, AI apps' images, handwriting imports and the drawings they
-// keep); profile photos don't. Being over, after moving to a smaller plan, never removes anything: it
-// only stops new files until the user is back under.
+// keep); profile photos don't. Being over, after moving to a smaller plan, stops new files until the user
+// is back under. Nothing is removed for it, except on Free long after a paid plan ended (retention.ts).
 
 export const MB = 1024 * 1024;
 
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
 /** Bytes the user stores, not counting `exceptKey` (a file being replaced, or uploaded again). */
-export async function usedBytes(db: Db, userId: string, exceptKey = ''): Promise<number> {
+export async function usedBytes(db: Db | Tx, userId: string, exceptKey = ''): Promise<number> {
   const [row] = await db
     .select({ total: sql<string | number>`coalesce(sum(${files.size}), 0)` })
     .from(files)
@@ -26,6 +29,15 @@ export function sizeText(bytes: number): string {
   if (bytes >= 1024 * MB) return `${round(bytes / (1024 * MB))} GB`;
   if (bytes >= MB) return `${round(bytes / MB)} MB`;
   return `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
+}
+
+/**
+ * Until when the extra files of an account on Free are kept, now that its paid plan has ended
+ * (retention.ts); null when no date is set for them.
+ */
+export async function keptUntil(db: Db, userId: string): Promise<Date | null> {
+  const [row] = await db.select({ at: storageOverages.deleteAfter }).from(storageOverages).where(eq(storageOverages.userId, userId));
+  return row ? new Date(row.at) : null;
 }
 
 /** Why a file can't be stored: the message for the user, and the numbers for the app. */
@@ -44,10 +56,14 @@ export async function storageRefusal(db: Db, userId: string, size: number, excep
   if (used + size <= limit) return null;
   const plan = `${mine.plan.name} plan`;
   const left = limit - used;
+  const until = left < 0 && mine.source === 'free' ? await keptUntil(db, userId) : null;
+  const kept = until
+    ? `Everything you have is kept until ${indiaDateText(until)}; after that, your oldest files are deleted until the rest fit. Delete`
+    : 'Everything you have is kept: delete';
   const message =
     left < 0
       ? `Your files take up ${sizeText(used)}, more than the ${sizeText(limit)} your ${plan} includes, so nothing new can be ` +
-        `stored. Everything you have is kept: delete files you no longer need to get back under ${sizeText(limit)}.`
+        `stored. ${kept} files you no longer need to get back under ${sizeText(limit)}.`
       : left === 0
         ? `Your ${plan}'s ${sizeText(limit)} of file storage is full. Delete files you no longer need to make room.`
         : `This file needs ${sizeText(size)}, but only ${sizeText(left)} of your ${plan}'s ${sizeText(limit)} of file storage ` +

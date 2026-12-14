@@ -500,7 +500,7 @@ export const planVersions = pgTable(
 
 /**
  * Who has which plan, from when until when (src/plans/service.ts): a free trial or a plan given by
- * hand, and later paid ones (billing is not built yet). A user with none in force is on Free. Rows stay
+ * hand, or one paid for through Google Play (src/billing). A user with none in force is on Free. Rows stay
  * when they end, so what someone had at any time can be looked up.
  */
 export const subscriptions = pgTable(
@@ -514,7 +514,7 @@ export const subscriptions = pgTable(
     planVersionId: bigint('plan_version_id', { mode: 'number' })
       .notNull()
       .references(() => planVersions.id),
-    /** trial | grant (given by hand) */
+    /** trial | grant (given by hand) | play (paid for through Google Play) */
     source: text('source').notNull(),
     startsAt: timestamp('starts_at', { withTimezone: true, mode: 'string' }).notNull(),
     /** Null = until it is revoked. */
@@ -705,3 +705,60 @@ export const deletedAiSpend = pgTable('deleted_ai_spend', {
   /** Of that, what the failed ones cost. */
   failedMicroUsd: bigint('failed_micro_usd', { mode: 'number' }).notNull().default(0),
 });
+
+/**
+ * Accounts on Free whose paid plan ended while their files take up more than Free's storage, and when
+ * their oldest extra files are deleted (src/files/retention.ts). The row goes as soon as they are back
+ * under, or on a plan again. Three warning emails go out before anything is deleted.
+ */
+export const storageOverages = pgTable('storage_overages', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  overSince: timestamp('over_since', { withTimezone: true, mode: 'string' }).notNull(),
+  /** Nothing is deleted before this. The last warning moves it on if it went out late. */
+  deleteAfter: timestamp('delete_after', { withTimezone: true, mode: 'string' }).notNull(),
+  /** How many of the warnings are done (sent, or passed over because a later one was due): 0 to 3. */
+  warnings: integer('warnings').notNull().default(0),
+  warnedAt: timestamp('warned_at', { withTimezone: true, mode: 'string' }),
+  /** Why the email service refused the newest warning for good; while set, nothing is deleted. */
+  error: text('error'),
+});
+
+/**
+ * Plans bought through Google Play (src/billing/play.ts): one row per purchase token, as Google last
+ * described it. What the student gets is the `subscriptions` row it points to. When the account is deleted
+ * the row stays without the user, so the sales still add up and its renewal can be stopped.
+ */
+export const playPurchases = pgTable(
+  'play_purchases',
+  {
+    purchaseToken: text('purchase_token').primaryKey(),
+    /** Null once the account is deleted. */
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+    /** starter | plus | pro | pro_max */
+    productId: text('product_id').notNull(),
+    /** monthly | yearly */
+    basePlanId: text('base_plan_id'),
+    /** active | grace | canceled | on_hold | paused | expired, or replaced: another purchase took its place. */
+    state: text('state').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }),
+    autoRenewing: boolean('auto_renewing').notNull(),
+    /** The order of the newest payment, as the Play Console names it. */
+    orderId: text('order_id'),
+    /** The purchase this one took the place of (a change of plan). */
+    linkedPurchaseToken: text('linked_purchase_token'),
+    subscriptionId: text('subscription_id').references(() => subscriptions.id, { onDelete: 'set null' }),
+    /** Bought by a licence tester: gives the plan, but no money was paid. */
+    testPurchase: boolean('test_purchase').notNull().default(false),
+    /** The buyer's billing country (ISO 3166-1, 'IN') and currency (ISO 4217, 'INR'). */
+    regionCode: text('region_code'),
+    currency: text('currency'),
+    /** When Google was told the purchase was received; it refunds one that isn't within 3 days. */
+    acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true, mode: 'string' }),
+    /** When Google was last asked about it. An answer asked for earlier than this is out of date. */
+    checkedAt: timestamp('checked_at', { withTimezone: true, mode: 'string' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [index('play_purchases_user_idx').on(t.userId), index('play_purchases_checked_idx').on(t.checkedAt)],
+);

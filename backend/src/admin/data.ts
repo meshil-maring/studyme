@@ -6,7 +6,7 @@ import { spendByDay, type DaySpend } from '../ai/log.ts';
 import type { Prices } from '../ai/pricing.ts';
 import { dayOf } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
-import { adminActions, aiUsage, mcpUsage, planVersions, subscriptions, user } from '../db/schema.ts';
+import { adminActions, aiUsage, mcpUsage, planVersions, playPurchases, subscriptions, user } from '../db/schema.ts';
 import { toPlan, type Plan } from '../plans/service.ts';
 
 /** An admin as the pages know them: their account and its email. */
@@ -40,7 +40,7 @@ export async function recentActions(db: Db, { userId, limit = 20 }: { userId?: s
 const inForce = (at: string) =>
   and(isNull(subscriptions.revokedAt), lte(subscriptions.startsAt, at), or(isNull(subscriptions.endsAt), gt(subscriptions.endsAt, at)));
 
-/** Subscriptions in force now, counted per plan version and source (trial or grant). */
+/** Subscriptions in force now, counted per plan version and source (trial, grant or play). */
 export async function subscriptionCounts(db: Db, now = new Date()) {
   const rows = await db
     .select({
@@ -156,9 +156,12 @@ export async function allSubscriptions(db: Db, userId: string) {
       endsAt: subscriptions.endsAt,
       revokedAt: subscriptions.revokedAt,
       version: planVersions,
+      /** Its purchase on Google Play, for one paid for there. */
+      purchase: { autoRenewing: playPurchases.autoRenewing, testPurchase: playPurchases.testPurchase },
     })
     .from(subscriptions)
     .innerJoin(planVersions, eq(planVersions.id, subscriptions.planVersionId))
+    .leftJoin(playPurchases, eq(playPurchases.subscriptionId, subscriptions.id))
     .where(eq(subscriptions.userId, userId))
     .orderBy(desc(subscriptions.startsAt), desc(subscriptions.createdAt));
   return rows.map(({ version, ...row }) => ({ ...row, plan: toPlan(version) }));

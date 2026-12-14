@@ -1,20 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
 import { isNoSuchTable } from '../db/connection.ts';
 import { planVersions, subscriptions } from '../db/schema.ts';
-import { FEATURES, isPlanId, LAUNCH_PLANS, PLAN_IDS, termsProblem, type Feature, type PlanId, type PlanTerms } from './catalog.ts';
+import { FEATURES, isPlanId, LAUNCH_PLANS, PLAN_IDS, termsProblem, type Feature, type PAID_SOURCES, type PlanId, type PlanTerms } from './catalog.ts';
 
-// Which plan each user has. A user's plan is their best subscription in force (a free trial or a plan
-// given by hand; paid ones come with billing), else Free. A subscription keeps the plan version it
-// started with however the plan changes later; everyone on Free gets Free's newest version.
+// Which plan each user has. A user's plan is their best subscription in force (a free trial, a plan given
+// by hand, or one paid for through Google Play: src/billing), else Free. A subscription keeps the plan
+// version it started with however the plan changes later; everyone on Free gets Free's newest version.
 
 /** One version of a plan: its terms, which plan and version it is, and its place in the list (Free = 0). */
 export type Plan = PlanTerms & { id: PlanId; rank: number; version: number; versionId: number };
 
-export type SubscriptionSource = 'trial' | 'grant';
+export type SubscriptionSource = 'trial' | 'grant' | (typeof PAID_SOURCES)[number];
 
 export type UserPlan = {
   plan: Plan;
@@ -137,6 +137,12 @@ export async function planOf(db: Db, userId: string, now = new Date()): Promise<
     endsAt: found.endsAt ? new Date(found.endsAt).toISOString() : null,
   };
 }
+
+/** SQL for "this user has a subscription in force at `at`" (planOf's rule), so is not on Free. */
+export const planInForce = (userId: SQL, at: string): SQL => sql`EXISTS (
+  SELECT 1 FROM subscriptions s
+   WHERE s.user_id = ${userId} AND s.revoked_at IS NULL AND s.starts_at <= ${at}::timestamptz
+     AND (s.ends_at IS NULL OR s.ends_at > ${at}::timestamptz))`;
 
 /** Every subscription of a user that wasn't revoked, with its plan version: for their plan on days gone by. */
 export async function subscriptionHistory(db: Db, userId: string): Promise<SubscriptionRow[]> {

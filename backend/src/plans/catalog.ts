@@ -97,6 +97,9 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
   },
 };
 
+/** Where a subscription someone pays for comes from: 'play' = Google Play (src/billing). */
+export const PAID_SOURCES = ['play'] as const;
+
 /** The plan each account's one free trial gives, for TRIAL_DAYS days (src/plans/trial.ts). */
 export const TRIAL_PLAN: PlanId = 'starter';
 

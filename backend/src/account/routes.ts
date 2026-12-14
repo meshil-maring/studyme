@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { createThrottle } from '../ai/throttle.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import { removeAvatar, uploadAvatar, type Crop } from './avatar.ts';
-import { cancelDeletion, confirmDeletionLink, DELETION_SUMMARY, pendingDeletion, requestDeletion } from './deletion.ts';
+import { cancelDeletion, confirmDeletionLink, deletionSummary, pendingDeletion, requestDeletion } from './deletion.ts';
 import { cancelEmailChange, confirmEmailChange, requestEmailChange } from './email-change.ts';
 import { AccountError } from './errors.ts';
 import { createModerator, type Moderator } from './moderation.ts';
@@ -159,7 +159,7 @@ export function accountRoutes(base: Omit<AccountDeps, 'limits'> & { moderator?: 
       signIn: await signInMethods(deps.db, session.user.id),
       sessions: await listSessions(deps.db, session.user.id, session.session.id),
       pendingDeletion: await pendingDeletion(deps, session.user.id),
-      deletionSummary: DELETION_SUMMARY,
+      deletionSummary: await deletionSummary(deps, session.user.id),
     });
   });
   app.get('/sessions', async (c) => c.json({ sessions: await listSessions(deps.db, me(c).user.id, me(c).session.id) }));

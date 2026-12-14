@@ -29,8 +29,8 @@
    app is offered there. VERIFY with a lawyer]**
 8. Children and students under 18: consent from a parent, and what is off for them. **[VERIFY: the legal
    age and parental-consent rules that apply, and Google Play's Families rules]**
-9. Payments, once billing exists: Google handles payment details, and StudyMe gets only the purchase
-   record (see ../billing-design.md). **[TO FILL when billing is built]**
+9. Payments, once plans are sold: Google handles payment details, and StudyMe gets only the purchase
+   record (data-inventory.md, `play_purchases`). **[TO FILL before billing is switched on]**
 10. Ads: none today. **[TO FILL only if ads are added]**
 11. Security measures, and what happens after a breach. **[TO FILL]**
 12. How changes to the policy are announced. **[TO FILL]**

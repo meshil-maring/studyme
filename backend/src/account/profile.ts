@@ -3,6 +3,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import type { AiModel } from '../ai/model.ts';
 import type { Throttle } from '../ai/throttle.ts';
 import type { Auth } from '../auth/auth.ts';
+import type { PlayClient } from '../billing/google.ts';
 import type { Db } from '../db/client.ts';
 import { account, user, userProfiles } from '../db/schema.ts';
 import type { Mailer } from '../email.ts';
@@ -25,6 +26,8 @@ export type AccountDeps = {
   storage: FileStorage;
   mailer: Mailer;
   model: AiModel;
+  /** Google Play, to stop a deleted account's subscription from renewing; null while billing is off. */
+  play?: PlayClient | null;
   /** Per-user hourly limits on sensitive requests (email, password, deletion) and photo uploads. */
   limits: { sensitive: Throttle; avatars: Throttle };
 };

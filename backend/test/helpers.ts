@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 import type { Moderator } from '../src/account/moderation.ts';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
+import type { Play } from '../src/billing/routes.ts';
 import { openDatabase, type Database } from '../src/db/client.ts';
 import { createCeiling, type Ceiling } from '../src/ai/ceiling.ts';
 import { INPUT_BLOCK_TOKENS, type CreditPricing } from '../src/ai/credit-prices.ts';
@@ -38,6 +39,8 @@ export type TestServerOptions = {
    * none unless AI_MONTHLY_BUDGET_USD is set.
    */
   ceiling?: Ceiling;
+  /** Google Play billing (test/billing.test.ts); off by default. */
+  play?: Play;
   /**
    * A database the test made itself (test/upgrade.test.ts: one first brought up to date by `main`'s
    * migrations); a new in-memory one by default. Closed with the server.
@@ -132,6 +135,7 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
     mailer,
     moderator: options.moderator,
     ceiling,
+    play: options.play,
   });
 
   const request = (path: string, init: RequestInit = {}) =>

@@ -348,6 +348,28 @@ describe('Account screen, the profile', () => {
       expect(screen.getByText('3 today, no daily limit')).toBeOnTheScreen();
     });
 
+    it('says when a plan paid for through Google Play renews, or ends once it is cancelled', async () => {
+      servePlan(mine({ source: 'play', renews: true, period: 'monthly' }));
+      const { unmount } = await renderAccount();
+      expect(await screen.findByText('Paid monthly through Google Play. It renews tomorrow at 11:59 pm.')).toBeOnTheScreen();
+      await unmount();
+
+      servePlan(mine({ source: 'play', renews: false, period: 'yearly' }));
+      await renderAccount();
+      expect(await screen.findByText("Paid yearly through Google Play. It ends tomorrow at 11:59 pm, then you're on Free.")).toBeOnTheScreen();
+    });
+
+    it('says until when files over the plan are kept, once a paid plan has ended', async () => {
+      const keptUntil = new Date(2027, 11, 14, 11, 30).toISOString();
+      const kept = 'Everything is kept until 14 December 2027. After that, your oldest files are deleted until the rest fit in 100 MB.';
+      servePlan(mine({ source: 'free', endsAt: null, usage: { ...mine().usage, storage: { usedBytes: 5_120 * MB, limitBytes: 100 * MB, keptUntil } } }));
+      await renderAccount();
+
+      expect(await screen.findByText('5 GB of 100 MB')).toBeOnTheScreen();
+      expect(screen.getByText(kept)).toBeOnTheScreen();
+      expect(screen.getByLabelText(/^Starter plan\./).props.accessibilityLabel).toContain(kept);
+    });
+
     it('leaves the plan out when the server has none to show', async () => {
       // A server from before plans: no such route, so here it answers with something else.
       serve(profile);
