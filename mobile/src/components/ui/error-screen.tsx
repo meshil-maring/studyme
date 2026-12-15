@@ -1,7 +1,9 @@
 import { router, useCanGoBack, type ErrorBoundaryProps } from 'expo-router';
+import { useEffect } from 'react';
 import { Platform, Text, View } from 'react-native';
 
 import { Button, Icon, useColors } from '@/components/ui';
+import { reportError } from '@/services/crash-reports';
 
 /**
  * Shown in place of a screen that fails while it is drawn. Its header and the tab bar stay, so the student can
@@ -11,6 +13,7 @@ export function ScreenError({ error, retry }: ErrorBoundaryProps) {
   const canGoBack = useCanGoBack();
   return (
     <ErrorMessage
+      where="screen"
       text="This screen ran into a problem. Your saved notes and flashcards are safe."
       error={error}
       retry={retry}
@@ -27,6 +30,7 @@ export function AppError({ error, retry }: ErrorBoundaryProps) {
   const restart = Platform.OS === 'web' ? 'reload the page' : 'close the app and open it again';
   return (
     <ErrorMessage
+      where="app"
       text={`StudyMeAI ran into a problem. Your saved notes and flashcards are safe. If trying again doesn't help, ${restart}.`}
       error={error}
       retry={retry}
@@ -34,8 +38,18 @@ export function AppError({ error, retry }: ErrorBoundaryProps) {
   );
 }
 
-function ErrorMessage({ text, error, retry, back }: ErrorBoundaryProps & { text: string; back?: () => void }) {
+function ErrorMessage({
+  where,
+  text,
+  error,
+  retry,
+  back,
+}: ErrorBoundaryProps & { where: 'screen' | 'app'; text: string; back?: () => void }) {
   const colors = useColors();
+  // Reported to the server, once for each error (services/crash-reports.ts).
+  useEffect(() => {
+    void reportError(error, where);
+  }, [error, where]);
   return (
     <View className="flex-1 items-center justify-center bg-page px-8">
       <View className="mb-5 h-20 w-20 items-center justify-center rounded-3xl" style={{ backgroundColor: colors.badFill }}>

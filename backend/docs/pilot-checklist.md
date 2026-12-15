@@ -407,6 +407,8 @@ page ("End now"). Also check:
 - [ ] `npm run ai:costs`: spend per student. Compare it with what their plan's price would bring in.
 - [ ] Admin pages: AI use, and flagged accounts.
 - [ ] Railway log: errors, and AI requests failing (`ai_requests.status = 'error'`).
+- [ ] Railway log: search `App crash` and `App error`, the errors students' apps reported (backend README, "App error
+  reports"). Any `App crash`, or the same error many times: tell me, with the lines. They don't say whose app it was.
 - [ ] AI requests that took too long (over 3 minutes). They are logged with no cost, because the provider
   never says, but it may still have billed them (verify with OpenRouter), so the AI ceiling and the admin cost
   table leave them out. Count the last day's in Supabase's SQL Editor (it only reads):

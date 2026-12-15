@@ -60,6 +60,7 @@ src/
                   pages AI apps open (pages.ts)
   share/          links to notes: /api/shares, /api/shared and /s routes (routes.ts), what a link shows
                   (shared-note.ts), the page it opens (page.ts), and copies of the app's note renderer (app/)
+  app-errors/     POST /api/app-errors: error reports from the app, each one line in the log (routes.ts)
   handwriting/    importing handwritten notes (photos, PDFs): /api/handwriting routes (routes.ts), imports in
                   the database (jobs.ts), the background reader (worker.ts), file checks and PDF pages
                   (files.ts), photo clean-up (images.ts), the AI steps (reading.ts, organize.ts, extras.ts,
@@ -211,6 +212,7 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | --- | --- |
 | `GET /health` | `{ ok: true }` |
 | `GET /api/config` | `{ providers: ['google', 'microsoft', 'facebook'], passwordMinLength }`, the sign-in providers that are set up |
+| `POST /api/app-errors` | An error report from the app, no sign-in → 204, once it is a line in the log (see "App error reports"). `400` when it isn't one, `413` over 16 KB, `429` over 30 a minute from all apps together |
 | `/api/auth/*` | Better Auth: `sign-up/email`, `sign-in/email`, `sign-in/social`, `get-session`, `sign-out`, … |
 | `POST /api/sync` | Signed-in only. Body `{ cursor, changes[] }` → `{ cursor, changes[], more }` |
 | `POST /api/files/uploads` | Signed-in only. `{ id, size, mimeType }` → `{ key, url }`: PUT the file to `url`. `413 { error, code: 'storage_full', usedBytes, limitBytes }` when it doesn't fit in the plan's storage |
@@ -248,6 +250,30 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | `POST /api/shares/stop` | Signed-in only. `{ noteId }` → `{ stopped }`. The link stops working for good |
 | `GET /api/shared/<token>` | The shared note as a StudyMe file (JSON), for "Save to my notes" in the app. `404` when the link is gone |
 | `GET /s/<token>` | The web page a share link opens. `/s/<token>/files/<id>` sends its pictures on to a short-lived storage link |
+
+## App error reports
+
+The app reports its errors to this server, with no outside service (`src/app-errors/routes.ts`; the app's side is
+`mobile/src/services/crash-reports.ts`). It reports each error that shows an error screen, and each one nothing
+caught, which on a phone closes the app: that report goes first, and the app waits 1.5 seconds at most for it.
+Each report is one line in the server's log. To find them, search Railway's log for `App crash` (the app closed)
+or `App error`:
+
+```
+App crash (not caught, android 1.0.1, update 0667dbdc-… on preview, at /note/[id]): TypeError: … | at … | at …
+```
+
+In brackets: what caught it (`one screen`: that screen's error screen showed; `whole app`: the app's; `not
+caught`), the platform and the app's version, `development` for a development build, the EAS update and its
+channel, and the screen by its file, never which note. Then the error and the top 10 lines of its stack. Nothing
+says whose app it was: no account, IP address or device. An error's message could still quote something the
+student wrote (see docs/legal/data-inventory.md).
+
+A report is at most 16 KB, and the server logs 30 a minute from all apps together, refusing the rest. The app sends
+each error once, and 20 at most before it is opened again. Stacks from phones are places in the compiled app
+(`index.android.bundle:1:2345`), not files and lines: the source maps that would translate them aren't kept.
+Not reported: errors in the phone's own (native) code, promises that fail with nothing to catch them, and errors
+on a phone that is offline at the time.
 
 ## Plans
 
@@ -1153,6 +1179,9 @@ tables as they were.
 
 `test/handwriting-import.test.ts` also checks an import's quiz is kept out of Memories on Starter. Elsewhere tests
 that make learning paths or quizzes in Memories give their accounts Plus.
+`test/app-errors.test.ts` checks the app's error reports: the log line (what failed, where, in which update), one
+line whatever a report holds, the top of the stack only, nothing about who sent it (account, IP address), the web
+app's CORS, and what is refused (not a report, too big, over 30 a minute).
 `npm run typecheck` checks types.
 
 `R2_INTEGRATION=1 npx vitest run test/r2-live.test.ts` stores, reads back and deletes one tiny image in the real

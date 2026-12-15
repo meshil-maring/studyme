@@ -1,7 +1,7 @@
 # What StudyMeAI does with personal data (facts from the code)
 
 **This is not a privacy policy.** It records what the code did on 2026-12-09, checked again against every
-table on 2026-12-11 (file limits and purchases added on 2026-12-14), for whoever writes the privacy policy, Google Play's Data safety form and any
+table on 2026-12-11 (file limits and purchases added on 2026-12-14, the app's error reports on 2026-12-15), for whoever writes the privacy policy, Google Play's Data safety form and any
 data-protection notice. Each line was checked in the code (file named). "Verify" marks what the code
 can't show: a provider's own handling, and the production settings.
 
@@ -36,6 +36,7 @@ When the code changes what it collects, where data goes or how long it is kept, 
 | Account security events (changes of name, photo, email, password, sign-outs, deletion, how many extra files were deleted; never passwords, tokens or the addresses) | `account_audit_log` (`src/account/audit.ts`) | `ACCOUNT_AUDIT_DAYS` (365) | **kept** |
 | What admins did to an account: plan given or ended, with the admin's note | `admin_actions` | while the account exists | deleted |
 | An admin's email, on what they did on the admin pages and on each plan version they published | `admin_actions.admin_email`, `plan_versions.created_by` (`src/admin/`, `src/plans/service.ts`) | no clean-up found; plan versions are never removed | **kept** when the admin's own account is deleted |
+| Error reports from the app: the error's message and the top of its stack, the screen's file (`/note/[id]`, not which note), the platform, the app's version and EAS update. No account, IP address or device id, so nothing links a report to anyone; an error's message could still quote something the student wrote | the server's log, not the database (`src/app-errors/routes.ts`, sent by `mobile/src/services/crash-reports.ts`) | as long as Railway keeps logs (verify; Google Play's Data safety form asks about crash logs) | **kept** (nothing links it to the account) |
 
 Deletion is `deleteAccount` in `src/account/deletion.ts`. It removes the stored files first, then the
 account's AI requests (adding what they cost to the day totals in `deleted_ai_spend`), then the account; the
@@ -69,6 +70,6 @@ id, and only the admin's own `admin_actions` row the email.
 
 ## Not found in the code
 
-No ads, analytics or crash-reporting SDKs, and no payment library in the app (the server's side of Google Play
+No ads, analytics or crash-reporting SDKs (the app's own error reports go only to this server's log, above), and no payment library in the app (the server's side of Google Play
 billing is built and off: [../billing-design.md](../billing-design.md)). Free's plan terms have `ads: true`, but the app
 shows no ads. Adding ads would need its own entry here, and consent wording.

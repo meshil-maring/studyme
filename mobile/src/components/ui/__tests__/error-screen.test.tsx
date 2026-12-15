@@ -8,6 +8,10 @@ import { fireEvent, renderRouter, screen, testRouter } from 'expo-router/testing
 import { Platform, Text } from 'react-native';
 
 import { AppError, ScreenError } from '@/components/ui/error-screen';
+import { reportError } from '@/services/crash-reports';
+
+// What the error screens report (services/__tests__/crash-reports.test.ts tests sending it).
+jest.mock('@/services/crash-reports', () => ({ reportError: jest.fn(async () => undefined) }));
 
 // The root layout's two exports, as app/_layout.tsx has them (the last test checks it does).
 const ROOT = { unstable_settings: { screenErrorBoundary: ScreenError }, ErrorBoundary: AppError };
@@ -17,7 +21,10 @@ const phone = Platform.OS;
 const on = (os: typeof Platform.OS) => Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
 
 // React reports every error it catches on the console; here they are thrown on purpose.
-beforeEach(() => jest.spyOn(console, 'error').mockImplementation(() => undefined));
+beforeEach(() => {
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  jest.mocked(reportError).mockClear();
+});
 afterEach(() => {
   jest.restoreAllMocks();
   on(phone);
@@ -45,10 +52,13 @@ describe('A screen that fails while it is drawn', () => {
     expect(screen.getByText('Details: Could not read the decks')).toBeOnTheScreen();
     // A tab has nothing behind it to go back to: the tab bar is the way out.
     expect(screen.queryByText('Go back')).toBeNull();
+    expect(reportError).toHaveBeenCalledWith(new Error('Could not read the decks'), 'screen');
 
     await fireEvent.press(screen.getByText('more'));
     expect(screen).toHavePathname('/more');
     expect(screen.getByText('More screen')).toBeOnTheScreen();
+    // Once, not again each time the error screen is drawn.
+    expect(reportError).toHaveBeenCalledTimes(1);
   });
 
   it('draws the screen again on Try again', async () => {
@@ -114,6 +124,8 @@ describe('Something outside the screens that fails', () => {
     expect(screen.getByText('Details: Could not plan the reminders')).toBeOnTheScreen();
     expect(screen.queryByText('Home screen')).toBeNull();
     expect(screen.queryByText('Go back')).toBeNull();
+    expect(reportError).toHaveBeenCalledWith(new Error('Could not plan the reminders'), 'app');
+    expect(reportError).toHaveBeenCalledTimes(1);
 
     broken = false;
     await fireEvent.press(screen.getByText('Try again'));

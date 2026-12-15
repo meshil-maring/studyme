@@ -6,6 +6,7 @@ import { useUniwind } from 'uniwind';
 
 import { FeatureKeeper } from '@/components/account/feature-keeper';
 import { DatabaseGate } from '@/components/database-gate';
+import { ErrorRouteKeeper } from '@/components/error-route-keeper';
 import { LevelUpWatcher } from '@/components/stats/level-up';
 import { NotificationKeeper } from '@/components/notifications/notification-keeper';
 import { RecallKeeper } from '@/components/notifications/recall-keeper';
@@ -27,12 +28,17 @@ import { QueryProvider } from '@/providers/query';
 import { headerOptions } from '@/lib/header-options';
 import { moveToLocalhostIfNeeded } from '@/lib/dev-host';
 import { applyDeviceScale } from '@/lib/device-scale';
+import { installCrashReporting } from '@/services/crash-reports';
 
 // Development on the web: 127.0.0.1 can't reach the localhost server, so switch (lib/dev-host.ts).
 moveToLocalhostIfNeeded();
 
 // Tablets (iPad, Android tablets) draw everything larger (lib/device-scale.ts).
 applyDeviceScale();
+
+// Errors nothing else catches are reported to the server, like those the error screens below show
+// (services/crash-reports.ts).
+installCrashReporting();
 
 // A screen that fails while it is drawn shows ScreenError in its place, its header and the tab bar still there;
 // anything else that fails shows AppError instead of the app (components/ui/error-screen.tsx). Without them, an
@@ -92,6 +98,8 @@ function RootStack() {
       <FeatureKeeper />
       {/* Celebrates reaching a new XP level, wherever the student is (components/stats/level-up.tsx). */}
       <LevelUpWatcher />
+      {/* Which screen is showing, for error reports (components/error-route-keeper.tsx). */}
+      <ErrorRouteKeeper />
       <Stack
         screenOptions={{
           ...headerOptions(colors, appText),

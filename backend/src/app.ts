@@ -9,6 +9,7 @@ import type { Moderator } from './account/moderation.ts';
 import { createCeiling, type Ceiling } from './ai/ceiling.ts';
 import { createModel, type AiModel } from './ai/model.ts';
 import { aiRoutes } from './ai/routes.ts';
+import { appErrorRoutes } from './app-errors/routes.ts';
 import type { Auth } from './auth/auth.ts';
 import { accountPages } from './auth/pages.ts';
 import { createPlay, playRoutes, type Play } from './billing/routes.ts';
@@ -149,6 +150,9 @@ export function createApp({
       passwordMinLength: env.account.passwordMinLength,
     }),
   );
+
+  // Errors in the app (an error screen, or a crash), written to the log for searching: "App crash", "App error".
+  app.route('/api/app-errors', appErrorRoutes());
 
   // Asking an AI app's sign-in for the MCP server's token works even when the app leaves out
   // `resource` (RFC 8707): without it, Better Auth would hand out a token the MCP route can't check.
