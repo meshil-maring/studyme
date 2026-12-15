@@ -16,8 +16,13 @@ npm run dev            # http://localhost:4000
 ```
 
 With `DATABASE_URL` empty the server uses an embedded Postgres (PGlite) in `data/pglite/`, so no database
-install is needed for development. Set `DATABASE_URL=postgres://…` for a real Postgres (e.g. Neon in production).
+install is needed for development. Set `DATABASE_URL=postgres://…` for a real Postgres (Supabase in production).
 Tables are created/upgraded on start-up.
+
+When a real Postgres drops a connection (it or its pooler restarting, a network blip), the server logs
+`A database connection dropped` and carries on: a request running on that connection fails, and the next one
+opens a new connection. Opening a connection gives up after 10 seconds (`CONNECT_TIMEOUT_MS` in
+`src/db/client.ts`), so a database that doesn't answer fails requests instead of keeping them waiting.
 
 `npm run dev` starts only on a database on this computer: PGlite, or a Postgres on `localhost`. On any other it
 says why and stops. Starting would bring that database's tables up to date and run the server's background work
