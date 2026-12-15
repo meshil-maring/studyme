@@ -379,17 +379,40 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
 
 ## Admin
 
-Pages at `/admin` for changing plans and giving them by hand (`src/admin`), server-rendered like the sign-in pages.
+Pages at `/admin` for seeing who is on which plan and how much they use, changing plans and giving them by hand
+(`src/admin`), server-rendered like the sign-in pages.
 Only accounts whose **verified** email is in `ADMIN_EMAILS` (commas between; case doesn't matter) can open them;
 anyone else signed in gets "can't open the admin pages", and someone signed out is sent to `/admin/sign-in` (email
 and password, or Google, Microsoft or Facebook when they're set up). **Without `ADMIN_EMAILS` the pages don't exist (404).**
 
 - **Every page** starts with this month's AI spend against the AI ceiling (see "AI ceiling"), as a warning from 80%.
-- **Overview** (`/admin`): each plan's newest version and how many accounts are on it, AI requests for the last 7
-  India days (accounts, requests and credits charged; what every request really cost us, failed answers and
-  profile-photo checks included, and how much of it was failed answers, counted as the AI ceiling counts it, so this
-  month's days add up to the spend at the top), accounts flagged in the last 30 days for over
-  `MCP_FLAG_WRITES_PER_DAY` changes from AI apps (flagged only, never blocked), and the last 20 things admins did.
+- **Overview** (`/admin`), its numbers in `src/admin/stats.ts`. Each account counts once, on the plan `planOf` gives
+  it now; days are India days. At the top: accounts (and how many are new in the last 7 days), active in the last 7
+  and 30 days, paying, on a free trial, given a plan, on Free, and AI credits used today. Then:
+  - **accounts on each plan**, and how they have it: a free trial, given by an admin, paid through Google Play, or a
+    licence tester's test purchase (no money); with how many were active in the last 7 days;
+  - **how much each plan uses**: today's AI credits against what the plan gives, accounts out of them today, accounts
+    that used AI in the last 7 days; AI credits, requests, what their AI really cost us (failed answers included,
+    priced as the AI ceiling prices them; deleted accounts aren't in it) and AI apps' changes in the last 30 days;
+    and storage against what the plans give, with accounts 80% full or more and over it;
+  - sign-ups and accounts that used AI on each of the last 30 days, as charts (hover or arrow keys for a day's
+    number), with every number in a table under each;
+  - free trials: running, ending in the next 3 days, and ended in the last 30 days, with what those accounts are on
+    now; plans paid through Google Play: monthly or yearly, renewing or not, test purchases apart, and what they
+    come to a month at list prices (the Play Console has what was really paid);
+  - the 10 accounts that used AI most in the last 30 days; each plan's newest version; AI requests for the last 7
+    days (accounts, requests and credits charged; what every request really cost us, failed answers and
+    profile-photo checks included, and how much of it was failed answers, counted as the AI ceiling counts it, so
+    this month's days add up to the spend at the top); accounts flagged in the last 30 days for over
+    `MCP_FLAG_WRITES_PER_DAY` changes from AI apps (flagged only, never blocked); and the last 20 things admins did.
+
+  **Active** and **last seen**: the app used the account's sign-in (Better Auth notes it at most once a day) or an
+  AI app worked in it (`mcp_audit_log`, kept `MCP_AUDIT_DAYS`).
+- **Accounts** (`/admin/users`): every account, 50 a page, with when it joined, its plan now and how it has it,
+  when it was last seen, today's AI credits, its AI credits, requests and AI apps' changes in the last 30 days, and
+  its storage. Find one by part of its email or name; show one plan, or one way of having it; sort by newest, last
+  seen, AI credits, storage or AI apps' changes. A whole email address, searched for or as `?email=`, goes
+  straight to the account.
 - **A plan** (`/admin/plans/free` … `/admin/plans/pro_max`): its versions, and a form for its next one: name, monthly
   and yearly price (₹, up to 2 decimals), AI credits a day, AI apps' changes a day (blank: no daily limit), storage,
   rollover, ads and features. Nothing is edited: publishing adds the next version (`publishPlanVersion`). Plans given
@@ -397,8 +420,11 @@ and password, or Google, Microsoft or Facebook when they're set up). **Without `
   **Free is different: everyone on Free gets a new Free at once**, so its page says so. Each change needs a note
   and a ticked box saying who gets it; unchanged terms, terms that can't be sold and a form made from an older
   version (someone published meanwhile) are refused, and nothing is published.
-- **An account** (`/admin/users?email=…`): its plan, today's AI credits, changes from AI apps and storage, and all its
-  subscriptions, including ended ones. **Give a plan** (Starter to Pro Max, for 1 to 3,660 days or until it is
+- **An account** (`/admin/users/…`, from the list or `?email=…`): its plan, today's AI credits, changes from AI apps
+  and storage; its use: when it was last seen, devices and browsers signed in, AI apps connected, AI credits,
+  requests, failed requests and what they cost us in the last 30 days, AI apps' changes, files, and how many notes,
+  cards and other records it keeps (counts only: nothing it wrote is shown), with each day of the last 30 that had
+  use; and all its subscriptions, including ended ones. **Give a plan** (Starter to Pro Max, for 1 to 3,660 days or until it is
   ended) or **end one early** (it is revoked; the account falls back to its next plan, else Free). Both need a note.
   A plan paid for through Google Play says whether it renews, and can't be ended here: Google would go on charging.
   Cancel or refund it in the Play Console, and it ends here by itself.
@@ -1189,7 +1215,16 @@ tables as they were.
   changes for everyone at once, and what is refused (bad amounts, unchanged, no note, not confirmed, out of date);
 - finding an account, giving it a plan (for some days or until ended) and ending it, with what is refused, and one
   bought through Google Play, which can't be ended there;
-- the overview (plans, AI use, flagged days, what admins did) and escaping what people typed.
+- the overview (plans, AI use, flagged days, what admins did) and escaping what people typed;
+- the dashboard's numbers on a database where each one is known: plans and how accounts have them, active accounts
+  (sign-ins and AI apps, each account once), AI credits and requests, what AI cost us (as the AI ceiling counts it),
+  AI apps' changes, storage (80% full, and over), sign-ups and AI use on each India day, free trials (one ended
+  early), plans paid through Google Play (test purchases apart, a yearly one as a twelfth a month), and the list of
+  accounts found, filtered, sorted and paged, keeping its filters in its links;
+- each account counted on the plan `planOf` gives it (the highest plan, then the one that runs longest, then the
+  newest; ended, not started and run-out subscriptions left out; Free's newest version), a sign-up on the India day
+  it happened, the same days and times whatever the database's own time zone, and an account's use shown as counts
+  only.
 
 `test/features.test.ts` checks the feature locks:
 - a new path's roadmap refused on Free and Starter (nothing asked or charged) and made on Plus;

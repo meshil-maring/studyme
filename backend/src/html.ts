@@ -24,8 +24,8 @@ for (const button of document.querySelectorAll('[data-toggle-password]')) {
   });
 }`;
 
-/** A page in the shared look; `wide` for tables (the admin pages), else a narrow column. */
-export function page(title: string, body: string, script = '', { wide = false }: { wide?: boolean } = {}): string {
+/** A page in the shared look; `wide` for tables (the admin pages), else a narrow column. `css`: more rules for this page. */
+export function page(title: string, body: string, script = '', { wide = false, css = '' }: { wide?: boolean; css?: string } = {}): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -76,7 +76,7 @@ export function page(title: string, body: string, script = '', { wide = false }:
   .notice { background:#e8f5ee; color:#1d6b45; border-radius:12px; padding:10px 14px; }
   nav { display:flex; gap:14px; flex-wrap:wrap; font-size:14px; } a { color:var(--primary); }
   h2 { margin:0; font-size:19px; }
-</style>
+${css}</style>
 </head>
 <body><main${wide ? ' class="wide"' : ''}>
 <div class="brand">StudyMeAI</div>

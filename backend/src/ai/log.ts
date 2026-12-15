@@ -206,7 +206,7 @@ const dayOfSince = (since: Date) => indiaDay(sql`${since.toISOString()}::timesta
 function pricedRequests(prices: Prices, since: Date) {
   return sql`${priceTable(prices)},
     priced as (
-      select r.action, r.model, r.status, r.input_tokens, r.created_at, r.cost is not null as reported,
+      select r.user_id, r.action, r.model, r.status, r.input_tokens, r.created_at, r.cost is not null as reported,
         ${costOf()} as micro
       from ai_requests r left join prices p on p.model = r.model
       where r.status in ('ok', 'error') and r.created_at >= ${since.toISOString()}
@@ -260,6 +260,21 @@ export async function spendByDay(db: Db, since: Date, prices: Prices): Promise<D
     group by day
     order by day desc`);
   return rows.rows.map((r) => ({ day: r.day, microUsd: microUp(r.micro), failedMicroUsd: microUp(r.failed) }));
+}
+
+/**
+ * The `ai_cost` table a query can start `with`, after tables of its own: what each account's requests since `since`
+ * really cost us, failed ones included (`micro`), in micro-dollars, priced as spentSince prices them. For the admin
+ * pages' AI cost per plan and per account (src/admin/stats.ts). Deleted accounts' requests aren't in it: they are
+ * only day totals (deleted_ai_spend).
+ */
+export function aiCostByAccount(prices: Prices, since: Date): SQL {
+  return sql`${pricedRequests(prices, since)},
+    ai_cost as (
+      select user_id, sum(micro) as micro
+      from priced
+      group by user_id
+    )`;
 }
 
 /** What deleted accounts' requests cost from the India day of `since` on (deleted_ai_spend), in micro-dollars. */

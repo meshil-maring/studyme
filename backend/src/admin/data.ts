@@ -56,25 +56,10 @@ export async function subscriptionCounts(db: Db, now = new Date()) {
   return rows.map((row) => ({ ...row, count: Number(row.count) }));
 }
 
-/** How many accounts have a subscription in force now (the rest are on Free). */
-export async function subscribedCount(db: Db, now = new Date()): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number | string>`count(distinct ${subscriptions.userId})` })
-    .from(subscriptions)
-    .where(inForce(now.toISOString()));
-  return Number(row?.count ?? 0);
-}
-
 /** The user a subscription belongs to, or null when there is no such subscription. */
 export async function subscriptionOwner(db: Db, id: string): Promise<string | null> {
   const [row] = await db.select({ userId: subscriptions.userId }).from(subscriptions).where(eq(subscriptions.id, id));
   return row?.userId ?? null;
-}
-
-/** How many accounts there are. */
-export async function accountCount(db: Db): Promise<number> {
-  const [row] = await db.select({ count: sql<number | string>`count(*)` }).from(user);
-  return Number(row?.count ?? 0);
 }
 
 /** Every version of a plan, newest first, with who published it and why. */

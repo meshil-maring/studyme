@@ -1,7 +1,7 @@
 # What StudyMeAI does with personal data (facts from the code)
 
 **This is not a privacy policy.** It records what the code did on 2026-12-09, checked again against every
-table on 2026-12-11 (file limits and purchases added on 2026-12-14, the app's error reports on 2026-12-15), for whoever writes the privacy policy, Google Play's Data safety form and any
+table on 2026-12-11 (file limits and purchases added on 2026-12-14, the app's error reports and what the admin pages show on 2026-12-15), for whoever writes the privacy policy, Google Play's Data safety form and any
 data-protection notice. Each line was checked in the code (file named). "Verify" marks what the code
 can't show: a provider's own handling, and the production settings.
 
@@ -45,6 +45,16 @@ profile photo and rows in this release's tables (plan, trial emails, AI credits,
 counts and retry keys, a connected AI app, admin actions) and then searches every column of every table
 for its id and email: only `account_audit_log` and the photo's checks (`avatar_moderation`) still hold the
 id, and only the admin's own `admin_actions` row the email.
+
+## Who at StudyMeAI sees it
+
+The admin pages (`/admin`, `src/admin/pages.ts` and `src/admin/stats.ts`) open only for the verified emails in
+`ADMIN_EMAILS`. For each account they show its email and name, when it joined, its plan and subscriptions (for one
+bought through Google Play: whether it renews, and whether it was a test purchase), when it was last seen (from
+`session` and `mcp_audit_log`), how many devices or browsers are signed in and how many AI apps are connected (not
+which), and counts of its use: AI credits and requests, what they cost us, AI apps' changes, files and the space
+they take, and how many notes, cards and other records it keeps. They show nothing the student made in the app
+(notes, cards, files, AI chats), no AI request's text, and no IP address or device description.
 
 ## Data sent to other services
 
