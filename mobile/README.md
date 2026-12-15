@@ -22,6 +22,8 @@ npx expo lint            # lint
 ## Android builds and updates
 
 - **Build** an installable app (`.apk`, uses the live server): `npx eas-cli@latest build -p android --profile preview`.
+  For Google Play (`.aab`): `--profile production`. Both get the server address from `eas.json`: builds made by
+  EAS don't get your `mobile/.env`, and expo.dev's environments set no address.
 - **Update** installed builds without rebuilding (JavaScript/TypeScript changes only):
   `npm run update:preview -- "What changed"`. Phones get it the next time the app opens. Always use this
   command, not plain `eas update`: that would bundle your local `.env` server address into the update.
@@ -73,7 +75,7 @@ app's files are sent. `/sounds/` (which the phone app streams), the icons and th
 5. **Google / Microsoft / Facebook sign-in**: add the redirect URI
    `https://api.studymeai.com/api/auth/callback/<provider>`. In Google, also add
    `https://studymeai.com` to the authorised JavaScript origins.
-6. **Phones**: `eas.json` (preview) points at `https://api.studymeai.com`; once that answers, run
+6. **Phones**: `eas.json` (preview and production) points at `https://api.studymeai.com`; once that answers, run
    `npm run update:preview -- "New server address"`.
 7. **AI apps**: the MCP address becomes `https://api.studymeai.com/mcp`. Remove and re-add the
    connector in Claude and ChatGPT.
