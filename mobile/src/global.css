@@ -3,13 +3,11 @@
 
 /*
  * StudyMeAI colours, chosen for studying:
- *   primary         - focus and reading: headers, tiles, active tab, flashcards. The logo's
- *                     black in the light theme, its gold in the dark theme
+ *   primary (blue)  - focus and reading: headers, tiles, active tab, flashcards
  *   calm (teal)     - balance and progress: subject icons, progress bars
- *   cta (gold)      - actions: Study, Next, Start revision, Save, the + button. Deep enough
- *                     for white text; the logo's bright gold is too light for it
+ *   cta (orange)    - actions: Study, Next, Start revision, Save, the + button
  *   alert (red)     - warnings and delete, used sparingly; warning (amber) for reminders
- *   page/surface/ink - warm off-white or the logo's near-black backgrounds
+ *   page/surface/ink - off-white and soft gray backgrounds, charcoal text (no pure black)
  *   card            - raised cards and inputs (white in the light theme); use bg-card, not bg-white
  * Use as classes, e.g. bg-primary, text-ink, bg-surface, bg-cta.
  *
@@ -20,47 +18,47 @@
 @layer theme {
   :root {
     @variant light {
-      --color-primary: #16161c; /* the logo's black */
-      --color-primary-dark: #34343f; /* pressed state */
-      --color-primary-soft: #fff1cc; /* pale gold */
+      --color-primary: #2f6bd8;
+      --color-primary-dark: #2455b0; /* pressed state */
+      --color-primary-soft: #e6eefc;
 
       --color-calm: #23988a;
       --color-calm-soft: #def3ef;
 
-      --color-cta: #b86500; /* deep gold */
-      --color-cta-dark: #9a5400; /* pressed state */
+      --color-cta: #f08a24;
+      --color-cta-dark: #d6741a; /* pressed state */
 
       --color-alert: #dc3b3b;
       --color-warning: #f2a516;
 
-      --color-page: #faf9f6; /* warm off-white screen background */
+      --color-page: #f9fafb; /* off-white screen background */
       --color-card: #ffffff; /* raised cards and inputs */
-      --color-surface: #f2f0ea; /* soft warm gray cards, search box, tiles */
-      --color-line: #e5e1d8; /* borders */
-      --color-ink: #16161c; /* near-black text */
-      --color-muted: #5e5b55; /* secondary text */
+      --color-surface: #eef1f5; /* soft gray cards, search box, tiles */
+      --color-line: #e1e5eb; /* borders */
+      --color-ink: #1f2933; /* dark charcoal text */
+      --color-muted: #5c6773; /* secondary text */
     }
 
     @variant dark {
-      --color-primary: #b86500; /* gold */
-      --color-primary-dark: #9a5400;
-      --color-primary-soft: #2e2410;
+      --color-primary: #4a82e8;
+      --color-primary-dark: #3a6ccc;
+      --color-primary-soft: #1c2a45;
 
       --color-calm: #2fae9e;
       --color-calm-soft: #15312d;
 
-      --color-cta: #d97a00; /* brighter gold */
-      --color-cta-dark: #b86500;
+      --color-cta: #f08a24;
+      --color-cta-dark: #d6741a;
 
       --color-alert: #ec5a5a;
       --color-warning: #f2b02e;
 
-      --color-page: #0b0b0f; /* the logo's near-black */
-      --color-card: #16161c;
-      --color-surface: #1f1f27;
-      --color-line: #2e2e38;
-      --color-ink: #f1f1f7; /* the logo's soft white */
-      --color-muted: #a3a1ab;
+      --color-page: #111418; /* near-black screen background */
+      --color-card: #1a1f25;
+      --color-surface: #222830;
+      --color-line: #2f3740;
+      --color-ink: #e6eaef; /* soft white text (no pure white) */
+      --color-muted: #9aa5b1;
     }
   }
 }

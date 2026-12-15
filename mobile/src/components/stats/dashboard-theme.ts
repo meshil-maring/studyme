@@ -1,18 +1,18 @@
-// The Stats screen's own look: near-black cards with the logo's gold accent in the dark theme, and the
+// The Stats screen's own look: near-black cards with an orange accent in the dark theme, and the
 // same layout on white in the light one.
 import { useUniwind } from 'uniwind';
 
 const dark = {
-  page: '#0b0b0f',
-  card: '#16161c',
+  page: '#0e0f11',
+  card: '#191a1d',
   /** Rows and chips raised on a card. */
-  raised: '#1f1f27',
-  line: '#2e2e38',
+  raised: '#25272c',
+  line: '#313338',
   ink: '#ffffff',
   muted: '#b6b9c0',
-  accent: '#ffae00',
+  accent: '#f9a62b',
   /** The bottom of the bars, fading from the accent. */
-  accentDeep: '#e98200',
+  accentDeep: '#b5701c',
   accentSoft: '#2b2114',
   /** Text on an accent button. */
   onAccent: '#1d1305',
@@ -24,17 +24,17 @@ const dark = {
 export type DashboardColors = typeof dark;
 
 const light: DashboardColors = {
-  page: '#faf9f6',
+  page: '#f9fafb',
   card: '#ffffff',
-  raised: '#f2f0ea',
-  line: '#e5e1d8',
-  ink: '#16161c',
-  muted: '#5e5b55',
-  accent: '#ffae00',
-  accentDeep: '#e98200',
-  accentSoft: '#fff1cc',
+  raised: '#f1f3f6',
+  line: '#e1e5eb',
+  ink: '#1f2933',
+  muted: '#5c6773',
+  accent: '#f08a24',
+  accentDeep: '#d6741a',
+  accentSoft: '#fff2e2',
   onAccent: '#1d1305',
-  track: '#ebe8e1',
+  track: '#e6e9ee',
   heat: ['#e6e9ee', '#fde3c0', '#fbc986', '#f6a94a', '#e07c12'],
 };
 

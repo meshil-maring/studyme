@@ -84,7 +84,7 @@ function gatePage(next, wrong) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex" />
-<meta name="theme-color" content="#020204" />
+<meta name="theme-color" content="#208AEF" />
 <title>StudyMeAI</title>
 <link rel="icon" href="/favicon.ico" />
 <style>
@@ -98,15 +98,15 @@ function gatePage(next, wrong) {
   p { margin: 0 0 20px; color: #5a6b80; font-size: 0.95rem; }
   input { width: 100%; font-size: 1.5rem; letter-spacing: 0.3em; text-align: center; padding: 12px;
     border: 2px solid #d6e2f0; border-radius: 12px; outline: none; }
-  input:focus { border-color: #FFAE00; }
-  button { width: 100%; margin-top: 14px; padding: 13px; font-size: 1rem; font-weight: 600; color: #020204;
-    background: linear-gradient(135deg, #FFD21A, #FFAE00 48%, #E98200); border: 0; border-radius: 12px; cursor: pointer; }
+  input:focus { border-color: #208AEF; }
+  button { width: 100%; margin-top: 14px; padding: 13px; font-size: 1rem; font-weight: 600; color: #fff;
+    background: #208AEF; border: 0; border-radius: 12px; cursor: pointer; }
   .error { color: #c62828; margin: 12px 0 0; font-size: 0.9rem; }
   @media (prefers-color-scheme: dark) {
-    body { background: #020204; color: #f1f1f7; }
-    form { background: #121216; box-shadow: none; }
+    body { background: #0e1621; color: #e8eef6; }
+    form { background: #17212e; box-shadow: none; }
     p { color: #9aabbf; }
-    input { background: #020204; color: #f1f1f7; border-color: #2c2c34; }
+    input { background: #0e1621; color: #e8eef6; border-color: #2a3a4f; }
   }
 </style>
 </head>
