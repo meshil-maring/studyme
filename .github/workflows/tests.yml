@@ -1,0 +1,55 @@
+# Runs the server's and the app's tests on every push, the checks each needs before a commit
+# (backend/README.md "Tests", mobile/TESTING.md). Railway deploys main on every push: with its
+# "Wait for CI" setting on, it waits for this and skips the deploy when it fails.
+name: Tests
+
+on:
+  push:
+
+# A newer push to the same branch stops the older run, except on main: Railway counts a cancelled run
+# as not passed, so it would hold the deploy.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Server (typecheck, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # In-memory Postgres; nothing reaches the real database, R2 or the AI (test/helpers.ts).
+      - run: npm test
+
+  app:
+    name: App (typecheck, lint, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo lint
+      - run: npm test

@@ -11,6 +11,13 @@ backend/   the server: sign-in, backup/sync, and the MCP server for AI apps
 
 Each folder has its own README with how to run it.
 
+## Tests on GitHub
+
+Every push runs both folders' checks on GitHub (`.github/workflows/tests.yml`): the server's typecheck and
+tests, and the app's typecheck, lint and tests. See the results under the repository's **Actions** tab.
+Railway deploys `main` on every push; with **Wait for CI** on in the server's Railway settings, it waits for
+these checks and skips the deploy when one fails.
+
 ## Roadmap
 
 1. ✅ Decks, cards, study, notes, tags, as a guest on the device
