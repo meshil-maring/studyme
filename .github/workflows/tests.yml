@@ -29,8 +29,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: |
+            backend/package-lock.json
+            mobile/package-lock.json
       - run: npm ci
+      # test/path-parity.test.ts runs the app's own code, which compiles with the app's tsconfig
+      # (it extends expo/tsconfig.base), so the app's packages are needed; not its install scripts.
+      - run: npm ci --ignore-scripts
+        working-directory: mobile
       - run: npm run typecheck
       # In-memory Postgres; nothing reaches the real database, R2 or the AI (test/helpers.ts).
       - run: npm test 2>&1 | tee test-output.txt
