@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { mendLatex } from '@/lib/math-text';
 import { MAX_TABS_PER_NOTE, type NoteTab, type TabKind } from '@/lib/note-tabs';
 import { formatTabQuiz, parseTabQuiz } from '@/lib/tab-quiz';
 import { isLocked } from '@/services/feature-locks';
@@ -33,7 +34,7 @@ function toTab(row: TabRow): NoteTab {
     noteId: row.note_id,
     kind: KINDS.includes(row.kind as TabKind) ? (row.kind as TabKind) : 'custom',
     title: row.title,
-    body: row.body,
+    body: mendLatex(row.body),
     position: row.position,
     createdBy: row.created_by,
     createdAt: row.created_at,

@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { mendLatex } from '@/lib/math-text';
 import { recallsChanged } from '@/lib/recall-events';
 import { cardMatches } from '@/lib/revision';
 
@@ -38,8 +39,9 @@ function toCard(row: CardRow): Card {
     id: row.id,
     deckId: row.deck_id,
     groupId: row.group_id ?? null,
-    front: row.front,
-    back: row.back,
+    // Cards an AI app wrote with "\bar" read as a backspace show (and are edited) mended.
+    front: mendLatex(row.front),
+    back: mendLatex(row.back),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,

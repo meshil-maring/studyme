@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { AiError } from '../ai/model.ts';
+import { mendLatexDeep } from '../share/app/math-text.ts';
 
 // The text the AI writes when it reads handwritten pages, and the marks it leaves in it. The marks
 // stay in the text until the student has checked it in the app (mobile/src/lib/handwriting-import.ts
@@ -121,7 +122,8 @@ export function readAnswerJson<T>(answer: string, schema: z.ZodType<T>): T {
       }
     }
   }
-  const parsed = schema.safeParse(value);
+  // A command LATEX_LIKE_ESCAPE doesn't list (\boxtimes) is still read as an escape: mendLatex has it.
+  const parsed = schema.safeParse(mendLatexDeep(value));
   if (!parsed.success) throw new AiError("The AI's answer came out garbled.", 502, true);
   return parsed.data;
 }

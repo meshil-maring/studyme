@@ -47,6 +47,12 @@ describe('cards', () => {
     expect(cards.every((c) => c.deckId === deckId && c.deletedAt === null)).toBe(true);
   });
 
+  it('reads cards saved with LaTeX commands JSON read as escapes, mended', async () => {
+    // What an AI app's JSON made of "\bar" and "\frac": a backspace and a form feed. The card showed "□ar{X}".
+    const id = await createCard(db, deckId, JSON.parse(String.raw`{"front": "What is $\bar{X}$?", "back": "$\bar{X}=\frac{\\sum fm}{N}$"}`) as { front: string; back: string });
+    expect(await getCard(db, id)).toMatchObject({ front: String.raw`What is $\bar{X}$?`, back: String.raw`$\bar{X}=\frac{\sum fm}{N}$` });
+  });
+
   it('only lists cards from the requested deck', async () => {
     const otherDeck = await createDeck(db, { name: 'Other' });
     await createCard(db, deckId, { front: 'Mine', back: 'A' });

@@ -163,6 +163,17 @@ describe('notes', () => {
     expect((await listNotes(db, topic)).map((n) => n.id)).toEqual([inTopic]);
   });
 
+  it('reads text saved with LaTeX commands JSON read as escapes, mended, and a drawing as it was saved', async () => {
+    // What an AI app's JSON made of "\bar", "\frac", "\theta" and "\beta".
+    const sent = JSON.parse(String.raw`{"title": "$\bar{x}$", "body": "$\frac{a}{b}$", "cue": "$\theta$", "summary": "$\beta$"}`) as Record<string, string>;
+    const plain = await createNote(db, null, { title: sent.title, style: 'plain', body: sent.body });
+    expect(await getNote(db, plain)).toMatchObject({ title: String.raw`$\bar{x}$`, body: String.raw`$\frac{a}{b}$` });
+    const cornell = await createNote(db, null, { title: 'C', style: 'cornell', rows: [{ cue: sent.cue, notes: sent.body }], summary: sent.summary });
+    expect(await getNote(db, cornell)).toMatchObject({ rows: [{ cue: String.raw`$\theta$`, notes: String.raw`$\frac{a}{b}$` }], summary: String.raw`$\beta$` });
+    const drawing = await createNote(db, null, { title: 'D', style: 'handwritten', body: sent.body });
+    expect((await getNote(db, drawing))?.body).toBe(sent.body);
+  });
+
   it('lists the "Good to know" note last, even when it was made before other notes', async () => {
     const a = await createNote(db, null, { title: 'Topic A', style: 'plain' });
     const summary = await createNote(db, null, { title: ' good to know ', style: 'plain' });

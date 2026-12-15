@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { cleanDiagrams } from '../mcp/diagrams.ts';
 import { formatQuestions } from '../mcp/tabs.ts';
 import { FORMATTING, NOTE_EXTRAS } from '../mcp/formatting.ts';
+import { mendLatexDeep } from '../share/app/math-text.ts';
 import { AiError, type ChatMessage } from './model.ts';
 
 // What the in-app AI assistant can do. Each action checks its input, writes the prompt, and turns
@@ -83,18 +84,31 @@ export function tidyDiagrams(text: string): string {
   }
 }
 
-/** The JSON object in the model's answer (it may add a fence or a sentence around it). */
+const parsedOrNothing = (json: string): unknown => {
+  try {
+    return JSON.parse(json) as unknown;
+  } catch {
+    return undefined;
+  }
+};
+
+/** A backslash that can't start a JSON escape ("\sum", "\alpha") doubled; real escapes are kept. */
+const doubleLoneBackslashes = (json: string) =>
+  json.replace(/\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})|\\/g, (escape) => (escape.length > 1 ? escape : '\\\\'));
+
+/**
+ * The JSON object in the model's answer (it may add a fence or a sentence around it). Models write
+ * LaTeX in it with single backslashes: "\sum" isn't JSON, so when the answer won't read, a backslash
+ * that can't start an escape is doubled; "\bar" is (a backspace, then "ar"), so every text is mended
+ * after reading (mendLatex, the app's own code: the app shows "□ar{x}" for it otherwise).
+ */
 export function readJson<T>(answer: string, schema: z.ZodType<T>): T {
   const text = unfence(answer);
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
-  let value: unknown = null;
-  try {
-    value = start >= 0 && end > start ? JSON.parse(text.slice(start, end + 1)) : null;
-  } catch {
-    value = null;
-  }
-  const parsed = schema.safeParse(value);
+  const json = start >= 0 && end > start ? text.slice(start, end + 1) : null;
+  const value = json === null ? null : (parsedOrNothing(json) ?? parsedOrNothing(doubleLoneBackslashes(json)) ?? null);
+  const parsed = schema.safeParse(mendLatexDeep(value));
   if (!parsed.success) throw new AiError("The AI's answer came out garbled. Please try again.");
   return parsed.data;
 }

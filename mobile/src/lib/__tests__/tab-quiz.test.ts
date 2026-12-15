@@ -61,6 +61,11 @@ describe("a Quiz tab's text", () => {
     // A right answer that isn't one of the options falls back to the first.
     expect(read.questions[2]).toMatchObject({ answer: 0 });
   });
+
+  it('reads questions an AI app wrote with LaTeX commands JSON read as escapes, mended', () => {
+    const read = parseTabQuiz(String.raw`{"questions": [{"type": "mcq", "question": "Mean?", "options": ["$\bar{x}$", "$\frac{n}{2}$"], "answer": 0}]}`);
+    expect(read.questions[0]).toMatchObject({ options: [String.raw`$\bar{x}$`, String.raw`$\frac{n}{2}$`] });
+  });
 });
 
 describe('fill in the blank', () => {

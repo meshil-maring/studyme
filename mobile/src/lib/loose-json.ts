@@ -2,6 +2,8 @@
 // trailing commas, real line breaks inside its texts, curly quotes, and formulas whose backslashes
 // weren't doubled: "\times" is valid JSON for a tab and "imes", so those are put right first.
 
+import { mendLatexDeep } from '@/lib/math-text';
+
 /** LaTeX names that start like a JSON escape (\b \f \n \r \t \u), so they can be told apart from one. */
 const LATEX =
   /^(?:b(?:ar|eta|egin|ecause|f|ig[a-zA-Z]*|inom|mod|ot|oldsymbol|oxed|ullet)|f(?:rac|orall|lat|box)|n(?:abla|eq|otin|parallel|leq|geq|ewline)|r(?:ho|ight[a-zA-Z]*|angle|ceil|floor|m)|t(?:imes|heta|ext[a-z]*|an|anh|au|o|op|frac|herefore|riangle[a-z]*|ilde)|u(?:parrow|psilon|nderline|nderbrace|nderset|plus|nit))$/;
@@ -61,7 +63,8 @@ export function readLooseJson(answer: string): unknown {
     tries.push(escapeBreaks(fixBackslashes(json.replace(/[“”]/g, '"'))).replace(/,(\s*[}\]])/g, '$1'));
     for (const t of tries) {
       try {
-        return JSON.parse(t) as unknown;
+        // A command LATEX doesn't list (\boxtimes) still arrives as an escape: mendLatex has the rest.
+        return mendLatexDeep(JSON.parse(t) as unknown);
       } catch {
         // the next way of reading it
       }

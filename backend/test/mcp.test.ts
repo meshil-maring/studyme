@@ -299,6 +299,24 @@ describe('connecting an AI app', () => {
     expect(unchanged.data.cards).toHaveLength(3);
   });
 
+  it('mends LaTeX an AI app sent with single backslashes before saving it', async () => {
+    const clientId = await registerClient('Claude');
+    const { cookie } = await server.signUp('latex-cards@example.com');
+    const token = await connect(cookie, clientId);
+    // The AI app's JSON had "\bar" and "\frac", which JSON reads as a backspace and a form feed.
+    const sent = (json: string) => JSON.parse(json) as string;
+
+    const note = await callTool(token, 'create_note', { title: 'Mean', style: 'plain', body: sent(String.raw`"$$\bar{x} = \frac{\\sum x}{n}$$"`) });
+    const deck = await callTool(token, 'create_deck', {
+      name: 'Statistics',
+      cards: [{ front: 'Mean of grouped data?', back: sent(String.raw`"$\bar{X}=(\\Sigma fm)/N$, where $f$ = frequency"`) }],
+    });
+
+    expect((await callTool(token, 'get_note', { note_id: note.data.noteId })).data.body).toBe(String.raw`$$\bar{x} = \frac{\sum x}{n}$$`);
+    const full = await callTool(token, 'get_deck', { deck_id: deck.data.deckId });
+    expect(full.data.cards[0].back).toBe(String.raw`$\bar{X}=(\Sigma fm)/N$, where $f$ = frequency`);
+  });
+
   it('lets the AI app sort cards into groups inside a deck, reusing groups by name', async () => {
     const clientId = await registerClient('Claude');
     const { cookie } = await server.signUp('grouper@example.com');

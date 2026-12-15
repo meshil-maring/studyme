@@ -39,6 +39,13 @@ describe('quizzes', () => {
     });
   });
 
+  it('reads questions saved with LaTeX commands JSON read as escapes, mended', async () => {
+    // What an AI app's JSON made of "\bar" and "\frac": a backspace and a form feed.
+    const question = JSON.parse(String.raw`{"id": "q1", "type": "mcq", "question": "Mean of $\bar{x}$?", "options": ["$\frac{n}{2}$", "1"], "answer": 0, "explanation": ""}`) as QuizQuestion;
+    const id = await createQuiz(db, { title: 'Q', source: { kind: 'note', id: 'n1', title: 'N' }, difficulty: 'easy', questions: [question] });
+    expect((await getQuiz(db, id))?.questions[0]).toMatchObject({ question: String.raw`Mean of $\bar{x}$?`, options: [String.raw`$\frac{n}{2}$`, '1'] });
+  });
+
   it('lists quizzes with the last and best score of full attempts', async () => {
     const id = await make();
     expect((await listQuizzes(db))[0]).toMatchObject({ attempts: 0, best: null, last: null });

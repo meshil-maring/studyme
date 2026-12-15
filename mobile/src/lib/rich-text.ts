@@ -31,7 +31,7 @@
 //   :::                       ("[easy]", "[medium]" or "[hard]" before its title), hint,
 //                             solution, answer, summary and references.
 
-import { latexToText, splitInlineMath } from '@/lib/math-text';
+import { latexToText, mendLatex, splitInlineMath } from '@/lib/math-text';
 
 export type SpanStyle = { bold?: boolean; italic?: boolean; underline?: boolean; highlight?: boolean; code?: boolean };
 /**
@@ -204,7 +204,8 @@ type Formula = { math: string; display?: boolean };
  * Splits one line into styled pieces. Marks can be nested, e.g. **bold ==and highlighted==**.
  * Inline maths ($…$, \(…\)) becomes its own piece, keeping the styles around it.
  */
-export function parseInline(text: string, style: SpanStyle = {}): Span[] {
+export function parseInline(written: string, style: SpanStyle = {}): Span[] {
+  const text = mendLatex(written);
   if (!text.includes('$') && !text.includes('\\(')) return parseMarks(text, style, []);
   const formulas: Formula[] = [];
   let masked = '';
@@ -289,8 +290,9 @@ function parseTable(lines: string[]): Block {
     : { type: 'table', spans: [], rows };
 }
 
+/** The blocks of a text, with LaTeX commands JSON read as escapes put back (see math-text.ts). */
 export function parseRichText(text: string): Block[] {
-  return parseLines(text.split('\n'));
+  return parseLines(mendLatex(text).split('\n'));
 }
 
 /**

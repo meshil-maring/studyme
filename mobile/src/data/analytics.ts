@@ -7,6 +7,7 @@ import type { Rating } from '@/data/types';
 import { XP } from '@/lib/achievements';
 import { dayKey } from '@/lib/dates';
 import type { GoalChange } from '@/lib/goals';
+import { mendLatex } from '@/lib/math-text';
 import { isSkipped } from '@/lib/path-skip';
 import { parseJson, SKIP_STEPS, tidyDetails, type SkipStep } from '@/lib/paths';
 
@@ -104,7 +105,7 @@ export async function loadStudyData(db: SQLiteDatabase): Promise<StudyData> {
     cards: cards.map((c) => ({
       id: c.id,
       deckId: c.deck_id,
-      front: c.front,
+      front: mendLatex(c.front),
       createdDay: dayKey(new Date(c.created_at)),
       deleted: c.deleted_at !== null,
     })),

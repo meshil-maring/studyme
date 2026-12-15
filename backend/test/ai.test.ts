@@ -131,6 +131,20 @@ describe('AI assistant', () => {
     expect(asked.at(-1)!.json).toBe(true);
   });
 
+  it('mends the LaTeX of cards the model wrote with single backslashes', async () => {
+    const { cookie } = await server.signUp('ai-cards-latex@example.com');
+    const cards = async () => ((await (await post(cookie, 'flashcards', { ...NOTE, count: 5 })).json()) as { cards: unknown[] }).cards;
+    // Valid JSON, but "\b" is a backspace: the card read "□ar{X}=(Σfm)/N" in the app.
+    answer = String.raw`{"cards": [{"front": "Mean of grouped data?", "back": "$\bar{X}=(\\Sigma fm)/N$, where $f$ = frequency"}]}`;
+    expect(await cards()).toEqual([{ front: 'Mean of grouped data?', back: String.raw`$\bar{X}=(\Sigma fm)/N$, where $f$ = frequency` }]);
+    // Not JSON at all ("\s" is no escape) until the lone backslashes are doubled; "\f" and "\t" are mended after.
+    answer = String.raw`{"cards": [{"front": "Mean?", "back": "$\bar{x}=\frac{\sum x}{n}$ and $a \times b$"}]}`;
+    expect(await cards()).toEqual([{ front: 'Mean?', back: String.raw`$\bar{x}=\frac{\sum x}{n}$ and $a \times b$` }]);
+    // Real line breaks and tabs stay.
+    answer = String.raw`{"cards": [{"front": "Steps?", "back": "1. Add\n2. Divide\tby $n$"}]}`;
+    expect(await cards()).toEqual([{ front: 'Steps?', back: '1. Add\n2. Divide\tby $n$' }]);
+  });
+
   it('writes key points and questions in the app’s tab format', async () => {
     const { cookie } = await server.signUp('ai-tabs@example.com');
     answer = '- **Light** is needed\n- Makes **glucose**';

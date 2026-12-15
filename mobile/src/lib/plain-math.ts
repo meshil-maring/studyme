@@ -4,6 +4,8 @@
 // Text that already has maths in it ($…$, \[…\]) is left as it is, apart from "a/b" in that
 // maths, which becomes a stacked fraction too. Nothing here touches React.
 
+import { mendLatex } from '@/lib/math-text';
+
 /** Symbols as LaTeX. */
 const SYMBOLS: [RegExp, string][] = [
   [/Σ|∑/g, '\\sum '],
@@ -164,7 +166,7 @@ const sentences = (line: string) => line.split(/(?<=[.!?](?:\*\*)?)\s+(?=\S)/);
 export function typesetPlainMath(text: string): string {
   const lines: string[] = [];
   let inCode = false;
-  for (const line of text.split('\n')) {
+  for (const line of mendLatex(text).split('\n')) {
     if (/^\s*```/.test(line)) inCode = !inCode;
     if (inCode || /^\s*```/.test(line)) {
       lines.push(line);

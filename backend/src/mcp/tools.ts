@@ -8,6 +8,7 @@ import { ImageError, mb } from '../files/images.ts';
 import { createUploadLink, storeImage, UNATTACHED_HOURS, UPLOAD_LINK_MINUTES, type ImageDeps } from '../files/uploads.ts';
 import { featureCheck } from '../plans/features.ts';
 import { planOf, type Plan } from '../plans/service.ts';
+import { mendLatexDeep } from '../share/app/math-text.ts';
 import { audit, auditDetail, type AuditEntry } from './audit.ts';
 import { cleanDiagrams } from './diagrams.ts';
 import * as edits from './edits.ts';
@@ -364,7 +365,9 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
 
       let result: CallToolResult;
       try {
-        result = await handler(args, ...rest);
+        // LaTeX an AI app sent with single backslashes arrives with "\bar" read as a backspace, "\frac"
+        // as a form feed…: every text is mended before it is saved (mendLatex, the app's own code).
+        result = await handler(mendLatexDeep(args), ...rest);
       } catch (error) {
         await giveBack(db, counted.counted);
         await letGo();

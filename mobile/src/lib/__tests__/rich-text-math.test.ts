@@ -20,6 +20,16 @@ describe('inline maths', () => {
     ]);
   });
 
+  it('has the LaTeX commands JSON read as escapes put back, even in a formula a line break split', () => {
+    // The answer side of a card an AI app made: it showed "□arX=(Σfm)/N".
+    const back = JSON.parse(String.raw`"$\bar{X}=(\\Sigma fm)/N$, where $f$ = frequency"`) as string;
+    expect(parseInline(back)[0]).toEqual({ text: 'X̄=(Σ fm)/N', math: String.raw`\bar{X}=(\Sigma fm)/N` });
+    expect(toPlainText(back)).toBe('X̄=(Σ fm)/N, where f = frequency');
+    expect(parseRichText(JSON.parse(String.raw`"Since $a \neq b$:"`) as string)).toEqual([
+      { type: 'paragraph', spans: [{ text: 'Since ' }, { text: 'a ≠ b', math: String.raw`a \neq b` }, { text: ':' }] },
+    ]);
+  });
+
   it('leaves lines without maths exactly as before', () => {
     expect(parseInline('**bold** and *italic* cost $5')).toEqual([
       { bold: true, text: 'bold' },

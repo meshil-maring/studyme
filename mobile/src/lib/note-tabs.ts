@@ -3,6 +3,7 @@
 // pairs; a Quiz tab's is JSON (lib/tab-quiz.ts). The server writes them the same way for AI apps
 // (backend/src/mcp/tabs.ts).
 
+import { mendLatex } from '@/lib/math-text';
 import { typesetPlainMath } from '@/lib/plain-math';
 import { rightAnswer } from '@/lib/quiz';
 import { parseTabQuiz } from '@/lib/tab-quiz';
@@ -46,7 +47,7 @@ export function parseQuestions(body: string): QuestionAnswer[] {
   const out: QuestionAnswer[] = [];
   let current: QuestionAnswer | null = null;
   let inAnswer = false;
-  for (const line of body.split('\n')) {
+  for (const line of mendLatex(body).split('\n')) {
     const q = /^\s*Q:\s?(.*)$/.exec(line);
     const a = /^\s*A:\s?(.*)$/.exec(line);
     if (q) {

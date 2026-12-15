@@ -2,6 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { updateNoteTab } from '@/data/note-tabs';
+import { mendLatexDeep } from '@/lib/math-text';
 import {
   percentOf,
   tabIdOfQuiz,
@@ -78,7 +79,7 @@ function toQuiz(row: QuizRow): Quiz {
     title: row.title,
     source: source && typeof source === 'object' && 'kind' in source ? source : null,
     difficulty: row.difficulty === 'easy' || row.difficulty === 'hard' ? row.difficulty : 'medium',
-    questions: Array.isArray(questions) ? (questions as QuizQuestion[]) : [],
+    questions: Array.isArray(questions) ? mendLatexDeep(questions as QuizQuestion[]) : [],
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { mendLatex } from '@/lib/math-text';
 import { isGoodToKnow, withoutGoodToKnowSection } from '@/lib/notes';
 import { removeImageRefs } from '@/lib/rich-text';
 
@@ -40,8 +41,8 @@ function parseRows(json: string): CornellRow[] {
     const value: unknown = JSON.parse(json);
     if (!Array.isArray(value)) return [];
     return value.map((row) => ({
-      cue: typeof row?.cue === 'string' ? row.cue : '',
-      notes: typeof row?.notes === 'string' ? row.notes : '',
+      cue: typeof row?.cue === 'string' ? mendLatex(row.cue) : '',
+      notes: typeof row?.notes === 'string' ? mendLatex(row.notes) : '',
     }));
   } catch {
     return [];
@@ -49,14 +50,17 @@ function parseRows(json: string): CornellRow[] {
 }
 
 function toNote(row: NoteRow): Note {
+  const style = row.style === 'cornell' || row.style === 'handwritten' ? row.style : 'plain';
   return {
     id: row.id,
     folderId: row.folder_id,
-    title: row.title,
-    style: row.style === 'cornell' || row.style === 'handwritten' ? row.style : 'plain',
-    body: row.body,
+    title: mendLatex(row.title),
+    style,
+    // Text an AI app wrote with "\frac" read as a form feed shows (and is edited) mended; a drawing
+    // stays exactly as it was saved.
+    body: style === 'handwritten' ? row.body : mendLatex(row.body),
     rows: parseRows(row.cornell_rows),
-    summary: row.summary,
+    summary: mendLatex(row.summary),
     createdBy: row.created_by ?? null,
     favoritedAt: row.favorited_at ?? null,
     createdAt: row.created_at,

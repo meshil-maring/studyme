@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { mendLatex } from '@/lib/math-text';
 import { recallsChanged } from '@/lib/recall-events';
 
 import type { FolderCrumb, NoteStyle } from './types';
@@ -128,7 +129,7 @@ export async function listTrash(db: SQLiteDatabase): Promise<TrashItem[]> {
     items.push({
       kind: 'card',
       id: c.id,
-      name: c.front,
+      name: mendLatex(c.front),
       deletedAt: c.deleted_at,
       path: [],
       deckName: c.deck_name ?? '',

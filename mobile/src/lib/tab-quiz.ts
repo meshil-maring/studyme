@@ -9,6 +9,7 @@
 import { randomUUID } from 'expo-crypto';
 
 import type { IconName } from '@/components/ui';
+import { mendLatexDeep } from '@/lib/math-text';
 import type { QuizQuestion } from '@/lib/quiz';
 
 export type TabQuiz = { questions: QuizQuestion[]; inQuizzes: boolean; inMemories: boolean };
@@ -70,7 +71,7 @@ function readQuestion(item: unknown): QuizQuestion | null {
 export function parseTabQuiz(body: string): TabQuiz {
   let value: unknown = null;
   try {
-    value = JSON.parse(body);
+    value = mendLatexDeep(JSON.parse(body) as unknown);
   } catch {
     // Not a quiz (yet): no questions.
   }
