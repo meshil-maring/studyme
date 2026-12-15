@@ -158,6 +158,21 @@ describe('the admin pages', () => {
       expect(await res.text()).toContain('Signed in as <strong>boss@example.com</strong>');
     });
 
+    it('marks the page it is on in the menu, and takes nothing from elsewhere', async () => {
+      const pages = [
+        ['/admin', '/admin'],
+        ['/admin/users?q=boss', '/admin/users'],
+        [`/admin/users/${adminId}`, '/admin/users'],
+        ['/admin/plans/pro_max', '/admin/plans/pro_max'],
+      ];
+      for (const [path, here] of pages) {
+        const page = await (await admin.get(path)).text();
+        expect([...page.matchAll(/<a href="([^"]+)" aria-current="page">/g)].map((m) => m[1])).toEqual([here]);
+        // Their policy lets nothing in from anywhere else: the style, the logo and the icons are all in the page.
+        expect(page).not.toMatch(/\ssrc=|url\(|@import|<link\b/);
+      }
+    });
+
     it('decides who is an admin by verified email, without case', () => {
       const env = readEnv({ NODE_ENV: 'test', FILES_DIR: '/tmp/x', ADMIN_EMAILS: ' A@x.com ,b@y.org,a@X.com ' });
       expect(env.admin.emails).toEqual(['a@x.com', 'b@y.org']);

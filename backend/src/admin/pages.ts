@@ -8,11 +8,11 @@ import type { Auth } from '../auth/auth.ts';
 import type { Db } from '../db/client.ts';
 import { SOCIAL_PROVIDERS, type Env } from '../env.ts';
 import { MB, sizeText, usedBytes } from '../files/quota.ts';
-import { escapeHtml, page, PASSWORD_TOGGLE_SCRIPT, passwordField } from '../html.ts';
+import { escapeHtml, PASSWORD_TOGGLE_SCRIPT, passwordField } from '../html.ts';
 import { writesToday } from '../mcp/quota.ts';
 import { FEATURES, isPlanId, PLAN_IDS, TRIAL_PLAN, type PlanId, type PlanTerms } from '../plans/catalog.ts';
 import { addSubscription, currentPlan, currentPlans, endSubscription, planOf, publishPlanVersion, PlanTermsError, type Plan } from '../plans/service.ts';
-import { ADMIN_CSS, CHART_SCRIPT, columnChart, meter, tile } from './charts.ts';
+import { CHART_SCRIPT, columnChart, meter, share, tile } from './charts.ts';
 import {
   accountByEmail,
   accountById,
@@ -27,6 +27,7 @@ import {
   type Admin,
 } from './data.ts';
 import { endFrom, field, grantFrom, planTermsFrom, rupeesInput, rupeesText, type FormFields } from './forms.ts';
+import { adminDocument, avatar, icon, LOGO } from './look.ts';
 import {
   ACCOUNT_SORTS,
   accountList,
@@ -47,8 +48,9 @@ import {
 
 // The admin pages, at /admin (README.md "Admin"). Only accounts whose verified email is in ADMIN_EMAILS
 // may open them; with none set they don't exist (404). Each shows this month's AI spend against the
-// AI ceiling (src/ai/ceiling.ts) at the top. Server-rendered HTML; forms work without scripts, and a
-// small script only adds the charts' readout (charts.ts):
+// AI ceiling (src/ai/ceiling.ts) at the top. Server-rendered HTML in their own look (look.ts: the pages in a
+// column on the left, light or dark as the computer is set); forms work without scripts, and small scripts only
+// sign out and add the charts' readout (charts.ts):
 //   /admin                       the dashboard (src/admin/stats.ts): accounts, how many are on each plan and
 //                                how they got it, how much each plan uses, the last 30 days, free trials, paid
 //                                plans, the most active accounts; then AI cost, plans, flagged accounts and
@@ -139,8 +141,18 @@ export const when = (at: string | Date | null | undefined) => (at ? `${IST.forma
 const IST_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
 /** "9 Dec 2026", the day in India. */
 const dayText = (at: string | Date | null | undefined) => (at ? IST_DAY.format(new Date(at)) : '—');
-/** dayText for a table cell, kept on one line. */
-const dayCell = (at: string | Date | null | undefined) => `<span class="nowrap">${e(dayText(at))}</span>`;
+/** Text for a table cell that stays on one line (a date, a size), escaped. */
+const oneLine = (text: string) => `<span class="nowrap">${e(text)}</span>`;
+/** dayText for a table cell, on one line. */
+const dayCell = (at: string | Date | null | undefined) => oneLine(dayText(at));
+/** when() for a table cell: the day and the time each on one line, the time under the day where the column is narrow. */
+const whenCell = (at: string | Date | null | undefined) => {
+  const text = when(at);
+  const comma = text.indexOf(', ');
+  return comma < 0 ? oneLine(text) : `${oneLine(text.slice(0, comma + 1))} ${oneLine(text.slice(comma + 2))}`;
+};
+/** Words in a table cell that would be squeezed into a word a line where the table is wider than the screen. */
+const prose = (text: string) => `<span class="prose">${e(text)}</span>`;
 const SHORT_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 /** An India day ('2026-12-09') as "9 Dec". */
 const shortDay = (day: string) => SHORT_DAY.format(new Date(`${day}T00:00:00Z`));
@@ -159,26 +171,96 @@ const planLabel = (plan: Plan) => `${plan.name} v${plan.version}`;
 /** A plan's name from its id, for links and menus ("Pro Max"). */
 const planTitle = (id: PlanId) => (id === 'pro_max' ? 'Pro Max' : id[0].toUpperCase() + id.slice(1));
 
-function shell(title: string, admin: Admin | null, body: string, notice = '', error = ''): string {
-  const nav = admin
-    ? `<nav><a href="/admin">Overview</a><a href="/admin/users">Accounts</a>${PLAN_IDS.map((id) => `<a href="/admin/plans/${id}">${e(planTitle(id))}</a>`).join('')}
-       <span>Signed in as <strong>${e(admin.email)}</strong></span><button type="button" class="link" id="sign-out">Sign out</button></nav>`
-    : '';
-  const script = admin
-    ? `<script>
+/** Which of the pages in the column on the left is open. */
+type Where = 'overview' | 'accounts' | PlanId;
+
+/** What a page shows around its own body. */
+type Frame = {
+  /** Over the heading: what the page belongs to, already escaped (it may be a link back). */
+  eyebrow?: string;
+  /** The heading, when it isn't the title. */
+  heading?: string;
+  /** A line under the heading. */
+  lede?: string;
+  where?: Where;
+  /** The AI ceiling (ceilingStrip); a page made before it is known has none. */
+  banner?: string;
+  notice?: string;
+  error?: string;
+  /** The box for finding an account by the heading; the list of accounts has its own. */
+  search?: boolean;
+};
+
+const SIGN_OUT_SCRIPT = `<script>
 document.getElementById('sign-out').addEventListener('click', async () => {
   await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
   location.href = '/admin/sign-in';
 });
-</script>${CHART_SCRIPT}`
+</script>`;
+
+/** StudyMeAI's logo and name, with the Admin tag. */
+const BRAND = `${LOGO}<span>StudyMeAI</span><span class="tag">Admin</span>`;
+
+/** An admin page: the pages in a column on the left, who is signed in under them, then the heading, the AI ceiling and `body`. */
+function shell(title: string, admin: Admin, body: string, frame: Frame = {}): string {
+  const { eyebrow = 'Admin', heading = title, lede = '', where, banner = '', notice = '', error = '', search = true } = frame;
+  const link = (href: string, label: string, mark: string, here: boolean) =>
+    `<a href="${href}"${here ? ' aria-current="page"' : ''}>${mark}<span>${e(label)}</span></a>`;
+  const side = `<aside class="side">
+  <a class="brand" href="/admin">${BRAND}</a>
+  <nav class="menu" aria-label="Admin pages">
+    ${link('/admin', 'Overview', icon('overview'), where === 'overview')}
+    ${link('/admin/users', 'Accounts', icon('accounts'), where === 'accounts')}
+    <p class="menu-label">Plans</p>
+    ${PLAN_IDS.map((id) => link(`/admin/plans/${id}`, planTitle(id), `<span class="dot ${id}" aria-hidden="true"></span>`, where === id)).join('\n    ')}
+  </nav>
+  <div class="me">${avatar('', admin.email)}<span class="me-who">Signed in as <strong>${e(admin.email)}</strong></span>
+    <button type="button" id="sign-out">${icon('signOut')}Sign out</button></div>
+</aside>`;
+  const find = search
+    ? `<form method="get" action="/admin/users" class="search" role="search">${icon('search')}
+    <input name="q" type="search" required maxlength="200" placeholder="Find an account: email or name" aria-label="Find an account by email or name">
+    <button type="submit" class="secondary">Find</button></form>`
     : '';
-  return page(
-    title,
-    `${nav}<h1>${e(title)}</h1>${notice ? `<p class="notice" role="status">${e(notice)}</p>` : ''}${error ? `<p class="error" role="alert">${e(error)}</p>` : ''}${body}`,
-    script,
-    { wide: true, css: ADMIN_CSS },
+  const said = [
+    notice ? `<p class="notice" role="status">${icon('check')}<span>${e(notice)}</span></p>` : '',
+    error ? `<p class="error" role="alert">${icon('alert')}<span>${e(error)}</span></p>` : '',
+  ].join('');
+  return adminDocument(
+    `${title} · Admin`,
+    `<a class="skip" href="#main">Skip to the page</a>
+<div class="app">
+${side}
+<main class="content" id="main"><div class="page">
+<header class="head"><div class="titles">${eyebrow ? `<p class="eyebrow">${eyebrow}</p>` : ''}<h1>${e(heading)}</h1>${lede ? `<p class="lede">${e(lede)}</p>` : ''}</div>${find}</header>
+${banner}${said}${body}
+</div></main>
+</div>
+${SIGN_OUT_SCRIPT}${CHART_SCRIPT}`,
   );
 }
+
+/** For someone signed in who isn't an admin: who they are, and signing out. */
+function outsiderPage(email: string): string {
+  return adminDocument(
+    'Not an admin',
+    `<main class="auth-main">
+  <div class="auth-brand">${BRAND}</div>
+  <section class="card">
+    <h1>Not an admin</h1>
+    <p>${e(email)} can't open the admin pages. Sign out, then sign in with an admin account.</p>
+    <p class="small">An admin's email is in ADMIN_EMAILS and has been verified.</p>
+    <button type="button" class="primary" id="sign-out">${icon('signOut')}Sign out</button>
+  </section>
+</main>
+${SIGN_OUT_SCRIPT}`,
+    'auth',
+  );
+}
+
+/** A card: its heading, a line about it (HTML, already escaped), then what it holds. */
+const card = (heading: string, aboutHtml: string, content: string) =>
+  `<section class="card"><div class="card-head"><h2>${e(heading)}</h2>${aboutHtml ? `<p class="small">${aboutHtml}</p>` : ''}</div>${content}</section>`;
 
 /** This month's AI spend against the AI ceiling, at the top of each page; a warning from 80%. */
 export function ceilingBanner(state: CeilingState): string {
@@ -196,14 +278,28 @@ export function ceilingBanner(state: CeilingState): string {
   return `<p class="small">AI this month (India time): ${e(of)}.</p>`;
 }
 
-/** A table of cells already escaped; the columns numbered in `numbers` are right-aligned figures. */
-const table = (head: string[], rows: string[][], empty: string, numbers: number[] = []) => {
+/**
+ * The AI ceiling at the top of each page: ceilingBanner's words, and a bar of the month's spend against the ceiling,
+ * amber from 80% and red once it is reached (the words say so too).
+ */
+export function ceilingStrip(state: CeilingState): string {
+  const words = `<div class="ceiling-text">${ceilingBanner(state)}</div>`;
+  if (state.limitMicroUsd === null || state.percent === null) return `<div class="ceiling">${icon('gauge')}${words}</div>`;
+  const level = state.reached ? ' bad' : state.percent >= 80 ? ' warn' : '';
+  const bar = `<span class="track" aria-hidden="true"><span class="fill" style="width:${share(state.spentMicroUsd, state.limitMicroUsd)}"></span></span>`;
+  return `<div class="ceiling${level}">${icon(level ? 'alert' : 'gauge')}${words}${bar}</div>`;
+}
+
+/**
+ * A table of cells already escaped; the columns numbered in `numbers` are right-aligned figures. `kind`: 'nums' puts
+ * every column but the first on the right; 'figures' shows one row of big numbers. Nothing to show: `empty`, if any.
+ */
+const table = (head: string[], rows: string[][], empty: string, numbers: number[] = [], kind: '' | 'nums' | 'figures' = '') => {
   const cls = (i: number) => (numbers.includes(i) ? ' class="num"' : '');
-  return rows.length === 0
-    ? `<p class="small">${e(empty)}</p>`
-    : `<div class="scroll"><table><thead><tr>${head.map((h, i) => `<th${cls(i)}>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows
-        .map((r) => `<tr>${r.map((cell, i) => `<td${cls(i)}>${cell}</td>`).join('')}</tr>`)
-        .join('')}</tbody></table></div>`;
+  if (rows.length === 0) return empty ? `<p class="small empty">${e(empty)}</p>` : '';
+  return `<div class="scroll"><table${kind ? ` class="${kind}"` : ''}><thead><tr>${head.map((h, i) => `<th${cls(i)}>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows
+    .map((r) => `<tr>${r.map((cell, i) => `<td${cls(i)}>${cell}</td>`).join('')}</tr>`)
+    .join('')}</tbody></table></div>`;
 };
 
 /** A plan's terms as table cells (already escaped). */
@@ -212,10 +308,10 @@ const termCells = (p: PlanTerms) => [
   e(p.annualPaise === null ? '—' : rupeesText(p.annualPaise)),
   e(count(p.dailyCredits)),
   e(writesText(p.mcpWritesPerDay)),
-  e(storageMbText(p.storageMb)),
+  oneLine(storageMbText(p.storageMb)),
   e(p.rolloverCap ? count(p.rolloverCap) : '—'),
   e(p.ads ? 'On' : 'Off'),
-  e(featuresText(p.features)),
+  prose(featuresText(p.features)),
 ];
 const TERM_HEADS = ['Monthly', 'Yearly', 'AI credits a day', 'Changes a day (ChatGPT, Claude)', 'Storage', 'Rollover', 'Ads', 'Features'];
 
@@ -228,22 +324,25 @@ function actionText(row: { action: string; details: Record<string, unknown> }): 
   return `${row.action}${why}`;
 }
 
-/** An account in a list: its email, a link to its page, and its name under it. */
+/** An account in a list: its first letter in a circle, its email linking to its page, and its name under it. */
 const accountCell = (r: Pick<AccountRow, 'id' | 'email' | 'name'>) =>
-  `<a href="/admin/users/${encodeURIComponent(r.id)}">${e(r.email)}</a><span class="small">${e(r.name)}</span>`;
+  `<div class="who">${avatar(r.name, r.email)}<div><a href="/admin/users/${encodeURIComponent(r.id)}">${e(r.email)}</a><span class="small">${e(r.name)}</span></div></div>`;
+
+/** A plan's dot: one blue, deeper from Starter to Pro Max; Free grey (look.ts). */
+const planDot = (id: PlanId) => `<span class="dot ${e(id)}" aria-hidden="true"></span>`;
 
 /** An account's plan in a list: its name and version, and how the account has it, until when. */
 const planCell = (r: AccountRow) =>
-  `${e(`${r.planName} v${r.planVersion}`)}<span class="small">${e(KIND_SHORT[r.kind])}${r.endsAt ? `, <span class="nowrap">until ${e(dayText(r.endsAt))}</span>` : ''}</span>`;
+  `<span class="plan">${planDot(r.plan)}${e(`${r.planName} v${r.planVersion}`)}</span><span class="small">${e(KIND_SHORT[r.kind])}${r.endsAt ? `, <span class="nowrap">until ${e(dayText(r.endsAt))}</span>` : ''}</span>`;
 
 const actionsTable = (rows: Awaited<ReturnType<typeof recentActions>>) =>
   table(
     ['When', 'Admin', 'Account', 'What'],
     rows.map((r) => [
-      e(when(r.createdAt)),
+      whenCell(r.createdAt),
       e(r.adminEmail),
       r.userId ? `<a href="/admin/users/${encodeURIComponent(r.userId)}">${e(r.userEmail ?? r.userId)}</a>` : '—',
-      e(actionText(r)),
+      prose(actionText(r)),
     ]),
     'Nothing yet.',
   );
@@ -274,11 +373,7 @@ export function adminPages({ db, auth, env, ceiling = createCeiling(db, env.ai) 
   async function guard(c: AdminContext, next: Next) {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect('/admin/sign-in');
-    if (!isAdmin(env, session.user)) {
-      const body = `<div class="card"><p>${e(session.user.email)} can't open the admin pages. Sign out, then sign in with an admin account.</p>
-        <p class="small">An admin's email is in ADMIN_EMAILS and has been verified.</p></div>`;
-      return c.html(shell('Not an admin', { id: session.user.id, email: session.user.email }, body), 403);
-    }
+    if (!isAdmin(env, session.user)) return c.html(outsiderPage(session.user.email), 403);
     const admin = { id: session.user.id, email: session.user.email };
     const token = formToken(env.secret, session.session.id);
     c.set('admin', admin);
@@ -286,11 +381,11 @@ export function adminPages({ db, auth, env, ceiling = createCeiling(db, env.ai) 
     if (c.req.method === 'POST') {
       const form = (await c.req.parseBody({ all: true })) as FormFields;
       if (!sameToken(field(form, 'token'), token)) {
-        return c.html(shell('This form has expired', admin, '<div class="card"><p>Go back, reload the page and try again.</p></div>'), 403);
+        return c.html(shell('This form has expired', admin, '<section class="card"><p>Go back, reload the page and try again.</p></section>'), 403);
       }
       c.set('form', form);
     }
-    c.set('banner', ceilingBanner(await ceiling.state()));
+    c.set('banner', ceilingStrip(await ceiling.state()));
     await next();
   }
 
@@ -301,15 +396,18 @@ export function adminPages({ db, auth, env, ceiling = createCeiling(db, env.ai) 
     if (session && isAdmin(env, session.user)) return c.redirect('/admin');
     const providers = SOCIAL_PROVIDERS.filter((p) => env.social[p] !== undefined);
     const body = `
-<h1>Admin sign-in</h1>
+<main class="auth-main">
+<div class="auth-brand">${BRAND}</div>
 <form id="form" class="card" novalidate>
+  <div class="card-head"><h1>Admin sign-in</h1><p class="small">Sign in with an admin account.</p></div>
   ${providers.map((p) => `<button type="button" class="secondary" data-provider="${p}">Continue with ${PROVIDER_LABELS[p]}</button>`).join('\n')}
   ${providers.length ? '<div class="or">or use your email</div>' : ''}
   <label>Email <input name="email" type="email" autocomplete="email" required></label>
   ${passwordField('Password', 'password', 'current-password')}
   <div id="error" class="error" role="alert"></div>
   <button type="submit" class="primary">Sign in</button>
-</form>`;
+</form>
+</main>`;
     const script = `<script>
 ${PASSWORD_TOGGLE_SCRIPT}
 const form = document.getElementById('form');
@@ -333,7 +431,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
   });
 }
 </script>`;
-    return c.html(page('Admin sign-in', body, script));
+    return c.html(adminDocument('Admin sign-in', body + script, 'auth'));
   });
 
   // --- overview ----------------------------------------------------------------------------------
@@ -354,21 +452,27 @@ for (const button of form.querySelectorAll('[data-provider]')) {
       recentActions(db),
     ]);
     const nameOf = (id: PlanId) => plans.find((p) => p.id === id)?.name ?? planTitle(id);
-    const planLink = (id: PlanId) => `<a href="/admin/plans/${id}">${e(nameOf(id))}</a>`;
+    const planLink = (id: PlanId) => `<span class="plan">${planDot(id)}<a href="/admin/plans/${id}">${e(nameOf(id))}</a></span>`;
     const onKind = (kind: PlanKind) => uses.reduce((n, u) => n + u.kinds[kind], 0);
     const billingOn = env.billing.play !== null;
 
     const payingLine = billingOn
       ? `${rupeesText(paid.monthlyValuePaise)} a month at list prices${paid.tests ? `; ${plural(paid.tests, 'test purchase', 'test purchases')}` : ''}`
       : 'Payments are off (BILLING_PLAY)';
+    // Accounts and what they do first; then where those accounts are now, which adds up to them.
     const tiles = [
-      tile('Accounts', count(act.accounts), `${count(act.new7)} new in the last 7 days`),
-      tile('Active in the last 7 days', count(act.active7), `${count(act.active30)} in the last 30 days`),
-      tile('Paying', count(paid.accounts), payingLine),
-      tile('On a free trial', count(onKind('trial')), `${plural(trial.endingSoon, 'trial ends', 'trials end')} in the next 3 days`),
-      tile('Given a plan', count(onKind('grant')), 'by an admin'),
-      tile('On Free', count(onKind('free')), 'no plan now'),
-      tile('AI credits used today', count(act.aiToday.credits), `${plural(act.aiToday.accounts, 'account', 'accounts')}, ${plural(act.aiToday.requests, 'answered request', 'answered requests')}`),
+      tile('Accounts', count(act.accounts), `${count(act.new7)} new in the last 7 days`, icon('accounts')),
+      tile('Active in the last 7 days', count(act.active7), `${count(act.active30)} in the last 30 days`, icon('activity')),
+      tile(
+        'AI credits used today',
+        count(act.aiToday.credits),
+        `${plural(act.aiToday.accounts, 'account', 'accounts')}, ${plural(act.aiToday.requests, 'answered request', 'answered requests')}`,
+        icon('sparkles'),
+      ),
+      tile('Paying', count(paid.accounts), payingLine, icon('card')),
+      tile('On a free trial', count(onKind('trial')), `${plural(trial.endingSoon, 'trial ends', 'trials end')} in the next 3 days`, icon('clock')),
+      tile('Given a plan', count(onKind('grant')), 'by an admin', icon('gift')),
+      tile('On Free', count(onKind('free')), 'no plan now', icon('user')),
     ].join('');
 
     const paidCell = (u: (typeof uses)[number]) =>
@@ -454,101 +558,89 @@ for (const button of form.querySelectorAll('[data-provider]')) {
         ],
       ],
       '',
-      [0, 1, 2, 3, 4, 5, 6],
+      [],
+      'figures',
     );
     const paidTable = table(
       ['Paying accounts', 'Monthly', 'Yearly', 'Renewing', 'Not renewing', 'Test purchases', 'A month at list prices'],
       [[e(count(paid.accounts)), e(count(paid.monthly)), e(count(paid.yearly)), e(count(paid.renewing)), e(count(paid.ending)), e(count(paid.tests)), e(rupeesText(paid.monthlyValuePaise))]],
       '',
-      [0, 1, 2, 3, 4, 5, 6],
+      [],
+      'figures',
     );
     const busiest = top.rows.filter((r) => r.credits30 > 0 || r.requests30 > 0);
 
+    const busiestTable = table(
+      ['Account', 'Plan', 'AI credits', 'AI requests', "AI apps' changes", 'Storage', 'Last seen'],
+      busiest.map((r) => [
+        accountCell(r),
+        planCell(r),
+        e(count(r.credits30)),
+        e(count(r.requests30)),
+        e(count(r.changes30)),
+        e(bytesText(r.storedBytes)),
+        dayCell(r.seenAt),
+      ]),
+      'No AI use in the last 30 days.',
+      [2, 3, 4, 5],
+    );
+    const plansTable = table(
+      ['Plan', 'Version', ...TERM_HEADS],
+      plans.map((p) => [planLink(p.id), e(p.version), ...termCells(p)]),
+      'No plans.',
+    );
+    const aiWeekTable = table(
+      ['Day', 'Accounts', 'Requests', 'Credits', 'Real cost (US$)', 'Failed (US$)'],
+      aiWeek.map((d) => [e(d.day), e(count(d.users)), e(count(d.requests)), e(count(d.credits)), e(usd(d.microUsd)), e(usd(d.failedMicroUsd))]),
+      'No AI requests in the last 7 days.',
+      [],
+      'nums',
+    );
+    const flaggedTable = table(
+      ['Day', 'Account', 'Changes', 'Flagged'],
+      flagged.map((f) => [e(f.day), `<a href="/admin/users/${encodeURIComponent(f.userId)}">${e(f.email)}</a>`, e(count(f.writes)), whenCell(f.flaggedAt)]),
+      'Nothing flagged.',
+    );
+
     const body = `
-<div class="card">
-  <h2>Find an account</h2>
-  <form method="get" action="/admin/users" class="row find">
-    <input name="q" type="search" required maxlength="200" placeholder="Email or name, or part of one" aria-label="Email or name">
-    <button type="submit" class="primary">Find</button>
-  </form>
-  <p class="small"><a href="/admin/users">All accounts</a>, with their plans and use.</p>
-</div>
-<div class="tiles">${tiles}</div>
-<div class="card">
-  <h2>Accounts on each plan</h2>
-  <p class="small">Each account counts once, on the plan it has now: its best subscription in force, else Free. Active: the app used their sign-in (noted at most once a day) or an AI app worked in their account.</p>
-  ${mix}
-</div>
-<div class="card">
-  <h2>How much each plan uses</h2>
-  <p class="small">By the plan each account has now. Today and the last 7 and 30 days are India days. Out of AI credits: used all of today's. AI cost: what their requests really cost us, failed ones included, priced as the AI ceiling prices them (deleted accounts aren't in it). Storage: what they store of what their plans give them.</p>
-  ${use}
-  ${extraLine}
-</div>
-<div class="card">
-  <h2>The last 30 days</h2>
-  <div class="charts">${signUps}${aiUsers}</div>
-</div>
-<div class="card">
-  <h2>Free trials</h2>
-  <p class="small">A trial ends when its days run out or an admin ends it. "Now" is the plan those accounts have today.</p>
-  ${trialTable}
-</div>
-<div class="card">
-  <h2>Paid through Google Play</h2>
-  <p class="small">${billingOn ? 'Payments are on.' : 'Payments are off (BILLING_PLAY), so nobody can buy a plan yet.'} List prices: the plan's monthly price, or a twelfth of its yearly one, before Google's fee and tax; the Play Console has what was really paid.</p>
-  ${paidTable}
-</div>
-<div class="card">
-  <h2>Most AI use, last 30 days</h2>
-  ${table(
-    ['Account', 'Plan', 'AI credits', 'AI requests', "AI apps' changes", 'Storage', 'Last seen'],
-    busiest.map((r) => [
-      accountCell(r),
-      planCell(r),
-      e(count(r.credits30)),
-      e(count(r.requests30)),
-      e(count(r.changes30)),
-      e(bytesText(r.storedBytes)),
-      dayCell(r.seenAt),
-    ]),
-    'No AI use in the last 30 days.',
-    [2, 3, 4, 5],
-  )}
-  <p class="small"><a href="/admin/users?sort=ai">Every account by AI use</a></p>
-</div>
-<div class="card">
-  <h2>Plans</h2>
-  <p class="small">Each plan's newest version: new subscriptions get it; ones already running keep theirs. Open a plan to change it.</p>
-  ${table(
-    ['Plan', 'Version', ...TERM_HEADS],
-    plans.map((p) => [planLink(p.id), e(p.version), ...termCells(p)]),
-    'No plans.',
-  )}
-</div>
-<div class="card">
-  <h2>AI requests, last 7 days</h2>
-  <p class="small">India days. Accounts, requests and credits: what students were charged for. Real cost: what every request really cost us, failed answers and profile-photo checks included, counted as the AI ceiling counts it, so this month's days add up to the spend above. Failed: the part of it that went on answers no one could use.</p>
-  ${table(
-    ['Day', 'Accounts', 'Requests', 'Credits', 'Real cost (US$)', 'Failed (US$)'],
-    aiWeek.map((d) => [e(d.day), e(count(d.users)), e(count(d.requests)), e(count(d.credits)), e(usd(d.microUsd)), e(usd(d.failedMicroUsd))]),
-    'No AI requests in the last 7 days.',
-  )}
-</div>
-<div class="card">
-  <h2>Flagged for review</h2>
-  <p class="small">Days in the last 30 when an account's AI apps (ChatGPT, Claude) made over ${e(count(env.mcp.flagWritesPerDay))} changes (MCP_FLAG_WRITES_PER_DAY). Nothing was blocked.</p>
-  ${table(
-    ['Day', 'Account', 'Changes', 'Flagged'],
-    flagged.map((f) => [e(f.day), `<a href="/admin/users/${encodeURIComponent(f.userId)}">${e(f.email)}</a>`, e(count(f.writes)), e(when(f.flaggedAt))]),
-    'Nothing flagged.',
-  )}
-</div>
-<div class="card">
-  <h2>What admins did</h2>
-  ${actionsTable(actions)}
-</div>`;
-    return c.html(shell('Admin', c.get('admin'), c.get('banner') + body));
+<div class="tiles lead">${tiles}</div>
+${card(
+  'Accounts on each plan',
+  'Each account counts once, on the plan it has now: its best subscription in force, else Free. Active: the app used their sign-in (noted at most once a day) or an AI app worked in their account.',
+  mix,
+)}
+${card(
+  'How much each plan uses',
+  "By the plan each account has now. Today and the last 7 and 30 days are India days. Out of AI credits: used all of today's. AI cost: what their requests really cost us, failed ones included, priced as the AI ceiling prices them (deleted accounts aren't in it). Storage: what they store of what their plans give them.",
+  use + extraLine,
+)}
+${card('The last 30 days', '', `<div class="charts">${signUps}${aiUsers}</div>`)}
+${card('Free trials', 'A trial ends when its days run out or an admin ends it. "Now" is the plan those accounts have today.', trialTable)}
+${card(
+  'Paid through Google Play',
+  `${billingOn ? 'Payments are on.' : 'Payments are off (BILLING_PLAY), so nobody can buy a plan yet.'} List prices: the plan's monthly price, or a twelfth of its yearly one, before Google's fee and tax; the Play Console has what was really paid.`,
+  paidTable,
+)}
+${card('Most AI use, last 30 days', '', `${busiestTable}<p class="small"><a href="/admin/users?sort=ai">Every account by AI use</a></p>`)}
+${card('Plans', "Each plan's newest version: new subscriptions get it; ones already running keep theirs. Open a plan to change it.", plansTable)}
+${card(
+  'AI requests, last 7 days',
+  "India days. Accounts, requests and credits: what students were charged for. Real cost: what every request really cost us, failed answers and profile-photo checks included, counted as the AI ceiling counts it, so this month's days add up to the spend above. Failed: the part of it that went on answers no one could use.",
+  aiWeekTable,
+)}
+${card(
+  'Flagged for review',
+  `Days in the last 30 when an account's AI apps (ChatGPT, Claude) made over ${e(count(env.mcp.flagWritesPerDay))} changes (MCP_FLAG_WRITES_PER_DAY). Nothing was blocked.`,
+  flaggedTable,
+)}
+${card('What admins did', '', actionsTable(actions))}`;
+    return c.html(
+      shell('Overview', c.get('admin'), body, {
+        where: 'overview',
+        lede: `Who is on each plan, and how much they use, as of ${when(now)}.`,
+        banner: c.get('banner'),
+      }),
+    );
   });
 
   // --- plans -------------------------------------------------------------------------------------
@@ -569,10 +661,10 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     };
     const published = c.req.query('published');
     const body = `
-<div class="card">
-  <h2>Publish version ${current.version + 1}</h2>
-  <p class="small">${e(who)} Nothing is edited: version ${current.version} stays as it is.</p>
-  <form method="post" action="/admin/plans/${id}">
+<section class="card">
+  <div class="card-head"><h2>Publish version ${current.version + 1}</h2>
+  <p class="small">${e(who)} Nothing is edited: version ${current.version} stays as it is.</p></div>
+  <form method="post" action="/admin/plans/${id}" class="stack">
     ${tokenField(c)}
     <input type="hidden" name="version" value="${current.version}">
     <div class="grid">
@@ -585,23 +677,38 @@ for (const button of form.querySelectorAll('[data-provider]')) {
       ${inputField('Rollover cap (AI credits)', 'rolloverCap', v('rolloverCap', String(current.rolloverCap)), '0: unused credits don’t carry over.', 'inputmode="numeric"')}
     </div>
     <label class="check"><input type="checkbox" name="ads"${checked('ads', 'on', current.ads)}> Ads (only a setting: the app has no ads)</label>
-    <fieldset class="card"><legend class="small">Features (nothing checks them yet)</legend>
+    <fieldset class="group"><legend>Features (nothing checks them yet)</legend>
       ${FEATURES.map((f) => `<label class="check"><input type="checkbox" name="features" value="${f}"${checked('features', f, current.features.includes(f))}> ${e(FEATURE_LABELS[f])}</label>`).join('')}
     </fieldset>
     <label>Note: why this change<textarea name="note" rows="2" maxlength="500" required>${e(values ? field(values, 'note') : '')}</textarea></label>
     <label class="check"><input type="checkbox" name="confirm" required> ${e(who)}</label>
     <button type="submit" class="primary">Publish version ${current.version + 1}</button>
   </form>
-</div>
-<div class="card">
-  <h2>Versions</h2>
-  ${table(
-    ['Version', 'Published', 'By', 'Note', 'Name', ...TERM_HEADS, 'Running on it'],
-    history.map((h) => [e(h.plan.version), e(when(h.createdAt)), e(h.createdBy), e(h.note ?? '—'), e(h.plan.name), ...termCells(h.plan), e(id === 'free' ? '—' : inForce(h.plan.versionId))]),
+</section>
+${card(
+  'Versions',
+  '',
+  table(
+    ['Version', 'Published', 'Note', ...TERM_HEADS, 'Running on it'],
+    history.map((h) => [
+      `${e(h.plan.version)}<span class="small">${e(h.plan.name)}</span>`,
+      `${whenCell(h.createdAt)}<span class="small">${e(h.createdBy)}</span>`,
+      prose(h.note ?? '—'),
+      ...termCells(h.plan),
+      e(id === 'free' ? '—' : inForce(h.plan.versionId)),
+    ]),
     'No versions.',
-  )}
-</div>`;
-    return shell(`${current.name} plan`, c.get('admin'), c.get('banner') + body, published ? `Version ${published} published.` : '', error);
+  ),
+)}`;
+    const price = current.monthlyPaise === 0 ? '₹0' : rupeesText(current.monthlyPaise);
+    return shell(`${current.name} plan`, c.get('admin'), body, {
+      where: id,
+      eyebrow: 'Plans',
+      lede: `Now on version ${current.version}: ${price} a month, ${plural(current.dailyCredits, 'AI credit', 'AI credits')} a day, ${storageMbText(current.storageMb)} of storage.`,
+      banner: c.get('banner'),
+      notice: published ? `Version ${published} published.` : '',
+      error,
+    });
   }
 
   app.get('/plans/:id', guard, async (c) => {
@@ -642,8 +749,8 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     if (email) {
       const found = await accountByEmail(db, email);
       if (found) return c.redirect(`/admin/users/${encodeURIComponent(found.id)}`);
-      const body = `<div class="card"><p>No account has the email ${e(email)}.</p><p><a href="/admin/users">All accounts</a></p></div>`;
-      return c.html(shell('Find an account', c.get('admin'), c.get('banner') + body), 404);
+      const body = `<section class="card"><p>No account has the email ${e(email)}.</p><p><a href="/admin/users">All accounts</a></p></section>`;
+      return c.html(shell('Find an account', c.get('admin'), body, { where: 'accounts', banner: c.get('banner') }), 404);
     }
     const now = new Date();
     const q = (c.req.query('q') ?? '').trim().slice(0, 200);
@@ -680,7 +787,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
       rows.length === 0 && pageNo > 1 ? `<a href="${e(link(1))}">First page</a>` : '',
     ].join('');
     const body = `
-<div class="card">
+<section class="card">
   <form method="get" action="/admin/users" class="filters">
     <label>Email or name<input name="q" type="search" maxlength="200" value="${e(q)}" placeholder="All accounts"></label>
     <label>Plan<select name="plan">${option('', 'Every plan', !plan)}${PLAN_IDS.map((id) => option(id, planTitle(id), id === plan)).join('')}</select></label>
@@ -688,7 +795,10 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     <label>Sort<select name="sort">${Object.entries(ACCOUNT_SORTS).map(([value, label]) => option(value, label, value === sort)).join('')}</select></label>
     <button type="submit" class="primary">Show</button>
   </form>
-  <p class="small">${e(shown)} Plan: the one each account has now. Today and the last 30 days are India days. Last seen: the app used their sign-in (noted at most once a day) or an AI app worked in their account.</p>
+</section>
+<section class="card">
+  <div class="card-head"><h2>${e(shown)}</h2>
+  <p class="small">Plan: the one each account has now. Today and the last 30 days are India days. Last seen: the app used their sign-in (noted at most once a day) or an AI app worked in their account.</p></div>
   ${table(
     ['Account', 'Joined', 'Plan', 'Last seen', 'AI credits today', 'AI credits, 30 days', 'AI requests, 30 days', "AI apps' changes, 30 days", 'Storage'],
     rows.map((r) => [
@@ -706,8 +816,15 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     [4, 5, 6, 7],
   )}
   ${pages ? `<nav class="pages" aria-label="Pages">${pages}</nav>` : ''}
-</div>`;
-    return c.html(shell('Accounts', c.get('admin'), c.get('banner') + body));
+</section>`;
+    return c.html(
+      shell('Accounts', c.get('admin'), body, {
+        where: 'accounts',
+        lede: 'Every account, with its plan now and how much it uses.',
+        banner: c.get('banner'),
+        search: false,
+      }),
+    );
   });
 
   async function userScreen(c: AdminContext, userId: string, { error = '', values }: { error?: string; values?: FormFields } = {}) {
@@ -727,8 +844,15 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     /** How the account has its plan now, a licence tester's purchase told apart from a paid one. */
     const nowSource = mine.source === 'play' && subs.some((s) => s.id === mine.subscriptionId && s.purchase?.testPurchase) ? 'test' : mine.source;
     const running = (s: (typeof subs)[number]) => !s.revokedAt && Date.parse(s.startsAt) <= at && (!s.endsAt || Date.parse(s.endsAt) > at);
+    /** Whether a subscription is running, as a badge; ended early says when under it. */
     const status = (s: (typeof subs)[number]) =>
-      s.revokedAt ? `Ended early ${when(s.revokedAt)}` : running(s) ? 'Running' : Date.parse(s.startsAt) > at ? 'Not started' : 'Ended';
+      s.revokedAt
+        ? `<span class="badge bad">Ended early</span><span class="small nowrap">${e(when(s.revokedAt))}</span>`
+        : running(s)
+          ? '<span class="badge good">Running</span>'
+          : Date.parse(s.startsAt) > at
+            ? '<span class="badge info">Not started</span>'
+            : '<span class="badge">Ended</span>';
     /** For a plan paid for through Google Play: whether it renews, and whether it was a tester's. */
     const how = (s: (typeof subs)[number]) => {
       const renews = s.purchase && running(s) ? (s.purchase.autoRenewing ? ', renews' : ", doesn't renew") : '';
@@ -736,45 +860,70 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     };
     const endForm = (s: (typeof subs)[number]) => {
       if (!running(s)) return '';
-      if (s.source === 'play') return '<span class="small">Cancel or refund it in the Play Console.</span>';
+      if (s.source === 'play') return '<span class="small prose">Cancel or refund it in the Play Console.</span>';
       return `<form method="post" action="/admin/subscriptions/${encodeURIComponent(s.id)}/end" class="row">${tokenField(c)}
              <input name="note" required maxlength="500" placeholder="Why" aria-label="Why end it"><button type="submit" class="secondary">End now</button></form>`;
     };
     const v = (name: string) => (values ? e(field(values, name)) : '');
     const done = c.req.query('done');
+    /** How much of today's allowance is used, as a bar; nothing when there is no limit. */
+    const usedBar = (used: number, limit: number | null) => (limit === null ? '' : meter(used, limit, percent(used, limit)));
+    const credits = balance.plan.dailyCredits + (balance.rollover ?? 0);
+    const allowed = mine.plan.storageMb * MB;
+    const verified = account.emailVerified ? '<span class="badge good">verified</span>' : '<span class="badge warn">not verified</span>';
     const body = `
-<div class="card">
-  <h2>${e(account.name)}</h2>
-  <p>${e(account.email)} · ${account.emailVerified ? 'verified' : 'not verified'} · joined ${e(when(account.createdAt))}</p>
-  <p class="small">Account id ${e(account.id)}</p>
-</div>
-<div class="card">
-  <h2>Now: ${e(planLabel(mine.plan))}</h2>
-  <p>${e(SOURCE_LABELS[nowSource] ?? nowSource)}${mine.endsAt ? `, until ${e(when(mine.endsAt))}` : ''}</p>
+<section class="card profile">
+  ${avatar(account.name, account.email, 'lg')}
+  <div class="profile-main">
+    <h2>${e(account.name)}</h2>
+    <p class="facts"><span>${e(account.email)}</span>${verified}<span>joined ${e(when(account.createdAt))}</span></p>
+    <p class="small">Account id <code>${e(account.id)}</code></p>
+  </div>
+</section>
+<div class="split">
+<section class="card">
+  <div class="card-head"><h2>Now: ${e(planLabel(mine.plan))}</h2>
+  <p>${e(SOURCE_LABELS[nowSource] ?? nowSource)}${mine.endsAt ? `, until ${e(when(mine.endsAt))}` : ''}</p></div>
   ${table(
-    ['Today', 'Used', 'Limit'],
+    ['Today', 'Used', 'Limit', 'Of the limit'],
     [
-      ['AI credits', e(count(balance.used)), e(`${count(balance.plan.dailyCredits)}${balance.rollover !== null ? ` (+ ${count(balance.rollover)} carried over)` : ''}`)],
-      ['File storage', e(sizeText(stored)), e(storageMbText(mine.plan.storageMb))],
-      ['Changes by ChatGPT or Claude', e(count(writes)), e(writesText(mine.plan.mcpWritesPerDay))],
+      ['AI credits', e(count(balance.used)), e(`${count(balance.plan.dailyCredits)}${balance.rollover !== null ? ` (+ ${count(balance.rollover)} carried over)` : ''}`), usedBar(balance.used, credits)],
+      ['File storage', oneLine(sizeText(stored)), oneLine(storageMbText(mine.plan.storageMb)), usedBar(stored, allowed)],
+      ['Changes by ChatGPT or Claude', e(count(writes)), e(writesText(mine.plan.mcpWritesPerDay)), usedBar(writes, mine.plan.mcpWritesPerDay)],
     ],
     '',
   )}
+</section>
+<section class="card">
+  <div class="card-head"><h2>Give a plan</h2>
+  <p class="small">From now, on the plan's newest version. They get the best plan they have in force; ending this one takes them back to the next best, else Free.</p></div>
+  <form method="post" action="/admin/users/${encodeURIComponent(userId)}/grant" class="stack">
+    ${tokenField(c)}
+    <div class="grid">
+      <label>Plan<select name="plan" required>${PLAN_IDS.filter((p) => p !== 'free')
+        .map((p) => `<option value="${p}"${values && field(values, 'plan') === p ? ' selected' : ''}>${e(planTitle(p))}</option>`)
+        .join('')}</select></label>
+      ${inputField('Days', 'days', values ? field(values, 'days') : '30', 'Blank: until it is ended.', 'inputmode="numeric"')}
+    </div>
+    <label>Note: why<textarea name="note" rows="2" maxlength="500" required>${v('note')}</textarea></label>
+    <button type="submit" class="primary">Give plan</button>
+  </form>
+</section>
 </div>
-<div class="card">
-  <h2>Use</h2>
+<section class="card">
+  <div class="card-head"><h2>Use</h2>
   <p class="small">${e(
     [
       use.seenAt ? `Last seen ${when(use.seenAt)}` : 'Not seen lately',
       `signed in on ${plural(use.signedIn, 'device or browser', 'devices or browsers')}`,
       `${plural(use.aiApps, 'AI app', 'AI apps')} (ChatGPT, Claude) connected`,
     ].join(' · '),
-  )}. Last seen: the app used their sign-in (noted at most once a day) or an AI app worked in their account.</p>
+  )}. Last seen: the app used their sign-in (noted at most once a day) or an AI app worked in their account.</p></div>
   <div class="tiles">
-    ${tile('AI credits, last 30 days', count(use.credits30), `${plural(use.requests30, 'answered request', 'answered requests')}, ${count(use.failed30)} failed`)}
-    ${tile('AI cost to us, last 30 days', usd(use.costMicroUsd30), 'failed answers included')}
-    ${tile("AI apps' changes, last 30 days", count(use.changes30), 'made through ChatGPT or Claude')}
-    ${tile('Storage', bytesText(use.storedBytes), plural(use.files, 'file', 'files'))}
+    ${tile('AI credits, last 30 days', count(use.credits30), `${plural(use.requests30, 'answered request', 'answered requests')}, ${count(use.failed30)} failed`, icon('sparkles'))}
+    ${tile('AI cost to us, last 30 days', usd(use.costMicroUsd30), 'failed answers included', icon('coin'))}
+    ${tile("AI apps' changes, last 30 days", count(use.changes30), 'made through ChatGPT or Claude', icon('edit'))}
+    ${tile('Storage', bytesText(use.storedBytes), plural(use.files, 'file', 'files'), icon('storage'))}
   </div>
   <h3>What they keep</h3>
   <p class="small">${e(
@@ -788,36 +937,32 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     [1, 2, 3],
   )}
   </details>
-</div>
-<div class="card">
-  <h2>Give a plan</h2>
-  <p class="small">From now, on the plan's newest version. They get the best plan they have in force; ending this one takes them back to the next best, else Free.</p>
-  <form method="post" action="/admin/users/${encodeURIComponent(userId)}/grant">
-    ${tokenField(c)}
-    <div class="grid">
-      <label>Plan<select name="plan" required>${PLAN_IDS.filter((p) => p !== 'free')
-        .map((p) => `<option value="${p}"${values && field(values, 'plan') === p ? ' selected' : ''}>${e(p === 'pro_max' ? 'Pro Max' : p[0].toUpperCase() + p.slice(1))}</option>`)
-        .join('')}</select></label>
-      ${inputField('Days', 'days', values ? field(values, 'days') : '30', 'Blank: until it is ended.', 'inputmode="numeric"')}
-    </div>
-    <label>Note: why<textarea name="note" rows="2" maxlength="500" required>${v('note')}</textarea></label>
-    <button type="submit" class="primary">Give plan</button>
-  </form>
-</div>
-<div class="card">
-  <h2>Subscriptions</h2>
-  ${table(
-    ['Plan', 'How', 'From', 'Until', 'Status', ''],
-    subs.map((s) => [e(planLabel(s.plan)), e(how(s)), e(when(s.startsAt)), e(s.endsAt ? when(s.endsAt) : 'Until ended'), e(status(s)), endForm(s)]),
+</section>
+${card(
+  'Subscriptions',
+  '',
+  table(
+    ['Plan', 'How', 'From', 'Until', 'Status', 'End it'],
+    subs.map((s) => [
+      `<span class="plan">${planDot(s.plan.id)}${e(planLabel(s.plan))}</span>`,
+      prose(how(s)),
+      whenCell(s.startsAt),
+      s.endsAt ? whenCell(s.endsAt) : e('Until ended'),
+      status(s),
+      endForm(s),
+    ]),
     'None: on Free.',
-  )}
-</div>
-<div class="card">
-  <h2>What admins did</h2>
-  ${actionsTable(actions)}
-</div>`;
+  ),
+)}
+${card('What admins did', '', actionsTable(actions))}`;
     const notice = done === 'granted' ? 'The plan was given.' : done === 'ended' ? 'The subscription was ended.' : '';
-    return shell(account.email, c.get('admin'), c.get('banner') + body, notice, error);
+    return shell(account.email, c.get('admin'), body, {
+      where: 'accounts',
+      eyebrow: `<a href="/admin/users">${icon('back')}Accounts</a>`,
+      banner: c.get('banner'),
+      notice,
+      error,
+    });
   }
 
   app.get('/users/:id', guard, async (c) => {

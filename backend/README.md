@@ -385,10 +385,14 @@ Only accounts whose **verified** email is in `ADMIN_EMAILS` (commas between; cas
 anyone else signed in gets "can't open the admin pages", and someone signed out is sent to `/admin/sign-in` (email
 and password, or Google, Microsoft or Facebook when they're set up). **Without `ADMIN_EMAILS` the pages don't exist (404).**
 
-- **Every page** starts with this month's AI spend against the AI ceiling (see "AI ceiling"), as a warning from 80%.
+- **Every page** has the pages in a column on the left (Overview, Accounts and each plan; along the top on a phone),
+  with who is signed in and Sign out; a box to find an account by email or name (the Accounts page has its own
+  filters); then this month's AI spend against the AI ceiling (see "AI ceiling") with a bar, amber from 80% and red
+  once it is reached. Light or dark as the computer is set (`src/admin/look.ts`); the style, logo and icons are all
+  in the page, as its Content Security Policy allows nothing from anywhere else.
 - **Overview** (`/admin`), its numbers in `src/admin/stats.ts`. Each account counts once, on the plan `planOf` gives
   it now; days are India days. At the top: accounts (and how many are new in the last 7 days), active in the last 7
-  and 30 days, paying, on a free trial, given a plan, on Free, and AI credits used today. Then:
+  and 30 days, and AI credits used today; then paying, on a free trial, given a plan and on Free. Then:
   - **accounts on each plan**, and how they have it: a free trial, given by an admin, paid through Google Play, or a
     licence tester's test purchase (no money); with how many were active in the last 7 days;
   - **how much each plan uses**: today's AI credits against what the plan gives, accounts out of them today, accounts

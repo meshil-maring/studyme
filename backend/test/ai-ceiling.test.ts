@@ -4,7 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deleteAccount } from '../src/account/deletion.ts';
-import { ceilingBanner } from '../src/admin/pages.ts';
+import { ceilingBanner, ceilingStrip } from '../src/admin/pages.ts';
 import { createCeiling, monthOf, monthStart, nextMonth, sendCeilingAlerts, type Ceiling, type CeilingState } from '../src/ai/ceiling.ts';
 import { deletedSpendSince, forgetRequests, spendByDay, spentSince } from '../src/ai/log.ts';
 import type { ModelRequest } from '../src/ai/model.ts';
@@ -607,6 +607,21 @@ describe('the admin pages', () => {
     expect(ceilingBanner(state(50_000_000, 50 * MILLION))).toMatch(
       /^<p class="error" role="status"><strong>AI ceiling reached:<\/strong> \$50\.00 of the \$50\.00 ceiling \(100%\)\. Until 1 January, AI on the free plan and reading handwriting are paused/,
     );
+  });
+
+  it('draw it as a bar of the ceiling, amber from 80% and red once it is reached', () => {
+    /** The strip's class and its bar's width, checking it says what ceilingBanner says. */
+    const strip = (spent: number, limit: number | null) => {
+      const html = ceilingStrip(state(spent, limit));
+      expect(html).toContain(ceilingBanner(state(spent, limit)));
+      return [/^<div class="([^"]+)">/.exec(html)?.[1], /<span class="fill" style="width:([^"]+)"><\/span>/.exec(html)?.[1] ?? null];
+    };
+    expect(strip(12_340_000, null)).toEqual(['ceiling', null]);
+    expect(strip(25_000_000, 50 * MILLION)).toEqual(['ceiling', '50.0%']);
+    expect(strip(39_500_000, 50 * MILLION)).toEqual(['ceiling', '79.0%']);
+    expect(strip(40_000_000, 50 * MILLION)).toEqual(['ceiling warn', '80.0%']);
+    expect(strip(50_000_000, 50 * MILLION)).toEqual(['ceiling bad', '100.0%']);
+    expect(strip(60_000_000, 50 * MILLION)).toEqual(['ceiling bad', '100.0%']);
   });
 
   it('show it at the top of each page', async () => {
