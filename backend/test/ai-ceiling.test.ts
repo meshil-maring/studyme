@@ -116,6 +116,32 @@ describe('AI_MONTHLY_BUDGET_USD', () => {
   });
 });
 
+describe('the AI key', () => {
+  const warned = (extra: NodeJS.ProcessEnv, isDev: boolean) => {
+    const source = { NODE_ENV: 'test', ...extra };
+    return configWarnings(source, { ...readEnv(source), isDev }).filter((w) => w.startsWith('No AI key'));
+  };
+
+  it('is asked for when the server starts in production without it', () => {
+    expect(warned({}, false)).toEqual([
+      "No AI key is set (OPENROUTER_API_KEY, or AI_API_KEY for another provider), so nothing that needs the AI works: the AI assistant and handwriting imports say they are not set up yet, and profile photos can't be added because the AI checks them.",
+    ]);
+    // A key under either name is enough.
+    expect(warned({ AI_API_KEY: 'k' }, false)).toEqual([]);
+    expect(warned({ OPENROUTER_API_KEY: 'k' }, false)).toEqual([]);
+    // Not while developing.
+    expect(warned({}, true)).toEqual([]);
+  });
+
+  it("doesn't mention profile photos when OpenAI alone checks them", () => {
+    const openai = warned({ MODERATION_PROVIDER: 'openai', OPENAI_MODERATION_API_KEY: 'o' }, false);
+    expect(openai).toHaveLength(1);
+    expect(openai[0]).not.toContain('profile photos');
+    // With both, the AI's check still has to work, so photos still can't be added.
+    expect(warned({ MODERATION_PROVIDER: 'ai+openai', OPENAI_MODERATION_API_KEY: 'o' }, false)[0]).toContain('profile photos');
+  });
+});
+
 describe("the month's spend", () => {
   it('adds up what the answered and failed requests of this India month cost us', async () => {
     const now = new Date();

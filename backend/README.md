@@ -441,7 +441,7 @@ them, and makes flashcards, key points and practice questions. It goes through
 [OpenRouter](https://openrouter.ai), so the model can be changed without touching code:
 
 ```
-OPENROUTER_API_KEY=sk-or-…                     # https://openrouter.ai/keys; without it the app says "coming soon"
+OPENROUTER_API_KEY=sk-or-…                     # https://openrouter.ai/keys; without it the app says "coming soon" (the server warns at start in production)
 AI_MODEL=anthropic/claude-sonnet-5.5           # writes and improves notes
 AI_FAST_MODEL=anthropic/claude-haiku-5.5       # flashcards, key points, questions
 AI_VISION_MODEL=                               # reads handwriting from pictures; must take images (default: AI_MODEL)

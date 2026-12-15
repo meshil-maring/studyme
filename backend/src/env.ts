@@ -381,6 +381,13 @@ export function configWarnings(source: NodeJS.ProcessEnv, env: Env): string[] {
   if (!env.isDev && !env.email.resendApiKey) {
     warnings.push('RESEND_API_KEY is not set, so no emails are sent: password resets, account notices, free trial reminders and AI ceiling alerts.');
   }
+  if (!env.isDev && !env.ai.apiKey) {
+    // Profile photos are checked by the AI too, unless MODERATION_PROVIDER is openai alone.
+    const photos = env.account.moderation.provider === 'openai' ? '' : ", and profile photos can't be added because the AI checks them";
+    warnings.push(
+      `No AI key is set (OPENROUTER_API_KEY, or AI_API_KEY for another provider), so nothing that needs the AI works: the AI assistant and handwriting imports say they are not set up yet${photos}.`,
+    );
+  }
   const sender = env.email.resendApiKey ? senderProblem(env.email.from) : null;
   if (sender === 'malformed') {
     warnings.push(
