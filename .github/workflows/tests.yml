@@ -33,7 +33,12 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       # In-memory Postgres; nothing reaches the real database, R2 or the AI (test/helpers.ts).
-      - run: npm test
+      - run: npm test 2>&1 | tee test-output.txt
+        shell: bash -o pipefail {0}
+      # Failures as annotations on the run, so they show without opening the log.
+      - name: Show what failed
+        if: failure()
+        run: bash ../.github/workflows/show-failures.sh test-output.txt
 
   app:
     name: App (typecheck, lint, tests)
@@ -52,4 +57,9 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx expo lint
-      - run: npm test
+      - run: npm test 2>&1 | tee test-output.txt
+        shell: bash -o pipefail {0}
+      # Failures as annotations on the run, so they show without opening the log.
+      - name: Show what failed
+        if: failure()
+        run: bash ../.github/workflows/show-failures.sh test-output.txt
