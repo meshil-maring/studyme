@@ -14,6 +14,7 @@ import { ReminderKeeper } from '@/components/notifications/reminder-keeper';
 import { PathCalendarKeeper } from '@/components/paths/calendar-keeper';
 import { StudyPill } from '@/components/study/study-pill';
 import { DialogHost } from '@/components/ui/dialog-host';
+import { AppError, ScreenError } from '@/components/ui/error-screen';
 import { HeaderHomeButton } from '@/components/ui/header-home-button';
 import { useColors } from '@/components/ui';
 import { FocusSoundProvider } from '@/providers/focus-sound';
@@ -32,6 +33,13 @@ moveToLocalhostIfNeeded();
 
 // Tablets (iPad, Android tablets) draw everything larger (lib/device-scale.ts).
 applyDeviceScale();
+
+// A screen that fails while it is drawn shows ScreenError in its place, its header and the tab bar still there;
+// anything else that fails shows AppError instead of the app (components/ui/error-screen.tsx). Without them, an
+// error in one screen took down the whole app. Expo Router still marks the setting unstable, so
+// components/ui/__tests__/error-screen.test.tsx checks that it works.
+export const unstable_settings = { screenErrorBoundary: ScreenError };
+export { AppError as ErrorBoundary };
 
 // The bottom tabs (Home, Notes, Flashcards, More) live in (tabs)/.
 // Screens opened from them (a deck, a study session…) are stacked on top here,
