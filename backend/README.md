@@ -45,6 +45,14 @@ Variables. Unset it is 0, which cuts off every request in progress, and the serv
 starts. Set it to `200`: the server gives requests 3 seconds less than that, to close the database before Railway
 kills it. Without it (on a computer) requests get 10 seconds; a second Ctrl-C stops the server at once.
 
+Railway sends the new server traffic only once it is up, with the health check set to `/health` (Healthcheck Path,
+in the service's Settings). The server answers `/health` only after it has connected to the database
+and run any new migrations, so a deploy that can't start never gets traffic: Railway marks it failed after 5
+minutes and the old server keeps running. Without the check, Railway sends traffic as soon as the container
+starts. Railway calls it from the host `healthcheck.railway.app`, on `PORT`, and only during a deploy; it doesn't
+watch the server afterwards. It is set in the dashboard, not in a `railway.json`: Railway stops reading those
+files on 2027-01-01.
+
 ## Folders
 
 ```

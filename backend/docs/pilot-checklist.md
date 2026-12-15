@@ -193,6 +193,9 @@ taken on real Postgres, without changing anyone's account.
     provider doesn't report isn't logged at the dearest price.
   - [ ] `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=200`, so a deploy lets requests in progress finish before Railway
     stops the old server (README "Deploys"). Unset it is 0: every deploy cuts them off, and the server warns at start.
+  - [ ] Health check: Healthcheck Path `/health`, in the service's Settings (a setting, not a variable), so a
+    deploy whose server can't start never gets traffic (README "Deploys"). The next deploy should show a
+    healthcheck step that passes.
 - [x] **B4. Resend's limits.** Fine for now: Resend's free plan sends 100 emails a day and 3,000 a month (its
   documentation, read 2026-12-13), and there are 5 accounts. Look again before inviting many students. Every existing account's trial starts in the same hour, so all their
   reminders fall due together, on day 5 and on day 7. How many: `npm run launch:check` on the staging copy
