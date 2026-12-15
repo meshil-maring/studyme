@@ -435,6 +435,9 @@ and password, or Google, Microsoft or Facebook when they're set up). **Without `
 - **Kept.** Every publish, plan given and plan ended is a row in `admin_actions`: who, when, which account, what it
   was before and after, and the note. Rows stay when the admin's account is deleted (the admin's email is kept with
   them) and go with the account they were about.
+- **Timing.** Every page an admin opens carries a `Server-Timing` header (`src/admin/timing.ts`): the browser's
+  developer tools (Network, then the page's Timing) show how long the signed-in check, this month's AI spend, the
+  page's database queries and building the page took on the server. Nobody else gets it, nor does a form's answer.
 - **Safety.** Every form carries a token made from the admin's session (HMAC with `BETTER_AUTH_SECRET`), so another
   site can't post one; a form from before the admin signed in again says "This form has expired". The pages are never cached,
   indexed or shown in a frame (`Cache-Control: no-store`, `X-Robots-Tag`, `X-Frame-Options`,

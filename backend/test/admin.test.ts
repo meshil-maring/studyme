@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ticks } from '../src/admin/charts.ts';
 import { paiseOf, planTermsFrom, rupeesInput, rupeesText, sameTerms, wholeOf } from '../src/admin/forms.ts';
 import { formToken, isAdmin } from '../src/admin/pages.ts';
+import { ServerTiming } from '../src/admin/timing.ts';
 import {
   accountList,
   accountUse,
@@ -171,6 +172,33 @@ describe('the admin pages', () => {
         // Their policy lets nothing in from anywhere else: the style, the logo and the icons are all in the page.
         expect(page).not.toMatch(/\ssrc=|url\(|@import|<link\b/);
       }
+    });
+
+    it("tells an admin's browser where each page's time went on the server, and nobody else", async () => {
+      /** Each part's milliseconds, by name. */
+      const parts = (header: string) => Object.fromEntries(header.split(', ').map((entry) => [entry.split(';')[0], Number(/;dur=([\d.]+)/.exec(entry)?.[1])]));
+      for (const path of ['/admin', '/admin/users', `/admin/users/${adminId}`, '/admin/plans/plus']) {
+        const res = await admin.get(path);
+        expect(res.status).toBe(200);
+        const header = res.headers.get('Server-Timing') ?? '';
+        expect(header).toMatch(
+          /^session;dur=[\d.]+;desc="Signed-in check", ceiling;dur=[\d.]+;desc="AI spend this month", data;dur=[\d.]+;desc="The page's database queries", page;dur=[\d.]+;desc="Building the page", total;dur=[\d.]+;desc="On the server, in all"$/,
+        );
+        // The parts add up to the whole, each rounded to a tenth of a millisecond.
+        const t = parts(header);
+        expect(Math.abs(t.session + t.ceiling + t.data + t.page - t.total)).toBeLessThan(0.3);
+      }
+      // Not for someone signed out, nor on the sign-in page, nor for an account that isn't an admin's.
+      expect((await browser(server).get('/admin')).headers.get('Server-Timing')).toBeNull();
+      expect((await browser(server).get('/admin/sign-in')).headers.get('Server-Timing')).toBeNull();
+      const nosy = await server.signUp('nosy@example.com');
+      const refused = await browser(server, nosy.cookie).get('/admin');
+      expect(refused.status).toBe(403);
+      expect(refused.headers.get('Server-Timing')).toBeNull();
+      // Nor on what a form gets back: the page it leads to has its own.
+      const expired = await admin.post('/admin/plans/plus', { note: 'no token' });
+      expect(expired.status).toBe(403);
+      expect(expired.headers.get('Server-Timing')).toBeNull();
     });
 
     it('decides who is an admin by verified email, without case', () => {
@@ -430,6 +458,20 @@ describe('the admin pages, off', () => {
     } finally {
       await server.close();
     }
+  });
+});
+
+describe("the admin pages' Server-Timing", () => {
+  it('adds up a part measured more than once, and counts a part whose work fails', async () => {
+    const timing = new ServerTiming();
+    const wait = (ms: number) => () => new Promise((done) => setTimeout(done, ms));
+    await timing.measure('data', wait(15));
+    await timing.measure('data', wait(15));
+    await expect(timing.measure('session', () => Promise.reject(new Error('down')))).rejects.toThrow('down');
+    const header = timing.header();
+    expect(header.match(/data;/g)).toHaveLength(1);
+    expect(Number(/data;dur=([\d.]+)/.exec(header)?.[1])).toBeGreaterThanOrEqual(25);
+    expect(header).toMatch(/^data;dur=[\d.]+;desc="The page's database queries", session;dur=[\d.]+;desc="Signed-in check", page;dur=/);
   });
 });
 

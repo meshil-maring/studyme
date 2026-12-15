@@ -28,6 +28,7 @@ import {
 } from './data.ts';
 import { endFrom, field, grantFrom, planTermsFrom, rupeesInput, rupeesText, type FormFields } from './forms.ts';
 import { adminDocument, avatar, icon, LOGO } from './look.ts';
+import { ServerTiming } from './timing.ts';
 import {
   ACCOUNT_SORTS,
   accountList,
@@ -65,7 +66,7 @@ import {
 // site can't submit them. A plan's terms are never edited: each change is its next version, which
 // subscriptions already running don't get (src/plans/service.ts).
 
-type Vars = { Variables: { admin: Admin; token: string; form: FormFields; banner: string } };
+type Vars = { Variables: { admin: Admin; token: string; form: FormFields; banner: string; timing: ServerTiming } };
 type AdminContext = Context<Vars>;
 
 const FEATURE_LABELS: Record<string, string> = {
@@ -359,7 +360,11 @@ export function adminPages({ db, auth, env, ceiling = createCeiling(db, env.ai) 
   // Off without admins. Never cached, indexed or shown in a frame; scripts and forms only from here.
   app.use('*', async (c, next) => {
     if (env.admin.emails.length === 0) return c.notFound();
+    const timing = new ServerTiming();
+    c.set('timing', timing);
     await next();
+    // Where a page's time went on the server, for an admin's developer tools (timing.ts); nobody else's.
+    if (c.req.method === 'GET' && c.get('admin')) c.res.headers.set('Server-Timing', timing.header());
     c.res.headers.set('Cache-Control', 'no-store');
     c.res.headers.set('X-Robots-Tag', 'noindex, nofollow');
     c.res.headers.set('X-Frame-Options', 'DENY');
@@ -371,7 +376,8 @@ export function adminPages({ db, auth, env, ceiling = createCeiling(db, env.ai) 
 
   /** Signed in as an admin, or sent to sign in; a form's token must be this session's. */
   async function guard(c: AdminContext, next: Next) {
-    const session = await auth.api.getSession({ headers: c.req.raw.headers });
+    const timing = c.get('timing');
+    const session = await timing.measure('session', () => auth.api.getSession({ headers: c.req.raw.headers }));
     if (!session) return c.redirect('/admin/sign-in');
     if (!isAdmin(env, session.user)) return c.html(outsiderPage(session.user.email), 403);
     const admin = { id: session.user.id, email: session.user.email };
@@ -385,11 +391,13 @@ export function adminPages({ db, auth, env, ceiling = createCeiling(db, env.ai) 
       }
       c.set('form', form);
     }
-    c.set('banner', ceilingStrip(await ceiling.state()));
+    c.set('banner', ceilingStrip(await timing.measure('ceiling', () => ceiling.state())));
     await next();
   }
 
   const tokenField = (c: AdminContext) => `<input type="hidden" name="token" value="${e(c.get('token'))}">`;
+  /** A page's own database queries, timed for its Server-Timing header. */
+  const data = <T>(c: AdminContext, work: () => Promise<T>) => c.get('timing').measure('data', work);
 
   app.get('/sign-in', async (c) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
@@ -438,19 +446,21 @@ for (const button of form.querySelectorAll('[data-provider]')) {
 
   app.get('/', guard, async (c) => {
     const now = new Date();
-    const [plans, act, uses, days, trial, paid, extra, top, aiWeek, flagged, actions] = await Promise.all([
-      currentPlans(db),
-      activity(db, now),
-      useByPlan(db, env.ai.prices, now),
-      activityByDay(db, now, 30),
-      trials(db, now),
-      paidPlans(db, now),
-      extraFiles(db),
-      accountList(db, { sort: 'ai', limit: 10 }, now),
-      aiDays(db, env.ai.prices, 7, now),
-      flaggedDays(db, 30, now),
-      recentActions(db),
-    ]);
+    const [plans, act, uses, days, trial, paid, extra, top, aiWeek, flagged, actions] = await data(c, () =>
+      Promise.all([
+        currentPlans(db),
+        activity(db, now),
+        useByPlan(db, env.ai.prices, now),
+        activityByDay(db, now, 30),
+        trials(db, now),
+        paidPlans(db, now),
+        extraFiles(db),
+        accountList(db, { sort: 'ai', limit: 10 }, now),
+        aiDays(db, env.ai.prices, 7, now),
+        flaggedDays(db, 30, now),
+        recentActions(db),
+      ]),
+    );
     const nameOf = (id: PlanId) => plans.find((p) => p.id === id)?.name ?? planTitle(id);
     const planLink = (id: PlanId) => `<span class="plan">${planDot(id)}<a href="/admin/plans/${id}">${e(nameOf(id))}</a></span>`;
     const onKind = (kind: PlanKind) => uses.reduce((n, u) => n + u.kinds[kind], 0);
@@ -647,7 +657,7 @@ ${card('What admins did', '', actionsTable(actions))}`;
 
   async function planScreen(c: AdminContext, id: PlanId, { error = '', values }: { error?: string; values?: FormFields } = {}) {
     const now = new Date();
-    const [history, counts, current] = await Promise.all([planHistory(db, id), subscriptionCounts(db, now), currentPlan(db, id)]);
+    const [history, counts, current] = await data(c, () => Promise.all([planHistory(db, id), subscriptionCounts(db, now), currentPlan(db, id)]));
     const v = (name: string, fallback: string) => (values ? field(values, name) : fallback);
     const checked = (name: string, value: string, fallback: boolean) =>
       (values ? (Array.isArray(values[name]) ? (values[name] as string[]) : [values[name]]).includes(value) : fallback) ? ' checked' : '';
@@ -747,7 +757,7 @@ ${card(
     // An exact email (a link, or the form before there was a list) goes straight to the account.
     const email = c.req.query('email')?.trim() ?? '';
     if (email) {
-      const found = await accountByEmail(db, email);
+      const found = await data(c, () => accountByEmail(db, email));
       if (found) return c.redirect(`/admin/users/${encodeURIComponent(found.id)}`);
       const body = `<section class="card"><p>No account has the email ${e(email)}.</p><p><a href="/admin/users">All accounts</a></p></section>`;
       return c.html(shell('Find an account', c.get('admin'), body, { where: 'accounts', banner: c.get('banner') }), 404);
@@ -756,7 +766,7 @@ ${card(
     const q = (c.req.query('q') ?? '').trim().slice(0, 200);
     // So does a whole email typed into the search; part of one lists the accounts that have it.
     if (q.includes('@')) {
-      const found = await accountByEmail(db, q);
+      const found = await data(c, () => accountByEmail(db, q));
       if (found) return c.redirect(`/admin/users/${encodeURIComponent(found.id)}`);
     }
     const asked = { plan: c.req.query('plan'), kind: c.req.query('kind'), sort: c.req.query('sort') };
@@ -764,7 +774,7 @@ ${card(
     const kind = isPlanKind(asked.kind) ? asked.kind : null;
     const sort = isAccountSort(asked.sort) ? asked.sort : 'joined';
     const pageNo = Math.min(Math.max(Number.parseInt(c.req.query('page') ?? '1', 10) || 1, 1), 100_000);
-    const { rows, total } = await accountList(db, { q, plan, kind, sort, offset: (pageNo - 1) * PER_PAGE, limit: PER_PAGE }, now);
+    const { rows, total } = await data(c, () => accountList(db, { q, plan, kind, sort, offset: (pageNo - 1) * PER_PAGE, limit: PER_PAGE }, now));
 
     /** This list's address, with `page` changed. */
     const link = (pageTo: number) => {
@@ -828,18 +838,20 @@ ${card(
   });
 
   async function userScreen(c: AdminContext, userId: string, { error = '', values }: { error?: string; values?: FormFields } = {}) {
-    const account = await accountById(db, userId);
+    const account = await data(c, () => accountById(db, userId));
     if (!account) return null;
     const now = new Date();
-    const [mine, balance, stored, writes, subs, actions, use] = await Promise.all([
-      planOf(db, userId, now),
-      balanceOf(db, userId, now),
-      usedBytes(db, userId),
-      writesToday(db, userId, now),
-      allSubscriptions(db, userId),
-      recentActions(db, { userId, limit: 50 }),
-      accountUse(db, env.ai.prices, userId, now),
-    ]);
+    const [mine, balance, stored, writes, subs, actions, use] = await data(c, () =>
+      Promise.all([
+        planOf(db, userId, now),
+        balanceOf(db, userId, now),
+        usedBytes(db, userId),
+        writesToday(db, userId, now),
+        allSubscriptions(db, userId),
+        recentActions(db, { userId, limit: 50 }),
+        accountUse(db, env.ai.prices, userId, now),
+      ]),
+    );
     const at = now.getTime();
     /** How the account has its plan now, a licence tester's purchase told apart from a paid one. */
     const nowSource = mine.source === 'play' && subs.some((s) => s.id === mine.subscriptionId && s.purchase?.testPurchase) ? 'test' : mine.source;
