@@ -398,6 +398,12 @@ export function configWarnings(source: NodeJS.ProcessEnv, env: Env): string[] {
   if (!env.isDev && env.ai.apiKey && env.ai.monthlyBudgetMicroUsd === null) {
     warnings.push(`AI_MONTHLY_BUDGET_USD is not set, so there is no AI ceiling: nothing limits what the month's AI can cost (README "AI ceiling").`);
   }
+  const draining = Number(source.RAILWAY_DEPLOYMENT_DRAINING_SECONDS?.trim() || 0);
+  if (!env.isDev && !(draining > 0)) {
+    warnings.push(
+      'RAILWAY_DEPLOYMENT_DRAINING_SECONDS is not set, so on a deploy Railway stops this server at once: requests in progress (an AI answer can take 3 minutes) are cut off. Set it to 200 in Railway\'s Variables (README "Deploys").',
+    );
+  }
   return warnings;
 }
 

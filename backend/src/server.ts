@@ -1,3 +1,5 @@
+import type { Server } from 'node:http';
+
 import { serve } from '@hono/node-server';
 
 import { pruneAudit } from './account/audit.ts';
@@ -26,6 +28,7 @@ import { createImportWorker } from './handwriting/worker.ts';
 import { pruneMcpRecords } from './mcp/audit.ts';
 import { removeOldKeys } from './mcp/quota.ts';
 import { sendTrialReminders, startMissingTrials } from './plans/trial.ts';
+import { graceMs, stopOnSignal } from './shutdown.ts';
 
 const env = readEnv();
 for (const warning of [...configWarnings(process.env, env), ...creditPriceWarnings(env.ai)]) console.warn(`Warning: ${warning}`);
@@ -37,7 +40,7 @@ if (process.env.npm_lifecycle_event === 'dev') {
     process.exit(1);
   }
 }
-const { db } = await openDatabase(env.databaseUrl, { caCertFile: env.databaseCaCert });
+const { db, close: closeDatabase } = await openDatabase(env.databaseUrl, { caCertFile: env.databaseCaCert });
 const mailer = createMailer(env);
 const auth = createAuth(db, env, mailer);
 const files = createStorage(env);
@@ -152,7 +155,7 @@ const sweepCeiling = () =>
         .then((level) => level !== null && console.log(`Emailed the admins: this month's AI spend reached ${level}% of the AI ceiling.`))
         .catch((error: unknown) => console.error('Could not email the admins about the AI ceiling:', error))
     : Promise.resolve();
-setInterval(() => {
+const sweeps = setInterval(() => {
   void sweepImports().then(sweep);
   void sweepAnswers();
   void sweepCredits();
@@ -179,9 +182,14 @@ const recoverImports = () =>
     .recover()
     .then((n) => n > 0 && console.log(`Picked up ${n} stopped handwriting imports again.`))
     .catch((error: unknown) => console.error('Could not pick up handwriting imports:', error));
-setInterval(() => void recoverImports(), 60 * 1000).unref();
+const recovery = setInterval(() => void recoverImports(), 60 * 1000).unref();
 void recoverImports();
 
-serve({ fetch: app.fetch, port: env.port }, (info) => {
+const server = serve({ fetch: app.fetch, port: env.port }, (info) => {
   console.log(`StudyMeAI API on http://localhost:${info.port} (sign-in with: ${['email', ...Object.keys(env.social)].join(', ')})`);
 });
+// On a deploy (SIGTERM) requests in progress finish before the server stops (src/shutdown.ts).
+stopOnSignal(
+  { server: server as Server, importWorker, closeDatabase, timers: [sweeps, recovery] },
+  { graceMs: graceMs(process.env.RAILWAY_DEPLOYMENT_DRAINING_SECONDS) },
+);

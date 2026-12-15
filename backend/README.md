@@ -32,6 +32,19 @@ set `DEV_DATABASE_HOST` to its host name. `npm start`, which production runs, do
 
 Point the app at the server with `EXPO_PUBLIC_API_URL` in `mobile/.env` (see `mobile/.env.example`).
 
+## Deploys
+
+Railway deploys `main` to `api.studymeai.com`. On each deploy it starts the new server and sends it the traffic,
+then sends the old one SIGTERM. The old server refuses new connections and lets the requests in progress finish
+(an AI answer can take up to 3 minutes). It stops the handwriting imports it is reading at once; the new server
+picks them up again within a few minutes and doesn't read the pages already done again. Then it closes the
+database and exits (`src/shutdown.ts`). Its log says `SIGTERM: stopping.` and then `Stopped in … seconds.`
+
+How long Railway waits before it kills the old server is `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, in Railway's
+Variables. Unset it is 0, which cuts off every request in progress, and the server warns about that when it
+starts. Set it to `200`: the server gives requests 3 seconds less than that, to close the database before Railway
+kills it. Without it (on a computer) requests get 10 seconds; a second Ctrl-C stops the server at once.
+
 ## Folders
 
 ```
