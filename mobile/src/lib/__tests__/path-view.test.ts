@@ -164,6 +164,24 @@ describe('hints, solutions and feedback', () => {
     expect([after.hintsUsed, after.solutionSeen]).toEqual([2, true]);
   });
 
+  it('lists attempts saved in the same millisecond newest first, as they were saved', async () => {
+    const id = await exercise();
+    // A clock that stands still: every attempt is saved at the same time, so only the order they were
+    // saved in can say which is newest.
+    jest.useFakeTimers({
+      now: new Date('2026-12-17T10:00:00.000Z'),
+      doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
+    try {
+      for (const n of ['1', '2', '3', '4', '5']) await saveExerciseAttempt(db, { exerciseId: id, submission: n, result: {}, score: 0, passed: false });
+      const attempts = await listExerciseAttempts(db, { exerciseId: id });
+      expect(new Set(attempts.map((a) => a.createdAt)).size).toBe(1);
+      expect(attempts.map((a) => a.submission)).toEqual(['5', '4', '3', '2', '1']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('adds feedback to an attempt without changing its score', async () => {
     const id = await exercise();
     const attemptId = await saveExerciseAttempt(db, { exerciseId: id, submission: 's', result: { testsRun: 3, testsPassed: 1 }, score: 1 / 3, passed: false });

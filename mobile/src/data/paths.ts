@@ -793,7 +793,10 @@ export async function saveExerciseAttempt(db: SQLiteDatabase, input: NewAttempt)
   return id;
 }
 
-/** Attempts newest first: at one exercise, on one topic, or in a whole path. */
+/**
+ * Attempts newest first: at one exercise, on one topic, or in a whole path. Ones saved in the same millisecond
+ * come newest first by the order this device stored them (rowid, which a sync's upsert keeps), not by id.
+ */
 export async function listExerciseAttempts(
   db: SQLiteDatabase,
   by: { exerciseId: string } | { nodeId: string } | { pathId: string },
@@ -801,7 +804,7 @@ export async function listExerciseAttempts(
   const [column, value] =
     'exerciseId' in by ? ['exercise_id', by.exerciseId] : 'nodeId' in by ? ['node_id', by.nodeId] : ['path_id', by.pathId];
   const rows = await db.getAllAsync<AttemptRow>(
-    `SELECT * FROM exercise_attempts WHERE ${column} = ? AND deleted_at IS NULL ORDER BY created_at DESC, id`,
+    `SELECT * FROM exercise_attempts WHERE ${column} = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC`,
     value,
   );
   return rows.map(toAttempt);
