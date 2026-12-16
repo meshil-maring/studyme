@@ -1,6 +1,7 @@
 import katex from 'katex';
+import 'katex/contrib/mhchem';
 
-import { toLatex, typesetPlainMath } from '@/lib/plain-math';
+import { spokenMath, toLatex, typesetPlainMath } from '@/lib/plain-math';
 
 describe('maths written as plain text', () => {
   it('stacks fractions and sets words upright', () => {
@@ -107,5 +108,69 @@ describe('maths written as plain text', () => {
     );
     expect(typesetPlainMath(String.raw`$\frac{1}{\sqrt}{2}$`)).toBe(String.raw`$\frac{1}{\sqrt{2}}$`);
     expect(typesetPlainMath(String.raw`$\text{sin}\frac{x}{\text}{cos}(x)$`)).toBe(String.raw`$\frac{\text{sin}(x)}{\text{cos}(x)}$`);
+  });
+
+  describe('maths typed with Unicode characters (flashcards, quizzes)', () => {
+    it.each([
+      // The formulas on a statistics deck, typeset like a textbook's.
+      ['μᵣ = Σ(x − x̄)ʳ / n', String.raw`$$\mu_{r} = \frac{\sum (x - \bar{x})^{r}}{n}$$`],
+      ['μᵣ = Σf(x − x̄)ʳ / N', String.raw`$$\mu_{r} = \frac{\sum f(x - \bar{x})^{r}}{N}$$`],
+      ['σ = √(Σ(x − x̄)² / n)', String.raw`$$\sigma = \sqrt{\frac{\sum (x - \bar{x})^{2}}{n}}$$`],
+      ['β₁ = μ₃² / μ₂³', String.raw`$$\beta_{1} = \frac{\mu_{3}^{2}}{\mu_{2}^{3}}$$`],
+      ['Mode = L + (f₁ − f₀) / (2f₁ − f₀ − f₂) × h', String.raw`$$\text{Mode} = L + \frac{f_{1} - f_{0}}{2f_{1} - f_{0} - f_{2}} \times h$$`],
+      [
+        'r = Σ(x − x̄)(y − ȳ) / √[Σ(x − x̄)² Σ(y − ȳ)²]',
+        String.raw`$$r = \frac{\sum (x - \bar{x})(y - \bar{y})}{\sqrt{\sum (x - \bar{x})^{2} \sum (y - \bar{y})^{2}}}$$`,
+      ],
+      ['x = (−b ± √(b² − 4ac)) / 2a', String.raw`$$x = \frac{-b \pm \sqrt{b^{2} - 4ac}}{2a}$$`],
+      // Physics.
+      ['F = Gm₁m₂ / r²', String.raw`$$F = \frac{Gm_{1}m_{2}}{r^{2}}$$`],
+      ['KE = ½mv²', String.raw`$$KE = \frac{1}{2}mv^{2}$$`],
+      ['v = u + at', '$$v = u + at$$'],
+      ['ΔG = ΔH − TΔS', String.raw`$$\Delta G = \Delta H - T\Delta S$$`],
+      ['Q = mcΔT', String.raw`$$Q = mc\Delta T$$`],
+      ['E = hf = hc / λ', String.raw`$$E = hf = \frac{hc}{\lambda}$$`],
+      ['n! = n × (n − 1)!', String.raw`$$n! = n \times (n - 1)!$$`],
+      // Chemistry, with mhchem: upright symbols and real arrows.
+      ['2H₂ + O₂ → 2H₂O', String.raw`$$\ce{2H2 + O2 -> 2H2O}$$`],
+      ['N₂ + 3H₂ ⇌ 2NH₃', String.raw`$$\ce{N2 + 3H2 <=> 2NH3}$$`],
+      ['Fe³⁺ + 3OH⁻ → Fe(OH)₃↓', String.raw`$$\ce{Fe^{3+} + 3OH^{-} -> Fe(OH)3 v}$$`],
+      ['pH = −log[H⁺]', String.raw`$$\text{pH} = -\text{log}[H^{+}]$$`],
+    ])('%s', (written, typeset) => {
+      expect(typesetPlainMath(written)).toBe(typeset);
+      const latex = typeset.slice(2, -2);
+      expect(() => katex.renderToString(latex, { throwOnError: true })).not.toThrow();
+    });
+
+    it('typesets the formula in a sentence and leaves the words', () => {
+      expect(typesetPlainMath('The mean is x̄ = Σx / n where n is the sample size.')).toBe(
+        String.raw`The mean is $\bar{x} = \frac{\sum x}{n}$ where n is the sample size.`,
+      );
+      expect(typesetPlainMath('Use s = ut + ½at² for constant acceleration.')).toBe(String.raw`Use $s = ut + \frac{1}{2}at^{2}$ for constant acceleration.`);
+      expect(typesetPlainMath('μ = ΣX / N (population mean)')).toBe(String.raw`$\mu = \frac{\sum X}{N}$ (population mean)`);
+      expect(typesetPlainMath('If x → ∞ then 1/x → 0')).toBe(String.raw`If $x \to \infty$ then $\frac{1}{x} \to 0$`);
+    });
+
+    it('leaves text that only looks like maths', () => {
+      for (const text of [
+        'r-th central moment (frequency data)?',
+        'What does σ² represent?',
+        'Open 24/7',
+        'A 50/50 chance',
+        'In 2020/21 the rate rose',
+        'What is A/B testing?',
+        'I/O devices',
+        'The α-particle is a helium nucleus.',
+        'Na⁺ and Cl⁻ ions',
+        'CO₂ is a gas',
+      ]) {
+        expect(typesetPlainMath(text)).toBe(text);
+      }
+    });
+
+    it('reads formulas out as text', () => {
+      expect(spokenMath('$E=mc^2$ and $$\\frac{a}{b}$$')).toBe('E=mc² and a/b');
+      expect(spokenMath('Mean: x̄ = Σx / n')).toContain('x̄');
+    });
   });
 });

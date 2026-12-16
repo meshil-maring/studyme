@@ -77,7 +77,7 @@
     "lint": "expo lint",
     "test": "jest",
     "update:preview": "node scripts/publish-update.mjs preview",
-    "postinstall": "node scripts/build-textbook-fonts.mjs && node scripts/copy-pyodide.mjs",
+    "postinstall": "node scripts/build-textbook-fonts.mjs && node scripts/copy-pyodide.mjs && node scripts/build-math-glyphs.mjs && node scripts/copy-katex.mjs",
     "check:runner": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-code-runner.mjs",
     "check:sandbox": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-sandbox-browser.mjs",
     "build:web": "expo export --platform web"

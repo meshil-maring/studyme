@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MathText } from '@/components/ui/math-text';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
 import { deleteQuiz, getQuiz, hideTabQuiz, listAttempts, type Quiz } from '@/data/quizzes';
 import { confirm } from '@/lib/confirm';
@@ -124,9 +125,9 @@ export default function QuizScreen() {
             <View className="overflow-hidden rounded-2xl bg-card">
               {trouble.map(({ question, wrong, asked }, i) => (
                 <View key={question.id} className={`gap-0.5 px-4 py-3 ${i > 0 ? 'border-t border-line' : ''}`}>
-                  <Text className="text-sm text-ink" numberOfLines={2}>
+                  <MathText className="text-sm text-ink" numberOfLines={2}>
                     {question.question}
-                  </Text>
+                  </MathText>
                   <Text className="text-xs text-muted">
                     Missed {wrong} of {asked} {asked === 1 ? 'time' : 'times'}
                   </Text>

@@ -3,6 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { Pressable, SectionList, Text, View } from 'react-native';
 
+import { MathText } from '@/components/ui/math-text';
 import { Button, DeckBadge, EmptyState, Icon, plural, RatingBadge, useColors } from '@/components/ui';
 import { listCardsFromNote } from '@/data/cards';
 import { getNote } from '@/data/notes';
@@ -106,9 +107,9 @@ export default function NoteFlashcardsScreen() {
             className="mb-2 flex-row items-center gap-3 rounded-2xl border border-line bg-card p-3.5 active:bg-surface"
           >
             <View className="flex-1 gap-1">
-              <Text className="text-base font-medium text-ink" numberOfLines={3}>
+              <MathText className="text-base font-medium text-ink" numberOfLines={3}>
                 {card.front}
-              </Text>
+              </MathText>
               <View className="flex-row">
                 <RatingBadge rating={ratingOf(card)} />
               </View>

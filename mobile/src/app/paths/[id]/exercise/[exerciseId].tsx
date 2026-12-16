@@ -87,6 +87,8 @@ function Exercise() {
 
   const ex = exercise;
   const spec = ex.spec;
+  // Maths written as plain text is typeset, except in programming, where `x = x + 1` is code.
+  const plainMath = ex.kind !== 'coding';
   const revealed = spec.revealed ?? { hints: 0, solution: false };
   const hints = spec.hints ?? [];
   const isProject = PROJECT_KINDS.has(ex.kind);
@@ -193,15 +195,15 @@ function Exercise() {
           </View>
           {stepped ? (
             <>
-              {stepped.before ? <RichText text={stepped.before} size="base" /> : null}
+              {stepped.before ? <RichText text={stepped.before} size="base" plainMath={plainMath} /> : null}
               <View className="flex-row items-center gap-2 rounded-xl bg-primary-soft px-3 py-2">
                 <Icon name="list-outline" size={16} color={colors.primary} />
                 <Text className="flex-1 text-sm font-semibold text-primary">{stepped.steps.length} steps below: tick each one and note what you did</Text>
               </View>
-              {stepped.after ? <RichText text={stepped.after} size="base" /> : null}
+              {stepped.after ? <RichText text={stepped.after} size="base" plainMath={plainMath} /> : null}
             </>
           ) : (
-            <RichText text={ex.prompt} size="base" />
+            <RichText text={ex.prompt} size="base" plainMath={plainMath} />
           )}
           {ex.kind === 'coding' && !runnable ? (
             <Text className="text-sm text-muted">{ex.language ?? 'This language'} can’t be run in the app, so your code gets an AI review (marked “not run”) instead of tests.</Text>
@@ -213,13 +215,13 @@ function Exercise() {
             {spec.rubric?.length ? (
               <>
                 <CardTitle>Requirements</CardTitle>
-                <RichText text={spec.rubric.map((r) => `- ${r}`).join('\n')} size="sm" />
+                <RichText text={spec.rubric.map((r) => `- ${r}`).join('\n')} size="sm" plainMath={plainMath} />
               </>
             ) : null}
             {hints.length ? (
               <>
                 <CardTitle>Steps</CardTitle>
-                <RichText text={hints.map((h, i) => `${i + 1}. ${h}`).join('\n')} size="sm" />
+                <RichText text={hints.map((h, i) => `${i + 1}. ${h}`).join('\n')} size="sm" plainMath={plainMath} />
               </>
             ) : null}
           </Card>
@@ -239,7 +241,7 @@ function Exercise() {
                   accessibilityState={{ checked: picked }}
                   className={`rounded-xl border px-3 py-3 ${right ? 'border-calm bg-calm-soft' : picked ? (done ? 'border-alert bg-alert/10' : 'border-primary bg-primary-soft') : 'border-line bg-card'}`}
                 >
-                  <RichText text={option} size="sm" />
+                  <RichText text={option} size="sm" plainMath={plainMath} />
                 </Pressable>
               );
             })}
@@ -374,7 +376,7 @@ function Exercise() {
         {feedback ? (
           <Card>
             <CardTitle>Feedback</CardTitle>
-            <RichText text={feedback} size="sm" />
+            <RichText text={feedback} size="sm" plainMath={plainMath} />
           </Card>
         ) : null}
         {error ? <AiErrorBox message={error} /> : null}
@@ -399,7 +401,7 @@ function Exercise() {
                 <Icon name="bulb-outline" size={16} color={colors.warning} />
                 <View className="flex-1 gap-0.5">
                   <Text className="text-xs font-bold uppercase text-muted">Hint {i + 1}</Text>
-                  <RichText text={h} size="sm" />
+                  <RichText text={h} size="sm" plainMath={plainMath} />
                 </View>
               </View>
             ))}
@@ -418,8 +420,9 @@ function Exercise() {
                           : spec.solution
                   }
                   size="sm"
+                  plainMath={plainMath}
                 />
-                {spec.explanation ? <RichText text={spec.explanation} size="sm" /> : null}
+                {spec.explanation ? <RichText text={spec.explanation} size="sm" plainMath={plainMath} /> : null}
               </View>
             ) : ex.kind !== 'mcq' && spec.solution ? (
               <Pressable onPress={() => void showSolution()} accessibilityRole="button" className="items-center py-1">
@@ -479,7 +482,7 @@ function StepsForm({
                 {entry.done ? <Icon name="checkmark" size={16} color={colors.white} /> : <Text className="text-xs font-bold text-muted">{i + 1}</Text>}
               </View>
               <View className="flex-1">
-                <RichText text={step} size="sm" />
+                <RichText text={step} size="sm" plainMath />
               </View>
             </Pressable>
             <TextInput

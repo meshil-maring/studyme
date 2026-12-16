@@ -48,3 +48,8 @@ src/components/textbook/fonts.generated.ts
 
 # Python for the code sandbox, copied from node_modules on install (scripts/copy-pyodide.mjs)
 public/pyodide/
+
+# Formulas: KaTeX's glyph outlines for the phone app (scripts/build-math-glyphs.mjs), and its
+# stylesheet and fonts for the website (scripts/copy-katex.mjs), made on install
+src/lib/math-glyphs.generated.ts
+public/katex/

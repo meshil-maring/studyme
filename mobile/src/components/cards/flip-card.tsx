@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { AttachmentList, type AttachmentItem } from '@/components/cards/attachments';
+import { MathText } from '@/components/ui/math-text';
 import { RichText, scaledText, stepSize, useNoteFont, useReadingSize } from '@/components/ui/rich-text';
 import { Icon, useColors } from '@/components/ui';
 
@@ -54,16 +55,16 @@ export function FlipCard({
       {/* Only the side facing up can be touched (so hidden audio/PDF buttons can't be pressed). */}
       <Animated.View style={[styles.face, frontStyle]} pointerEvents={flipped ? 'none' : 'auto'}>
         <Face label="Question" tone="front" onPress={onPress} onEdit={onEdit} attachments={frontAttachments}>
-          <Text className={`text-center ${scaledText('text-3xl', size)} font-extrabold leading-tight text-ink`} style={font}>
+          <MathText className={`text-center ${scaledText('text-3xl', size)} font-extrabold leading-tight text-ink`} style={font}>
             {front}
-          </Text>
+          </MathText>
         </Face>
       </Animated.View>
       <Animated.View style={[styles.face, backStyle]} pointerEvents={flipped ? 'auto' : 'none'}>
         {/* The answer isn't rendered at all until the card is turned over. */}
         {flipped ? (
           <Face label="Answer" tone="back" onPress={onPress} onEdit={onEdit} attachments={backAttachments}>
-            <RichText text={back} tone="onDark" center size={stepSize(size, 1)} />
+            <RichText text={back} tone="onDark" center size={stepSize(size, 1)} plainMath />
           </Face>
         ) : (
           <View className="flex-1 rounded-3xl bg-primary" />

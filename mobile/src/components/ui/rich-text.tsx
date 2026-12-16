@@ -1,8 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
 
 import { Diagram } from '@/components/ui/diagram';
+import { BlockFormula, InlineFormula } from '@/components/ui/formula';
+import { fontSizeOf } from '@/components/ui/math-text';
 import { type Colors, Icon, type IconName, useColors } from '@/components/ui';
+import { typesetPlainMathCached } from '@/lib/plain-math';
 import { parseRichText, tableColumnSizes, type Block, type BoxKind, type Span, type TableRow } from '@/lib/rich-text';
 import { ENV_LABELS } from '@/lib/textbook';
 
@@ -14,6 +17,11 @@ type Props = {
   center?: boolean;
   /** Text size; without it, the size picked in Settings (see ReadingSizeContext). */
   size?: RichTextSize;
+  /**
+   * Typeset maths written as plain text too ("x̄ = Σx / n", "2H₂ + O₂ → 2H₂O"), as well as LaTeX:
+   * for flashcards, quizzes and answers. Notes keep plain text as it was written.
+   */
+  plainMath?: boolean;
 };
 
 /** sm/base/lg/xl = Small, Medium, Large, Extra large in Settings. Focus mode uses base to xl. */
@@ -96,10 +104,23 @@ export function useNoteFont(): TextStyle | undefined {
 const SIDE_BY_SIDE_WIDTH = 520;
 
 /** Shows text written with the formatting toolbar (headings, bold, lists…), boxes and diagrams. */
-export function RichText({ text, tone = 'default', center = false, size }: Props) {
+export function RichText({ text, tone = 'default', center = false, size, plainMath = false }: Props) {
   const readingSize = useReadingSize();
-  return <Blocks blocks={parseRichText(text)} tone={tone} center={center} size={size ?? readingSize} />;
+  return <Blocks blocks={parseRichText(plainMath ? typesetPlainMathCached(text) : text)} tone={tone} center={center} size={size ?? readingSize} />;
 }
+
+/** The colour of text in a tone: white on the blue answer side of a flashcard, else ink. */
+const inkColor = (tone: 'default' | 'onDark', colors: Colors) => (tone === 'onDark' ? colors.white : colors.ink);
+
+/** Whether any of these pieces is a formula. */
+const hasFormula = (spans: Span[]) => spans.some((span) => span.math !== undefined);
+
+/**
+ * On phones a line of text has a fixed height when it is given one (leading-6…), which would cut a
+ * formula taller than the line; text with formulas goes without, so its lines grow to fit them.
+ */
+const fitLines = (className: string, spans: Span[]) =>
+  Platform.OS !== 'web' && hasFormula(spans) ? className.replace(/(?:^|\s)leading-\S+/g, ' ') : className;
 
 /** Boxes one after another (blank lines between them don't count) are put together, to share a row. */
 function groupBoxes(blocks: Block[]): (Block | Block[])[] {
@@ -201,7 +222,7 @@ function BoxView({ block, size, tone }: { block: Block; size: RichTextSize; tone
             className={`rounded-md px-2 py-0.5 ${scaledText('text-xl', size)} font-bold`}
             style={[{ backgroundColor: colors.highlight, color: colors.highlightInk }, font]}
           >
-            <Spans spans={block.spans} tone="default" />
+            <Spans spans={block.spans} tone="default" textClass={scaledText('text-xl', size)} ink={colors.highlightInk} />
           </Text>
         </View>
       ) : null}
@@ -222,7 +243,7 @@ function EnvView({ block, size, tone }: { block: Block; size: RichTextSize; tone
       <Text accessibilityRole="header" className={`${scaledText('text-lg', size)} font-bold`} style={[{ color: colors.notePurple }, font]}>
         {ENV_LABELS[block.env ?? 'remark']}
         {title ? ': ' : ''}
-        {title ? <Spans spans={block.spans} tone="default" /> : null}
+        {title ? <Spans spans={block.spans} tone="default" textClass={scaledText('text-lg', size)} ink={colors.notePurple} /> : null}
       </Text>
       <Blocks blocks={block.children ?? []} tone={tone} size={size} />
     </View>
@@ -249,9 +270,12 @@ function BlockView({
   const font = useNoteFont();
   if (block.type === 'blank') return <View className="h-2" />;
 
-  const body = BODY_TEXT[size];
+  const body = fitLines(BODY_TEXT[size], block.spans);
   const heading = (medium: string) => scaledText(medium, size);
-  const spans = <Spans spans={block.spans} tone={tone} />;
+  const textInk = inkColor(tone, colors);
+  /** The line's pieces, for text of this size class and colour (for its formulas). */
+  const spansAs = (textClass: string, color: string) => <Spans spans={block.spans} tone={tone} textClass={textClass} ink={color} />;
+  const spans = spansAs(body, textInk);
 
   if (block.type === 'diagram') {
     const label = block.spans.map((s) => s.text).join('').trim();
@@ -263,16 +287,10 @@ function BlockView({
   if (block.type === 'image') {
     return <InlineImage imageRef={block.imageRef ?? ''} />;
   }
-  // Maths, code and textbook blocks are typeset by the textbook reader; here they get a simple,
-  // readable form (formulas as plain text, e.g. "x = (−b ± √(b²−4ac))/(2a)").
+  // A displayed formula ($$…$$), typeset. (Code and textbook blocks get a simple, readable form
+  // here; the textbook reader shows them in full.)
   if (block.type === 'math') {
-    return (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="min-w-full justify-center" className="my-1 rounded-lg bg-surface" testID="math-fallback">
-        <Text className={`${ink} ${body} px-3 py-2 text-center italic`} style={font} accessibilityLabel={`Equation: ${block.spans[0]?.text ?? ''}`}>
-          {block.spans[0]?.text ?? ''}
-        </Text>
-      </ScrollView>
-    );
+    return <BlockFormula latex={block.math ?? ''} fontSize={fontSizeOf(body)} color={textInk} />;
   }
   if (block.type === 'code') {
     return (
@@ -296,7 +314,7 @@ function BlockView({
           className={`${text} pb-0.5 font-bold text-ink`}
           style={[{ borderBottomWidth: block.type === 'h3' ? 1 : 2, borderColor: colors.inkBlue }, font]}
         >
-          {spans}
+          {spansAs(text, colors.ink)}
         </Text>
       </View>
     );
@@ -312,7 +330,7 @@ function BlockView({
           className={`flex-1 ${h1 ? `${heading('text-2xl')} font-extrabold` : `${heading('text-xl')} font-bold`}`}
           style={[{ color: h1 ? colors.headingInk : colors.headingNavy }, font]}
         >
-          {spans}
+          {spansAs(heading(h1 ? 'text-2xl' : 'text-xl'), h1 ? colors.headingInk : colors.headingNavy)}
         </Text>
       </View>
     );
@@ -324,7 +342,7 @@ function BlockView({
         className={`${align} mb-1 mt-1 ${heading('text-3xl')} font-extrabold`}
         style={[{ color: tone === 'onDark' ? LIGHT_BLUE : colors.headingBlue }, font]}
       >
-        {spans}
+        {spansAs(heading('text-3xl'), tone === 'onDark' ? LIGHT_BLUE : colors.headingBlue)}
       </Text>
     );
   }
@@ -336,21 +354,21 @@ function BlockView({
         className={`${align} ${tone === 'onDark' ? ink : ''} mt-1 ${heading('text-2xl')} font-bold`}
         style={[tone === 'onDark' ? undefined : { color: colors.headingNavy }, font]}
       >
-        {spans}
+        {spansAs(heading('text-2xl'), tone === 'onDark' ? textInk : colors.headingNavy)}
       </Text>
     );
   }
   if (block.type === 'h3') {
     return (
       <Text accessibilityRole="header" className={`${align} ${ink} mt-1 ${heading('text-xl')} font-bold`} style={font}>
-        {spans}
+        {spansAs(heading('text-xl'), textInk)}
       </Text>
     );
   }
   if (block.type === 'h4') {
     return (
       <Text accessibilityRole="header" className={`${align} ${ink} mt-0.5 ${heading('text-lg')} font-semibold`} style={font}>
-        {spans}
+        {spansAs(heading('text-lg'), textInk)}
       </Text>
     );
   }
@@ -412,6 +430,7 @@ function TableView({
   tone: 'default' | 'onDark';
 }) {
   const font = useNoteFont();
+  const colors = useColors();
   // The width the table has: narrow in a Cornell note's notes column.
   const [available, setAvailable] = useState(0);
   const rows = block.rows ?? [];
@@ -447,10 +466,10 @@ function TableView({
           style={columnStyle[c]}
         >
           <Text
-            className={`${dark ? 'text-white' : 'text-ink'} ${body} ${kind === 'header' ? 'font-bold' : ''}`}
+            className={`${dark ? 'text-white' : 'text-ink'} ${fitLines(body, row[c] ?? [])} ${kind === 'header' ? 'font-bold' : ''}`}
             style={font}
           >
-            <Spans spans={row[c] ?? []} tone={tone} />
+            <Spans spans={row[c] ?? []} tone={tone} textClass={body} ink={inkColor(tone, colors)} />
           </Text>
         </View>
       ))}
@@ -481,17 +500,31 @@ function TableView({
   );
 }
 
-function Spans({ spans, tone }: { spans: Span[]; tone: 'default' | 'onDark' }) {
+/**
+ * The pieces of a line. Formulas are typeset at the size of the text they are in (`textClass`, its
+ * text-… size class) and in its colour (`ink`).
+ */
+function Spans({ spans, tone, textClass, ink }: { spans: Span[]; tone: 'default' | 'onDark'; textClass: string; ink: string }) {
   const colors = useColors();
   return spans.map((span, i) => {
+    if (span.math !== undefined) {
+      const color = span.highlight && tone === 'onDark' ? colors.highlightInk : ink;
+      const formula = <InlineFormula latex={span.math} display={span.display} fontSize={fontSizeOf(textClass)} color={color} />;
+      // Highlighted maths keeps its highlight around it.
+      return span.highlight ? (
+        <Text key={i} className="bg-warning/60">
+          {formula}
+        </Text>
+      ) : (
+        <Fragment key={i}>{formula}</Fragment>
+      );
+    }
     const classes = [
       span.bold ? 'font-extrabold' : '',
       span.italic ? 'italic' : '',
       span.underline ? 'underline' : '',
       // Highlighter yellow.
       span.highlight ? 'bg-warning/60' : '',
-      // A formula, as readable plain text.
-      span.math !== undefined ? 'italic' : '',
     ].join(' ');
     // Dark text on the highlight on the blue answer side, so it stays readable in both themes.
     const style = span.code

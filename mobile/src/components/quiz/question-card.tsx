@@ -1,6 +1,7 @@
 import { Text, View } from 'react-native';
 
 import { Icon, IconButton, useColors } from '@/components/ui';
+import { InlineMath, MathText, mathLineClass } from '@/components/ui/math-text';
 import { RichText } from '@/components/ui/rich-text';
 import { typeLabel, type QuizQuestion } from '@/lib/quiz';
 
@@ -28,7 +29,7 @@ export function QuestionWithAnswer({
           <Text className="text-xs font-bold uppercase text-muted">
             {index + 1}. {typeLabel(question.type)}
           </Text>
-          <Text className="text-base font-semibold leading-6 text-ink">{question.question}</Text>
+          <MathText className="text-base font-semibold leading-6 text-ink">{question.question}</MathText>
         </View>
         {onRemove ? <IconButton icon="trash-outline" label={`Remove question ${index + 1}`} onPress={onRemove} /> : null}
       </View>
@@ -42,16 +43,16 @@ export function QuestionWithAnswer({
                 size={18}
                 color={i === question.answer ? colors.calm : colors.faint}
               />
-              <Text className={`flex-1 text-sm leading-5 ${i === question.answer ? 'font-semibold text-ink' : 'text-muted'}`}>{option}</Text>
+              <MathText className={`flex-1 text-sm leading-5 ${i === question.answer ? 'font-semibold text-ink' : 'text-muted'}`}>{option}</MathText>
             </View>
           ))}
         </View>
       ) : null}
 
       {given !== undefined ? (
-        <Text className="text-sm leading-5 text-alert">
+        <Text className={mathLineClass('text-sm leading-5 text-alert', given ?? '')}>
           <Text className="font-semibold">Your answer: </Text>
-          {given || '(no answer)'}
+          {given ? <InlineMath text={given} className="text-sm text-alert" /> : '(no answer)'}
         </Text>
       ) : null}
 
@@ -63,26 +64,26 @@ export function QuestionWithAnswer({
           {question.type === 'true_false' ? (
             <Text className="text-sm font-semibold text-ink">{question.answer ? 'True' : 'False'}</Text>
           ) : question.type === 'fill_blank' ? (
-            <Text className="text-sm font-semibold text-ink">
-              {question.answer}
+            <Text className={mathLineClass('text-sm font-semibold text-ink', question.answer)}>
+              <InlineMath text={question.answer} className="text-sm font-semibold text-ink" />
               {question.accept.length ? <Text className="font-normal text-muted">{` (also: ${question.accept.join(', ')})`}</Text> : null}
             </Text>
           ) : (
-            <RichText text={question.answer} size="sm" />
+            <RichText text={question.answer} size="sm" plainMath />
           )}
           {'keyPoints' in question && question.keyPoints.length ? (
             <View className="gap-0.5 pt-1">
               {question.keyPoints.map((point, i) => (
-                <Text key={i} className="text-sm leading-5 text-ink">
-                  • {point}
-                </Text>
+                <MathText key={i} className="text-sm leading-5 text-ink">
+                  {`• ${point}`}
+                </MathText>
               ))}
             </View>
           ) : null}
         </View>
       ) : null}
 
-      {question.explanation ? <Text className="text-sm leading-5 text-muted">{question.explanation}</Text> : null}
+      {question.explanation ? <MathText className="text-sm leading-5 text-muted">{question.explanation}</MathText> : null}
     </View>
   );
 }

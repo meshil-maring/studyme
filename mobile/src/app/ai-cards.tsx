@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiField, AiGate, AiUsageLine, AiWorking, Chips, useUpdateAiUsage } from '@/components/ai/ai-parts';
 import { CARD_PROMPT_EXAMPLES, ExternalAiCards } from '@/components/ai/external-ai-cards';
+import { MathText } from '@/components/ui/math-text';
 import { Button, EmptyState, Icon, plural, useColors } from '@/components/ui';
 import { createCard, listCards } from '@/data/cards';
 import { createDeck, getDeck } from '@/data/decks';
@@ -235,9 +236,9 @@ function AiCards() {
                 <Text className="px-1 text-sm font-bold text-ink">The cards you find hard</Text>
                 {weak.map((card) => (
                   <View key={card.id} className="rounded-xl bg-card px-3 py-2">
-                    <Text className="text-sm text-ink" numberOfLines={2}>
+                    <MathText className="text-sm text-ink" numberOfLines={2}>
                       {card.front}
-                    </Text>
+                    </MathText>
                   </View>
                 ))}
                 <Text className="px-1 text-xs text-muted">

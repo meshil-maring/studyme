@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 
 import { AiErrorBox, AiInlineGate, AiUsageLine, useUpdateAiUsage } from '@/components/ai/ai-parts';
+import { MathText } from '@/components/ui/math-text';
 import { Button, Icon, IconButton, plural, useColors } from '@/components/ui';
 import { RichText } from '@/components/ui/rich-text';
 import type { Note } from '@/data/types';
@@ -260,8 +261,8 @@ function Ask({ note, tabId, selection, job, onSent, onClose, onChange }: AskProp
                 </View>
               ) : (
                 <View key={i} className="gap-1 rounded-xl border border-line bg-card p-3">
-                  <Text className="text-sm font-bold text-ink">{card.front}</Text>
-                  <RichText text={card.back} size="sm" />
+                  <MathText className="text-sm font-bold text-ink">{card.front}</MathText>
+                  <RichText text={card.back} size="sm" plainMath />
                 </View>
               ),
             )

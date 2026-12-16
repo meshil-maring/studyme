@@ -6,6 +6,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Sc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiErrorBox, AiInlineGate, AiUsageLine, Chips, useUpdateAiUsage } from '@/components/ai/ai-parts';
+import { MathText } from '@/components/ui/math-text';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
 import { RichText } from '@/components/ui/rich-text';
 import type { StudyData } from '@/data/analytics';
@@ -107,8 +108,8 @@ function Coach({ data, deckId }: { data: StudyData; deckId: string | null }) {
               const full = backs.get(card.id);
               return (
                 <View key={card.id} className="gap-2 rounded-2xl border border-line bg-card p-4" testID="weak-card">
-                  <Text className="text-base font-semibold text-ink">{card.front}</Text>
-                  {full ? <RichText text={full.back} size="sm" /> : null}
+                  <MathText className="text-base font-semibold text-ink">{card.front}</MathText>
+                  {full ? <RichText text={full.back} size="sm" plainMath /> : null}
                   <View className="flex-row items-center gap-2">
                     <Text className="flex-1 text-xs font-semibold text-alert">{weakReason(card)}</Text>
                     <Pressable
@@ -219,9 +220,9 @@ function Explain({ card, back, onClose }: { card: DifficultCard; back: string; o
         <IconButton icon="close" label="Close" onPress={onClose} />
       </View>
       <View className="rounded-xl border-l-4 border-primary bg-surface px-3 py-2">
-        <Text className="text-sm font-semibold text-ink" numberOfLines={3}>
+        <MathText className="text-sm font-semibold text-ink" numberOfLines={3}>
           {card.front}
-        </Text>
+        </MathText>
       </View>
       <AiInlineGate onLeave={onClose}>
         <Chips label="How to explain" options={EXPLAIN_STYLES.map((s) => ({ value: s.style, label: s.label }))} value={style} onChange={setStyle} />
@@ -229,7 +230,7 @@ function Explain({ card, back, onClose }: { card: DifficultCard; back: string; o
           <ActivityIndicator className="py-6" color={colors.primary} />
         ) : text ? (
           <ScrollView className="shrink rounded-2xl border border-line bg-page" contentContainerClassName="p-3">
-            <RichText text={text} />
+            <RichText text={text} plainMath />
           </ScrollView>
         ) : null}
         {text && !working ? (

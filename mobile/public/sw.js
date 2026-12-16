@@ -1,6 +1,7 @@
 // Service worker for the installable web app (PWA).
 // - Pages: network first, so a new deploy shows up straight away; the last copy opens the app offline.
-// - Built files under /_expo/static have a hash in their name, so a cached copy never goes stale.
+// - Built files under /_expo/static have a hash in their name, so a cached copy never goes stale;
+//   so do KaTeX's stylesheet and fonts under /katex/<version>/ (formulas show offline too).
 // - Anything else (the server at api.studymeai.com, study sounds) goes straight to the network.
 // Cached responses keep their original headers, including the isolation headers in _headers.
 
@@ -42,7 +43,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/_expo/static/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/assets/')) {
+  if (
+    url.pathname.startsWith('/_expo/static/') ||
+    url.pathname.startsWith('/katex/') ||
+    url.pathname.startsWith('/icons/') ||
+    url.pathname.startsWith('/assets/')
+  ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

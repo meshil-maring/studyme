@@ -285,7 +285,7 @@ function QuestionList({ body, onMakeCards }: { body: string; onMakeCards: () => 
           <View className="flex-row gap-2">
             <Text className="text-base font-extrabold text-primary">Q{i + 1}.</Text>
             <View className="flex-1">
-              <RichText text={qa.question} />
+              <RichText text={qa.question} plainMath />
             </View>
           </View>
           {open(i) ? (
@@ -295,7 +295,7 @@ function QuestionList({ body, onMakeCards }: { body: string; onMakeCards: () => 
               accessibilityLabel={showAll ? undefined : 'Hide the answer'}
               className="rounded-xl bg-calm-soft/60 px-3 py-2.5"
             >
-              {qa.answer ? <RichText text={qa.answer} /> : <Text className="text-base text-muted">No answer written.</Text>}
+              {qa.answer ? <RichText text={qa.answer} plainMath /> : <Text className="text-base text-muted">No answer written.</Text>}
             </Pressable>
           ) : (
             <Pressable

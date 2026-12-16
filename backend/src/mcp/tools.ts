@@ -45,12 +45,12 @@ export type McpQuotaOptions = { flagWritesPerDay: number };
 export type McpOptions = McpImageOptions & PathToolOptions & McpQuotaOptions;
 
 export { FORMATTING, NOTE_EXTRAS } from './formatting.ts';
-import { DIAGRAM_ORDER, FORMATTING, MATHS, NOTE_EXTRAS } from './formatting.ts';
+import { CARD_MATHS, DIAGRAM_ORDER, FORMATTING, MATHS, NOTE_EXTRAS } from './formatting.ts';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const card = z.object({
-  front: text(5000).describe('The question or prompt.'),
-  back: text(10000).describe(`The answer. ${FORMATTING}`),
+  front: text(5000).describe('The question or prompt: plain text, apart from formulas in LaTeX ($…$).'),
+  back: text(10000).describe(`The answer. ${FORMATTING} ${CARD_MATHS}`),
   group: z
     .string()
     .trim()
@@ -580,8 +580,8 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
     .min(1)
     .max(tabs.MAX_QUIZ_QUESTIONS);
   const QUIZ_PLAIN =
-    'In a "quiz" tab, questions, options and explanations are plain text, so write maths there plainly (x², √2, 3/4), ' +
-    'not in LaTeX.';
+    'In a "quiz" tab, questions, options and explanations are plain text (no markdown), but every formula is LaTeX ' +
+    'between $ signs, as in notes: $\\frac{3}{4}$, $x^{2}$, $\\sqrt{2}$, $\\ce{H2O}$.';
   const showIn = {
     in_quizzes: z
       .boolean()

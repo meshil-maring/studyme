@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, SectionList, Text, View } from 'react-native';
 
 import { WhenSheet } from '@/components/calendar/when-sheet';
+import { MathText } from '@/components/ui/math-text';
 import { Button, EmptyState, Icon, IconButton, plural, useColors } from '@/components/ui';
 import { listRecallCards, setRecall } from '@/data/cards';
 import type { FavoriteCard } from '@/data/types';
@@ -121,9 +122,9 @@ export default function RecallScreen() {
                 accessibilityLabel={`Study ${card.front}, from ${card.deckName}, ${section.due ? 'ready now' : recallWhen(at, now)}`}
                 className="flex-1 active:opacity-70"
               >
-                <Text className="text-base text-ink" numberOfLines={2}>
+                <MathText className="text-base text-ink" numberOfLines={2}>
                   {card.front}
-                </Text>
+                </MathText>
                 <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
                   {card.deckName} · {section.due ? 'Ready now' : section.title === 'Today' ? recallWhen(at, now) : clockTime(at)}
                 </Text>

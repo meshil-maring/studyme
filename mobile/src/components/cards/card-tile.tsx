@@ -1,6 +1,7 @@
 import { Pressable, Text, View } from 'react-native';
 
 import { Icon, RatingBadge, ratingColors, useColors } from '@/components/ui';
+import { MathText } from '@/components/ui/math-text';
 import { RichText, useNoteFont } from '@/components/ui/rich-text';
 import { Tick } from '@/components/ui/select-mode';
 import type { Card } from '@/data/types';
@@ -82,24 +83,24 @@ export function CardTile({
             </View>
             {shown && !selecting ? (
               <View className="min-h-20 rounded-xl bg-primary-soft p-2">
-                <RichText text={card.back} />
+                <RichText text={card.back} plainMath />
               </View>
             ) : (
-              <Text className="min-h-20 text-base font-medium leading-6 text-ink" style={font} numberOfLines={5}>
+              <MathText className="min-h-20 text-base font-medium leading-6 text-ink" style={font} numberOfLines={5}>
                 {card.front}
-              </Text>
+              </MathText>
             )}
           </>
         ) : (
           <>
             {selecting ? <Tick picked={picked} /> : <Text className="w-6 text-xs font-extrabold text-primary">{number}</Text>}
             <View className="flex-1 gap-2">
-              <Text className="text-base font-medium text-ink" style={font} numberOfLines={shown ? undefined : 1}>
+              <MathText className="text-base font-medium text-ink" style={font} numberOfLines={shown ? undefined : 1}>
                 {card.front}
-              </Text>
+              </MathText>
               {shown && !selecting ? (
                 <View className="rounded-xl bg-primary-soft p-2">
-                  <RichText text={card.back} />
+                  <RichText text={card.back} plainMath />
                 </View>
               ) : null}
             </View>

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MathText } from '@/components/ui/math-text';
+import { spokenMath } from '@/lib/plain-math';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { DetailsSheet, historyDetails, type Detail } from '@/components/ui/details-sheet';
 import { FileIcon } from '@/components/ui/file-icon';
@@ -528,11 +530,11 @@ function SearchResults({ query, decks }: { query: string; decks: DeckWithCount[]
             <RatingBadge rating={ratingOf(card)} />
             {card.favoritedAt !== null ? <Icon name="star" size={16} color={colors.warning} /> : null}
           </View>
-          <Text className="text-base font-medium text-ink" numberOfLines={2}>
+          <MathText className="text-base font-medium text-ink" numberOfLines={2}>
             {card.front}
-          </Text>
+          </MathText>
           <Text className="text-sm text-muted" numberOfLines={2}>
-            {snippet(card.back, query)}
+            {snippet(spokenMath(card.back), query)}
           </Text>
         </Pressable>
       ))}

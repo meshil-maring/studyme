@@ -1349,7 +1349,7 @@ describe('Note screen: standard and textbook views', () => {
     jest.mocked(settings.getNoteViewDefault).mockResolvedValue('standard');
     jest.mocked(notes.getNote).mockResolvedValue(note({ body: '$$E=mc^2$$' }));
     const second = await render(<NoteScreen />);
-    expect(await screen.findByTestId('math-fallback')).toBeOnTheScreen();
+    expect(await screen.findByTestId('math-block')).toBeOnTheScreen();
     await second.unmount();
 
     jest.mocked(settings.getNoteView).mockResolvedValue('textbook');
@@ -1385,15 +1385,16 @@ describe('Note screen: standard and textbook views', () => {
     expect(screen.queryByTestId('textbook-reader')).toBeNull();
   });
 
-  it('switches to the standard view from the reader, remembers it, and shows maths as readable text', async () => {
+  it('switches to the standard view from the reader, remembers it, and typesets the maths there too', async () => {
     jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Pythagoras: $a^2+b^2=c^2$\n\n$$E=mc^2$$' }));
 
     await render(<NoteScreen />);
     await fireEvent.press(await screen.findByText('Standard view'));
 
     expect(settings.setNoteView).toHaveBeenCalledWith(expect.anything(), 'n-1', 'standard');
-    expect(await screen.findByText('E=mc²')).toBeOnTheScreen();
-    expect(screen.getByText('a²+b²=c²')).toBeOnTheScreen();
+    // Typeset formulas, which screen readers read as text.
+    expect(await screen.findByLabelText('E=mc²')).toBeOnTheScreen();
+    expect(screen.getByLabelText('a²+b²=c²')).toBeOnTheScreen();
     expect(screen.queryByTestId('textbook-reader')).toBeNull();
   });
 
@@ -1403,7 +1404,7 @@ describe('Note screen: standard and textbook views', () => {
 
     await render(<NoteScreen />);
 
-    expect(await screen.findByTestId('math-fallback')).toBeOnTheScreen();
+    expect(await screen.findByTestId('math-block')).toBeOnTheScreen();
     expect(screen.queryByTestId('textbook-reader')).toBeNull();
   });
 

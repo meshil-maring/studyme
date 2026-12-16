@@ -1,7 +1,9 @@
 import { Pressable, Text, TextInput, View, type TextStyle } from 'react-native';
 
 import { Button, Icon, useColors } from '@/components/ui';
+import { InlineMath, MathText, mathLineClass } from '@/components/ui/math-text';
 import { RichText } from '@/components/ui/rich-text';
+import { spokenMath } from '@/lib/plain-math';
 import { isAutoMarked, rightAnswer, typeLabel, type Mark, type QuizQuestion } from '@/lib/quiz';
 import { blankParts } from '@/lib/tab-quiz';
 
@@ -58,18 +60,18 @@ export function AnswerQuestion({
         <Text className="text-xs font-bold uppercase text-muted">{typeLabel(question.type)}</Text>
         {parts ? (
           // The blank, with what has been typed in it.
-          <Text className={questionClass}>
-            {parts.before}
+          <Text className={mathLineClass(questionClass, parts.before, parts.after)}>
+            <InlineMath text={parts.before} className={questionClass} />
             <Text
               className={`underline ${checked === 'correct' ? 'text-calm' : checked ? 'text-alert' : 'text-primary'}`}
               accessibilityLabel={typed ? `blank: ${typed}` : 'blank'}
             >
               {typed ? ` ${typed} ` : '______'}
             </Text>
-            {parts.after}
+            <InlineMath text={parts.after} className={questionClass} />
           </Text>
         ) : (
-          <Text className={questionClass}>{question.question}</Text>
+          <MathText className={questionClass}>{question.question}</MathText>
         )}
       </View>
 
@@ -124,27 +126,29 @@ export function AnswerQuestion({
         <View className={`gap-2 rounded-2xl p-4 ${checked === 'correct' ? 'bg-calm-soft' : 'bg-alert/10'}`}>
           <View className="flex-row items-center gap-2">
             <Icon name={checked === 'correct' ? 'checkmark-circle' : 'close-circle'} size={22} color={checked === 'correct' ? colors.calm : colors.alert} />
-            <Text className="flex-1 text-base font-bold text-ink">{checked === 'correct' ? 'Correct' : `Not quite. The answer is: ${rightAnswer(question)}`}</Text>
+            <MathText className="flex-1 text-base font-bold text-ink">
+              {checked === 'correct' ? 'Correct' : `Not quite. The answer is: ${rightAnswer(question)}`}
+            </MathText>
           </View>
-          {question.explanation ? <Text className="text-sm leading-5 text-ink">{question.explanation}</Text> : null}
+          {question.explanation ? <MathText className="text-sm leading-5 text-ink">{question.explanation}</MathText> : null}
         </View>
       ) : null}
 
       {revealed && written ? (
         <View className="gap-2 rounded-2xl bg-calm-soft p-4">
           <Text className="text-xs font-bold uppercase text-calm">Model answer</Text>
-          <RichText text={written.answer} size="sm" />
+          <RichText text={written.answer} size="sm" plainMath />
           {written.keyPoints.length ? (
             <View className="gap-0.5">
               <Text className="pt-1 text-xs font-bold uppercase text-calm">A good answer mentions</Text>
               {written.keyPoints.map((point, i) => (
-                <Text key={i} className="text-sm leading-5 text-ink">
-                  • {point}
-                </Text>
+                <MathText key={i} className="text-sm leading-5 text-ink">
+                  {`• ${point}`}
+                </MathText>
               ))}
             </View>
           ) : null}
-          {written.explanation ? <Text className="text-sm leading-5 text-muted">{written.explanation}</Text> : null}
+          {written.explanation ? <MathText className="text-sm leading-5 text-muted">{written.explanation}</MathText> : null}
           {checked ? (
             <Text className="text-sm font-semibold text-ink">
               You marked it: {checked === 'correct' ? 'got it' : checked === 'partial' ? 'partly right' : 'missed it'}
@@ -193,7 +197,7 @@ function Choice({
       disabled={disabled}
       accessibilityRole="radio"
       accessibilityState={{ checked: picked, disabled }}
-      accessibilityLabel={label}
+      accessibilityLabel={spokenMath(label)}
       className={`flex-row items-center gap-3 rounded-2xl border-2 px-4 py-3 ${look}`}
     >
       <Icon
@@ -201,7 +205,10 @@ function Choice({
         size={20}
         color={state === 'right' ? colors.calm : state === 'wrong' ? colors.alert : picked ? colors.primary : colors.faint}
       />
-      <Text className="flex-1 text-base leading-6 text-ink">{label}</Text>
+      {/* The button reads the option out (its label); the text itself isn't read a second time. */}
+      <MathText aria-hidden className="flex-1 text-base leading-6 text-ink">
+        {label}
+      </MathText>
     </Pressable>
   );
 }

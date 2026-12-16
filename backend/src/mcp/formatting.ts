@@ -16,6 +16,17 @@ export const MATHS =
   '\\ce{2H2 + O2 -> 2H2O}. Write a dollar sign in text as \\$.';
 
 /**
+ * Maths on flashcards and in quizzes: LaTeX as in notes. The app typesets it on both sides of a card
+ * and in a quiz's questions, options and explanations (on the web with KaTeX, on phones as pictures).
+ */
+export const CARD_MATHS =
+  'Maths, physics and chemistry, on the front and the back of a card and in questions, options and explanations: ' +
+  'write every formula in LaTeX, never as plain text: inline between $ signs, e.g. "What is the mean $\\bar{x}$?" and ' +
+  '$\\mu_{r} = \\frac{\\sum (x-\\bar{x})^{r}}{n}$, and a formula that is a whole answer on its own line as $$…$$. ' +
+  'Fractions as \\frac{a}{b}, never a/b; \\sum, \\sqrt{}, x_{i}, x^{2}, \\bar{x}, \\Delta; units with \\text{} ' +
+  '($9.81\\,\\text{m/s}^{2}$); chemistry as \\ce{2H2 + O2 -> 2H2O}. Write a dollar sign in text as \\$.';
+
+/**
  * How an SVG diagram in a note is drawn: part of NOTE_EXTRAS, and on its own for redrawing a drawing
  * from a student's handwritten pages (src/handwriting/diagrams.ts).
  */

@@ -5,6 +5,7 @@ import { AppState, Pressable, ScrollView, Text, TextInput, View, type TextStyle 
 
 import type { AttachmentItem } from '@/components/cards/attachments';
 import { WhenSheet } from '@/components/calendar/when-sheet';
+import { MathText } from '@/components/ui/math-text';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { FlipCard } from '@/components/cards/flip-card';
@@ -1062,9 +1063,9 @@ function Summary({
                       {on ? <Icon name="checkmark" size={14} color={colors.white} /> : null}
                     </View>
                     <View className="flex-1">
-                      <Text className="text-base text-ink" numberOfLines={2}>
+                      <MathText className="text-base text-ink" numberOfLines={2}>
                         {card.front}
-                      </Text>
+                      </MathText>
                       {label ? <Text className="text-xs text-muted">{label}</Text> : null}
                     </View>
                   </Pressable>
@@ -1172,9 +1173,9 @@ function TimeRanking({
                   <Text className={`text-xs font-extrabold ${podium ? 'text-white' : 'text-muted'}`}>{i + 1}</Text>
                 </View>
                 <View className="flex-1 gap-1.5">
-                  <Text className="text-base text-ink" numberOfLines={1}>
+                  <MathText className="text-base text-ink" numberOfLines={1}>
                     {card.front}
-                  </Text>
+                  </MathText>
                   <View className="h-1.5 overflow-hidden rounded-full bg-surface">
                     <View
                       className={`h-full rounded-full ${podium ? 'bg-cta' : 'bg-primary/50'}`}

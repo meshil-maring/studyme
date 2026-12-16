@@ -3,6 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { Pressable, SectionList, Text, View } from 'react-native';
 
+import { MathText } from '@/components/ui/math-text';
 import { ScreenTip } from '@/components/ui/screen-tip';
 import { Button, DeckBadge, EmptyState, Icon, plural, RatingBadge, useColors } from '@/components/ui';
 import { listFavoriteCards, setFavorite } from '@/data/cards';
@@ -91,9 +92,9 @@ export default function FavoritesScreen() {
         renderItem={({ item: card }) => (
           <View className="mb-2 flex-row items-center gap-3 rounded-2xl border border-line bg-card p-3.5">
             <View className="flex-1 gap-1">
-              <Text className="text-base font-medium text-ink" numberOfLines={3}>
+              <MathText className="text-base font-medium text-ink" numberOfLines={3}>
                 {card.front}
-              </Text>
+              </MathText>
               <View className="flex-row">
                 <RatingBadge rating={ratingOf(card)} />
               </View>

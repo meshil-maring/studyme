@@ -11,6 +11,7 @@ import { DetailsSheet, historyDetails, type Detail } from '@/components/ui/detai
 import { FilterButton, FilterChip } from '@/components/ui/filter-sheet';
 import { FormModal } from '@/components/ui/form-modal';
 import { ScreenTip } from '@/components/ui/screen-tip';
+import { MathText } from '@/components/ui/math-text';
 import { RichText, useNoteFont } from '@/components/ui/rich-text';
 import { PasteBar } from '@/components/ui/paste-bar';
 import { SearchBox } from '@/components/ui/search-box';
@@ -786,7 +787,9 @@ export default function DeckScreen() {
                         <Icon key={kind} name={KIND_ICONS[kind]} size={16} color={colors.muted} />
                       ))}
                     </View>
-                    <Text className="text-base font-medium leading-6 text-ink" style={font}>{card.front}</Text>
+                    <MathText className="text-base font-medium leading-6 text-ink" style={font}>
+                      {card.front}
+                    </MathText>
                   </View>
                   <Pressable
                     onPress={() => toggleAnswer(card.id)}
@@ -797,7 +800,7 @@ export default function DeckScreen() {
                     className={`rounded-xl p-3 ${shown ? 'bg-primary-soft' : 'border border-dashed border-line bg-surface'}`}
                   >
                     {shown ? (
-                      <RichText text={card.back} />
+                      <RichText text={card.back} plainMath />
                     ) : (
                       <View className="flex-row items-center justify-center gap-1.5">
                         <Icon name="eye-outline" size={18} color={colors.primary} />

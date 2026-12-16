@@ -193,6 +193,25 @@ When releasing, deploy the server before the app: an older server rejects a sync
 - **Never touched:** a card's reviews and schedule. Adding an explanation only changes its back; reviews are
   stored separately (`study_events`) and spaced repetition replays them, so nothing is reset.
 
+## Maths in cards and quizzes
+
+Formulas on flashcards (deck lists, study, Memories, favourites, recall, the coach, AI cards), in quizzes
+(questions, options, explanations, answers) and in learning-path exercises are typeset like a textbook's.
+
+- **Showing:** `components/ui/math-text.tsx` (`MathText`, a drop-in for `<Text>`) and `RichText` with
+  `plainMath`. A formula that is a whole line (or a whole quiz option) is shown full size. In a preview of a
+  line or two, formulas are readable text so the line can end in "…".
+- **Written as plain text** (`lib/plain-math.ts`): cards saved before LaTeX, like "μᵣ = Σf(x − x̄)ʳ / N",
+  "2H₂ + O₂ → 2H₂O" or "x = (−b ± √(b² − 4ac)) / 2a", are turned into LaTeX when shown (chemistry with
+  mhchem's `\ce`); nothing saved is changed. Notes aren't: they typeset only the LaTeX in them. The server asks
+  the AI to write formulas in LaTeX on cards and in quizzes (`CARD_MATHS` in backend/src/mcp/formatting.ts).
+- **The web** shows KaTeX's HTML (`components/ui/formula.web.tsx`), with KaTeX's stylesheet and fonts, which
+  `npm install` copies to `public/katex/<version>/` (`scripts/copy-katex.mjs`).
+- **Phones** draw each formula as an SVG picture from KaTeX's own layout and KaTeX's font outlines
+  (`lib/math-svg.ts`, `components/ui/formula.tsx`), shown with expo-image like a diagram. `npm install` makes
+  the outlines (`scripts/build-math-glyphs.mjs` → `lib/math-glyphs.generated.ts`, not in git).
+- Screen readers hear a formula as text (`spokenMath`, `latexToText`).
+
 ## Learning paths
 
 A goal ("learn Python for data analysis") becomes a roadmap, a calendar and practice that adjusts to how the
