@@ -1,7 +1,7 @@
 # What StudyMeAI does with personal data (facts from the code)
 
 **This is not a privacy policy.** It records what the code did on 2026-12-09, checked again against every
-table on 2026-12-11 (file limits and purchases added on 2026-12-14, the app's error reports and what the admin pages show on 2026-12-15, ads on 2026-12-16), for whoever writes the privacy policy, Google Play's Data safety form and any
+table on 2026-12-11 (file limits and purchases added on 2026-12-14, the app's error reports and what the admin pages show on 2026-12-15, ads on 2026-12-16, users on one plan on 2026-12-17), for whoever writes the privacy policy, Google Play's Data safety form and any
 data-protection notice. Each line was checked in the code (file named). "Verify" marks what the code
 can't show: a provider's own handling, and the production settings.
 
@@ -12,7 +12,8 @@ When the code changes what it collects, where data goes or how long it is kept, 
 | What | Where (code) | Kept for | When the account is deleted |
 |---|---|---|---|
 | Name, email, password hash; Google, Microsoft or Facebook sign-in links | Better Auth tables (`src/db/auth-schema.ts`, `src/auth/auth.ts`) | while the account exists | deleted |
-| Each signed-in device: IP address, browser/app description | `session` (`src/db/auth-schema.ts`); shown in Account → Security | until signed out or expired (verify Better Auth's expiry) | deleted |
+| Each signed-in device: IP address, browser/app description; for a user switched to on a device (next line), which of the main account's sign-ins it belongs to (`parent_session_id`) | `session` (`src/db/auth-schema.ts`, `src/members/switch.ts`); shown in Account → Security | until signed out or expired (verify Better Auth's expiry); a switched-to user's, until the main account's on that device ends, or the device switches away | deleted |
+| Users a main account added to its plan (Pro, Pro Max): a name and an account of their own, holding all the rows below like any account's, and which main account added them and when. No email (a stand-in, `<id>@users.studymeai.invalid`, that is never sent anything), password or sign-in of their own. **Verify:** they may be other people than the one who pays, children among them; nothing in the code asks their age or consent | `user`, `account_members` (`src/members/`) | until the main account removes them, or is deleted | deleted, with everything in theirs, before the main account |
 | Profile photo (resized), and whether to email an alert at each sign-in | object storage, `user_profiles` (`src/account/avatar.ts`) | while the account exists | deleted |
 | Profile photo checks: decision, scores, which check, a hash of the image (not the image) | `avatar_moderation` | indefinitely | **kept** (no link to the account; marked `account_deleted`) |
 | Everything the student makes in the app: notes, note pages and tabs, folders, tags, decks, cards, quizzes and attempts, AI chats, learning paths and exercises with answers, reminders, study days and events | `synced_rows` (the list is `SYNCED_TABLES` in `mobile/src/data/sync.ts`) | while the account exists | deleted |
@@ -42,7 +43,8 @@ When the code changes what it collects, where data goes or how long it is kept, 
 
 Deletion is `deleteAccount` in `src/account/deletion.ts`. It removes the stored files first, then the
 account's AI requests (adding what they cost to the day totals in `deleted_ai_spend`), then the account; the
-database's foreign keys remove the rest. `test/account.test.ts` deletes an account with a
+database's foreign keys remove the rest. A main account's added users go first, each the same way (`eraseUser`);
+the main account removing one (`src/members/service.ts`) does the same for that user only. `test/account.test.ts` deletes an account with a
 profile photo and rows in this release's tables (plan, trial emails, AI credits, AI requests, AI apps'
 counts and retry keys, a connected AI app, admin actions) and then searches every column of every table
 for its id and email: only `account_audit_log` and the photo's checks (`avatar_moderation`) still hold the
@@ -55,7 +57,8 @@ The admin pages (`/admin`, `src/admin/pages.ts` and `src/admin/stats.ts`) open o
 bought through Google Play: whether it renews, and whether it was a test purchase), when it was last seen (from
 `session` and `mcp_audit_log`), how many devices or browsers are signed in and how many AI apps are connected (not
 which), and counts of its use: AI credits and requests, what they cost us, AI apps' changes, files and the space
-they take, and how many notes, cards and other records it keeps. They show nothing the student made in the app
+they take, and how many notes, cards and other records it keeps. For a user a main account added to its plan,
+the page names the main account (its email); a main account's page lists the names of the users it added. They show nothing the student made in the app
 (notes, cards, files, AI chats), no AI request's text, and no IP address or device description.
 
 ## Data sent to other services

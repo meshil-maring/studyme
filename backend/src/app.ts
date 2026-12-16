@@ -30,6 +30,7 @@ import { connectionRoutes } from './mcp/connections.ts';
 import { oauthPages } from './mcp/pages.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 import { MCP_TOOL_NAMES } from './mcp/tools.ts';
+import { membersRoutes } from './members/routes.ts';
 import { planRoutes } from './plans/routes.ts';
 import { SHARE_PAGE_PATH, sharedNoteRoutes, sharePageRoutes, shareRoutes } from './share/routes.ts';
 import { syncRoutes } from './sync/routes.ts';
@@ -203,6 +204,7 @@ export function createApp({
   app.route(SHARE_PAGE_PATH, sharePageRoutes(shareDeps));
   app.route('/oauth', oauthPages(db, auth, env));
   app.route('/api/account', accountRoutes({ db, auth, env, storage: files.storage, mailer, model: aiModel, moderator, play: play?.client ?? null }));
+  app.route('/api/members', membersRoutes({ db, auth, env, storage: files.storage }));
   app.route('/account', accountPages(env.account.passwordMinLength, env.mcp.appURL));
   app.route('/account', accountLinkPages());
   // Plans, giving someone a plan, accounts flagged for review: only for ADMIN_EMAILS (src/admin/).

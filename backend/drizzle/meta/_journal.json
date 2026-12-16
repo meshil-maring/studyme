@@ -169,6 +169,13 @@
       "when": 1797422774403,
       "tag": "0023_ads",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797442968664,
+      "tag": "0024_plan_users",
+      "breakpoints": true
     }
   ]
 }

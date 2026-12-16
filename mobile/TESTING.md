@@ -65,6 +65,19 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Web app (studymeai.com): no ads, no button
 - [ ] An older build that got this update (no ads library) still opens and works, with no ads
 
+**Users on one plan (Pro or Pro Max; give one on the admin pages)**
+- [ ] Free, Starter or Plus: no "Users on this plan" on the Account tab
+- [ ] Pro: "Users on this plan" with only you, then Manage users → add "Alex": Alex shows on both screens; a second name, then a third is refused with "Pro is for up to 3 people…"
+- [ ] Make a deck, tap Alex, Switch: Home is empty, then Alex's (empty) notes; Account says "On <you>'s plan" and shows only Profile under Account settings
+- [ ] As Alex, make a deck; switch back to you: your deck is there and Alex's isn't; switch to Alex again: only Alex's deck
+- [ ] Offline, make a change, then switch: "Some changes are not saved"; Cancel keeps you as you with the change
+- [ ] As Alex, AI credits and storage on Your plan are the same as yours, and go down for both when Alex uses AI
+- [ ] As Alex, sign out: the device is signed out; signing in again as you works and shows your notes only
+- [ ] Rename and remove Alex from Users (as you); removing asks first, and Alex is gone from both screens
+- [ ] End your Pro on the admin pages with Alex still added: Alex stays and you can still switch; Users says Free is for 1 person and nobody new can be added
+- [ ] While Alex uses the app on one phone, remove Alex (or sign that phone out) from another: the first phone is signed out, and signing in as you there doesn't put Alex's notes into your account
+- [ ] Web app: the same switch works (the page shows the other user without a reload)
+
 **Decks**
 - [ ] With no decks, Home shows "No decks yet"
 - [ ] Create a deck: it appears at the top of the list

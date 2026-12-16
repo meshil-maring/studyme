@@ -14,6 +14,7 @@ import type { Prices } from '../ai/pricing.ts';
 import { addDays, dayOf } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
 import { MB } from '../files/quota.ts';
+import { holderOf, isMainAccount } from '../members/household.ts';
 import { PLAN_IDS, type PlanId } from '../plans/catalog.ts';
 
 /**
@@ -50,10 +51,11 @@ const asUtc = (at: Date) => sql`(${at.toISOString()}::timestamptz at time zone '
 const sessionAt = sql`greatest(created_at, updated_at)`;
 
 /**
- * The tables a query starts `with` for every account's plan at `at`, by planOf's rule: of its subscriptions in
+ * The tables a query starts `with` for every main account's plan at `at`, by planOf's rule: of its subscriptions in
  * force, the highest plan, then the one that runs longest, then the newest; with none, Free's newest version.
  * `plan_now` has one row per account: the plan, its version and name, how the account has it (`kind`, a PlanKind),
- * when that ends, and the plan's AI credits a day and storage.
+ * when that ends, and the plan's AI credits a day and storage. Users a main account added to its plan (src/members)
+ * have no row: they are on that account's plan, and their use counts as its (holderOf).
  */
 export function planNow(at: Date): SQL {
   const moment = sql`${at.toISOString()}::timestamptz`;
@@ -85,12 +87,14 @@ export function planNow(at: Date): SQL {
         coalesce(b.daily_credits, f.daily_credits) as daily_credits,
         coalesce(b.storage_mb, f.storage_mb) as storage_mb
       from "user" u left join best b on b.user_id = u.id left join free f on true
+      where ${isMainAccount(sql`u.id`)}
     )`;
 }
 
 // --- the overview ----------------------------------------------------------------------------------------------
 
 export type Activity = {
+  /** Main accounts: users added to a plan (src/members) count as the account that added them, here and below. */
   accounts: number;
   /** Accounts made in the last 7 days. */
   new7: number;
@@ -108,13 +112,13 @@ export async function activity(db: Db, now = new Date()): Promise<Activity> {
   const [row] = await rowsOf(
     db,
     sql`with seen as (
-        select user_id, ${utc(sessionAt)} as at from session where ${sessionAt} >= ${asUtc(since30)}
+        select ${holderOf(sql`session.user_id`)} as user_id, ${utc(sessionAt)} as at from session where ${sessionAt} >= ${asUtc(since30)}
         union all
-        select user_id, created_at from mcp_audit_log where created_at >= ${since30.toISOString()}::timestamptz
+        select ${holderOf(sql`mcp_audit_log.user_id`)}, created_at from mcp_audit_log where created_at >= ${since30.toISOString()}::timestamptz
       )
       select
-        (select count(*) from "user") as accounts,
-        (select count(*) from "user" where created_at >= ${asUtc(since7)}) as new_7,
+        (select count(*) from "user" u where ${isMainAccount(sql`u.id`)}) as accounts,
+        (select count(*) from "user" u where u.created_at >= ${asUtc(since7)} and ${isMainAccount(sql`u.id`)}) as new_7,
         (select count(distinct user_id) from seen where at >= ${since7.toISOString()}::timestamptz) as active_7,
         (select count(distinct user_id) from seen) as active_30,
         (select count(*) from ai_usage where day = ${today} and (count > 0 or credits > 0)) as ai_accounts,
@@ -166,9 +170,9 @@ export async function useByPlan(db: Db, prices: Prices, now = new Date()): Promi
     db,
     sql`with ${planNow(now)}, ${aiCostByAccount(prices, indiaMidnight(from30))},
       seen_7 as (
-        select user_id from session where ${sessionAt} >= ${asUtc(since7)}
+        select ${holderOf(sql`session.user_id`)} as user_id from session where ${sessionAt} >= ${asUtc(since7)}
         union
-        select user_id from mcp_audit_log where created_at >= ${since7.toISOString()}::timestamptz
+        select ${holderOf(sql`mcp_audit_log.user_id`)} from mcp_audit_log where created_at >= ${since7.toISOString()}::timestamptz
       ),
       ai_today as (select user_id, credits from ai_usage where day = ${today}),
       ai_30 as (
@@ -177,7 +181,7 @@ export async function useByPlan(db: Db, prices: Prices, now = new Date()): Promi
         from ai_usage where day >= ${from30} group by user_id
       ),
       mcp_30 as (select user_id, sum(writes) as writes from mcp_usage where day >= ${from30} group by user_id),
-      stored as (select user_id, sum(size) as bytes from files group by user_id)
+      stored as (select ${holderOf(sql`files.user_id`)} as user_id, sum(size) as bytes from files group by 1)
       select p.plan,
         count(*) as accounts,
         count(*) filter (where p.kind = 'trial') as trial,
@@ -250,8 +254,8 @@ export async function activityByDay(db: Db, now = new Date(), days = 30): Promis
   const [signUps, ai, changes] = await Promise.all([
     rowsOf(
       db,
-      sql`select to_char(created_at + interval '5 hours 30 minutes', 'YYYY-MM-DD') as day, count(*) as n
-        from "user" where created_at >= ${asUtc(indiaMidnight(from))} group by 1`,
+      sql`select to_char(u.created_at + interval '5 hours 30 minutes', 'YYYY-MM-DD') as day, count(*) as n
+        from "user" u where u.created_at >= ${asUtc(indiaMidnight(from))} and ${isMainAccount(sql`u.id`)} group by 1`,
     ),
     rowsOf(
       db,
@@ -453,13 +457,13 @@ export async function accountList(db: Db, filter: AccountFilter = {}, now = new 
       ai_today as (select user_id, credits from ai_usage where day = ${today}),
       ai_30 as (select user_id, sum(credits) as credits, sum(count) as requests from ai_usage where day >= ${from30} group by user_id),
       mcp_30 as (select user_id, sum(writes) as writes from mcp_usage where day >= ${from30} group by user_id),
-      stored as (select user_id, sum(size) as bytes from files group by user_id),
+      stored as (select ${holderOf(sql`files.user_id`)} as user_id, sum(size) as bytes from files group by 1),
       seen as (
-        select user_id, max(at) as at from (
+        select ${holderOf(sql`times.user_id`)} as user_id, max(at) as at from (
           select user_id, ${utc(sql`max(${sessionAt})`)} as at from session group by user_id
           union all
           select user_id, max(created_at) from mcp_audit_log group by user_id
-        ) times group by user_id
+        ) times group by 1
       )
       select u.id, u.email, u.name, ${iso(utc(sql`u.created_at`))} as joined_at,
         p.plan, p.kind, p.plan_name, p.plan_version, ${iso(sql`p.ends_at`)} as ends_at, p.daily_credits, p.storage_mb,

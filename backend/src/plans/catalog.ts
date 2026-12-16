@@ -1,8 +1,9 @@
 // The plans StudyMe sells, as they launch: the one place their terms are written in code.
 //
 // The database keeps every version of every plan (plan_versions). Migration 0013 put these in as
-// version 1. A later change adds the plan's next version there (publishPlanVersion in service.ts),
-// never an edit of this file, so a subscription keeps the terms of the version it has.
+// version 1, and 0024 gave every version its maxUsers. A later change adds the plan's next version there
+// (publishPlanVersion in service.ts), never an edit of this file, so a subscription keeps the terms of
+// the version it has.
 // test/plans.test.ts checks the database, this file and GET /api/plans against the price list.
 
 /** Cheapest first: a plan further along the list is an upgrade. */
@@ -37,6 +38,11 @@ export type PlanTerms = {
   /** Shows ads. Only a setting so far: the app has no ads. */
   ads: boolean;
   features: Feature[];
+  /**
+   * How many people the plan is for: the main account and the users it adds (src/members), who each
+   * have their own notes and flashcards and share the plan's AI credits and storage. 1 = the main account only.
+   */
+  maxUsers: number;
 };
 
 export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
@@ -50,6 +56,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     rolloverCap: 0,
     ads: true,
     features: [],
+    maxUsers: 1,
   },
   starter: {
     name: 'Starter',
@@ -61,6 +68,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     rolloverCap: 0,
     ads: false,
     features: [],
+    maxUsers: 1,
   },
   plus: {
     name: 'Plus',
@@ -72,6 +80,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     rolloverCap: 0,
     ads: false,
     features: ['learning_paths', 'memories', 'advanced_reminders'],
+    maxUsers: 1,
   },
   pro: {
     name: 'Pro',
@@ -83,6 +92,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     rolloverCap: 0,
     ads: false,
     features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'],
+    maxUsers: 3,
   },
   pro_max: {
     name: 'Pro Max',
@@ -94,6 +104,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     rolloverCap: 5_000,
     ads: false,
     features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'],
+    maxUsers: 5,
   },
 };
 
@@ -107,6 +118,7 @@ export const TRIAL_PLAN: PlanId = 'starter';
 const MOST_PAISE = 10_000_000; // ₹1,00,000 a month
 const MOST_COUNT = 1_000_000;
 const MOST_STORAGE_MB = 1_048_576; // 1 TB
+const MOST_USERS = 20;
 
 const whole = (value: unknown, least: number, most: number) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= least && value <= most;
@@ -127,5 +139,6 @@ export function termsProblem(id: PlanId, terms: PlanTerms): string | null {
   if (typeof terms.ads !== 'boolean') return 'Ads must be on or off.';
   if (!Array.isArray(terms.features) || terms.features.some((f) => !FEATURES.includes(f))) return `Features can only be: ${FEATURES.join(', ')}.`;
   if (new Set(terms.features).size !== terms.features.length) return 'A feature is listed twice.';
+  if (!whole(terms.maxUsers, 1, MOST_USERS)) return `Users must be a whole number from 1 (the main account only) to ${MOST_USERS}.`;
   return null;
 }

@@ -714,6 +714,11 @@ The Free plan has a few ads, kept away from your studying. They never show while
 
 The ads aren't picked from what you do in StudyMeAI. Other plans have no ads.
 
+## Users on Pro and Pro Max
+Pro is for up to 3 people and Pro Max for up to 5, you included. In **More → Account**, under **Users on this plan**, add someone by name: they get their own notes, decks and study history, and share the plan's AI credits and storage.
+
+Tap someone to switch to them on this phone. Your notes stay in your account and leave the phone while they use it; theirs come back when you switch back. They have no email or password of their own, so only you can add or remove them, and signing out signs everyone out of the phone.
+
 Paid plans can't be bought in the app yet.`,
   },
   {

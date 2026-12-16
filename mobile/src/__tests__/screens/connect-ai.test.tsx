@@ -55,6 +55,13 @@ describe('Connect AI screen', () => {
     expect(await screen.findByText('Copied')).toBeTruthy();
   });
 
+  it("tells a user a main account added that ChatGPT and Claude can't sign in as them", async () => {
+    withConnections({ ...connected, account: { email: 'alex-id@users.studymeai.invalid', name: 'Alex' }, connections: [], activity: [] });
+    await render(<ConnectAiScreen />);
+    expect(screen.getByText(/was added to a plan and has no email or password/)).toBeTruthy();
+    expect(screen.queryByText(/users\.studymeai\.invalid/)).toBeNull();
+  });
+
   it('shows the steps for ChatGPT and Claude', async () => {
     await render(<ConnectAiScreen />);
     expect(screen.getByText('ChatGPT')).toBeTruthy();

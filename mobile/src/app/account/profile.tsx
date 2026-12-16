@@ -45,9 +45,16 @@ export default function ProfileScreen() {
           <NameCard profile={profile.data} />
           <Card>
             <CardTitle title="Account" />
-            <InfoRow label="Email" value={profile.data.email} />
+            {/* A user a main account added has no email of its own (services/members-api.ts). */}
+            {profile.data.addedBy ? (
+              <InfoRow label="On the plan of" value={profile.data.addedBy.name} />
+            ) : (
+              <InfoRow label="Email" value={profile.data.email} />
+            )}
             <InfoRow label="Member since" value={longDate(profile.data.createdAt)} />
-            <ActionButton label="Change email" tone="plain" icon="mail-outline" onPress={() => router.push('/account/security')} />
+            {profile.data.addedBy ? null : (
+              <ActionButton label="Change email" tone="plain" icon="mail-outline" onPress={() => router.push('/account/security')} />
+            )}
           </Card>
         </>
       )}

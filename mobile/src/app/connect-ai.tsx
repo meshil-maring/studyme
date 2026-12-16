@@ -8,6 +8,7 @@ import { confirm } from '@/lib/confirm';
 import { useAccount } from '@/providers/account';
 import { isReachableFromInternet, MCP_URL } from '@/services/api';
 import { TOOL_LABELS, useConnections, useDisconnect, type Connection } from '@/services/connections-api';
+import { isAddedUserEmail } from '@/lib/added-user';
 
 type App = { name: string; icon: IconName; steps: string[]; note?: string };
 
@@ -113,7 +114,12 @@ function ConnectedApps({ userId }: { userId: string }) {
           <Button label="Try again" icon="refresh" variant="secondary" onPress={() => void refetch()} />
         </View>
       ) : null}
-      {data ? (
+      {data && isAddedUserEmail(data.account.email) ? (
+        <Text className="text-sm text-muted">
+          <Text className="font-semibold text-ink">{data.account.name}</Text> was added to a plan and has no email or password, so
+          ChatGPT and Claude can’t sign in as them. What they make goes to the account they sign in with: the main account’s.
+        </Text>
+      ) : data ? (
         <Text className="text-sm text-muted">
           Account: <Text className="font-semibold text-ink">{data.account.email}</Text>. When ChatGPT or Claude asks
           you to sign in, use this same account, or what it makes won’t show up here.

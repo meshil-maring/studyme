@@ -13,12 +13,13 @@ import { createTestServer } from './helpers.ts';
 /**
  * The price list, typed out from the plan configuration rather than read from the code, so a change on
  * either side shows here. Prices in paise (₹1 = 100); annualPaise null = no yearly price;
- * mcpWritesPerDay null = unlimited; storage in MB (1 GB = 1,024 MB).
+ * mcpWritesPerDay null = unlimited; storage in MB (1 GB = 1,024 MB); maxUsers: the people a plan is for, the main
+ * account included (src/members).
  */
 const PRICE_LIST = [
-  { id: 'free', name: 'Free', monthlyPaise: 0, annualPaise: null, dailyCredits: 3, mcpWritesPerDay: 10, storageMb: 100, rolloverCap: 0, ads: true, features: [] },
+  { id: 'free', name: 'Free', monthlyPaise: 0, annualPaise: null, dailyCredits: 3, mcpWritesPerDay: 10, storageMb: 100, rolloverCap: 0, ads: true, maxUsers: 1, features: [] },
   // ₹79 a month, ₹490 a year
-  { id: 'starter', name: 'Starter', monthlyPaise: 7_900, annualPaise: 49_000, dailyCredits: 10, mcpWritesPerDay: 50, storageMb: 200, rolloverCap: 0, ads: false, features: [] },
+  { id: 'starter', name: 'Starter', monthlyPaise: 7_900, annualPaise: 49_000, dailyCredits: 10, mcpWritesPerDay: 50, storageMb: 200, rolloverCap: 0, ads: false, maxUsers: 1, features: [] },
   // ₹159, ₹1,590
   {
     id: 'plus',
@@ -30,9 +31,10 @@ const PRICE_LIST = [
     storageMb: 300,
     rolloverCap: 0,
     ads: false,
+    maxUsers: 1,
     features: ['learning_paths', 'memories', 'advanced_reminders'],
   },
-  // ₹499, ₹4,990; 1 GB
+  // ₹499, ₹4,990; 1 GB; 3 people
   {
     id: 'pro',
     name: 'Pro',
@@ -43,9 +45,10 @@ const PRICE_LIST = [
     storageMb: 1_024,
     rolloverCap: 0,
     ads: false,
+    maxUsers: 3,
     features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'],
   },
-  // ₹1,999, ₹19,990; 10 GB; up to 5,000 credits carry over
+  // ₹1,999, ₹19,990; 10 GB; up to 5,000 credits carry over; 5 people
   {
     id: 'pro_max',
     name: 'Pro Max',
@@ -56,6 +59,7 @@ const PRICE_LIST = [
     storageMb: 10_240,
     rolloverCap: 5_000,
     ads: false,
+    maxUsers: 5,
     features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'],
   },
 ];
@@ -76,6 +80,7 @@ const asListed = (row: VersionRow) => ({
   storageMb: row.storageMb,
   rolloverCap: row.rolloverCap,
   ads: row.ads,
+  maxUsers: row.maxUsers,
   features: row.features,
 });
 

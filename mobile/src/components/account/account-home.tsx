@@ -8,6 +8,7 @@ import { useDashboardColors } from '@/components/stats/dashboard-theme';
 import { hours, useProgressSummary } from '@/components/stats/profile-summary';
 import { Icon, type IconName } from '@/components/ui';
 import type { Profile } from '@/services/account-api';
+import { isAddedUserEmail } from '@/lib/added-user';
 
 // The parts of the signed-in Account screen (app/account.tsx), in the Account settings look.
 
@@ -48,6 +49,9 @@ export function ProfileHeader({ profile, name, email, sync }: { profile: Profile
   const colors = useDashboardColors();
   const shownName = profile?.name ?? name;
   const shownEmail = profile?.email ?? email;
+  // A user the main account added to its plan has no email (a stand-in) and no sign-in of its own.
+  const addedBy = profile?.addedBy ?? null;
+  const added = addedBy !== null || isAddedUserEmail(shownEmail);
   return (
     <Card className="items-center gap-4 pt-7">
       <Pressable
@@ -69,13 +73,13 @@ export function ProfileHeader({ profile, name, email, sync }: { profile: Profile
 
       <View className="w-full items-center gap-1">
         <Text accessibilityRole="header" className="text-center text-2xl font-extrabold" style={{ color: colors.ink }} numberOfLines={2}>
-          {shownName || shownEmail}
+          {shownName || (added ? '' : shownEmail)}
         </Text>
         <View className="max-w-full flex-row items-center gap-1.5">
           <Text className="shrink text-sm" style={{ color: colors.muted }} numberOfLines={1}>
-            {shownEmail}
+            {added ? (addedBy ? `On ${addedBy.name}'s plan` : 'On a shared plan') : shownEmail}
           </Text>
-          {profile?.emailVerified ? (
+          {profile?.emailVerified && !added ? (
             <View accessible accessibilityLabel="Verified email">
               <Icon name="checkmark-circle" size={16} color={SUCCESS} />
             </View>
@@ -86,7 +90,7 @@ export function ProfileHeader({ profile, name, email, sync }: { profile: Profile
       {profile ? (
         <View className="flex-row flex-wrap justify-center gap-2">
           <Chip icon="calendar-outline" label={`Member since ${monthYear(profile.createdAt)}`} />
-          <Chip icon="key-outline" label={signInSummary(profile.signIn)} />
+          {added ? null : <Chip icon="key-outline" label={signInSummary(profile.signIn)} />}
         </View>
       ) : null}
 

@@ -25,6 +25,13 @@ export type AccountContextValue = {
    * could not be sent, nothing happens and their count is returned, unless `force` is set.
    */
   signOut: (options?: { force?: boolean }) => Promise<{ unsynced: number } | null>;
+  /**
+   * Switches to another user on the plan (Pro, Pro Max: services/members-api.ts), as signing out and in
+   * would: syncs, removes this user's data from the device, then makes the device's session the other
+   * user's, whose data then downloads. If some changes could not be sent, nothing happens and their count
+   * is returned, unless `force` is set. Throws (an AccountApiError) when the switch is refused.
+   */
+  switchUser: (userId: string, options?: { force?: boolean }) => Promise<{ unsynced: number } | null>;
 };
 
 export const AccountContext = createContext<AccountContextValue | null>(null);

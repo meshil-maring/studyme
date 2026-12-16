@@ -103,6 +103,7 @@ function planForm(terms: typeof LAUNCH_PLANS.plus, version: number, token: strin
     dailyCredits: String(terms.dailyCredits),
     mcpWritesPerDay: terms.mcpWritesPerDay === null ? '' : String(terms.mcpWritesPerDay),
     storageMb: String(terms.storageMb),
+    maxUsers: String(terms.maxUsers),
     rolloverCap: String(terms.rolloverCap),
     ...(terms.ads ? { ads: 'on' } : {}),
     features: [...terms.features],
@@ -508,6 +509,18 @@ describe('the admin forms', () => {
     expect(checked).toMatchObject({ ok: true, value: { terms: { mcpWritesPerDay: null, storageMb: 400 } } });
     expect(sameTerms(plus, { ...plus, features: [...plus.features].reverse() })).toBe(true);
     expect(sameTerms(plus, { ...plus, ads: !plus.ads })).toBe(false);
+  });
+
+  it('reads how many people a plan is for, the main account included', () => {
+    const pro = LAUNCH_PLANS.pro;
+    expect(planTermsFrom(planForm(pro, 1, 't', { maxUsers: '4' }), 'pro', pro)).toMatchObject({ ok: true, value: { terms: { maxUsers: 4 } } });
+    for (const users of ['', 'two', '2.5']) {
+      expect(planTermsFrom(planForm(pro, 1, 't', { maxUsers: users }), 'pro', pro)).toEqual({
+        ok: false,
+        error: 'Users must be a whole number (1: the main account only).',
+      });
+    }
+    expect(sameTerms(pro, { ...pro, maxUsers: pro.maxUsers + 1 })).toBe(false);
   });
 });
 
@@ -1071,5 +1084,60 @@ describe('the admin charts', () => {
     expect(ticks(10)).toEqual([0, 5, 10]);
     expect(ticks(130)).toEqual([0, 50, 100, 150]);
     expect(ticks(12_000)).toEqual([0, 5_000, 10_000, 15_000]);
+  });
+});
+
+describe('users added to a plan, on the admin pages', () => {
+  // src/members: a main account on Pro added Alex, who has no email and uses the main account's plan.
+  let server: Server;
+  let admin: ReturnType<typeof browser>;
+  let main: { id: string; cookie: string };
+  let alex: string;
+  beforeAll(async () => {
+    server = await createTestServer({ ADMIN_EMAILS: 'boss@example.com' });
+    admin = browser(server, (await signUpVerified(server, 'boss@example.com')).cookie);
+    main = await signUpVerified(server, 'family@example.com');
+    await addSubscription(server.db, { userId: main.id, plan: 'pro', source: 'grant', startsAt: new Date(Date.now() - 60_000), endsAt: null });
+    const added = await server.request('/api/members', { method: 'POST', headers: { Cookie: main.cookie }, body: JSON.stringify({ name: 'Alex' }) });
+    alex = ((await added.json()) as { added: string }).added;
+  });
+  afterAll(() => server.close());
+
+  it('show who added a user, and the users a main account added', async () => {
+    const page = await (await admin.get(`/admin/users/${alex}`)).text();
+    expect(page).toContain(`Added by <a href="/admin/users/${main.id}">family@example.com</a>`);
+    expect(page).not.toContain(`action="/admin/users/${alex}/grant"`);
+    expect(section(page, 'Give a plan')).toContain(`Give a plan to <a href="/admin/users/${main.id}">family@example.com</a> instead.`);
+    const mainPage = await (await admin.get(`/admin/users/${main.id}`)).text();
+    expect(mainPage).toContain(`Users added to this plan: <a href="/admin/users/${alex}">Alex</a>.`);
+    expect(mainPage).toContain(`action="/admin/users/${main.id}/grant"`);
+  });
+
+  it("won't give an added user a plan: it has the main account's", async () => {
+    const res = await admin.post(`/admin/users/${alex}/grant`, { token: await admin.token(), plan: 'pro_max', days: '30', note: 'x' });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain('give the plan to that account');
+    expect(await server.db.select().from(subscriptions).where(eq(subscriptions.userId, alex))).toHaveLength(0);
+  });
+
+  it("count main accounts only, each with its users' use", async () => {
+    await server.db.insert(files).values({ key: `u/${alex}/a`, userId: alex, size: 2 * MB, mimeType: 'image/png', uploadedAt: new Date().toISOString() });
+    // What Alex's AI requests cost us is the main account's, as Alex's AI credits are.
+    await server.db.insert(aiRequests).values({ userId: alex, action: 'make_note', model: 'm', status: 'ok', cost: 0.004 });
+    // Alex uses the app on the main account's device: a session of Alex's own.
+    const switched = await server.request('/api/auth/members/switch', { method: 'POST', headers: { Cookie: main.cookie }, body: JSON.stringify({ userId: alex }) });
+    expect(switched.status).toBe(200);
+    expect(await server.db.select().from(session).where(eq(session.userId, alex))).toHaveLength(1);
+
+    const now = new Date();
+    expect(await activity(server.db, now)).toMatchObject({ accounts: 2, new7: 2, active7: 2, active30: 2 });
+    expect((await activityByDay(server.db, now)).at(-1)!.signUps).toBe(2);
+    const list = await accountList(server.db, {}, now);
+    expect(list.total).toBe(2);
+    expect(list.rows.map((r) => r.email).sort()).toEqual(['boss@example.com', 'family@example.com']);
+    expect(list.rows.find((r) => r.id === main.id)).toMatchObject({ plan: 'pro', storedBytes: 2 * MB });
+    expect((await accountList(server.db, { q: 'alex' }, now)).total).toBe(0);
+    const pro = (await useByPlan(server.db, server.env.ai.prices, now)).find((p) => p.plan === 'pro')!;
+    expect(pro).toMatchObject({ accounts: 1, active7: 1, storedBytes: 2 * MB, costMicroUsd30: 4_000 });
   });
 });

@@ -20,12 +20,15 @@ import {
 } from "@/components/account/account-home";
 import { SectionTitle } from "@/components/account/account-ui";
 import { PlanCard } from "@/components/account/plan-card";
+import { PlanUsersCard, showsPlanUsers } from "@/components/account/plan-users";
 import { RewardAdOffer } from "@/components/ads/reward-ad";
 import { AccountSettingsLinks } from "@/components/account/settings-links";
 import { useDashboardColors } from "@/components/stats/dashboard-theme";
 import { ProfileSummary } from "@/components/stats/profile-summary";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { useProfile } from "@/services/account-api";
+import { isAddedUserEmail } from "@/lib/added-user";
+import { usePlanUsers } from "@/services/members-api";
 import { useMyPlan } from "@/services/plans-api";
 import { Button, Icon, type IconName, useColors } from "@/components/ui";
 import { useAccount } from "@/providers/account";
@@ -64,10 +67,15 @@ export default function AccountScreen() {
 function SignedIn() {
   const colors = useDashboardColors();
   const { user, syncStatus, syncError, lastSyncedAt, syncNow } = useAccount();
-  const { signingOut, signOut: onSignOut } = useSignOut();
   const profile = useProfile(user?.id ?? null);
+  // A user the main account added to its plan: no email, password or devices of its own.
+  const addedBy = profile.data?.addedBy ?? null;
+  const added = addedBy !== null || isAddedUserEmail(user?.email);
+  const { signingOut, signOut: onSignOut } = useSignOut({ mainName: added ? (addedBy?.name ?? "The main account") : null });
   // Missing (hidden) on a server from before plans.
   const plan = useMyPlan(user?.id ?? null);
+  // Users on one plan (Pro, Pro Max); missing (hidden) on a server from before them.
+  const members = usePlanUsers(user?.id ?? null);
   const [refreshing, setRefreshing] = useState(false);
   if (!user) return null;
 
@@ -85,7 +93,7 @@ function SignedIn() {
   async function refresh() {
     setRefreshing(true);
     try {
-      await Promise.allSettled([profile.refetch(), plan.refetch(), syncNow()]);
+      await Promise.allSettled([profile.refetch(), plan.refetch(), members.refetch(), syncNow()]);
     } finally {
       setRefreshing(false);
     }
@@ -126,8 +134,14 @@ function SignedIn() {
         </Section>
       ) : null}
 
+      {showsPlanUsers(members.data) ? (
+        <Section title="Users on this plan">
+          <PlanUsersCard data={members.data} />
+        </Section>
+      ) : null}
+
       <Section title="Account settings">
-        <AccountSettingsLinks profile={profile.data} />
+        <AccountSettingsLinks profile={profile.data} added={added} />
       </Section>
 
       <SignOutButton signingOut={signingOut} onPress={onSignOut} />

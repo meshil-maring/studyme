@@ -6,6 +6,7 @@ import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { dayOf, nextReset, untilText } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
 import { mcpIdempotency, mcpUsage } from '../db/schema.ts';
+import { planHolderOf } from '../members/household.ts';
 import { PATH_READ_TOOLS } from './path-tools.ts';
 import { REMINDER_READ_TOOLS } from './reminder-tools.ts';
 
@@ -21,6 +22,8 @@ import { REMINDER_READ_TOOLS } from './reminder-tools.ts';
 // - Days start at midnight India time, like AI credits.
 // - Plans with no daily limit are still counted: a paid plan's day over MCP_FLAG_WRITES_PER_DAY is
 //   flagged for review, never blocked. The per-minute limits (routes.ts) apply to every plan.
+// - A main account and the users it added (src/members) share one plan, so one day's count: it is kept
+//   under the main account, whichever of them the AI app works for.
 
 /** Tools that only read. Every other tool changes the account, and counts. */
 export const READ_TOOLS: ReadonlySet<string> = new Set([
@@ -37,15 +40,16 @@ export const READ_TOOLS: ReadonlySet<string> = new Set([
 
 export const isWriteTool = (name: string) => !READ_TOOLS.has(name);
 
-/** A change counted on a user's day, until it is given back. */
+/** A change counted on a plan's day (`userId`: the plan holder), until it is given back. */
 export type CountedWrite = { userId: string; day: string };
 
 /**
- * Counts one change on the user's day if their plan's daily `limit` (null = none) has room: what was
+ * Counts one change on the user's plan's day if its daily `limit` (null = none) has room: what was
  * counted and the day's total, or null when the day's changes are used up.
  */
-export async function countWrite(db: Db, userId: string, limit: number | null, now = new Date()): Promise<{ counted: CountedWrite; writes: number } | null> {
+export async function countWrite(db: Db, user: string, limit: number | null, now = new Date()): Promise<{ counted: CountedWrite; writes: number } | null> {
   if (limit !== null && limit < 1) return null;
+  const userId = await planHolderOf(db, user);
   const day = dayOf(now);
   const [row] = await db
     .insert(mcpUsage)
@@ -67,8 +71,9 @@ export async function giveBack(db: Db, { userId, day }: CountedWrite): Promise<v
     .where(and(eq(mcpUsage.userId, userId), eq(mcpUsage.day, day)));
 }
 
-/** Changes the user's AI apps made today (India time). */
-export async function writesToday(db: Db, userId: string, now = new Date()): Promise<number> {
+/** Changes AI apps made today (India time) on the user's plan, for everyone on it. */
+export async function writesToday(db: Db, user: string, now = new Date()): Promise<number> {
+  const userId = await planHolderOf(db, user);
   const [row] = await db
     .select({ writes: mcpUsage.writes })
     .from(mcpUsage)

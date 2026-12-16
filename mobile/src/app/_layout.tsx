@@ -147,6 +147,7 @@ function RootStack() {
         <Stack.Screen name="account/security" options={{ title: 'Security' }} />
         <Stack.Screen name="account/privacy" options={{ title: 'Privacy & notifications' }} />
         <Stack.Screen name="account/manage" options={{ title: 'Account management' }} />
+        <Stack.Screen name="account/users" options={{ title: 'Users' }} />
         <Stack.Screen name="plans" options={{ title: 'Plans' }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
         <Stack.Screen name="connect-ai" options={{ title: 'Connect AI' }} />

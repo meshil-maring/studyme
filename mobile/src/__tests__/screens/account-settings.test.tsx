@@ -123,6 +123,7 @@ function renderScreen(node: ReactNode, user: AccountContextValue['user'] = { id:
     lastSyncedAt: null,
     syncNow: async () => undefined,
     signOut,
+    switchUser: jest.fn(async () => null),
   };
   return render(
     <TestQueryProvider>
@@ -147,6 +148,15 @@ describe('Profile', () => {
     expect(screen.getByText('AM')).toBeOnTheScreen();
     expect(screen.getByText('asha@example.com')).toBeOnTheScreen();
     expect(screen.getByText('Add a photo')).toBeOnTheScreen();
+  });
+
+  it('shows a user a main account added whose plan they are on, and no email of their own', async () => {
+    profile = { ...baseProfile(), id: 'alex', name: 'Alex', email: 'alex@users.studymeai.invalid', addedBy: { id: 'u1', name: 'Asha Mehta' } };
+    await renderScreen(<ProfileScreen />, { id: 'alex', name: 'Alex', email: 'alex@users.studymeai.invalid' });
+    expect(await screen.findByText('On the plan of')).toBeOnTheScreen();
+    expect(screen.getByText('Asha Mehta')).toBeOnTheScreen();
+    expect(screen.queryByText(/users\.studymeai\.invalid/)).toBeNull();
+    expect(screen.queryByText('Change email')).toBeNull();
   });
 
   it('previews, saves and cancels a new display name', async () => {

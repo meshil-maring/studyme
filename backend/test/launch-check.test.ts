@@ -67,6 +67,12 @@ describe('npm run launch:check', () => {
     await addSubscription(server.db, { userId: second.user.id, plan: TRIAL_PLAN, source: 'trial', startsAt: new Date(NOW.getTime() - 9 * 86_400_000), endsAt: new Date(NOW.getTime() - 2 * 86_400_000) });
     trials = named(await launchChecks(server.db, { journal: JOURNAL, now: NOW }), 'Free trials');
     expect(trials).toMatchObject({ status: 'pass', detail: 'every account (2) has had its free trial; 1 running now' });
+
+    // A user an account on Pro added to its plan (src/members) is on that plan, gets no trial, and isn't counted.
+    const added = await server.request('/api/members', { method: 'POST', headers: { Cookie: second.cookie }, body: JSON.stringify({ name: 'Alex' }) });
+    expect(added.status).toBe(201);
+    trials = named(await launchChecks(server.db, { journal: JOURNAL, now: NOW }), 'Free trials');
+    expect(trials).toMatchObject({ status: 'pass', detail: 'every account (2) has had its free trial; 1 running now' });
   });
 
   it('warns about AI credits held longer than the sweep allows, and counts the last day of AI requests and emails', async () => {

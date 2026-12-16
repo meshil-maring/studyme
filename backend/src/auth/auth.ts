@@ -14,6 +14,8 @@ import type { Db } from '../db/client.ts';
 import * as schema from '../db/schema.ts';
 import { createMailer, passwordResetEmail, type Mailer } from '../email.ts';
 import type { Env } from '../env.ts';
+import { isAddedUserEmail } from '../members/household.ts';
+import { keepParentAlive, membersPlugin } from '../members/switch.ts';
 import { startTrial } from '../plans/trial.ts';
 
 /** Better Auth routes that take a new password, and the body field it is in. */
@@ -83,6 +85,8 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
       // password (always ours, whatever the app asked for). The link works once, for an hour.
       resetPasswordTokenExpiresIn: 60 * 60,
       sendResetPassword: async ({ user, token }) => {
+        // A user a main account added (src/members) has no email or password of its own.
+        if (isAddedUserEmail(user.email)) return;
         // Past the limit nothing is sent, and the answer is the same as ever (it never says whether the
         // email has an account). The links already sent keep working for their hour.
         if (!resetEmails.take(user.id)) {
@@ -112,6 +116,8 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
     // else it is refused (account_not_linked). A work or school Microsoft account's email is
     // whatever its organisation typed, so trusting it would let anyone sign in as anyone.
     account: { accountLinking: { enabled: true, trustedProviders: ['google'] } },
+    // The session of a user switched to on a device names the main account's session there (src/members/switch.ts).
+    session: { additionalFields: { parentSessionId: { type: 'string', required: false, input: false } } },
     // A sign-in with Google, Microsoft or Facebook that fails (refused as above, cancelled, too slow)
     // ends on our page, which says why in plain words. Better Auth's own page is for developers,
     // and in production it sends the browser to this server's / instead, which is a 404.
@@ -168,6 +174,16 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
             }
           },
         },
+        update: {
+          // A switched-to user's session keeps the main account's sign-in on the device alive with it.
+          after: async (updated) => {
+            try {
+              await keepParentAlive(db, updated.id);
+            } catch (error) {
+              console.error('Could not keep the main account signed in:', error);
+            }
+          },
+        },
       },
     },
     plugins: [
@@ -175,6 +191,8 @@ export function createAuth(db: Db, env: Env, mailer: Mailer = createMailer(env))
       // characters of the password's SHA-1 hash leave the server (k-anonymity).
       haveIBeenPwned({ enabled: env.account.passwordBreachCheck }),
       expo(),
+      // Switching between the users on one plan on a device (src/members).
+      membersPlugin(db),
       // Signs the access tokens AI apps get, so the MCP route can check them without a database read.
       jwt({ disableSettingJwtHeader: true }),
       mcp({
