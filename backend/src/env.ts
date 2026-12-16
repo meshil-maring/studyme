@@ -91,6 +91,16 @@ export type PlayConfig = {
   pushSender: string;
 };
 
+/** Ads on plans that show them (src/ads, README "Ads"). */
+export type AdsConfig = {
+  /** At most one break ad (full screen, between study) in this many minutes (ADS_BREAK_MINUTES, default 120). */
+  breakMinutes: number;
+  /** Rewarded ads a student can watch for AI credits each India day (ADS_REWARDS_PER_DAY, default 3; 0 = none). */
+  rewardsPerDay: number;
+  /** AI credits each rewarded ad gives (ADS_REWARD_CREDITS, default 1). */
+  rewardCredits: number;
+};
+
 export type Env = {
   port: number;
   baseURL: string;
@@ -116,6 +126,7 @@ export type Env = {
   plans: { trialDays: number };
   /** Buying plans: `play` is null, and nothing can be bought, unless BILLING_PLAY is on. */
   billing: { play: PlayConfig | null };
+  ads: AdsConfig;
   /**
    * The admin pages (src/admin/): who may open them (ADMIN_EMAILS, lowercased; their accounts' emails
    * must be verified). None: the pages are off.
@@ -457,6 +468,23 @@ function readPlay(source: NodeJS.ProcessEnv): PlayConfig | null {
   };
 }
 
+/** A whole number setting from `min` to `max`, or `fallback` when unset. */
+function readWhole(name: string, value: string | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined || value.trim() === '') return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be a whole number from ${min} to ${max}, not "${value}".`);
+  return n;
+}
+
+/** Ads: a break ad at most every 30 minutes to 24 hours, up to 10 rewarded ads a day of 1 to 10 credits each. */
+function readAds(source: NodeJS.ProcessEnv): AdsConfig {
+  return {
+    breakMinutes: readWhole('ADS_BREAK_MINUTES', source.ADS_BREAK_MINUTES, 120, 30, 24 * 60),
+    rewardsPerDay: readWhole('ADS_REWARDS_PER_DAY', source.ADS_REWARDS_PER_DAY, 3, 0, 10),
+    rewardCredits: readWhole('ADS_REWARD_CREDITS', source.ADS_REWARD_CREDITS, 1, 1, 10),
+  };
+}
+
 /** STORAGE_KEEP_MONTHS: 0 (for good), or 4 to 60, so the first warning, 90 days before, always has its place; 12 when unset. */
 function readKeepMonths(value: string | undefined): number {
   if (value === undefined || value.trim() === '') return 12;
@@ -534,6 +562,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     },
     plans: { trialDays: readTrialDays(source.TRIAL_DAYS) },
     billing: { play: readPlay(source) },
+    ads: readAds(source),
     admin: { emails: readAdminEmails(source.ADMIN_EMAILS) },
     ai,
     mcp: readMcp(source, corsOrigins),

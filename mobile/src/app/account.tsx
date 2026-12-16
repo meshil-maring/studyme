@@ -20,6 +20,7 @@ import {
 } from "@/components/account/account-home";
 import { SectionTitle } from "@/components/account/account-ui";
 import { PlanCard } from "@/components/account/plan-card";
+import { RewardAdOffer } from "@/components/ads/reward-ad";
 import { AccountSettingsLinks } from "@/components/account/settings-links";
 import { useDashboardColors } from "@/components/stats/dashboard-theme";
 import { ProfileSummary } from "@/components/stats/profile-summary";
@@ -121,6 +122,7 @@ function SignedIn() {
       {plan.data ? (
         <Section title="Your plan">
           <PlanCard mine={plan.data} />
+          {plan.data.plan.ads ? <RewardAdOffer /> : null}
         </Section>
       ) : null}
 

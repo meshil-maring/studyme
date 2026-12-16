@@ -49,7 +49,7 @@ describe('AI assistant', () => {
       enabled: true,
       actions: ['make_note', 'enhance_note', 'ask_selection', 'chat', 'summarize', 'quiz', 'learning_insights', 'flashcards', 'explain_card', 'related_cards', 'topic_cards', 'key_points', 'questions', 'path_plan', 'path_lesson', 'path_exercises', 'path_code_review', 'path_review_answer', 'path_insights', 'plan_reminders', 'voice_text', 'read_handwriting'],
       prices: expect.objectContaining({ make_note: { smart: 0, fast: 0 }, flashcards: { fast: 0 }, read_handwriting: { smart: 0 } }),
-      usage: { used: 0, limit: 3, left: 3, rollover: null, resetsAt: expect.any(String) },
+      usage: { used: 0, limit: 3, left: 3, bonus: 0, rollover: null, resetsAt: expect.any(String) },
     });
   });
 
@@ -454,7 +454,7 @@ describe('AI credits', () => {
       quiz: { smart: 10, fast: 1 },
       read_handwriting: { smart: 10 },
     });
-    expect(body.usage).toEqual({ used: 0, limit: 3, left: 3, rollover: null, resetsAt: expect.any(String) });
+    expect(body.usage).toEqual({ used: 0, limit: 3, left: 3, bonus: 0, rollover: null, resetsAt: expect.any(String) });
   });
 
   it('refuses before asking the AI when the price does not fit, and offers the lighter version', async () => {

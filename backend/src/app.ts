@@ -4,6 +4,8 @@ import { cors } from 'hono/cors';
 
 import { accountLinkPages } from './account/pages.ts';
 import { adminPages } from './admin/pages.ts';
+import { adRoutes } from './ads/routes.ts';
+import { googleRewardKeys, type RewardKeys } from './ads/verify.ts';
 import { accountRoutes } from './account/routes.ts';
 import type { Moderator } from './account/moderation.ts';
 import { createCeiling, type Ceiling } from './ai/ceiling.ts';
@@ -71,6 +73,7 @@ export function createApp({
   moderator,
   ceiling = createCeiling(db, env.ai),
   play = createPlay(env.billing.play),
+  adKeys = googleRewardKeys(),
 }: {
   db: Db;
   auth: Auth;
@@ -90,6 +93,8 @@ export function createApp({
   ceiling?: Ceiling;
   /** Google Play billing (src/billing), or null while it is off; the server passes the one its hourly check uses. */
   play?: Play | null;
+  /** Google's keys for AdMob's reward callbacks (src/ads/verify.ts); tests pass their own. */
+  adKeys?: RewardKeys;
 }) {
   const app = new Hono();
   const imports =
@@ -173,6 +178,8 @@ export function createApp({
   app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel, ceiling));
   app.route('/api/plans', planRoutes(db, auth, { selling: play !== null }));
   app.route('/api/billing/play', playRoutes(db, auth, play));
+  // Break ads and rewarded ads on plans that show them (src/ads), and AdMob's reward callback.
+  app.route('/api/ads', adRoutes(db, auth, env.ads, adKeys));
   app.route('/api/handwriting', handwritingRoutes({ db, storage: files.storage, env, auth, worker: imports, ceiling }));
   const imageDeps = { db, storage: files.storage, config: env.files };
   app.route('/api/connections', connectionRoutes(db, auth));

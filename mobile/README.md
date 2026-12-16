@@ -325,7 +325,8 @@ The server decides everything (backend/README.md, "Plans" and "AI credits"); the
   an AI request marks it out of date.
 - **Plans** (`app/plans.tsx`, URL `/plans`, also for guests): every plan from `GET /api/plans`, its price in
   rupees and what it gives a day, with yours (or your free trial) marked, and New learning paths and Memories on
-  the plans that have them. Ads and the features nothing checks yet aren't listed. Nothing can be bought: a
+  the plans that have them, and "A few ads, never while you study" on Free ("No ads" on paid plans). The features
+  nothing checks yet aren't listed. Nothing can be bought: a
   PLACEHOLDER for Google Play billing (Gate 4): the server's side is built and off, the Buy buttons aren't built
   (backend/docs/billing-design.md). Links to
   the terms and privacy policy are PLACEHOLDERs too (sign-up, Account settings, Plans; backend/docs/legal).
@@ -356,6 +357,36 @@ The server decides everything (backend/README.md, "Plans" and "AI credits"); the
   would fit, `runAi` asks the student whether to use it (`lib/confirm.ts`) and sends it with `?model=fast`; no,
   and the server's message shows as before. `offerLighter: false` turns the question off.
 - Help → "Your plan and AI credits" explains it to students (`lib/guide.ts`).
+
+## Ads
+
+On a plan with ads (Free), the phone app shows Google AdMob ads (`react-native-google-mobile-ads`), never while
+the student studies. The server decides who sees them, when and what they earn (backend/README.md, "Ads").
+
+- **Break ads** (`lib/ad-breaks.ts`): one full-screen ad at most every 2 hours, only when the student leaves a
+  study session, revision, a Memories review or a quiz (`useAdBreakOnLeave`, `hooks/use-ad-break.ts`). None in
+  the first 5 minutes after the app opens, none while the app is in the background, and only with an ad already
+  loaded: a break that finds none due soon loads one for the next break, so nobody waits for an ad. The server has
+  the last word (`POST /api/ads/break`).
+- **Rewarded ads** (`components/ads/reward-ad.tsx`): "Watch a short ad for 1 more AI credit", under the AI screens'
+  credits line once they are used up, and under **Your plan** on the Account tab. Up to 3 a day. The credit comes
+  from Google's signed callback to the server, so the app waits a few seconds for the server to count it, then
+  updates the credits; an ad closed early gives nothing. Credits from ads show as "3 of 4 left today (1 from an ad)".
+- **Where there are none**: the web app (`lib/ad-sdk.web.ts`), guests, any plan without ads, and phone builds made
+  before the ads library: `adSdk()` (`lib/ad-sdk.ts`) loads the library only when its native part is there, so an
+  EAS update reaching an older build shows no ads instead of crashing. **Ads need a new build** (`eas build`).
+- **Privacy**: every ad is asked for non-personalised only, rated PG. Google's consent form (UMP) shows first where
+  the law needs one (EEA, UK); without consent there, no ads are asked for. Set up the consent message in AdMob →
+  Privacy & messaging.
+- **Setting it up** (until then Google's test ads show: safe to tap, they earn nothing):
+  1. Make the app in AdMob (Android, and iOS later), and two ad units: one **Rewarded**, one **Interstitial**.
+  2. In `app.json`, replace the sample `androidAppId` / `iosAppId` of the `react-native-google-mobile-ads` plugin
+     with the app's own (`ca-app-pub-…~…`).
+  3. Set the ad unit ids in `eas.json`'s build `env` (`EXPO_PUBLIC_ADMOB_REWARDED_ANDROID`,
+     `EXPO_PUBLIC_ADMOB_BREAK_ANDROID`, and the `_IOS` ones). Without them the test units are used.
+  4. On the rewarded unit, turn on server-side verification with the callback URL
+     `https://api.studymeai.com/api/ads/reward`, and press Verify URL.
+  5. Build again. In the Play Console, answer "Contains ads: yes", and list the advertising ID in Data safety.
 
 ## Type with AI (handwriting to typed notes)
 

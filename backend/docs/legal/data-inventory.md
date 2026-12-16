@@ -1,7 +1,7 @@
 # What StudyMeAI does with personal data (facts from the code)
 
 **This is not a privacy policy.** It records what the code did on 2026-12-09, checked again against every
-table on 2026-12-11 (file limits and purchases added on 2026-12-14, the app's error reports and what the admin pages show on 2026-12-15), for whoever writes the privacy policy, Google Play's Data safety form and any
+table on 2026-12-11 (file limits and purchases added on 2026-12-14, the app's error reports and what the admin pages show on 2026-12-15, ads on 2026-12-16), for whoever writes the privacy policy, Google Play's Data safety form and any
 data-protection notice. Each line was checked in the code (file named). "Verify" marks what the code
 can't show: a provider's own handling, and the production settings.
 
@@ -19,6 +19,8 @@ When the code changes what it collects, where data goes or how long it is kept, 
 | Attached files and handwriting-import photos and PDFs | object storage (Cloudflare R2), `files` | while the account exists; an import not saved as a note: `HANDWRITING_KEEP_DAYS` (7); after a paid plan ends, the oldest files over Free's storage: `STORAGE_KEEP_MONTHS` (12), with three emails before | deleted |
 | That an account stores more than Free gives after a paid plan: since when, when its extra files go, which warnings were sent | `storage_overages` (`src/files/retention.ts`) | until it is back under, or on a plan again | deleted |
 | Plans bought through Google Play (none yet: `BILLING_PLAY` is off): Google's purchase token and order number, the plan, when it is paid until, whether it renews, the buyer's country and currency. No card, name, address or amount | `play_purchases` (`src/billing/play.ts`) | no clean-up found (how long is for an accountant or lawyer) | **kept**, without the account it was for; its renewal is stopped |
+| Rewarded ads watched (Free): AdMob's transaction id, the ad unit, the day and the AI credits given | `ad_rewards` (`src/ads/service.ts`) | no clean-up found | deleted |
+| When the account last had a break ad (Free) | `ad_breaks` (`src/ads/service.ts`) | while the account exists | deleted |
 | The text read from imported handwritten pages, and the note made from it | `handwriting_imports`, `handwriting_import_pages` (`src/handwriting/jobs.ts`) | `HANDWRITING_KEEP_DAYS` (7) from when the import was made, saved as a note or not (`removeExpiredImports`) | deleted |
 | Notes shared by link | `note_shares`: anyone with the link sees the note (not the owner) | until the student stops sharing | deleted |
 | Each in-app AI request: action, model, tokens, cost, time, error message, the plan's currency (not the student's text; `country` exists but stays empty until billing) | `ai_requests` (`src/ai/log.ts`) | no clean-up found | deleted; first, what they cost is added to each day's total in `deleted_ai_spend` (next line) |
@@ -64,6 +66,7 @@ they take, and how many notes, cards and other records it keeps. They show nothi
 | OpenAI's moderation API (only if `OPENAI_MODERATION_API_KEY` is set) | profile photos | photo checks (`src/account/moderation.ts`) | whether it is set in production |
 | Resend | email address, name, and the email's content | account emails, sign-in alerts, trial reminders, warnings that files will be deleted (`src/account/emails.ts`, `src/plans/trial.ts`, `src/files/retention.ts`) | region and retention |
 | Google Play (only once `BILLING_PLAY` is on) | the purchase tokens it gave out; and, from the app, a hash of the account's id with each purchase | checking purchases, stopping a deleted account's renewal (`src/billing/google.ts`) | what Google keeps about the buyer |
+| Google AdMob (Free plan, phone app only) | from the app's Google Mobile Ads SDK: the device's advertising ID, IP address and what Google's SDK collects about the device and ad views; the account id, given with each rewarded ad and sent back in AdMob's signed callback. Ads are asked for non-personalised only, rated PG; Google's consent form shows first where the law needs one (EEA, UK) | break ads and rewarded ads (`mobile/src/lib/ad-sdk.ts`, `src/ads/`) | what Google keeps and how it uses non-personalised requests; Google Play's Data safety form must say "Contains ads" and list advertising ID |
 | Have I Been Pwned | the first 5 characters of a new password's SHA-1 hash | refusing breached passwords (`src/auth/auth.ts`) | none (no personal data leaves) |
 | Wikimedia Commons | search words taken from a handwritten diagram's labels | finding a reference diagram (`src/handwriting/diagrams.ts`; off with `HANDWRITING_WEB_DIAGRAMS`) | whether it is on in production |
 | Google, Microsoft, Facebook | the sign-in itself | social sign-in (`src/auth/auth.ts`) | which are switched on in production |

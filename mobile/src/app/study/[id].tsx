@@ -10,6 +10,7 @@ import { getDeck, markDeckStudied } from '@/data/decks';
 import { getAutoNext, getAutoNextPauseOnAnswer } from '@/data/settings';
 import type { Card, CardGroup, Deck } from '@/data/types';
 import { cardsInGroup } from '@/lib/card-groups';
+import { useAdBreakOnLeave } from '@/hooks/use-ad-break';
 
 type Loaded = {
   deck: Deck | null;
@@ -21,6 +22,8 @@ type Loaded = {
 
 /** Study one deck, one group of its cards (?groupId=…), or cards picked in the deck (?cards=id,id,…). */
 export default function StudyScreen() {
+  // Leaving is a break: a break ad may show then (Free), never while studying.
+  useAdBreakOnLeave();
   const { id, groupId, cards: picked } = useLocalSearchParams<{ id: string; groupId?: string; cards?: string }>();
   const db = useSQLiteContext();
   const [loaded, setLoaded] = useState<Loaded | null>(null); // null = loading

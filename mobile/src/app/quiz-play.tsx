@@ -12,6 +12,7 @@ import { useStudyTime } from '@/hooks/use-study-time';
 import { quizXp } from '@/lib/achievements';
 import { isAutoMarked, markAnswer, questionsToRetry, scoreOf, type AttemptMode, type Mark, type QuizQuestion, type QuizResponse } from '@/lib/quiz';
 import { shuffleChoices } from '@/lib/tab-quiz';
+import { useAdBreakOnLeave } from '@/hooks/use-ad-break';
 
 /**
  * Taking a quiz, one question at a time: answer, check (with the explanation), next. At the end,
@@ -19,6 +20,8 @@ import { shuffleChoices } from '@/lib/tab-quiz';
  * URL: /quiz-play?quizId=…[&mode=wrong] (wrong = only the questions not yet answered right)
  */
 export default function QuizPlayScreen() {
+  // Leaving is a break: a break ad may show then (Free), never while studying.
+  useAdBreakOnLeave();
   const db = useSQLiteContext();
   const { quizId, mode: modeParam } = useLocalSearchParams<{ quizId: string; mode?: string }>();
   const mode: AttemptMode = modeParam === 'wrong' ? 'wrong' : 'all';

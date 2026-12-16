@@ -1,7 +1,7 @@
 import { and, eq, gte, isNotNull, lt, lte, sql } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
-import { aiUsage, creditBalances, creditLedger } from '../db/schema.ts';
+import { adRewards, aiUsage, creditBalances, creditLedger } from '../db/schema.ts';
 import { currentPlan, planAt, subscriptionHistory, type Plan, type SubscriptionRow } from '../plans/service.ts';
 import { addDays, dayOf, lastMomentOf, nextReset, untilText } from './usage.ts';
 
@@ -20,6 +20,8 @@ import { addDays, dayOf, lastMomentOf, nextReset, untilText } from './usage.ts';
 // - On a plan with rollover, each finished day's unused credits are carried over (a `rollover` row),
 //   up to the plan's rolloverCap, the next time the user's credits are looked at. Credits carried over
 //   can be spent only on a plan with rollover; they are kept if the user moves to another plan.
+// - On a plan with ads, credits earned by watching a rewarded ad (ad_rewards, src/ads) add to that day's
+//   allowance. They are never carried over.
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -30,8 +32,10 @@ export type Balance = {
   day: string;
   /** AI credits taken from today's allowance, requests still running included. */
   used: number;
-  /** What is left of today's allowance. */
+  /** What is left of today's allowance, credits earned from ads included. */
   left: number;
+  /** Credits earned today by watching rewarded ads (src/ads), on top of the plan's dailyCredits. */
+  bonus: number;
   /** Credits carried over, which can be spent once today's are used up; null on a plan without rollover. */
   rollover: number | null;
 };
@@ -127,11 +131,21 @@ async function usedOn(tx: Tx, userId: string, day: string): Promise<number> {
   return row?.credits ?? 0;
 }
 
-const balance = (plan: Plan, day: string, used: number, rollover: number): Balance => ({
+/** Credits earned on `day` by watching rewarded ads. */
+async function bonusOn(tx: Tx, userId: string, day: string): Promise<number> {
+  const [row] = await tx
+    .select({ credits: sql<string | number | null>`sum(${adRewards.credits})` })
+    .from(adRewards)
+    .where(and(eq(adRewards.userId, userId), eq(adRewards.day, day)));
+  return Number(row?.credits ?? 0);
+}
+
+const balance = (plan: Plan, day: string, used: number, rollover: number, bonus: number): Balance => ({
   plan,
   day,
   used,
-  left: Math.max(plan.dailyCredits - used, 0),
+  left: Math.max(plan.dailyCredits + bonus - used, 0),
+  bonus,
   rollover: plan.rolloverCap > 0 ? rollover : null,
 });
 
@@ -142,7 +156,7 @@ export async function balanceOf(db: Db, userId: string, now = new Date()): Promi
   return db.transaction(async (tx) => {
     const row = await lockBalance(tx, userId, firstDay);
     const rollover = await rollOver(tx, row, history, free, today);
-    return balance(plan, today, await usedOn(tx, userId, today), rollover);
+    return balance(plan, today, await usedOn(tx, userId, today), rollover, await bonusOn(tx, userId, today));
   });
 }
 
@@ -200,7 +214,8 @@ export async function charge(db: Db, request: ChargeRequest, now = new Date()): 
     }
     const rollover = await rollOver(tx, row, history, free, today);
     const used = await usedOn(tx, userId, today);
-    const before = balance(plan, today, used, rollover);
+    const bonus = await bonusOn(tx, userId, today);
+    const before = balance(plan, today, used, rollover, bonus);
     const fromToday = Math.min(credits, before.left);
     const fromRollover = credits - fromToday;
     if (fromRollover > (before.rollover ?? 0)) return { kind: 'short', balance: before };
@@ -233,7 +248,7 @@ export async function charge(db: Db, request: ChargeRequest, now = new Date()): 
     return {
       kind: 'charged',
       charge: { id: entry.id, userId, day: today, credits, fromRollover },
-      balance: balance(plan, today, used + fromToday, rollover - fromRollover),
+      balance: balance(plan, today, used + fromToday, rollover - fromRollover, bonus),
     };
   });
 }
@@ -328,15 +343,16 @@ export async function releaseOldKeys(db: Db, now = new Date()): Promise<number> 
 }
 
 /**
- * The `usage` the API answers with, in AI credits: used and left of today's allowance (its `limit`),
- * the credits carried over (null on a plan without rollover), what this request cost, and when the
- * allowance resets.
+ * The `usage` the API answers with, in AI credits: used and left of today's allowance (the plan's
+ * `limit`, plus `bonus` earned from rewarded ads today), the credits carried over (null on a plan
+ * without rollover), what this request cost, and when the allowance resets.
  */
 export function usageView(balance: Balance, now = new Date(), cost?: number) {
   return {
     used: balance.used,
     limit: balance.plan.dailyCredits,
     left: balance.left,
+    bonus: balance.bonus,
     rollover: balance.rollover,
     ...(cost !== undefined ? { cost } : {}),
     resetsAt: nextReset(now).toISOString(),

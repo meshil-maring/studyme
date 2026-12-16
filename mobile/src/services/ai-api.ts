@@ -25,6 +25,8 @@ export type AiUsage = {
   used: number;
   limit: number;
   left: number;
+  /** Credits earned today by watching rewarded ads, on top of `limit` (and counted in `left`). Missing from older servers. */
+  bonus?: number;
   cost?: number;
   rollover?: number | null;
   resetsAt?: string;

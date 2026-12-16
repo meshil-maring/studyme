@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useCallback, useContext } from 'react';
 import { Text, View } from 'react-native';
 
+import { RewardAdOffer } from '@/components/ads/reward-ad';
 import { useAccount, useOptionalAccount } from '@/providers/account-context';
 import { aiStatusKey, useAiStatus, type AiUsage } from '@/services/ai-api';
 import { planKeys } from '@/services/plans-api';
@@ -30,15 +31,20 @@ export function useUpdateAiUsage() {
 const credits = (n: number) => `${n.toLocaleString()} AI ${n === 1 ? 'credit' : 'credits'}`;
 
 /**
- * "Used 2 AI credits · 48 of 60 left today", and " · 1,200 carried over" on a plan with rollover.
- * None left at all: says so, and links to the plans.
+ * "Used 2 AI credits · 48 of 60 left today", and " · 1,200 carried over" on a plan with rollover. Credits
+ * from ads count in today's: "3 of 4 left today (1 from an ad)". None left at all: says so, and links to
+ * the plans.
  */
 export function usageText(usage: AiUsage): string {
   const carried = usage.rollover ? ` · ${usage.rollover.toLocaleString()} carried over` : '';
-  if (usage.left === 0 && !usage.rollover) return `No AI credits left today (${usage.limit.toLocaleString()} a day). More tomorrow.`;
+  const bonus = usage.bonus ?? 0;
+  const ads = `${bonus.toLocaleString()} from ${bonus === 1 ? 'an ad' : 'ads'}`;
+  const fromAds = bonus > 0 ? ` (${ads})` : '';
+  const today = usage.limit + bonus;
+  if (usage.left === 0 && !usage.rollover) return `No AI credits left today (${usage.limit.toLocaleString()} a day${bonus > 0 ? `, plus ${ads}` : ''}). More tomorrow.`;
   return usage.cost
-    ? `Used ${credits(usage.cost)} · ${usage.left.toLocaleString()} of ${usage.limit.toLocaleString()} left today${carried}`
-    : `${usage.left.toLocaleString()} of ${credits(usage.limit)} left today${carried}`;
+    ? `Used ${credits(usage.cost)} · ${usage.left.toLocaleString()} of ${today.toLocaleString()} left today${fromAds}${carried}`
+    : `${usage.left.toLocaleString()} of ${credits(today)} left today${fromAds}${carried}`;
 }
 
 /**
@@ -51,7 +57,15 @@ export function AiUsageLine() {
   const usage = useAiStatus(user?.id ?? null).data?.usage;
   if (!usage) return null;
   const none = usage.left === 0 && !usage.rollover;
-  const left = <CreditsLine usage={usage} none={none} />;
+  // Out of credits on a plan with ads: a rewarded ad can give one more (only in phone builds with ads).
+  const left = none ? (
+    <View className="gap-2">
+      <CreditsLine usage={usage} none={none} />
+      <RewardAdOffer />
+    </View>
+  ) : (
+    <CreditsLine usage={usage} none={none} />
+  );
   if (!usage.ceiling) return left;
   return (
     <View className="gap-1">

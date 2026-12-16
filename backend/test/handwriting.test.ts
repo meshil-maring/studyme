@@ -191,7 +191,7 @@ describe('read_handwriting', () => {
     // Charged its price in AI credits, whatever it really cost us ($0.06).
     expect(await res.json()).toEqual({
       body: '## Parts of a leaf\n- **Stomata** let gases in',
-      usage: { used: 1, limit: 3, left: 2, rollover: null, cost: 1, resetsAt: expect.any(String) },
+      usage: { used: 1, limit: 3, left: 2, bonus: 0, rollover: null, cost: 1, resetsAt: expect.any(String) },
     });
 
     const request = asked.at(-1)!;

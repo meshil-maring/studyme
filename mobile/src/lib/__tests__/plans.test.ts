@@ -65,22 +65,28 @@ describe('plans as the app shows them', () => {
     expect(priceText(plan({}))).toBe('₹79 a month or ₹490 a year');
     expect(priceText(plan({ annualPaise: null }))).toBe('₹79 a month');
 
-    expect(planLines(plan({})).map((l) => l.text)).toEqual(['10 AI credits a day', '200 MB of file storage', '50 changes a day by ChatGPT or Claude']);
+    expect(planLines(plan({})).map((l) => l.text)).toEqual(['10 AI credits a day', '200 MB of file storage', '50 changes a day by ChatGPT or Claude', 'No ads']);
     expect(planLines(plan({ dailyCredits: 1, mcpWritesPerDay: 1 })).map((l) => l.text)).toEqual([
       '1 AI credit a day',
       '200 MB of file storage',
       '1 change a day by ChatGPT or Claude',
+      'No ads',
     ]);
+    // Free: its ads, and never "No ads" on a free plan without them.
+    expect(planLines(plan({ monthlyPaise: 0, annualPaise: null, ads: true })).at(-1)).toEqual({ icon: 'megaphone-outline', text: 'A few ads, never while you study' });
+    expect(planLines(plan({ monthlyPaise: 0, annualPaise: null, ads: false })).map((l) => l.text)).not.toContain('No ads');
     expect(planLines(plan({ dailyCredits: 500, mcpWritesPerDay: null, storageMb: 10_240, rolloverCap: 5_000 })).map((l) => l.text)).toEqual([
       '500 AI credits a day',
       '10 GB of file storage',
       'No daily limit on changes by ChatGPT or Claude',
       'Unused AI credits carry over, up to 5,000',
+      'No ads',
     ]);
     // The features the app checks, when the plan has them; the others aren't shown.
     expect(planLines(plan({ features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'] })).slice(3)).toEqual([
       { icon: 'map-outline', text: 'New learning paths' },
       { icon: 'repeat-outline', text: 'Memories: questions that come back in time' },
+      { icon: 'checkmark-circle-outline', text: 'No ads' },
     ]);
   });
 });

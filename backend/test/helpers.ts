@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 import type { Moderator } from '../src/account/moderation.ts';
 import { createApp, createStorage } from '../src/app.ts';
 import { createAuth } from '../src/auth/auth.ts';
+import type { RewardKeys } from '../src/ads/verify.ts';
 import type { Play } from '../src/billing/routes.ts';
 import { openDatabase, type Database } from '../src/db/client.ts';
 import { createCeiling, type Ceiling } from '../src/ai/ceiling.ts';
@@ -41,6 +42,8 @@ export type TestServerOptions = {
   ceiling?: Ceiling;
   /** Google Play billing (test/billing.test.ts); off by default. */
   play?: Play;
+  /** AdMob's keys for reward callbacks (test/ads.test.ts); by default none, so every callback is refused. */
+  adKeys?: RewardKeys;
   /**
    * A database the test made itself (test/upgrade.test.ts: one first brought up to date by `main`'s
    * migrations); a new in-memory one by default. Closed with the server.
@@ -136,6 +139,7 @@ export async function createTestServer(extraEnv: NodeJS.ProcessEnv = {}, options
     moderator: options.moderator,
     ceiling,
     play: options.play,
+    adKeys: options.adKeys ?? (async () => null),
   });
 
   const request = (path: string, init: RequestInit = {}) =>

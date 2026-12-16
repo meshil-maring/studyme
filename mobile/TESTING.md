@@ -53,6 +53,18 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 
 ## Manual checklist (on a phone, before a release)
 
+**Ads (Free plan, on a new build; test ads until the AdMob ids are set)**
+- [ ] On a paid plan or the free trial: no ad anywhere, no "Watch a short ad" button
+- [ ] On Free, with no AI credits left: under an AI screen, "Watch a short ad for 1 more AI credit" and "3 of 3 ads left today"
+- [ ] Watch it to the end: "Thanks! 1 AI credit was added for today." within a few seconds, and the credits line says "(1 from an ad)" (needs the AdMob callback URL set on the rewarded unit)
+- [ ] Close one early: "The ad was closed before the end, so no credit this time."; no credit
+- [ ] After 3 in a day the button is gone
+- [ ] Study a deck, take a quiz or review: no ad ever shows on those screens
+- [ ] In the first 5 minutes after opening the app, leaving a study session shows no ad
+- [ ] Two hours after the last ad (or a new account's first two hours), leaving a study session twice: the second time a full-screen ad may show; leaving again at once shows none
+- [ ] Web app (studymeai.com): no ads, no button
+- [ ] An older build that got this update (no ads library) still opens and works, with no ads
+
 **Decks**
 - [ ] With no decks, Home shows "No decks yet"
 - [ ] Create a deck: it appears at the top of the list

@@ -66,6 +66,13 @@
           "microphonePermission": "Allow StudyMeAI to use the microphone to record audio and to type with your voice.",
           "speechRecognitionPermission": "Allow StudyMeAI to turn what you say into text for your notes and flashcards."
         }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+        }
       ]
     ],
     "experiments": {

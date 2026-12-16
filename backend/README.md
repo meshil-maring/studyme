@@ -302,7 +302,7 @@ What each plan gives, in one place (`src/plans`). Prices are in rupees, kept in 
 
 | Plan | Monthly | Yearly | AI credits a day | MCP changes a day | Storage | Also |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Free | ₹0 | – | 3 | 10 | 100 MB | ads (a setting only: the app has no ads) |
+| Free | ₹0 | – | 3 | 10 | 100 MB | ads (see "Ads") |
 | Starter | ₹79 | ₹490 | 10 | 50 | 200 MB | |
 | Plus | ₹159 | ₹1,590 | 15 | unlimited | 300 MB | learning paths, Memories, advanced reminders |
 | Pro | ₹499 | ₹4,990 | 100 | unlimited | 1 GB | Plus's, and advanced AI |
@@ -376,6 +376,35 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
   what to watch, rolling back) and [docs/pilot-test-report.md](docs/pilot-test-report.md) (the test results).
 - **Undo.** Deploy the previous version (it doesn't read these tables), then run the SQL in the header of
   `drizzle/0013_plans.sql`.
+
+### Ads
+
+On a plan whose terms have `ads` (Free at launch), the phone app shows two kinds of Google AdMob ads (`src/ads`;
+the app's side is in mobile/README.md, "Ads"). Both are kept away from studying:
+
+- **Break ads**: one full-screen ad at most every `ADS_BREAK_MINUTES` (120), and only when the app is at a break
+  (leaving a study session, a quiz or a review), with an ad already loaded. The app asks `POST /api/ads/break`, which
+  says yes only when the last one was at least that long ago, and then sets it to now (`ad_breaks`), so two phones
+  or a reinstall don't bring them sooner. A new account's first is a whole interval after the app first asks, and
+  watching a rewarded ad starts the interval again.
+- **Rewarded ads**: the student chooses to watch one for `ADS_REWARD_CREDITS` (1) AI credit, up to
+  `ADS_REWARDS_PER_DAY` (3, 0 = none) a day. The credits add to that India day's allowance only (`bonus` in the
+  usage, counted in `left`; never carried over). **Only Google gives them:** when an ad is watched to the end,
+  AdMob calls `GET /api/ads/reward` with a callback signed with its key (server-side verification). The server
+  checks the signature against Google's keys (`src/ads/verify.ts`, kept a day, loaded again for a new key at most
+  every 5 minutes), then adds one `ad_rewards` row per transaction id, so a callback sent again pays nothing. The
+  day's limit is checked with the student's `ad_breaks` row locked. A signed callback answers 200 whatever it gave
+  (or Google sends it again); a bad signature 403.
+- `GET /api/ads` (signed in) gives `{ ads: false }`, or `{ ads: true, breaks: { everyMinutes, nextAt }, rewards: {
+  perDay, today, left, credits } }`.
+- **To switch it on in AdMob:** on the rewarded ad unit, turn on server-side verification with the callback URL
+  `https://api.studymeai.com/api/ads/reward`, and press Verify URL (it answers 200). Without it the ads still show,
+  but no credits arrive.
+- The app user id AdMob passes back is the account id: Google learns which StudyMeAI account watched the ad.
+  Account deletion removes both tables' rows.
+- **Admin:** the overview's "Ads for AI credits, last 7 days" counts ads watched, accounts and credits given a day;
+  an account's page shows today's credits from ads next to its plan's. Break ads aren't counted (only the last one's
+  time is kept).
 
 ## Admin
 
@@ -1104,6 +1133,8 @@ Only the server brings the tables up to date: every script in `scripts/` opens t
   the old version still runs; the file says how to undo it.
 - `0022_play_billing`: the `play_purchases` table (see "Buying a plan" under "Plans"). A new table only, so it is safe
   while the old version still runs. The file says how to undo it: only before anyone has bought a plan.
+- `0023_ads`: the `ad_rewards` and `ad_breaks` tables (see "Ads" under "Plans"). New tables only, so it is safe while
+  the old version still runs; the file says how to undo it.
 
 `test/upgrade.test.ts` applies this release's migrations (`0012` onward) the way the deploy will: on a database
 brought up to date by `main`'s migrations (to `0011_account`) and holding rows written in `main`'s columns, then

@@ -35,6 +35,7 @@ import {
   accountUse,
   activity,
   activityByDay,
+  adRewardDays,
   extraFiles,
   isAccountSort,
   isPlanKind,
@@ -446,7 +447,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
 
   app.get('/', guard, async (c) => {
     const now = new Date();
-    const [plans, act, uses, days, trial, paid, extra, top, aiWeek, flagged, actions] = await data(c, () =>
+    const [plans, act, uses, days, trial, paid, extra, top, aiWeek, flagged, actions, adWeek] = await data(c, () =>
       Promise.all([
         currentPlans(db),
         activity(db, now),
@@ -459,6 +460,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
         aiDays(db, env.ai.prices, 7, now),
         flaggedDays(db, 30, now),
         recentActions(db),
+        adRewardDays(db, now, 7),
       ]),
     );
     const nameOf = (id: PlanId) => plans.find((p) => p.id === id)?.name ?? planTitle(id);
@@ -606,6 +608,13 @@ for (const button of form.querySelectorAll('[data-provider]')) {
       [],
       'nums',
     );
+    const adsTable = table(
+      ['Day', 'Ads watched', 'Accounts', 'AI credits given'],
+      adWeek.map((d) => [e(d.day), e(count(d.ads)), e(count(d.accounts)), e(count(d.credits))]),
+      '',
+      [],
+      'nums',
+    );
     const flaggedTable = table(
       ['Day', 'Account', 'Changes', 'Flagged'],
       flagged.map((f) => [e(f.day), `<a href="/admin/users/${encodeURIComponent(f.userId)}">${e(f.email)}</a>`, e(count(f.writes)), whenCell(f.flaggedAt)]),
@@ -637,6 +646,11 @@ ${card(
   'AI requests, last 7 days',
   "India days. Accounts, requests and credits: what students were charged for. Real cost: what every request really cost us, failed answers and profile-photo checks included, counted as the AI ceiling counts it, so this month's days add up to the spend above. Failed: the part of it that went on answers no one could use.",
   aiWeekTable,
+)}
+${card(
+  'Ads for AI credits, last 7 days',
+  `India days. Rewarded ads watched to the end on a plan with ads, as Google told the server (src/ads): ${e(plural(env.ads.rewardCredits, 'AI credit', 'AI credits'))} each, at most ${e(count(env.ads.rewardsPerDay))} a day per account (ADS_REWARDS_PER_DAY). Break ads show at most every ${e(count(env.ads.breakMinutes))} minutes (ADS_BREAK_MINUTES) and aren't counted.`,
+  adsTable,
 )}
 ${card(
   'Flagged for review',
@@ -880,7 +894,7 @@ ${card(
     const done = c.req.query('done');
     /** How much of today's allowance is used, as a bar; nothing when there is no limit. */
     const usedBar = (used: number, limit: number | null) => (limit === null ? '' : meter(used, limit, percent(used, limit)));
-    const credits = balance.plan.dailyCredits + (balance.rollover ?? 0);
+    const credits = balance.plan.dailyCredits + balance.bonus + (balance.rollover ?? 0);
     const allowed = mine.plan.storageMb * MB;
     const verified = account.emailVerified ? '<span class="badge good">verified</span>' : '<span class="badge warn">not verified</span>';
     const body = `
@@ -899,7 +913,7 @@ ${card(
   ${table(
     ['Today', 'Used', 'Limit', 'Of the limit'],
     [
-      ['AI credits', e(count(balance.used)), e(`${count(balance.plan.dailyCredits)}${balance.rollover !== null ? ` (+ ${count(balance.rollover)} carried over)` : ''}`), usedBar(balance.used, credits)],
+      ['AI credits', e(count(balance.used)), e(`${count(balance.plan.dailyCredits)}${balance.bonus > 0 ? ` (+ ${count(balance.bonus)} from ads)` : ''}${balance.rollover !== null ? ` (+ ${count(balance.rollover)} carried over)` : ''}`), usedBar(balance.used, credits)],
       ['File storage', oneLine(sizeText(stored)), oneLine(storageMbText(mine.plan.storageMb)), usedBar(stored, allowed)],
       ['Changes by ChatGPT or Claude', e(count(writes)), e(writesText(mine.plan.mcpWritesPerDay)), usedBar(writes, mine.plan.mcpWritesPerDay)],
     ],

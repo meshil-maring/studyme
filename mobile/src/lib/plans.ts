@@ -77,8 +77,8 @@ export function priceText(plan: Plan): string {
 }
 
 /**
- * What a plan gives, a line each. Its features (learning paths, memories, …) and ads aren't listed:
- * nothing in the app depends on them yet (feature locks are a later step, and there are no ads).
+ * What a plan gives, a line each: its daily AI credits, storage and AI apps' changes, rollover, the features
+ * the app checks, and its ads (a few, never while studying: lib/ad-breaks.ts), or "No ads" on a paid plan.
  */
 export function planLines(plan: Plan): { icon: IconName; text: string }[] {
   const lines: { icon: IconName; text: string }[] = [
@@ -96,5 +96,7 @@ export function planLines(plan: Plan): { icon: IconName; text: string }[] {
   // The features the app checks (lib/features.ts); the others aren't defined yet, so they aren't shown.
   if (plan.features.includes('learning_paths')) lines.push({ icon: 'map-outline', text: 'New learning paths' });
   if (plan.features.includes('memories')) lines.push({ icon: 'repeat-outline', text: 'Memories: questions that come back in time' });
+  if (plan.ads) lines.push({ icon: 'megaphone-outline', text: 'A few ads, never while you study' });
+  else if (plan.monthlyPaise > 0) lines.push({ icon: 'checkmark-circle-outline', text: 'No ads' });
   return lines;
 }

@@ -37,6 +37,13 @@ describe('AI credits left today', () => {
     expect(usageText({ used: 500, limit: 500, left: 0, rollover: 0 })).toBe('No AI credits left today (500 a day). More tomorrow.');
   });
 
+  it('counts credits from ads in today’s', () => {
+    expect(usageText({ used: 1, limit: 3, left: 3, bonus: 1 })).toBe('3 of 4 AI credits left today (1 from an ad)');
+    expect(usageText({ used: 3, limit: 3, left: 2, bonus: 2, cost: 1 })).toBe('Used 1 AI credit · 2 of 5 left today (2 from ads)');
+    expect(usageText({ used: 4, limit: 3, left: 0, bonus: 1, rollover: null })).toBe('No AI credits left today (3 a day, plus 1 from an ad). More tomorrow.');
+    expect(usageText({ used: 1, limit: 3, left: 2, bonus: 0 })).toBe('2 of 3 AI credits left today');
+  });
+
   it('links to the plans when none are left', async () => {
     jest.mocked(fetchAiStatus).mockResolvedValue({ enabled: true, actions: [], usage: { used: 3, limit: 3, left: 0, rollover: null } });
     await render(

@@ -762,3 +762,37 @@ export const playPurchases = pgTable(
   },
   (t) => [index('play_purchases_user_idx').on(t.userId), index('play_purchases_checked_idx').on(t.checkedAt)],
 );
+
+/**
+ * AI credits earned by watching a rewarded ad (src/ads), one row per ad Google says was watched to the
+ * end. They add to that India day's allowance only. The transaction id Google gives each view is the
+ * key, so a callback sent again never pays twice.
+ */
+export const adRewards = pgTable(
+  'ad_rewards',
+  {
+    transactionId: text('transaction_id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** The India day the credits are for ('2026-12-16'). */
+    day: text('day').notNull(),
+    credits: integer('credits').notNull(),
+    /** The AdMob ad unit the ad was shown in. */
+    adUnit: text('ad_unit'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [index('ad_rewards_user_day_idx').on(t.userId, t.day)],
+);
+
+/**
+ * When each user on a plan with ads last had a break ad (src/ads): one full-screen ad at most every
+ * ADS_BREAK_MINUTES. Made the first time the app asks, so a new student's first ad is that long away.
+ * A reward is granted with this row locked, so two at once can't pass the day's limit.
+ */
+export const adBreaks = pgTable('ad_breaks', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  lastBreakAt: timestamp('last_break_at', { withTimezone: true, mode: 'string' }).notNull(),
+});

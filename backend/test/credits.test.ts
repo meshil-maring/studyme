@@ -300,21 +300,21 @@ describe('what the app is told', () => {
   const now = new Date('2026-12-08T13:10:00Z'); // 18:40 IST, 5 h 20 min before midnight
 
   it('shows usage in AI credits: used and left of the day, carried over, this request, and when it resets', () => {
-    const free: Balance = { plan: FREE, day: '2026-12-08', used: 2, left: 1, rollover: null };
-    expect(usageView(free, now, 2)).toEqual({ used: 2, limit: 3, left: 1, rollover: null, cost: 2, resetsAt: '2026-12-08T18:30:00.000Z' });
-    const max: Balance = { plan: PRO_MAX, day: '2026-12-08', used: 500, left: 0, rollover: 1300 };
-    expect(usageView(max, now)).toEqual({ used: 500, limit: 500, left: 0, rollover: 1300, resetsAt: '2026-12-08T18:30:00.000Z' });
+    const free: Balance = { plan: FREE, day: '2026-12-08', used: 2, left: 1, bonus: 0, rollover: null };
+    expect(usageView(free, now, 2)).toEqual({ used: 2, limit: 3, left: 1, bonus: 0, rollover: null, cost: 2, resetsAt: '2026-12-08T18:30:00.000Z' });
+    const max: Balance = { plan: PRO_MAX, day: '2026-12-08', used: 500, left: 0, bonus: 0, rollover: 1300 };
+    expect(usageView(max, now)).toEqual({ used: 500, limit: 500, left: 0, bonus: 0, rollover: 1300, resetsAt: '2026-12-08T18:30:00.000Z' });
     expect(spendable(free)).toBe(1);
     expect(spendable(max)).toBe(1300);
   });
 
   it("says what a refused request needs, what is left, and the plan's credits", () => {
-    const free: Balance = { plan: FREE, day: '2026-12-08', used: 2, left: 1, rollover: null };
+    const free: Balance = { plan: FREE, day: '2026-12-08', used: 2, left: 1, bonus: 0, rollover: null };
     expect(outOfCreditsMessage(20, free, now)).toBe(
       'This needs 20 AI credits and you have 1 left today. The Free plan gives 3 AI credits a day; yours reset at midnight India time (in 5 h 20 min).',
     );
     expect(outOfCreditsMessage(1, { ...free, used: 3, left: 0 }, now)).toMatch(/^This needs 1 AI credit and you have 0 left today\./);
-    const max: Balance = { plan: PRO_MAX, day: '2026-12-08', used: 500, left: 0, rollover: 1300 };
+    const max: Balance = { plan: PRO_MAX, day: '2026-12-08', used: 500, left: 0, bonus: 0, rollover: 1300 };
     expect(outOfCreditsMessage(1400, max, now)).toBe(
       'This needs 1400 AI credits and you have 1300 left today, counting 1300 carried over. ' +
         'The Pro Max plan gives 500 AI credits a day; yours reset at midnight India time (in 5 h 20 min).',

@@ -10,6 +10,7 @@ import type { Card } from '@/data/types';
 import { dueCardIds } from '@/lib/card-stats';
 import { isRecallDue } from '@/lib/recall';
 import { filterCards, parseRatingFilters } from '@/lib/revision';
+import { useAdBreakOnLeave } from '@/hooks/use-ad-break';
 
 type Loaded = { deckNames: Map<string, string>; cards: Card[] };
 
@@ -22,6 +23,8 @@ type Loaded = { deckNames: Map<string, string>; cards: Card[] };
  * With recall=1, revises the cards whose "Recall me" time has come (app/recall.tsx).
  */
 export default function ReviseScreen() {
+  // Leaving is a break: a break ad may show then (Free), never while studying.
+  useAdBreakOnLeave();
   const {
     decks: deckParam = '',
     ratings: ratingParam,

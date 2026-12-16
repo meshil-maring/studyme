@@ -707,6 +707,13 @@ Changes ChatGPT or Claude make in StudyMeAI (a new deck, a note, a reminder) cou
 ## Learning paths and Memories
 Making a new learning path and putting questions in Memories come with some plans (**Plans** shows which). On a plan without them, what you already have keeps working: your learning paths go on, and the questions already in Memories keep coming back.
 
+## Ads on Free
+The Free plan has a few ads, kept away from your studying. They never show while you study, take a quiz or review, or in your first minutes in the app.
+- **Break ads:** at most one every 2 hours, only as you leave a study session, a quiz or a review.
+- **Ads for AI credits:** when you run out of AI credits, you can choose to watch a short ad for 1 more, up to 3 a day. Find it under the AI screens and in **Your plan**. Credits from ads are for that day only.
+
+The ads aren't picked from what you do in StudyMeAI. Other plans have no ads.
+
 Paid plans can't be bought in the app yet.`,
   },
   {

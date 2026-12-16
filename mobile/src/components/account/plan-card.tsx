@@ -32,7 +32,10 @@ export function PlanCard({ mine, now = new Date() }: { mine: MyPlan; now?: Date 
   const { plan, usage } = mine;
   const status = planStatus(mine, now);
   const ai = usage.ai;
-  const aiUsed = Math.max(0, ai.limit - ai.left);
+  // Credits from rewarded ads add to today's (Free).
+  const aiToday = ai.limit + (ai.bonus ?? 0);
+  const aiUsed = Math.max(0, aiToday - ai.left);
+  const fromAds = ai.bonus ? `${ai.bonus.toLocaleString()} from ${ai.bonus === 1 ? 'an ad' : 'ads'} today.` : undefined;
   const resets = ai.resetsAt ? `New credits at ${clockText(new Date(ai.resetsAt))}.` : undefined;
   const carried = ai.rollover === null || ai.rollover === undefined ? undefined : `${ai.rollover.toLocaleString()} carried over (up to ${plan.rolloverCap.toLocaleString()}).`;
   const { usedBytes, limitBytes, keptUntil } = usage.storage;
@@ -41,7 +44,7 @@ export function PlanCard({ mine, now = new Date() }: { mine: MyPlan; now?: Date 
   const mcp = usage.mcp.limit === null ? `${usage.mcp.writesToday} today, no daily limit` : `${usage.mcp.writesToday} of ${usage.mcp.limit}`;
 
   const rows: { label: string; value: string; percent: number | null; hint?: string }[] = [
-    { label: 'AI credits used today', value: `${aiUsed} of ${ai.limit}`, percent: percentUsed(aiUsed, ai.limit), hint: [carried, resets].filter(Boolean).join(' ') || undefined },
+    { label: 'AI credits used today', value: `${aiUsed} of ${aiToday}`, percent: percentUsed(aiUsed, aiToday), hint: [fromAds, carried, resets].filter(Boolean).join(' ') || undefined },
     { label: 'File storage', value: storage, percent: percentUsed(usedBytes, limitBytes), hint: kept },
     { label: 'Changes by ChatGPT or Claude today', value: mcp, percent: usage.mcp.limit === null ? null : percentUsed(usage.mcp.writesToday, usage.mcp.limit) },
   ];

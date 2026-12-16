@@ -276,6 +276,25 @@ export async function activityByDay(db: Db, now = new Date(), days = 30): Promis
   });
 }
 
+/** Rewarded ads watched for AI credits on an India day (src/ads): how many, by how many accounts, and the credits given. */
+export type AdRewardDay = { day: string; ads: number; accounts: number; credits: number };
+
+/** Each of the last `days` India days, newest first, days with none included. */
+export async function adRewardDays(db: Db, now = new Date(), days = 7): Promise<AdRewardDay[]> {
+  const today = dayOf(now);
+  const from = addDays(today, -(days - 1));
+  const rows = await rowsOf(
+    db,
+    sql`select day, count(*) as ads, count(distinct user_id) as accounts, coalesce(sum(credits), 0) as credits
+      from ad_rewards where day >= ${from} and day <= ${today} group by day`,
+  );
+  return Array.from({ length: days }, (_, i) => {
+    const day = addDays(today, -i);
+    const r = rows.find((row) => row.day === day) ?? {};
+    return { day, ads: num(r.ads), accounts: num(r.accounts), credits: num(r.credits) };
+  });
+}
+
 export type Trials = {
   /** Free trials running now, and of them the ones ending in the next 3 days. */
   running: number;

@@ -11,6 +11,7 @@ import { useStudyTime } from '@/hooks/use-study-time';
 import { ratingFor, whenDue, type MemoryItem, type MemoryPlan } from '@/lib/memories';
 import { isAutoMarked, markAnswer, type Mark } from '@/lib/quiz';
 import { shuffleChoices } from '@/lib/tab-quiz';
+import { useAdBreakOnLeave } from '@/hooks/use-ad-break';
 
 /**
  * Today's Memories, one question at a time: the ones coming back, then new ones. Each answer is
@@ -18,6 +19,8 @@ import { shuffleChoices } from '@/lib/tab-quiz';
  * round once more at the end, for practice. URL: /memories-review
  */
 export default function MemoriesReviewScreen() {
+  // Leaving is a break: a break ad may show then (Free), never while studying.
+  useAdBreakOnLeave();
   const db = useSQLiteContext();
   const [items, setItems] = useState<MemoryItem[] | null>(null);
 

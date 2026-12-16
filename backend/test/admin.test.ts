@@ -10,6 +10,7 @@ import {
   accountUse,
   activity,
   activityByDay,
+  adRewardDays,
   extraFiles,
   indiaMidnight,
   paidPlans,
@@ -22,6 +23,7 @@ import { spentSince } from '../src/ai/log.ts';
 import { addDays, dayOf } from '../src/ai/usage.ts';
 import {
   adminActions,
+  adRewards,
   aiRequests,
   aiUsage,
   files,
@@ -407,6 +409,11 @@ describe('the admin pages', () => {
       // Free's credits a day (an earlier test changed them).
       expect(page).toMatch(/AI credits<\/td><td>0<\/td><td>\d+<\/td>/);
       expect((await admin.get('/admin/users/nope')).status).toBe(404);
+
+      // Credits from a rewarded ad today show next to the plan's.
+      await server.db.insert(adRewards).values({ transactionId: `typed-${made.id}`, userId: made.id, day: dayOf(), credits: 2 });
+      const after = await (await admin.get(`/admin/users/${made.id}`)).text();
+      expect(after).toMatch(/AI credits<\/td><td>0<\/td><td>\d+ \(\+ 2 from ads\)<\/td>/);
     });
   });
 
@@ -823,6 +830,30 @@ describe('the dashboard', () => {
     expect(cells(section(page, 'Paid through Google Play'), '2')).toEqual(['1', '1', '1', '1', '1', rupeesText(Math.round(15_900 + 499_000 / 12))]);
     const busiest = [...section(page, 'Most AI use, last 30 days').matchAll(/<a href="\/admin\/users\/[^"]+">([^<]+)<\/a>/g)].map((m) => m[1]);
     expect(busiest).toEqual(['payer@example.com', 'trial2@example.com', 'free1@example.com', 'trial1@example.com']);
+  });
+
+  it('counts the ads watched for AI credits, a day each for the last 7 days', async () => {
+    const yesterday = addDays(today, -1);
+    await server.db.insert(adRewards).values([
+      { transactionId: 'admin-ad-1', userId: ids.free1, day: yesterday, credits: 1 },
+      { transactionId: 'admin-ad-2', userId: ids.free1, day: yesterday, credits: 1 },
+      { transactionId: 'admin-ad-3', userId: ids.free2, day: yesterday, credits: 2 },
+      // Too long ago to count.
+      { transactionId: 'admin-ad-4', userId: ids.free2, day: addDays(today, -7), credits: 1 },
+    ]);
+    try {
+      const week = await adRewardDays(server.db, now, 7);
+      expect(week.map((d) => d.day)).toEqual(Array.from({ length: 7 }, (_, i) => addDays(today, -i)));
+      expect(week[1]).toEqual({ day: yesterday, ads: 3, accounts: 2, credits: 4 });
+      expect(week.filter((d) => d.day !== yesterday).every((d) => d.ads === 0 && d.credits === 0)).toBe(true);
+
+      const card = section(await (await admin.get('/admin')).text(), 'Ads for AI credits, last 7 days');
+      expect(cells(card, yesterday)).toEqual(['3', '2', '4']);
+      expect(cells(card, today)).toEqual(['0', '0', '0']);
+      expect(card).toContain('1 AI credit each, at most 3 a day per account (ADS_REWARDS_PER_DAY). Break ads show at most every 120 minutes');
+    } finally {
+      await server.db.delete(adRewards);
+    }
   });
 
   it('lists, finds and filters accounts on their page, and escapes what people typed', async () => {

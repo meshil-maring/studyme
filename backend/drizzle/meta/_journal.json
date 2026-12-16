@@ -162,6 +162,13 @@
       "when": 1797232065896,
       "tag": "0022_play_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797422774403,
+      "tag": "0023_ads",
+      "breakpoints": true
     }
   ]
 }
