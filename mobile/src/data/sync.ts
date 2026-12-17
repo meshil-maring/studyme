@@ -99,6 +99,14 @@ export async function getLastSyncedAt(db: SQLiteDatabase): Promise<string | null
   return getState(db, 'last_synced_at');
 }
 
+/**
+ * The account whose data is on this device, or null for none (a guest's, or nothing). Set by the first sync
+ * for an account; cleared with its data (clearAccountData).
+ */
+export async function accountOnDevice(db: SQLiteDatabase): Promise<string | null> {
+  return getState(db, 'user_id');
+}
+
 /** Attachments whose file is on this device but not in the account yet. */
 const NOT_UPLOADED = "remote_key IS NULL AND deleted_at IS NULL AND uri != ''";
 

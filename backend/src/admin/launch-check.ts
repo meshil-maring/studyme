@@ -4,6 +4,7 @@ import { STALE_HELD_MINUTES } from '../ai/credits.ts';
 import { CUT_OFF_MESSAGE } from '../ai/model.ts';
 import type { Db } from '../db/client.ts';
 import { isNoSuchTable } from '../db/connection.ts';
+import { isMainAccount } from '../members/household.ts';
 import { currentPlans } from '../plans/service.ts';
 
 // npm run launch:check (README "Launch check"): whether plans, AI credits and the free trial came up as
@@ -97,7 +98,7 @@ export async function launchChecks(db: Db, { journal, now = new Date() }: { jour
             where s.user_id = u.id and s.source = 'trial' and s.revoked_at is null
               and s.starts_at <= ${at}::timestamptz and (s.ends_at is null or s.ends_at > ${at}::timestamptz)
           )) as running
-        from "user" u`);
+        from "user" u where ${isMainAccount(sql`u.id`)}`);
       const users = n(rows.rows[0]?.users);
       const had = n(rows.rows[0]?.had);
       const running = n(rows.rows[0]?.running);

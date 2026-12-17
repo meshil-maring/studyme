@@ -9,6 +9,7 @@ import { account, user, userProfiles } from '../db/schema.ts';
 import type { Mailer } from '../email.ts';
 import type { Env } from '../env.ts';
 import type { FileStorage } from '../files/storage.ts';
+import { planHolderOf } from '../members/household.ts';
 import { audit } from './audit.ts';
 import { AccountError } from './errors.ts';
 import { liveToken } from './tokens.ts';
@@ -146,6 +147,11 @@ export type ProfileView = {
   signIn: { password: boolean; providers: string[]; lastPasswordChange: string | null };
   privacy: { signInAlerts: boolean };
   limits: { avatarMaxBytes: number; avatarMinSide: number; passwordMinLength: number; passwordMaxLength: number; nameMax: number };
+  /**
+   * Set when a main account added this user to its plan (src/members): that account. Such a user has only a
+   * name and photo here; `email` is a stand-in that can't receive mail, and it has no password or devices.
+   */
+  addedBy: { id: string; name: string } | null;
 };
 
 export const smallKey = (key: string) => `${key}-sm`;
@@ -159,6 +165,8 @@ export async function getProfile(deps: AccountDeps, userId: string): Promise<Pro
   const pending = await liveToken(db, userId, 'email_change');
   const methods = await signInMethods(db, userId);
   const avatarKey = profile?.avatarKey ?? null;
+  const holder = await planHolderOf(db, userId);
+  const [main] = holder === userId ? [] : await db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, holder));
   return {
     id: row.id,
     name: row.name,
@@ -184,13 +192,14 @@ export async function getProfile(deps: AccountDeps, userId: string): Promise<Pro
       passwordMaxLength: env.account.passwordMaxLength,
       nameMax: NAME_MAX,
     },
+    addedBy: main ?? null,
   };
 }
 
 // --- changing it ----------------------------------------------------------------------------
 
 /** Changes the display name everywhere: sessions, the app, AI apps (through Better Auth's adapter). */
-export async function updateDisplayName(deps: AccountDeps, userId: string, raw: unknown): Promise<string> {
+export async function updateDisplayName(deps: Pick<AccountDeps, 'db' | 'auth'>, userId: string, raw: unknown): Promise<string> {
   const name = checkDisplayName(raw);
   const ctx = await authContext(deps.auth);
   const [current] = await deps.db.select({ name: user.name }).from(user).where(eq(user.id, userId));

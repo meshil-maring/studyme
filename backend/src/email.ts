@@ -1,4 +1,5 @@
 import type { Env } from './env.ts';
+import { isAddedUserEmail } from './members/household.ts';
 
 export type Email = { to: string; subject: string; text: string; html: string };
 
@@ -37,6 +38,15 @@ export function senderProblem(from: string): 'malformed' | 'testing' | null {
 }
 
 /**
+ * Throws, refused for good, for the stand-in address of a user a main account added to its plan
+ * (src/members): they have no email, and `.invalid` never takes mail. The routes that email someone
+ * leave them out already; this is in case one doesn't.
+ */
+function checkRecipient(to: string): void {
+  if (isAddedUserEmail(to)) throw new EmailRefusedError('Email not sent: the user was added to a plan and has no email address.', 422);
+}
+
+/**
  * Resend (https://resend.com) when RESEND_API_KEY is set. Otherwise, while developing, the email
  * is printed in the server's terminal so its link can be opened from there.
  */
@@ -45,6 +55,7 @@ export function createMailer(env: Env): Mailer {
   if (!resendApiKey) {
     return {
       async send(email) {
+        checkRecipient(email.to);
         if (!env.isDev) {
           console.error(`Email to ${email.to} not sent: set RESEND_API_KEY (see .env.example).`);
           return;
@@ -59,6 +70,7 @@ export function createMailer(env: Env): Mailer {
   const unreadable = senderProblem(from) === 'malformed';
   return {
     async send(email) {
+      checkRecipient(email.to);
       if (unreadable) throw new Error(`Email not sent: EMAIL_FROM ${JSON.stringify(from)} isn't an email address or "Name <email@example.com>".`);
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',

@@ -3,23 +3,28 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import { indiaDateText } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
 import { files, storageOverages } from '../db/schema.ts';
+import { holderOf, onPlanOf } from '../members/household.ts';
 import { planOf } from '../plans/service.ts';
 
-// Each user's file storage: what they store, and what their plan gives them (src/plans). Everything
-// stored for a user counts (attachments, AI apps' images, handwriting imports and the drawings they
-// keep); profile photos don't. Being over, after moving to a smaller plan, stops new files until the user
-// is back under. Nothing is removed for it, except on Free long after a paid plan ended (retention.ts).
+// Each plan's file storage: what is stored, and what the plan gives (src/plans). Everything stored counts
+// (attachments, AI apps' images, handwriting imports and the drawings they keep); profile photos don't.
+// A main account and the users it added (src/members) share one plan, so their files count together.
+// Being over, after moving to a smaller plan, stops new files until the plan is back under. Nothing is
+// removed for it, except on Free long after a paid plan ended (retention.ts).
 
 export const MB = 1024 * 1024;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-/** Bytes the user stores, not counting `exceptKey` (a file being replaced, or uploaded again). */
+/**
+ * Bytes stored on the user's plan: theirs, and everyone else's on it (src/members), not counting `exceptKey`
+ * (a file being replaced, or uploaded again).
+ */
 export async function usedBytes(db: Db | Tx, userId: string, exceptKey = ''): Promise<number> {
   const [row] = await db
     .select({ total: sql<string | number>`coalesce(sum(${files.size}), 0)` })
     .from(files)
-    .where(and(eq(files.userId, userId), ne(files.key, exceptKey)));
+    .where(and(onPlanOf(files.userId, userId), ne(files.key, exceptKey)));
   return Number(row?.total ?? 0);
 }
 
@@ -33,10 +38,10 @@ export function sizeText(bytes: number): string {
 
 /**
  * Until when the extra files of an account on Free are kept, now that its paid plan has ended
- * (retention.ts); null when no date is set for them.
+ * (retention.ts); null when no date is set for them. The date is the plan holder's, for everyone on it.
  */
 export async function keptUntil(db: Db, userId: string): Promise<Date | null> {
-  const [row] = await db.select({ at: storageOverages.deleteAfter }).from(storageOverages).where(eq(storageOverages.userId, userId));
+  const [row] = await db.select({ at: storageOverages.deleteAfter }).from(storageOverages).where(eq(storageOverages.userId, holderOf(userId)));
   return row ? new Date(row.at) : null;
 }
 

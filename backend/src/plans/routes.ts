@@ -7,13 +7,17 @@ import type { Auth } from '../auth/auth.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import { playAccountId, playOffer } from '../billing/products.ts';
 import type { Db } from '../db/client.ts';
-import { playPurchases } from '../db/schema.ts';
+import { playPurchases, user } from '../db/schema.ts';
 import { keptUntil, MB, usedBytes } from '../files/quota.ts';
+import { planHolderOf } from '../members/household.ts';
 import { writesToday } from '../mcp/quota.ts';
 import { CURRENCY } from './catalog.ts';
 import { currentPlans, planOf, type Plan } from './service.ts';
 
-/** A plan as the app gets it: prices in paise, `mcpWritesPerDay: null` = unlimited, storage in MB. */
+/**
+ * A plan as the app gets it: prices in paise, `mcpWritesPerDay: null` = unlimited, storage in MB, `maxUsers`:
+ * the people it is for, the main account included (src/members).
+ */
 export const planView = (plan: Plan) => ({
   id: plan.id,
   name: plan.name,
@@ -25,6 +29,7 @@ export const planView = (plan: Plan) => ({
   storageMb: plan.storageMb,
   rolloverCap: plan.rolloverCap,
   ads: plan.ads,
+  maxUsers: plan.maxUsers,
   features: plan.features,
 });
 
@@ -39,6 +44,8 @@ export const planView = (plan: Plan) => ({
  *              files over Free's storage are to be deleted after that moment (src/files/retention.ts).
  *              A plan bought through Google Play also has `renews` and `period` ('monthly' or 'yearly').
  *              While plans can be bought, `playAccountId` is what the app gives Google with a purchase.
+ *              For a user a main account added to its plan (src/members) it is that account's plan and use,
+ *              `sharedBy` = { id, name } says whose, and there is no `playAccountId`: only the main account buys.
  */
 export function planRoutes(db: Db, auth: Auth, { selling }: { selling: boolean }) {
   const signedIn = requireSession(auth);
@@ -55,25 +62,29 @@ export function planRoutes(db: Db, auth: Auth, { selling }: { selling: boolean }
     })
     .get('/mine', signedIn, async (c) => {
       const userId = c.get('session').user.id;
-      return c.json({ ...(await myPlan(db, userId)), ...(selling ? { playAccountId: playAccountId(userId) } : {}) });
+      const mine = await myPlan(db, userId);
+      return c.json({ ...mine, ...(selling && !mine.sharedBy ? { playAccountId: playAccountId(userId) } : {}) });
     });
 }
 
 /** The plan a user has now and how much of it they use: what GET /mine answers. */
 export async function myPlan(db: Db, userId: string, now = new Date()) {
-  const [mine, credits, stored, writes, until] = await Promise.all([
+  const [mine, credits, stored, writes, until, holder] = await Promise.all([
     planOf(db, userId, now),
     balanceOf(db, userId, now),
     usedBytes(db, userId),
     writesToday(db, userId, now),
     keptUntil(db, userId),
+    planHolderOf(db, userId),
   ]);
+  const [sharedBy] = holder === userId ? [] : await db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, holder));
   const limitBytes = mine.plan.storageMb * MB;
   const over = mine.source === 'free' && stored > limitBytes;
   return {
     plan: planView(mine.plan),
     source: mine.source,
     endsAt: mine.endsAt,
+    sharedBy: sharedBy ?? null,
     ...(mine.source === 'play' ? await playDetails(db, mine.subscriptionId!) : {}),
     usage: {
       ai: usageView(credits, now),

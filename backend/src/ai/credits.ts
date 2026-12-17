@@ -2,6 +2,7 @@ import { and, eq, gte, isNotNull, lt, lte, sql } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
 import { adRewards, aiUsage, creditBalances, creditLedger } from '../db/schema.ts';
+import { planHolderOf } from '../members/household.ts';
 import { currentPlan, planAt, subscriptionHistory, type Plan, type SubscriptionRow } from '../plans/service.ts';
 import { addDays, dayOf, lastMomentOf, nextReset, untilText } from './usage.ts';
 
@@ -22,6 +23,8 @@ import { addDays, dayOf, lastMomentOf, nextReset, untilText } from './usage.ts';
 //   can be spent only on a plan with rollover; they are kept if the user moves to another plan.
 // - On a plan with ads, credits earned by watching a rewarded ad (ad_rewards, src/ads) add to that day's
 //   allowance. They are never carried over.
+// - Everyone on one plan, a main account and the users it added (src/members), spends from one pool: the
+//   functions here take any of them and keep every row under the plan holder, the main account.
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -149,8 +152,9 @@ const balance = (plan: Plan, day: string, used: number, rollover: number, bonus:
   rollover: plan.rolloverCap > 0 ? rollover : null,
 });
 
-/** What the user can spend now, once any finished days' unused credits are carried over. */
-export async function balanceOf(db: Db, userId: string, now = new Date()): Promise<Balance> {
+/** What the user can spend now (their plan's pool), once any finished days' unused credits are carried over. */
+export async function balanceOf(db: Db, user: string, now = new Date()): Promise<Balance> {
+  const userId = await planHolderOf(db, user);
   const { history, free, plan, firstDay } = await plansOf(db, userId, now);
   const today = dayOf(now);
   return db.transaction(async (tx) => {
@@ -194,16 +198,19 @@ async function seenKey(tx: Tx, userId: string, { key, hash }: { key: string; has
  * What charge() would say about a request sent before with this key, taking nothing: for a request
  * that may not be charged now (paused by the AI ceiling). Null when the key is new.
  */
-export function seenRequest(db: Db, userId: string, key: { key: string; hash: string }, now = new Date()): Promise<SeenRequest | null> {
+export async function seenRequest(db: Db, user: string, key: { key: string; hash: string }, now = new Date()): Promise<SeenRequest | null> {
+  const userId = await planHolderOf(db, user);
   return db.transaction((tx) => seenKey(tx, userId, key, now));
 }
 
 /**
  * Takes a request's price before it runs: from today's allowance first, then from the credits carried
- * over; nothing when that doesn't fit. A request sent before with the same key isn't charged again.
+ * over; nothing when that doesn't fit. A request sent before with the same key isn't charged again. The
+ * charge is the plan holder's (its `userId`), whoever on the plan asked.
  */
 export async function charge(db: Db, request: ChargeRequest, now = new Date()): Promise<ChargeResult> {
-  const { userId, credits } = request;
+  const { credits } = request;
+  const userId = await planHolderOf(db, request.userId);
   const { history, free, plan, firstDay } = await plansOf(db, userId, now);
   const today = dayOf(now);
   return db.transaction(async (tx): Promise<ChargeResult> => {

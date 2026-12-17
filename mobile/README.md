@@ -358,6 +358,31 @@ The server decides everything (backend/README.md, "Plans" and "AI credits"); the
   and the server's message shows as before. `offerLighter: false` turns the question off.
 - Help → "Your plan and AI credits" explains it to students (`lib/guide.ts`).
 
+## Users on one plan
+
+Pro is for up to 3 people and Pro Max for 5, the main account included; the server decides who may do what
+(backend/README.md, "Users on one plan"). Each user has their own notes, decks and study history, and they share
+the plan's AI credits and storage. Added users have no email or password: they use the app by switching to them on
+a device where the main account signed in.
+
+- **On the Account tab** (`components/account/plan-users.tsx`), under Your plan, on a plan for more than one person
+  (or with users from before it got smaller): everyone's photo and name; a tap switches to them. Manage users
+  opens **Users** (`app/account/users.tsx`, URL `/account/users`), where the main account adds, renames and removes
+  them, and anyone switches. Who is on the plan comes from `GET /api/members` (`services/members-api.ts`); with an
+  older server the section isn't shown.
+- **Switching** (`switchUser` in `providers/account.tsx`, with its questions in `hooks/use-switch-user.ts`) works
+  like signing out and in, so only one user's data is ever on the device: it syncs, asks before losing changes that
+  couldn't be sent, removes the user's data and files from the device, then asks the server to switch the device's
+  session (`POST /api/auth/members/switch`, whose cookie the sign-in client keeps). Nothing syncs from the moment
+  the data goes until the session is the new user's; then their data downloads, and the app goes Home. If the
+  switch is refused, the same user's data downloads again.
+- **An added user** sees "On Asha's plan" where an email would be, only Profile under Account settings (email,
+  password, devices, privacy and deleting the account are the main account's), and Your plan says whose plan it is.
+  Signing out signs the whole device out: the main account signs in again.
+- **Another account's data left on the device** (its session ended elsewhere: signed out from another device, or
+  removed from a plan while it was the one using the app) is removed at the next sign-in by someone else, instead
+  of being moved into their account as a guest's is (`accountOnDevice` in `data/sync.ts`).
+
 ## Ads
 
 On a plan with ads (Free), the phone app shows Google AdMob ads (`react-native-google-mobile-ads`), never while

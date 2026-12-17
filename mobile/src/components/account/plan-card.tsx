@@ -11,6 +11,11 @@ const FULL = '#ec5a5a';
 /** What the plan says about itself, under its name: where it comes from and when it ends, or nothing for Free. */
 export function planStatus(mine: MyPlan, now = new Date()): string | null {
   const ends = mine.endsAt ? endsText(mine.endsAt, now) : null;
+  // A user the main account added: it is the main account's plan, which only the main account changes.
+  if (mine.sharedBy) {
+    const shared = `${mine.sharedBy.name}'s plan, shared with you.`;
+    return ends && !(mine.source === 'play' && mine.renews) ? `${shared} It ends ${ends}.` : shared;
+  }
   if (mine.source === 'trial') {
     return ends ? `Free trial. It ends ${ends}, then you're on Free. Nothing is deleted.` : 'Free trial.';
   }

@@ -1,11 +1,14 @@
+import { randomUUID } from 'node:crypto';
+
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { accountAuditLog, files, storageOverages, subscriptions, syncedRows } from '../src/db/schema.ts';
+import { accountAuditLog, accountMembers, files, storageOverages, subscriptions, syncedRows, user as users } from '../src/db/schema.ts';
 import { EmailRefusedError, type Email, type Mailer } from '../src/email.ts';
 import { readEnv } from '../src/env.ts';
 import { MB } from '../src/files/quota.ts';
 import { deleteExtraFiles, overageEmail, sendOverageWarnings, trackOverages } from '../src/files/retention.ts';
+import { addedUserEmail } from '../src/members/household.ts';
 import { LAUNCH_PLANS } from '../src/plans/catalog.ts';
 import { addSubscription, publishPlanVersion, type SubscriptionSource } from '../src/plans/service.ts';
 import { createTestServer } from './helpers.ts';
@@ -360,5 +363,48 @@ describe('what the student is told', () => {
     const months = (value?: string) => readEnv({ NODE_ENV: 'test', STORAGE_KEEP_MONTHS: value }).files.keepMonths;
     expect([months(), months(''), months('0'), months('6')]).toEqual([12, 12, 0, 6]);
     for (const bad of ['3', '-1', '2.5', '61', 'a year']) expect(() => months(bad)).toThrow(/STORAGE_KEEP_MONTHS/);
+  });
+});
+
+describe('a plan with users on it (src/members)', () => {
+  /**
+   * A user `main` added to its plan, as POST /api/members adds one (that needs Pro or Pro Max by the real clock),
+   * signed in by switching to them on main's device.
+   */
+  async function addedUser(main: User, name: string): Promise<User> {
+    const id = randomUUID();
+    await server.db.insert(users).values({ id, name, email: addedUserEmail(id), emailVerified: false });
+    await server.db.insert(accountMembers).values({ memberId: id, ownerId: main.id });
+    const res = await server.request('/api/auth/members/switch', { method: 'POST', headers: { Cookie: main.cookie }, body: JSON.stringify({ userId: id }) });
+    expect(res.status).toBe(200);
+    return { id, cookie: res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; '), email: addedUserEmail(id) };
+  }
+
+  it("counts the users' files with the main account's, and takes the oldest of anyone's, off their devices too", async () => {
+    // Earlier tests' accounts out of the way: only this plan has files.
+    await server.db.delete(storageOverages);
+    await server.db.delete(files);
+    const main = await newUser();
+    const alex = await addedUser(main, 'Alex');
+    // 1,200 KB on the plan, over Free's 1 MB, though each person's own files fit. Alex's is the oldest.
+    await store(alex, 'alex-old', 300, -30);
+    await store(main, 'main-1', 450, -20);
+    await store(main, 'main-2', 450, -10);
+    await hadPlan(main);
+    const { cursor } = await sync(alex, []);
+
+    await trackOverages(server.db, 12, NOW);
+    expect(Date.parse((await overage(main))!.deleteAfter)).toBe(DATE.getTime());
+    expect(await overage(alex)).toBeNull();
+    // The warnings go to the main account only.
+    const { sent, mailer } = inbox();
+    await warn(mailer, at(-7, DATE));
+    expect(sent.map((e) => e.to)).toEqual([main.email]);
+
+    expect(await deleteExtraFiles(server.db, server.storage, { now: DATE })).toEqual({ accounts: 1, files: 1, bytes: 300 * KB });
+    expect(await keysOf(alex)).toEqual([]);
+    expect(await keysOf(main)).toEqual(['main-1', 'main-2']);
+    expect(await server.storage.size(`u/${alex.id}/alex-old`)).toBeNull();
+    expect((await sync(alex, [], cursor)).changes.map((c) => [c.id, c.table, c.data.deleted_at])).toEqual([['alex-old', 'note_attachments', DATE.toISOString()]]);
   });
 });

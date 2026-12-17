@@ -23,6 +23,8 @@ export type Plan = {
   /** Most unused AI credits that carry over to later days; 0 = none. */
   rolloverCap: number;
   ads: boolean;
+  /** The people it is for, the main account included (services/members-api.ts); missing from a server from before. */
+  maxUsers?: number;
   features: string[];
 };
 
@@ -38,6 +40,11 @@ export type MyPlan = {
   endsAt: string | null;
   /** Only for one paid for through Google Play: whether Google takes the next payment, and how often. */
   renews?: boolean;
+  /**
+   * Set for a user a main account added to its plan: that account, whose plan and use these are. Missing
+   * from a server from before users on one plan.
+   */
+  sharedBy?: { id: string; name: string } | null;
   period?: 'monthly' | 'yearly' | null;
   usage: {
     ai: AiUsage;

@@ -57,6 +57,7 @@ export async function startTrial(db: Db, userId: string, days: number, now = new
 /**
  * Starts a free trial at `now` for every user who never had one: on launch day, everyone who signed
  * up before trials existed; after that, anyone whose sign-up couldn't start theirs. Returns how many.
+ * A user a main account added (src/members) has the main account's plan, and never a trial of its own.
  */
 export async function startMissingTrials(db: Db, days: number, now = new Date()): Promise<number> {
   if (days <= 0) return 0;
@@ -67,6 +68,7 @@ export async function startMissingTrials(db: Db, days: number, now = new Date())
     SELECT gen_random_uuid()::text, u.id, ${plan.versionId}::bigint, 'trial', ${now.toISOString()}::timestamptz, ${endsAt}::timestamptz
       FROM "user" u
      WHERE NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = u.id AND s.source = 'trial')
+       AND NOT EXISTS (SELECT 1 FROM account_members m WHERE m.member_id = u.id)
     ON CONFLICT DO NOTHING
     RETURNING id`);
   return result.rows.length;

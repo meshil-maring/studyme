@@ -64,6 +64,7 @@ export function sameTerms(a: PlanTerms, b: PlanTerms): boolean {
     a.storageMb === b.storageMb &&
     a.rolloverCap === b.rolloverCap &&
     a.ads === b.ads &&
+    a.maxUsers === b.maxUsers &&
     [...a.features].sort().join(',') === [...b.features].sort().join(',')
   );
 }
@@ -80,12 +81,14 @@ export function planTermsFrom(form: FormFields, id: PlanId, current: PlanTerms):
   const writes = wholeOf(field(form, 'mcpWritesPerDay'));
   const storage = wholeOf(field(form, 'storageMb'));
   const rollover = wholeOf(field(form, 'rolloverCap'));
+  const users = wholeOf(field(form, 'maxUsers'));
   if (monthly === undefined || monthly === null) return { ok: false, error: 'The monthly price must be an amount in rupees, like 79 or 79.50 (0 for Free).' };
   if (annual === undefined) return { ok: false, error: 'The yearly price must be an amount in rupees, or blank for none.' };
   if (credits === undefined || credits === null) return { ok: false, error: 'AI credits a day must be a whole number.' };
   if (writes === undefined) return { ok: false, error: 'Changes a day must be a whole number, or blank for no daily limit.' };
   if (storage === undefined || storage === null) return { ok: false, error: 'Storage must be a whole number of MB.' };
   if (rollover === undefined) return { ok: false, error: 'Rollover must be a whole number of AI credits (0 for none).' };
+  if (users === undefined || users === null) return { ok: false, error: 'Users must be a whole number (1: the main account only).' };
   const picked = fields(form, 'features');
   const unknown = picked.find((f) => !(FEATURES as readonly string[]).includes(f));
   if (unknown !== undefined) return { ok: false, error: `There is no feature called "${unknown}".` };
@@ -99,6 +102,7 @@ export function planTermsFrom(form: FormFields, id: PlanId, current: PlanTerms):
     rolloverCap: rollover ?? 0,
     ads: field(form, 'ads') === 'on',
     features: FEATURES.filter((f): f is Feature => picked.includes(f)),
+    maxUsers: users,
   };
   const problem = termsProblem(id, terms);
   if (problem) return { ok: false, error: problem };

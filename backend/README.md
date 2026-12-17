@@ -65,6 +65,8 @@ src/
                   (profile.ts), profile photos (avatar.ts) and their moderation (moderation.ts), email changes
                   (email-change.ts), passwords (password.ts), devices (sessions.ts), deleting the account
                   (deletion.ts), emailed links (tokens.ts, pages.ts, emails.ts), the audit log (audit.ts)
+  members/        users on one plan (Pro, Pro Max): who is on whose plan (household.ts), /api/members to add,
+                  rename and remove them (routes.ts, service.ts), switching user on a device (switch.ts)
   ai/             the in-app AI assistant: /api/ai routes (routes.ts), what it can do (actions.ts),
                   the provider + retries (model.ts), AI credits: prices (credit-prices.ts, price-list.ts),
                   charges, refunds and rollover (credits.ts), the India day (usage.ts); what requests really
@@ -264,6 +266,9 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | `GET /api/account/sessions`, `DELETE /api/account/sessions/<id>`, `POST /api/account/sessions/revoke-others` | Signed-in only. Devices signed in to the account |
 | `POST /api/account/delete/request`, `/delete/cancel` | Signed-in only. `{ confirmation: "DELETE", password? }` → emails a deletion link |
 | `POST /api/account/delete/confirm` | `{ token }` from the email (no session) → deletes the account |
+| `GET`, `POST /api/members` | Signed-in only. Who is on the plan: `{ users[], plan: { name, maxUsers }, manage, canAdd, addProblem }`. POST `{ name }`, main account only: adds a user → `201` with `added` (its id), or `403 plan_locked`, `409 plan_full` or `name_taken` (see "Users on one plan") |
+| `PATCH`, `DELETE /api/members/<id>` | Main account only. `{ name }` renames a user it added; DELETE removes one, and everything in theirs |
+| `POST /api/auth/members/switch` | Signed-in only. `{ userId }` → `{ user }`, with the session cookie for that user on this device. `404 NOT_ON_PLAN`, `403 SIGN_IN_MAIN`, `401 MAIN_SIGNED_OUT` |
 | `GET /account/verify-email`, `/account/cancel-email-change`, `/account/delete-account` | The pages account emails link to; a button on each does the change |
 | `GET`, `POST /upload/<token>` | One-time page to upload an image an AI app asked for (see "Images in notes") |
 | `GET /api/shares/<note id>` | Signed-in only. `{ link }`: the note's share link, or `null` (see "Shared notes") |
@@ -305,8 +310,8 @@ What each plan gives, in one place (`src/plans`). Prices are in rupees, kept in 
 | Free | ₹0 | – | 3 | 10 | 100 MB | ads (see "Ads") |
 | Starter | ₹79 | ₹490 | 10 | 50 | 200 MB | |
 | Plus | ₹159 | ₹1,590 | 15 | unlimited | 300 MB | learning paths, Memories, advanced reminders |
-| Pro | ₹499 | ₹4,990 | 100 | unlimited | 1 GB | Plus's, and advanced AI |
-| Pro Max | ₹1,999 | ₹19,990 | 500 | unlimited | 10 GB | Pro's; up to 5,000 unused credits carry over |
+| Pro | ₹499 | ₹4,990 | 100 | unlimited | 1 GB | Plus's, and advanced AI; up to 3 users |
+| Pro Max | ₹1,999 | ₹19,990 | 500 | unlimited | 10 GB | Pro's; up to 5,000 unused credits carry over; up to 5 users |
 
 All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no daily limit; the per-minute limits
 (`MCP_PER_MINUTE`, `MCP_WRITES_PER_MINUTE`) still apply to everyone.
@@ -376,6 +381,43 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
   what to watch, rolling back) and [docs/pilot-test-report.md](docs/pilot-test-report.md) (the test results).
 - **Undo.** Deploy the previous version (it doesn't read these tables), then run the SQL in the header of
   `drizzle/0013_plans.sql`.
+
+### Users on one plan
+
+Pro is for up to 3 people and Pro Max for up to 5, the main account included: `maxUsers` in each plan's terms (1 on
+the others; the admin pages change it with the rest). Like profiles: one plan, and everyone's own notes.
+
+- **Who they are** (`src/members/household.ts`). The main account, the one that signs in and has the plan, adds users
+  by name. Each is an account of its own, a `user` row with its own notes, decks, quizzes, files and study history,
+  linked to the main account in `account_members`. It has no email: a stand-in, `<id>@users.studymeai.invalid`, that
+  can never receive mail (the mailer refuses it too). It has no password and no sign-in of its own: linking Google,
+  Microsoft or Facebook to it is refused, and nobody can sign up with an address like it.
+- **What they share.** Everything about the plan goes by the main account, the plan holder: which plan it is, and one
+  pool, for everyone on it, of AI credits (rewarded ads' included, with one daily limit), file storage (and the
+  files kept over Free after a paid plan, "How long files over the limit are kept") and AI apps' changes a day.
+  Subscriptions and free trials are only ever the main account's: an added user gets no trial and can't buy a plan,
+  and the admin pages give plans to main accounts only.
+- **Switching** (`src/members/switch.ts`). A device signs in as the main account. `POST /api/auth/members/switch`
+  makes the device's session another user's on the plan: a session whose `parent_session_id` is the main account's
+  session there, which stays as it was. Switching back puts that session back, so re-authentication, which goes by
+  when the main account signed in, isn't fooled.
+  - An added user's session ends with its parent (the foreign key): signing out (which signs the whole device
+    out), the main account signing that device out from another, a password reset, deleting the account.
+  - While it is in use, its parent is kept alive with it.
+  - The app switches as it would sign out and in: it syncs, removes the user's data from the device, switches, and
+    downloads the other user's (mobile README, "Users on one plan").
+- **What only the main account does.** Adding, renaming and removing users. Email, password, devices, privacy
+  choices and deleting the account are the main account's: those `/api/account` routes answer an added user 403
+  `added_user`. An added user changes its own name and photo.
+- **Room.** Only adding needs room. Users added before a plan got smaller (or ended) stay and go on working, as
+  people's files and study history stay when a plan gets smaller.
+- **Removing.** The main account removes a user, which deletes everything in theirs, as deleting an account does,
+  and signs out a device where they are the one using the app. Deleting the main account deletes its users first;
+  the database refuses the other order.
+- **Admin pages.** Accounts, sign-ups and the numbers per plan count main accounts, with their users' use. An
+  account's page says who added a user, or lists the users a main account added.
+- **Undo**, only while nobody has added a user: deploy the previous version, then run the SQL in the header of
+  `drizzle/0024_plan_users.sql`.
 
 ### Ads
 
@@ -1038,6 +1080,8 @@ everything is kept) until deleting some brings them back under. `GET /api/plans/
 - After the date, the oldest uploads are deleted until the rest fit in Free's storage, and the student's devices drop
   them at their next sync. Notes, flashcards and the text around a deleted picture stay. What went is counted in
   `account_audit_log` (`storage.extra_files_deleted`).
+- A main account and the users it added ("Users on one plan") count as one: their files together, the date and the
+  emails the main account's, and the oldest upload of any of them goes first, off that user's devices.
 - **Nothing is deleted without warning.** The last email must have been accepted by Resend at least 7 days before; a
   late one moves the date on. An address Resend refuses for good stops the deletion for that account (the log says so,
   and `storage_overages.error` why). Without `RESEND_API_KEY` in production, nothing is deleted at all.
@@ -1135,6 +1179,10 @@ Only the server brings the tables up to date: every script in `scripts/` opens t
   while the old version still runs. The file says how to undo it: only before anyone has bought a plan.
 - `0023_ads`: the `ad_rewards` and `ad_breaks` tables (see "Ads" under "Plans"). New tables only, so it is safe while
   the old version still runs; the file says how to undo it.
+- `0024_plan_users`: the `account_members` table, `session.parent_session_id` and `plan_versions.max_users` (3 on
+  Pro and 5 on Pro Max, 1 on the others; see "Users on one plan" under "Plans"). A new table, and new columns that are
+  nullable or have a default, so it is safe while the old version still runs. The file says how to undo it: only
+  while nobody has added a user.
 
 `test/upgrade.test.ts` applies this release's migrations (`0012` onward) the way the deploy will: on a database
 brought up to date by `main`'s migrations (to `0011_account`) and holding rows written in `main`'s columns, then
@@ -1185,7 +1233,7 @@ new while over, room again after deleting) and the messages.
 `test/retention.test.ts` checks how long files over the limit are kept: who is counted and who isn't, what clears the
 date, the three emails (when, once each, late ones, refused ones, an email service that is down), and the deletion
 (oldest first, only until the rest fit, never without the last warning, stopped by buying a plan meanwhile, dropped on
-the student's devices).
+the student's devices), and a plan with users on it counted as one.
 `test/billing.test.ts` checks plans bought through Google Play, with a fake Google (nothing reaches the real one):
 - buying: the plan until the paid period ends, the same purchase sent twice or at once, and the refusals;
 - each of Google's states: renewals seen late, cancelled, a failed payment (kept, on hold, recovered on the same
@@ -1205,6 +1253,13 @@ gives no credits, a race across midnight, and that every throwaway account goes 
 `test/plans.test.ts` checks the price list in the database, the code and `GET /api/plans` against the typed-out
 table, which plan a user has (Free, trials, plans given by hand, ends, revoking, several at once), new versions
 of a plan (running subscriptions keep theirs) and terms that are refused.
+`test/members.test.ts` checks users on one plan: room on each plan, names, who may add, rename and remove them;
+switching on a device and back to the main account's own session, only to users on the plan, signing out, the
+main account signing a device out from elsewhere, and keeping its session alive; the one pool of AI credits, storage
+and AI apps' changes, each user's own data, what an added user may not do, no email and no trial for them; buying
+a plan (the main account only) and rewarded ads (one pool, one daily limit); and removing a user or deleting the
+main account. `test/admin.test.ts` checks the admin pages with them, `test/retention.test.ts` their files kept over
+Free, and `test/launch-check.test.ts` that they aren't counted as accounts without a trial.
 `test/trial.test.ts` checks the free trial:
 - 7 days of Starter from sign-up, once per account, ever;
 - a sign-up whose trial can't start still works, and the sweep starts it later;

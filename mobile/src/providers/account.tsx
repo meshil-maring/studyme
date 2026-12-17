@@ -3,12 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import { clearAccountData, countPendingChanges, getLastSyncedAt, runSync } from '@/data/sync';
+import { accountOnDevice, clearAccountData, countPendingChanges, getLastSyncedAt, runSync } from '@/data/sync';
 
 import { removeFile } from '@/lib/attachment-files';
 
 import { authClient } from '@/services/auth-client';
 import { filesApi } from '@/services/files-api';
+import { switchSession } from '@/services/members-api';
 import { queryKeys } from '@/services/queries';
 import { postSync } from '@/services/sync-api';
 
@@ -44,7 +45,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   // at once with an error to show instead of waiting (signing out waits for it).
   const sync = useMutation({
     mutationKey: queryKeys.sync.all,
-    mutationFn: (id: string) => runSync(db, id, postSync, filesApi, () => setVersion((v) => v + 1)),
+    mutationFn: async (id: string) => {
+      // Another account's data, left when its session ended elsewhere (it was signed out from another device,
+      // or a user switched to here was removed from the plan): theirs, so it goes, instead of moving into this
+      // account as a guest's does.
+      const left = await accountOnDevice(db);
+      if (left !== null && left !== id) {
+        for (const uri of await clearAccountData(db)) removeFile(uri);
+        setVersion((v) => v + 1);
+      }
+      return runSync(db, id, postSync, filesApi, () => setVersion((v) => v + 1));
+    },
     networkMode: 'always',
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sync.all }),
   });
@@ -54,8 +65,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const lastSyncedAt = userId ? (lastSynced.data ?? null) : null;
 
   const running = useRef<Promise<void> | null>(null);
+  /** While switching user (switchUser below): the user switched to. Nothing syncs until the session is theirs. */
+  const switchingTo = useRef<string | null>(null);
   const syncNow = useCallback(async () => {
     if (!userId) return;
+    if (switchingTo.current !== null) {
+      // A sync now would send what is left on the device, or nothing, as this user's: it waits for the new one.
+      if (switchingTo.current !== userId) return;
+      switchingTo.current = null;
+    }
     // One sync at a time; a second request waits for the running one.
     if (running.current) return running.current;
     const task = mutateAsync(userId)
@@ -108,6 +126,33 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     [db, userId, syncNow, queryClient, resetSync],
   );
 
+  // Like signing out and in as the other user, without a password: only one user's data is ever on the device.
+  const switchUser = useCallback(
+    async (targetId: string, { force = false }: { force?: boolean } = {}) => {
+      if (!userId || targetId === userId) return null;
+      await syncNow();
+      const unsynced = await countPendingChanges(db);
+      if (unsynced > 0 && !force) return { unsynced };
+      switchingTo.current = targetId;
+      try {
+        await running.current; // a sync the timer started meanwhile
+        const files = await clearAccountData(db);
+        for (const uri of files) removeFile(uri);
+        // Nothing from this user may be shown to the next.
+        queryClient.removeQueries();
+        resetSync();
+        await switchSession(targetId);
+      } catch (error) {
+        // Still this user: what was cleared comes back down.
+        switchingTo.current = null;
+        void syncNow();
+        throw error;
+      }
+      return null;
+    },
+    [db, userId, syncNow, queryClient, resetSync],
+  );
+
   const value = useMemo(
     () => ({
       user,
@@ -117,8 +162,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       lastSyncedAt,
       syncNow,
       signOut,
+      switchUser,
     }),
-    [user, isPending, syncStatus, syncError, lastSyncedAt, syncNow, signOut],
+    [user, isPending, syncStatus, syncError, lastSyncedAt, syncNow, signOut, switchUser],
   );
   return (
     <AccountContext.Provider value={value}>

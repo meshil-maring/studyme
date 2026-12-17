@@ -92,6 +92,8 @@ export function planLines(plan: Plan): { icon: IconName; text: string }[] {
           : `${plan.mcpWritesPerDay.toLocaleString()} ${plan.mcpWritesPerDay === 1 ? 'change' : 'changes'} a day by ChatGPT or Claude`,
     },
   ];
+  // Users on one plan (services/members-api.ts): the main account included.
+  if ((plan.maxUsers ?? 1) > 1) lines.push({ icon: 'people-outline', text: `Up to ${plan.maxUsers} users, each with their own notes and decks` });
   if (plan.rolloverCap > 0) lines.push({ icon: 'repeat-outline', text: `Unused AI credits carry over, up to ${plan.rolloverCap.toLocaleString()}` });
   // The features the app checks (lib/features.ts); the others aren't defined yet, so they aren't shown.
   if (plan.features.includes('learning_paths')) lines.push({ icon: 'map-outline', text: 'New learning paths' });

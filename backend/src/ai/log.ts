@@ -4,6 +4,7 @@ import { and, eq, gte, lt, sql, type SQL } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
 import { aiCache, aiRequests } from '../db/schema.ts';
+import { holderOf } from '../members/household.ts';
 import { CURRENCY } from '../plans/catalog.ts';
 import { CUT_OFF_MESSAGE, type ModelRequest, type ModelUsage, type PaidFailure } from './model.ts';
 import { CREDIT_MICRO_USD, FALLBACK_PRICE, type Prices } from './pricing.ts';
@@ -266,14 +267,15 @@ export async function spendByDay(db: Db, since: Date, prices: Prices): Promise<D
  * The `ai_cost` table a query can start `with`, after tables of its own: what each account's requests since `since`
  * really cost us, failed ones included (`micro`), in micro-dollars, priced as spentSince prices them. For the admin
  * pages' AI cost per plan and per account (src/admin/stats.ts). Deleted accounts' requests aren't in it: they are
- * only day totals (deleted_ai_spend).
+ * only day totals (deleted_ai_spend). A user added to a plan (src/members) counts as the main account that added
+ * them, as their AI credits do.
  */
 export function aiCostByAccount(prices: Prices, since: Date): SQL {
   return sql`${pricedRequests(prices, since)},
     ai_cost as (
-      select user_id, sum(micro) as micro
+      select ${holderOf(sql`priced.user_id`)} as user_id, sum(micro) as micro
       from priced
-      group by user_id
+      group by 1
     )`;
 }
 

@@ -490,6 +490,8 @@ export const planVersions = pgTable(
     rolloverCap: integer('rollover_cap').notNull().default(0),
     ads: boolean('ads').notNull(),
     features: jsonb('features').$type<string[]>().notNull().default([]),
+    /** How many people the plan is for: the main account and the users it adds (src/members). 1 = only the main account. */
+    maxUsers: integer('max_users').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
     /** 'launch' for the first versions, else who published it. */
     createdBy: text('created_by').notNull(),
@@ -796,3 +798,24 @@ export const adBreaks = pgTable('ad_breaks', {
     .references(() => user.id, { onDelete: 'cascade' }),
   lastBreakAt: timestamp('last_break_at', { withTimezone: true, mode: 'string' }).notNull(),
 });
+
+/**
+ * The users a main account added to its plan (src/members). Each is an account of its own (a `user` row
+ * with its own notes, flashcards and study history) with no email or password of its own: it is reached
+ * only by switching to it on a device the main account is signed in to, and it uses the main account's
+ * plan, AI credits and storage. Deleting a user removes its row here. The main account can't be deleted
+ * while it has users: deleting an account deletes its users first (src/account/deletion.ts).
+ */
+export const accountMembers = pgTable(
+  'account_members',
+  {
+    memberId: text('member_id')
+      .primaryKey()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'restrict' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  },
+  (t) => [index('account_members_owner_idx').on(t.ownerId)],
+);

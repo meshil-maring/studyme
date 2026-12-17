@@ -5,11 +5,14 @@ import { and, desc, eq, gt, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { isNoSuchTable } from '../db/connection.ts';
 import { planVersions, subscriptions } from '../db/schema.ts';
+import { holderOf } from '../members/household.ts';
 import { FEATURES, isPlanId, LAUNCH_PLANS, PLAN_IDS, termsProblem, type Feature, type PAID_SOURCES, type PlanId, type PlanTerms } from './catalog.ts';
 
 // Which plan each user has. A user's plan is their best subscription in force (a free trial, a plan given
 // by hand, or one paid for through Google Play: src/billing), else Free. A subscription keeps the plan
 // version it started with however the plan changes later; everyone on Free gets Free's newest version.
+// A user a main account added (src/members) has the main account's plan: subscriptions are only ever
+// the main account's, so every lookup here goes by the plan holder.
 
 /** One version of a plan: its terms, which plan and version it is, and its place in the list (Free = 0). */
 export type Plan = PlanTerms & { id: PlanId; rank: number; version: number; versionId: number };
@@ -48,6 +51,7 @@ export function toPlan(row: VersionRow): Plan {
     ads: row.ads,
     // A feature this code doesn't know is left out rather than passed on.
     features: row.features.filter((f): f is Feature => (FEATURES as readonly string[]).includes(f)),
+    maxUsers: row.maxUsers,
   };
 }
 
@@ -112,7 +116,8 @@ function best(rows: SubscriptionRow[]) {
 
 /**
  * The plan a user has at `now`. Of their subscriptions in force (started, not ended, not revoked): the
- * highest plan, then the one that runs longest. None in force: Free, on its newest version.
+ * highest plan, then the one that runs longest. None in force: Free, on its newest version. For a user a
+ * main account added, the main account's plan.
  */
 export async function planOf(db: Db, userId: string, now = new Date()): Promise<UserPlan> {
   const at = now.toISOString();
@@ -122,7 +127,7 @@ export async function planOf(db: Db, userId: string, now = new Date()): Promise<
     .innerJoin(planVersions, eq(planVersions.id, subscriptions.planVersionId))
     .where(
       and(
-        eq(subscriptions.userId, userId),
+        eq(subscriptions.userId, holderOf(userId)),
         isNull(subscriptions.revokedAt),
         lte(subscriptions.startsAt, at),
         or(isNull(subscriptions.endsAt), gt(subscriptions.endsAt, at)),
@@ -138,19 +143,22 @@ export async function planOf(db: Db, userId: string, now = new Date()): Promise<
   };
 }
 
-/** SQL for "this user has a subscription in force at `at`" (planOf's rule), so is not on Free. */
+/** SQL for "this user has a subscription in force at `at`" (planOf's rule, by the plan holder), so is not on Free. */
 export const planInForce = (userId: SQL, at: string): SQL => sql`EXISTS (
   SELECT 1 FROM subscriptions s
-   WHERE s.user_id = ${userId} AND s.revoked_at IS NULL AND s.starts_at <= ${at}::timestamptz
+   WHERE s.user_id = ${holderOf(userId)} AND s.revoked_at IS NULL AND s.starts_at <= ${at}::timestamptz
      AND (s.ends_at IS NULL OR s.ends_at > ${at}::timestamptz))`;
 
-/** Every subscription of a user that wasn't revoked, with its plan version: for their plan on days gone by. */
+/**
+ * Every subscription of a user that wasn't revoked, with its plan version: for their plan on days gone by.
+ * For a user a main account added, the main account's.
+ */
 export async function subscriptionHistory(db: Db, userId: string): Promise<SubscriptionRow[]> {
   return db
     .select(subscriptionColumns)
     .from(subscriptions)
     .innerJoin(planVersions, eq(planVersions.id, subscriptions.planVersionId))
-    .where(and(eq(subscriptions.userId, userId), isNull(subscriptions.revokedAt)));
+    .where(and(eq(subscriptions.userId, holderOf(userId)), isNull(subscriptions.revokedAt)));
 }
 
 /** The plan `history` (subscriptionHistory) gave the user at `at`, by planOf's rules; null when it was Free. */
@@ -213,6 +221,7 @@ export async function publishPlanVersion(
       rolloverCap: terms.rolloverCap,
       ads: terms.ads,
       features: [...terms.features],
+      maxUsers: terms.maxUsers,
       createdBy: by,
       note,
     })

@@ -9,6 +9,7 @@ import type { Db } from '../db/client.ts';
 import { SOCIAL_PROVIDERS, type Env } from '../env.ts';
 import { MB, sizeText, usedBytes } from '../files/quota.ts';
 import { escapeHtml, PASSWORD_TOGGLE_SCRIPT, passwordField } from '../html.ts';
+import { addedUsersOf, planHolderOf } from '../members/household.ts';
 import { writesToday } from '../mcp/quota.ts';
 import { FEATURES, isPlanId, PLAN_IDS, TRIAL_PLAN, type PlanId, type PlanTerms } from '../plans/catalog.ts';
 import { addSubscription, currentPlan, currentPlans, endSubscription, planOf, publishPlanVersion, PlanTermsError, type Plan } from '../plans/service.ts';
@@ -313,9 +314,10 @@ const termCells = (p: PlanTerms) => [
   oneLine(storageMbText(p.storageMb)),
   e(p.rolloverCap ? count(p.rolloverCap) : '—'),
   e(p.ads ? 'On' : 'Off'),
+  e(count(p.maxUsers)),
   prose(featuresText(p.features)),
 ];
-const TERM_HEADS = ['Monthly', 'Yearly', 'AI credits a day', 'Changes a day (ChatGPT, Claude)', 'Storage', 'Rollover', 'Ads', 'Features'];
+const TERM_HEADS = ['Monthly', 'Yearly', 'AI credits a day', 'Changes a day (ChatGPT, Claude)', 'Storage', 'Rollover', 'Ads', 'Users', 'Features'];
 
 function actionText(row: { action: string; details: Record<string, unknown> }): string {
   const d = row.details;
@@ -699,6 +701,7 @@ ${card('What admins did', '', actionsTable(actions))}`;
       ${inputField('Changes a day by ChatGPT or Claude', 'mcpWritesPerDay', v('mcpWritesPerDay', current.mcpWritesPerDay === null ? '' : String(current.mcpWritesPerDay)), 'Blank: no daily limit.', 'inputmode="numeric"')}
       ${inputField('Storage (MB)', 'storageMb', v('storageMb', String(current.storageMb)), '1 GB = 1024 MB.', 'inputmode="numeric" required')}
       ${inputField('Rollover cap (AI credits)', 'rolloverCap', v('rolloverCap', String(current.rolloverCap)), '0: unused credits don’t carry over.', 'inputmode="numeric"')}
+      ${inputField('Users', 'maxUsers', v('maxUsers', String(current.maxUsers)), 'The main account included. 1: no added users.', 'inputmode="numeric" required')}
     </div>
     <label class="check"><input type="checkbox" name="ads"${checked('ads', 'on', current.ads)}> Ads (only a setting: the app has no ads)</label>
     <fieldset class="group"><legend>Features (nothing checks them yet)</legend>
@@ -854,6 +857,12 @@ ${card(
   async function userScreen(c: AdminContext, userId: string, { error = '', values }: { error?: string; values?: FormFields } = {}) {
     const account = await data(c, () => accountById(db, userId));
     if (!account) return null;
+    // Users on one plan (src/members): the main account this user was added by, or the users this account added.
+    const holderId = await data(c, () => planHolderOf(db, userId));
+    const mainAccount = holderId === userId ? null : await data(c, () => accountById(db, holderId));
+    const addedUsers = holderId === userId
+      ? await data(c, async () => Promise.all((await addedUsersOf(db, userId)).map(async (u) => ({ ...u, account: await accountById(db, u.id) }))))
+      : [];
     const now = new Date();
     const [mine, balance, stored, writes, subs, actions, use] = await data(c, () =>
       Promise.all([
@@ -904,6 +913,15 @@ ${card(
     <h2>${e(account.name)}</h2>
     <p class="facts"><span>${e(account.email)}</span>${verified}<span>joined ${e(when(account.createdAt))}</span></p>
     <p class="small">Account id <code>${e(account.id)}</code></p>
+    ${
+      mainAccount
+        ? `<p class="small prose">Added by <a href="/admin/users/${encodeURIComponent(mainAccount.id)}">${e(mainAccount.email)}</a> to their plan: it has no email or password of its own, and uses that account's plan, AI credits and storage.</p>`
+        : addedUsers.length > 0
+          ? `<p class="small prose">Users added to this plan: ${addedUsers
+              .map((u) => (u.account ? `<a href="/admin/users/${encodeURIComponent(u.id)}">${e(u.account.name)}</a>` : e(u.id)))
+              .join(', ')}. They share its plan, AI credits and storage.</p>`
+          : ''
+    }
   </div>
 </section>
 <div class="split">
@@ -920,7 +938,10 @@ ${card(
     '',
   )}
 </section>
-<section class="card">
+${mainAccount ? `<section class="card">
+  <div class="card-head"><h2>Give a plan</h2>
+  <p class="small prose">This user has the plan of the account that added it. Give a plan to <a href="/admin/users/${encodeURIComponent(mainAccount.id)}">${e(mainAccount.email)}</a> instead.</p></div>
+</section>` : `<section class="card">
   <div class="card-head"><h2>Give a plan</h2>
   <p class="small">From now, on the plan's newest version. They get the best plan they have in force; ending this one takes them back to the next best, else Free.</p></div>
   <form method="post" action="/admin/users/${encodeURIComponent(userId)}/grant" class="stack">
@@ -934,7 +955,7 @@ ${card(
     <label>Note: why<textarea name="note" rows="2" maxlength="500" required>${v('note')}</textarea></label>
     <button type="submit" class="primary">Give plan</button>
   </form>
-</section>
+</section>`}
 </div>
 <section class="card">
   <div class="card-head"><h2>Use</h2>
@@ -1000,6 +1021,10 @@ ${card('What admins did', '', actionsTable(actions))}`;
     const userId = (c.req.param('id') ?? '');
     if (!(await accountById(db, userId))) return c.notFound();
     const form = c.get('form');
+    // A user another account added has that account's plan (src/members): its own would never count.
+    if ((await planHolderOf(db, userId)) !== userId) {
+      return c.html((await userScreen(c, userId, { error: 'This user has the plan of the account that added it: give the plan to that account.' }))!, 409);
+    }
     const checked = grantFrom(form);
     if (!checked.ok) return c.html((await userScreen(c, userId, { error: checked.error, values: form }))!, 400);
     const { plan, days, note } = checked.value;

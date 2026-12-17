@@ -4,6 +4,7 @@ import { dayOf } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
 import { adBreaks, adRewards, user } from '../db/schema.ts';
 import type { AdsConfig } from '../env.ts';
+import { planHolderOf } from '../members/household.ts';
 import { planOf } from '../plans/service.ts';
 import type { RewardCallback } from './verify.ts';
 
@@ -13,6 +14,8 @@ import type { RewardCallback } from './verify.ts';
 //   first is a whole interval away, and watching a rewarded ad starts the interval again.
 // - A rewarded ad, which the student chooses to watch: Google's signed callback (verify.ts) gives
 //   ADS_REWARD_CREDITS AI credits for that day, up to ADS_REWARDS_PER_DAY ads a day.
+// A main account and the users it added (src/members) share one plan and its AI credits, so rewarded ads
+// are the plan's too: kept under the main account, with one daily limit. Break ads are each person's own.
 
 const MINUTE = 60_000;
 
@@ -37,13 +40,13 @@ async function rewardsOn(db: Pick<Db, 'select'>, userId: string, day: string): P
   return Number(row?.n ?? 0);
 }
 
-/** Whether the user sees ads, when their next break ad may show, and what rewarded ads they have left today. */
+/** Whether the user sees ads, when their next break ad may show, and what rewarded ads their plan has left today. */
 export async function adsOf(db: Db, config: AdsConfig, userId: string, now = new Date()): Promise<AdsView> {
   const { plan } = await planOf(db, userId, now);
   if (!plan.ads) return { ads: false };
   await startBreaks(db, userId, now);
   const [row] = await db.select({ last: adBreaks.lastBreakAt }).from(adBreaks).where(eq(adBreaks.userId, userId));
-  const today = await rewardsOn(db, userId, dayOf(now));
+  const today = await rewardsOn(db, await planHolderOf(db, userId), dayOf(now));
   return {
     ads: true,
     breaks: { everyMinutes: config.breakMinutes, nextAt: nextBreak(row.last, config) },
@@ -80,22 +83,27 @@ export type RewardResult =
   /** The account's plan has no ads (or rewarded ads are off), or there is no such account. */
   | 'not_eligible';
 
-/** Gives a rewarded ad's AI credits, once per view and up to the day's limit. */
+/**
+ * Gives a rewarded ad's AI credits to the plan of the user who watched it, once per view and up to the
+ * plan's daily limit.
+ */
 export async function grantReward(db: Db, config: AdsConfig, callback: RewardCallback, now = new Date()): Promise<RewardResult> {
   const { userId, transactionId } = callback;
   const [account] = await db.select({ id: user.id }).from(user).where(eq(user.id, userId));
   if (!account || config.rewardsPerDay === 0) return 'not_eligible';
   if (!(await planOf(db, userId, now)).plan.ads) return 'not_eligible';
+  const holder = await planHolderOf(db, userId);
   const day = dayOf(now);
   return db.transaction(async (tx) => {
-    // One reward at a time per account, so two callbacks at once can't both take the day's last one.
-    await startBreaks(tx, userId, now);
-    await tx.select({ userId: adBreaks.userId }).from(adBreaks).where(eq(adBreaks.userId, userId)).for('update');
+    // One reward at a time per plan, so two callbacks at once can't both take the day's last one.
+    await startBreaks(tx, holder, now);
+    await tx.select({ userId: adBreaks.userId }).from(adBreaks).where(eq(adBreaks.userId, holder)).for('update');
     const [seen] = await tx.select({ id: adRewards.transactionId }).from(adRewards).where(eq(adRewards.transactionId, transactionId));
     if (seen) return 'repeated';
-    if ((await rewardsOn(tx, userId, day)) >= config.rewardsPerDay) return 'limit';
-    await tx.insert(adRewards).values({ transactionId, userId, day, credits: config.rewardCredits, adUnit: callback.adUnit });
+    if ((await rewardsOn(tx, holder, day)) >= config.rewardsPerDay) return 'limit';
+    await tx.insert(adRewards).values({ transactionId, userId: holder, day, credits: config.rewardCredits, adUnit: callback.adUnit });
     // They just watched an ad: no break ad for another whole interval.
+    await startBreaks(tx, userId, now);
     await tx
       .update(adBreaks)
       .set({ lastBreakAt: sql`greatest(${adBreaks.lastBreakAt}, ${now.toISOString()}::timestamptz)` })

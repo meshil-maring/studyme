@@ -8,6 +8,7 @@ import {
   jsonb,
   index,
   uniqueIndex,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -38,8 +39,11 @@ export const session = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    // Set on the session of a user switched to on a device (src/members/switch.ts): the main account's
+    // sign-in there. Signing that out, or a password reset, ends this one with it.
+    parentSessionId: text("parent_session_id").references((): AnyPgColumn => session.id, { onDelete: "cascade" }),
   },
-  (table) => [index("session_userId_idx").on(table.userId)],
+  (table) => [index("session_userId_idx").on(table.userId), index("session_parentSessionId_idx").on(table.parentSessionId)],
 );
 
 export const account = pgTable(

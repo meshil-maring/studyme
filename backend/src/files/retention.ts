@@ -6,6 +6,7 @@ import { indiaDateText } from '../ai/usage.ts';
 import type { Db } from '../db/client.ts';
 import { files, storageOverages, user } from '../db/schema.ts';
 import { refusedForGood, type Email, type Mailer } from '../email.ts';
+import { onPlanOf } from '../members/household.ts';
 import { PAID_SOURCES } from '../plans/catalog.ts';
 import { currentPlan, planInForce } from '../plans/service.ts';
 import { lockUser, writeChanges, type SyncedTable } from '../sync/sync.ts';
@@ -24,6 +25,9 @@ import type { FileStorage } from './storage.ts';
 // rest fit in Free's storage. Written notes, flashcards and handwriting drawn in the app are never
 // touched. Nothing is deleted unless the last warning was accepted by the email service at least
 // LAST_NOTICE_DAYS ago, so a server that couldn't send emails only ever deletes later, never unannounced.
+//
+// A main account and the users it added (src/members) are one plan: their files count together, the
+// count and the emails are the main account's, and the oldest files of any of them go first.
 
 const DAY_MS = 86_400_000;
 
@@ -44,7 +48,7 @@ export async function trackOverages(db: Db, months: number, now = new Date()): P
   if (months <= 0) return { started: 0, cleared: (await db.delete(storageOverages).returning({ id: storageOverages.userId })).length };
   const limit = await freeLimit(db);
   const at = now.toISOString();
-  const stored = (userId: ReturnType<typeof sql>) => sql`(SELECT coalesce(sum(f.size), 0) FROM files f WHERE f.user_id = ${userId})`;
+  const stored = (userId: ReturnType<typeof sql>) => sql`(SELECT coalesce(sum(f.size), 0) FROM files f WHERE ${onPlanOf(sql`f.user_id`, userId)})`;
   const cleared = await db.execute(sql`
     DELETE FROM storage_overages o
      WHERE ${planInForce(sql`o.user_id`, at)} OR ${stored(sql`o.user_id`)} <= ${limit}::bigint
@@ -160,9 +164,10 @@ const deletionDue = (now: Date) =>
   );
 
 /**
- * Takes the account's oldest file off its records, if its extra files are still due to go: the file's own
- * record, and every card or note attachment that shows it, marked deleted so the student's devices drop it
- * at their next sync. Returns the file for the storage to remove, or null when there is nothing to delete.
+ * Takes the oldest file on the account's plan off its records, if its extra files are still due to go: the
+ * file's own record, and every card or note attachment that shows it, marked deleted so the student's
+ * devices drop it at their next sync. Returns the file for the storage to remove, or null when there is
+ * nothing to delete. `userId` is the main account, the plan holder; the file may be a user's it added.
  */
 async function takeOldestExtra(tx: Tx, userId: string, limitBytes: number, now: Date): Promise<{ key: string; size: number } | null> {
   await lockUser(tx, userId); // the lock a purchase and a sync take
@@ -173,20 +178,24 @@ async function takeOldestExtra(tx: Tx, userId: string, limitBytes: number, now: 
   if ((await usedBytes(tx, userId)) <= limitBytes) return null;
   // Files with an expiry (an import being read, an image no note uses yet) are cleaned up on their own.
   const [oldest] = await tx
-    .select({ key: files.key, size: files.size })
+    .select({ key: files.key, size: files.size, owner: files.userId })
     .from(files)
-    .where(and(eq(files.userId, userId), isNull(files.expiresAt)))
+    .where(and(onPlanOf(files.userId, userId), isNull(files.expiresAt)))
     .orderBy(asc(files.createdAt), asc(files.key))
     .limit(1);
   if (!oldest) return null;
+  // A file of a user the main account added: their records change, under their own lock (their sync's),
+  // always taken after the main account's.
+  const owner = oldest.owner;
+  if (owner !== userId) await lockUser(tx, owner);
   const shown = await tx.execute(sql`
     SELECT table_name, row_id, data, modified_at FROM synced_rows
-     WHERE user_id = ${userId} AND table_name IN ('attachments', 'note_attachments')
+     WHERE user_id = ${owner} AND table_name IN ('attachments', 'note_attachments')
        AND data->>'remote_key' = ${oldest.key} AND data->>'deleted_at' IS NULL`);
   const rows = shown.rows as { table_name: SyncedTable; row_id: string; data: Record<string, unknown>; modified_at: string | Date }[];
   await writeChanges(
     tx,
-    userId,
+    owner,
     rows.map((row) => ({
       table: row.table_name,
       id: row.row_id,
@@ -195,8 +204,8 @@ async function takeOldestExtra(tx: Tx, userId: string, limitBytes: number, now: 
       modifiedAt: new Date(Math.max(now.getTime(), new Date(row.modified_at).getTime() + 1)).toISOString(),
     })),
   );
-  await tx.delete(files).where(and(eq(files.key, oldest.key), eq(files.userId, userId)));
-  return oldest;
+  await tx.delete(files).where(and(eq(files.key, oldest.key), eq(files.userId, owner)));
+  return { key: oldest.key, size: oldest.size };
 }
 
 /** The email that warns an account's extra files are deleted after `deleteAfter`: which, how much, and how to keep them. */

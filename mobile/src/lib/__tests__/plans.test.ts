@@ -88,5 +88,9 @@ describe('plans as the app shows them', () => {
       { icon: 'repeat-outline', text: 'Memories: questions that come back in time' },
       { icon: 'checkmark-circle-outline', text: 'No ads' },
     ]);
+    // A plan for more than one person (the main account included); a server from before says nothing.
+    expect(planLines(plan({ maxUsers: 3 })).slice(3, 4)).toEqual([{ icon: 'people-outline', text: 'Up to 3 users, each with their own notes and decks' }]);
+    expect(planLines(plan({ maxUsers: 1 })).map((l) => l.icon)).not.toContain('people-outline');
+    expect(planLines(plan({})).map((l) => l.icon)).not.toContain('people-outline');
   });
 });

@@ -21,6 +21,12 @@ export type Profile = {
   signIn: { password: boolean; providers: string[]; lastPasswordChange: string | null };
   privacy: { signInAlerts: boolean };
   limits: { avatarMaxBytes: number; avatarMinSide: number; passwordMinLength: number; passwordMaxLength: number; nameMax: number };
+  /**
+   * Set for a user a main account added to its plan (services/members-api.ts): that account. Such a user has a
+   * name and photo of its own, and no email (`email` is a stand-in), password or devices. Missing from a server
+   * from before users on one plan.
+   */
+  addedBy?: { id: string; name: string } | null;
 };
 
 export type DeviceSession = {

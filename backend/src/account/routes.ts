@@ -1,9 +1,10 @@
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
 import { createThrottle } from '../ai/throttle.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
+import { planHolderOf } from '../members/household.ts';
 import { removeAvatar, uploadAvatar, type Crop } from './avatar.ts';
 import { cancelDeletion, confirmDeletionLink, deletionSummary, pendingDeletion, requestDeletion } from './deletion.ts';
 import { cancelEmailChange, confirmEmailChange, requestEmailChange } from './email-change.ts';
@@ -35,6 +36,10 @@ import { listSessions, revokeOtherSessions, revokeSession } from './sessions.ts'
 //   POST   /delete/request              { confirmation: "DELETE", password? }
 //   POST   /delete/cancel
 //   POST   /delete/confirm              { token }            (from the email; no session)
+//
+// A user a main account added to its plan (src/members) has its own name and photo, and nothing else here:
+// no email, password or devices of its own, and only the main account can remove it. Those routes answer
+// it 403 `added_user`.
 
 const HOUR = 60 * 60 * 1000;
 
@@ -107,6 +112,13 @@ export function accountRoutes(base: Omit<AccountDeps, 'limits'> & { moderator?: 
   // --- everything else: the signed-in user's own account ------------------------------------------
   app.use('*', signedIn);
   const me = (c: Context<SessionVars>) => c.get('session');
+  const mainOnly: MiddlewareHandler<SessionVars> = async (c, next) => {
+    const userId = me(c).user.id;
+    if ((await planHolderOf(deps.db, userId)) !== userId) {
+      throw new AccountError('Only the main account can do this. Switch to it first.', 403, 'added_user');
+    }
+    await next();
+  };
 
   app.get('/profile', async (c) => c.json(await getProfile(deps, me(c).user.id)));
   app.patch('/profile', async (c) => {
@@ -114,7 +126,7 @@ export function accountRoutes(base: Omit<AccountDeps, 'limits'> & { moderator?: 
     await updateDisplayName(deps, me(c).user.id, name);
     return c.json(await getProfile(deps, me(c).user.id));
   });
-  app.patch('/privacy', async (c) => {
+  app.patch('/privacy', mainOnly, async (c) => {
     await updatePrivacy(deps, me(c).user.id, await parse(c, privacyRequest));
     return c.json(await getProfile(deps, me(c).user.id));
   });
@@ -139,21 +151,21 @@ export function accountRoutes(base: Omit<AccountDeps, 'limits'> & { moderator?: 
     return c.json(await getProfile(deps, me(c).user.id));
   });
 
-  app.post('/email/change', async (c) => c.json(await requestEmailChange(deps, me(c), await parse(c, emailRequest))));
-  app.post('/email/cancel', async (c) => {
+  app.post('/email/change', mainOnly, async (c) => c.json(await requestEmailChange(deps, me(c), await parse(c, emailRequest))));
+  app.post('/email/cancel', mainOnly, async (c) => {
     await cancelEmailChange(deps, { userId: me(c).user.id });
     return c.json({ cancelled: true });
   });
 
-  app.post('/password/change', async (c) => {
+  app.post('/password/change', mainOnly, async (c) => {
     const input = await parse(c, passwordRequest);
     const session = me(c);
     const result = await changePassword(deps, { userId: session.user.id, sessionId: session.session.id, headers: c.req.raw.headers }, input);
     return c.json({ changed: true, ...result });
   });
-  app.post('/password/reset', async (c) => c.json(await sendPasswordLink(deps, me(c).user.id)));
+  app.post('/password/reset', mainOnly, async (c) => c.json(await sendPasswordLink(deps, me(c).user.id)));
 
-  app.get('/security', async (c) => {
+  app.get('/security', mainOnly, async (c) => {
     const session = me(c);
     return c.json({
       signIn: await signInMethods(deps.db, session.user.id),
@@ -162,15 +174,17 @@ export function accountRoutes(base: Omit<AccountDeps, 'limits'> & { moderator?: 
       deletionSummary: await deletionSummary(deps, session.user.id),
     });
   });
-  app.get('/sessions', async (c) => c.json({ sessions: await listSessions(deps.db, me(c).user.id, me(c).session.id) }));
-  app.post('/sessions/revoke-others', async (c) => c.json({ signedOut: await revokeOtherSessions(deps.db, me(c).user.id, me(c).session.id) }));
-  app.delete('/sessions/:id', async (c) => {
+  app.get('/sessions', mainOnly, async (c) => c.json({ sessions: await listSessions(deps.db, me(c).user.id, me(c).session.id) }));
+  app.post('/sessions/revoke-others', mainOnly, async (c) =>
+    c.json({ signedOut: await revokeOtherSessions(deps.db, me(c).user.id, me(c).session.id) }),
+  );
+  app.delete('/sessions/:id', mainOnly, async (c) => {
     await revokeSession(deps.db, me(c).user.id, me(c).session.id, c.req.param('id'));
     return c.json({ signedOut: 1 });
   });
 
-  app.post('/delete/request', async (c) => c.json(await requestDeletion(deps, me(c), await parse(c, deleteRequest))));
-  app.post('/delete/cancel', async (c) => {
+  app.post('/delete/request', mainOnly, async (c) => c.json(await requestDeletion(deps, me(c), await parse(c, deleteRequest))));
+  app.post('/delete/cancel', mainOnly, async (c) => {
     await cancelDeletion(deps, me(c).user.id);
     return c.json({ cancelled: true });
   });

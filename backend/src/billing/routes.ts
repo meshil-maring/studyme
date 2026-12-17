@@ -7,6 +7,7 @@ import type { Auth } from '../auth/auth.ts';
 import { requireSession, type SessionVars } from '../auth/require-session.ts';
 import type { Db } from '../db/client.ts';
 import type { PlayConfig } from '../env.ts';
+import { planHolderOf } from '../members/household.ts';
 import { myPlan } from '../plans/routes.ts';
 import { createPlayClient, createPushCheck, PlayError, type PlayClient, type PushCheck } from './google.ts';
 import { recordPlayPurchase, refreshPlayPurchase, type Refusal } from './play.ts';
@@ -58,7 +59,8 @@ function readNotification(body: unknown): z.infer<typeof notification> | null {
 /**
  * POST /purchases      signed in: { purchaseToken } → the student's plan, as GET /api/plans/mine gives it
  * POST /notifications  Google Pub/Sub: something changed about a purchase → 204
- * Both answer 503 `billing_off` while BILLING_PLAY is off.
+ * Both answer 503 `billing_off` while BILLING_PLAY is off. A user a main account added to its plan (src/members)
+ * has that account's plan and can't buy one: 403 `added_user`.
  */
 export function playRoutes(db: Db, auth: Auth, play: Play | null) {
   const throttle = createThrottle(PURCHASES_PER_HOUR, 60 * 60 * 1000);
@@ -68,6 +70,9 @@ export function playRoutes(db: Db, auth: Auth, play: Play | null) {
       const parsed = purchaseRequest.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: 'Bad purchase.', issues: parsed.error.issues }, 400);
       const userId = c.get('session').user.id;
+      if ((await planHolderOf(db, userId)) !== userId) {
+        return c.json({ error: 'Only the main account can buy a plan. Switch to it first.', code: 'added_user' }, 403);
+      }
       if (!throttle.take(userId)) return c.json({ error: 'Too many tries. Wait a while, then open Plans again: nothing you paid for is lost.' }, 429);
       try {
         const recorded = await recordPlayPurchase(db, play.client, userId, parsed.data.purchaseToken);
