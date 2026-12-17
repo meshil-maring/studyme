@@ -6,7 +6,7 @@ import { daysBetween, MONTH_NAMES, WEEKDAY_NAMES } from '@/lib/dates';
 import type { Plan } from '@/services/plans-api';
 
 /** "1,00,000": a whole number grouped the Indian way (lakhs), whatever the phone's language. */
-function indianGroups(whole: number): string {
+export function indianGroups(whole: number): string {
   const digits = String(whole);
   if (digits.length <= 3) return digits;
   const last3 = digits.slice(-3);

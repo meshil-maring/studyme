@@ -58,6 +58,8 @@ gaps are marked **PLACEHOLDER** and listed in [legal/README.md](legal/README.md)
   include it ([tax](https://support.google.com/googleplay/android-developer/answer/138000)). What that leaves, the
   owner's own GST registration, and tax on Google's fee are for an accountant. No tax logic is written.
 - **No Play free trial offers** (see "The free trial").
+- **Offers at a lower price** are Play Console offers on these base plans, each also made on the admin pages (see
+  "Offers").
 
 ## How a purchase works
 
@@ -207,6 +209,8 @@ Only the owner can do steps 1 to 6.
      ([dates](https://developer.android.com/google/play/billing/deprecation-faq)); `expo-iap` uses version 9 and works
      with Expo through a config plugin and a new build ([setup](https://www.openiap.dev/docs/setup/expo));
    - Buy buttons on Plans, only on Android and only for a plan with `play`, with Play's price and the `playAccountId`;
+   - offers at a lower price on Plans: each from `GET /api/offers` with `play` (`basePlanId`, `offerId`), bought with
+     the `offerToken` that Play's product details give that offer, showing Play's price for it (see "Offers");
    - sending purchases to the server, also ones found when Plans opens; "Manage in Google Play" on the plan card;
    - a "keep this plan" button in the trial's reminder emails (`trialReminderEmail`).
 8. **The terms, the privacy policy and the tax answers** ([legal/README.md](legal/README.md)), and the Data safety
@@ -240,6 +244,29 @@ purchase within 3 minutes, not 3 days.
   enforce that limit.
 - Rejected: replacing our trial with a Play free-trial offer on Starter. It needs payment details, renews into paid
   Starter unless cancelled, and would mean reworking the trial at sign-up, the reminders and the launch backfill.
+
+## Offers (built 2026-12-17, the Google Play part off with the rest)
+
+Offers are made on the admin pages and shown on Plans to the accounts each is for (README "Offers"). Free days of a
+plan need nothing from Google. **An offer at a lower price is a Google Play offer**, because Google charges the price:
+
+- **In the Play Console**, on the plan's product and base plan (monthly or yearly), make an offer with its phases (a
+  lower price for some periods, then the base plan's), and give it an id (lower-case letters, digits and hyphens).
+  Choose **"Developer determined"** eligibility, so Google offers it only when the app asks for it, and the app asks
+  only for the offers the server lists for that account. Not a free-trial phase: see "The free trial".
+- **On the admin pages**, make an offer with "a Google Play offer", the same plan, base plan and offer id, and who sees
+  it (a first purchase, a code, a share of accounts, places, dates). Nothing compares the two: an id typed wrong is
+  an offer nobody can buy.
+- **Selling it**: `GET /api/offers` lists it with `play` = `{ productId, basePlanId, offerId }` while `BILLING_PLAY` is
+  on. The app finds that offer in Play's product details and launches the billing flow with its `offerToken`
+  (step 7 below).
+- **Counting it**: Google's purchase says which offer it was bought with (`lineItems[].offerDetails.offerId`,
+  `readPurchase`). When the purchase is saved, the buyer takes a place on our offer with that plan, base plan and id,
+  once. Google already charged, so it counts even past the places or for an account the offer wasn't shown to.
+- **Ending it**: end it on the admin pages and stop it in the Play Console. Purchases already made keep the price
+  Google gave them, for the phases the offer had.
+- **Still to check with real test purchases:** that `offerDetails.offerId` is there on every renewal, and what a
+  plan change from an offer's price looks like.
 
 ## Country and currency on the AI request log (not built)
 

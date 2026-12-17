@@ -9,7 +9,7 @@ import { holderOf } from '../members/household.ts';
 import { FEATURES, isPlanId, LAUNCH_PLANS, PLAN_IDS, termsProblem, type Feature, type PAID_SOURCES, type PlanId, type PlanTerms } from './catalog.ts';
 
 // Which plan each user has. A user's plan is their best subscription in force (a free trial, a plan given
-// by hand, or one paid for through Google Play: src/billing), else Free. A subscription keeps the plan
+// by hand, free days from an offer: src/offers, or one paid for through Google Play: src/billing), else Free. A subscription keeps the plan
 // version it started with however the plan changes later; everyone on Free gets Free's newest version.
 // A user a main account added (src/members) has the main account's plan: subscriptions are only ever
 // the main account's, so every lookup here goes by the plan holder.
@@ -17,7 +17,8 @@ import { FEATURES, isPlanId, LAUNCH_PLANS, PLAN_IDS, termsProblem, type Feature,
 /** One version of a plan: its terms, which plan and version it is, and its place in the list (Free = 0). */
 export type Plan = PlanTerms & { id: PlanId; rank: number; version: number; versionId: number };
 
-export type SubscriptionSource = 'trial' | 'grant' | (typeof PAID_SOURCES)[number];
+/** trial | grant (given by an admin) | offer (free days from an offer, src/offers) | play (paid for through Google Play). */
+export type SubscriptionSource = 'trial' | 'grant' | 'offer' | (typeof PAID_SOURCES)[number];
 
 export type UserPlan = {
   plan: Plan;

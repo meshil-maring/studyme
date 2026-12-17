@@ -31,6 +31,8 @@ import { oauthPages } from './mcp/pages.ts';
 import { mcpRoutes } from './mcp/routes.ts';
 import { MCP_TOOL_NAMES } from './mcp/tools.ts';
 import { membersRoutes } from './members/routes.ts';
+import { OFFER_PAGE_PATH, offerPageRoutes } from './offers/page.ts';
+import { offerRoutes } from './offers/routes.ts';
 import { planRoutes } from './plans/routes.ts';
 import { SHARE_PAGE_PATH, sharedNoteRoutes, sharePageRoutes, shareRoutes } from './share/routes.ts';
 import { syncRoutes } from './sync/routes.ts';
@@ -179,6 +181,9 @@ export function createApp({
   app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel, ceiling));
   app.route('/api/plans', planRoutes(db, auth, { selling: play !== null }));
   app.route('/api/billing/play', playRoutes(db, auth, play));
+  // Offers (src/offers): the ones an account sees, opening one by its code, taking one; and an offer link's page.
+  app.route('/api/offers', offerRoutes(db, auth, { selling: play !== null }));
+  app.route(OFFER_PAGE_PATH, offerPageRoutes({ db, baseURL: env.baseURL, links: { appURL: env.mcp.appURL, appScheme: env.appScheme } }));
   // Break ads and rewarded ads on plans that show them (src/ads), and AdMob's reward callback.
   app.route('/api/ads', adRoutes(db, auth, env.ads, adKeys));
   app.route('/api/handwriting', handwritingRoutes({ db, storage: files.storage, env, auth, worker: imports, ceiling }));

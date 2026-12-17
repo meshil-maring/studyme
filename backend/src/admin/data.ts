@@ -12,7 +12,7 @@ import { toPlan, type Plan } from '../plans/service.ts';
 /** An admin as the pages know them: their account and its email. */
 export type Admin = { id: string; email: string };
 
-export type AdminAction = 'publish_plan' | 'grant_plan' | 'end_subscription';
+export type AdminAction = 'publish_plan' | 'grant_plan' | 'end_subscription' | 'create_offer' | 'end_offer';
 
 /** Keeps what an admin did, with what changed and their note. */
 export async function logAction(db: Db, admin: Admin, action: AdminAction, userId: string | null, details: Record<string, unknown>) {

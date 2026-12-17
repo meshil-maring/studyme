@@ -88,6 +88,7 @@ function bought(user: User | null, change: Partial<PlayPurchase> = {}): string {
     state: 'active',
     productId: 'plus',
     basePlanId: 'monthly',
+    offerId: null,
     accountId: user && playAccountId(user.id),
     expiresAt: at(30 * DAY),
     autoRenewing: true,

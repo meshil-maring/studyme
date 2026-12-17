@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } fro
 
 import type { Db } from '../db/client.ts';
 import { planVersions, playPurchases, subscriptions, user } from '../db/schema.ts';
+import { notePlayOffer } from '../offers/service.ts';
 import { currentPlan, planOf, type UserPlan } from '../plans/service.ts';
 import { lockUser } from '../sync/sync.ts';
 import { PlayError, type PlayClient, type PlayPurchase } from './google.ts';
@@ -15,7 +16,8 @@ import { planOfProduct, playAccountId } from './products.ts';
 //
 // A purchase (play_purchases) gives its buyer a subscription (source 'play') that ends when the paid
 // period does. Each renewal moves that end on. When Google takes access away (payment on hold, paused,
-// refunded), the subscription ends at once, and a later recovery starts another.
+// refunded), the subscription ends at once, and a later recovery starts another. One bought with a Google
+// Play offer that is one of ours takes a place on it (src/offers).
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -147,6 +149,9 @@ async function apply(db: Db, purchaseToken: string, purchase: PlayPurchase, { us
       .insert(playPurchases)
       .values({ purchaseToken, userId: owner, ...saved })
       .onConflictDoUpdate({ target: playPurchases.purchaseToken, set: saved });
+    if (owner && hasAccess) {
+      await notePlayOffer(tx, { owner, productId: purchase.productId, basePlanId: purchase.basePlanId, offerId: purchase.offerId, purchaseToken, now });
+    }
     return { ok: true, userId: owner };
   });
 }

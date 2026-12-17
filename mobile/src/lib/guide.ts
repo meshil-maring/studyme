@@ -719,6 +719,11 @@ Pro is for up to 3 people and Pro Max for up to 5, you included. In **More → A
 
 Tap someone to switch to them on this phone. Your notes stay in your account and leave the phone while they use it; theirs come back when you switch back. They have no email or password of their own, so only you can add or remove them, and signing out signs everyone out of the phone.
 
+## Offers
+Now and then StudyMeAI has an offer, such as a plan free for some days. The ones for you show on **Plans** under **Offers for you**: tap its button to take it, and **Your plan** shows when it ends. An offer may have a last day or a number of places, and some are only for new accounts.
+
+Got an offer code? Tap **I have an offer code** on **Plans**, or open the offer's link on your phone. On a plan with more than one user, only the main account takes offers.
+
 Paid plans can't be bought in the app yet.`,
   },
   {

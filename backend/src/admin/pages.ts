@@ -11,6 +11,9 @@ import { MB, sizeText, usedBytes } from '../files/quota.ts';
 import { escapeHtml, PASSWORD_TOGGLE_SCRIPT, passwordField } from '../html.ts';
 import { addedUsersOf, planHolderOf } from '../members/household.ts';
 import { writesToday } from '../mcp/quota.ts';
+import { givesText, lastDayText, offerLink } from '../offers/page.ts';
+import { OFFER_BASE_PLANS, OFFER_PLANS, placesLeft, type Offer } from '../offers/rules.ts';
+import { allOffers, createOffer, endOffer, OfferCodeTaken, offersOfSubscriptions } from '../offers/service.ts';
 import { FEATURES, isPlanId, PLAN_IDS, TRIAL_PLAN, type PlanId, type PlanTerms } from '../plans/catalog.ts';
 import { addSubscription, currentPlan, currentPlans, endSubscription, planOf, publishPlanVersion, PlanTermsError, type Plan } from '../plans/service.ts';
 import { CHART_SCRIPT, columnChart, meter, share, tile } from './charts.ts';
@@ -27,7 +30,7 @@ import {
   subscriptionOwner,
   type Admin,
 } from './data.ts';
-import { endFrom, field, grantFrom, planTermsFrom, rupeesInput, rupeesText, type FormFields } from './forms.ts';
+import { endFrom, field, grantFrom, offerFrom, planTermsFrom, rupeesInput, rupeesText, type FormFields } from './forms.ts';
 import { adminDocument, avatar, icon, LOGO } from './look.ts';
 import { ServerTiming } from './timing.ts';
 import {
@@ -63,6 +66,7 @@ import {
 //                                a whole email, searched for or as ?email=…, goes straight to that account
 //   /admin/users/:id             an account: its plan, its use today and in the last 30 days, its subscriptions,
 //                                giving it a plan and ending one early
+//   /admin/offers                offers (src/offers): making one, every one with its places taken, ending one early
 //   /admin/sign-in               signing in (Better Auth's own sign-in, as the AI app pages do)
 // Every change is kept in admin_actions. Forms carry a token tied to the admin's session, so another
 // site can't submit them. A plan's terms are never edited: each change is its next version, which
@@ -80,18 +84,27 @@ const FEATURE_LABELS: Record<string, string> = {
 const SOURCE_LABELS: Record<string, string> = {
   trial: 'Free trial',
   grant: 'Given by an admin',
+  offer: 'From an offer',
   play: 'Paid through Google Play',
   test: 'Test purchase on Google Play (no money paid)',
   free: 'Free (no subscription)',
 };
 /** The same, after a number of accounts. */
-const SOURCE_COUNTS: Record<string, string> = { trial: 'on a trial', grant: 'given', play: 'paid' };
+const SOURCE_COUNTS: Record<string, string> = { trial: 'on a trial', grant: 'given', offer: 'from offers', play: 'paid' };
 /** How an account has its plan, short, under the plan in a list of accounts. */
-const KIND_SHORT: Record<PlanKind, string> = { trial: 'Free trial', grant: 'Given by an admin', play: 'Paying', test: 'Test purchase', free: 'No subscription' };
+const KIND_SHORT: Record<PlanKind, string> = {
+  trial: 'Free trial',
+  grant: 'Given by an admin',
+  offer: 'From an offer',
+  play: 'Paying',
+  test: 'Test purchase',
+  free: 'No subscription',
+};
 /** The same, in the list's filter. */
 const KIND_FILTER: Record<PlanKind, string> = {
   trial: 'On a free trial',
   grant: 'Given by an admin',
+  offer: 'From an offer',
   play: 'Paying',
   test: 'On a test purchase',
   free: 'On Free (no subscription)',
@@ -175,7 +188,7 @@ const planLabel = (plan: Plan) => `${plan.name} v${plan.version}`;
 const planTitle = (id: PlanId) => (id === 'pro_max' ? 'Pro Max' : id[0].toUpperCase() + id.slice(1));
 
 /** Which of the pages in the column on the left is open. */
-type Where = 'overview' | 'accounts' | PlanId;
+type Where = 'overview' | 'accounts' | 'offers' | PlanId;
 
 /** What a page shows around its own body. */
 type Frame = {
@@ -214,6 +227,7 @@ function shell(title: string, admin: Admin, body: string, frame: Frame = {}): st
   <nav class="menu" aria-label="Admin pages">
     ${link('/admin', 'Overview', icon('overview'), where === 'overview')}
     ${link('/admin/users', 'Accounts', icon('accounts'), where === 'accounts')}
+    ${link('/admin/offers', 'Offers', icon('tag'), where === 'offers')}
     <p class="menu-label">Plans</p>
     ${PLAN_IDS.map((id) => link(`/admin/plans/${id}`, planTitle(id), `<span class="dot ${id}" aria-hidden="true"></span>`, where === id)).join('\n    ')}
   </nav>
@@ -325,6 +339,8 @@ function actionText(row: { action: string; details: Record<string, unknown> }): 
   if (row.action === 'publish_plan') return `Published ${d.plan} version ${d.version}${why}`;
   if (row.action === 'grant_plan') return `Gave ${d.planName ?? d.plan} ${d.days ? `for ${d.days} days` : 'until ended'}${why}`;
   if (row.action === 'end_subscription') return `Ended a ${SOURCE_LABELS[String(d.source)] ?? d.source} early${why}`;
+  if (row.action === 'create_offer') return `Made the offer “${d.title}”${why}`;
+  if (row.action === 'end_offer') return `Ended the offer “${d.title}” early${why}`;
   return `${row.action}${why}`;
 }
 
@@ -486,24 +502,26 @@ for (const button of form.querySelectorAll('[data-provider]')) {
       tile('Paying', count(paid.accounts), payingLine, icon('card')),
       tile('On a free trial', count(onKind('trial')), `${plural(trial.endingSoon, 'trial ends', 'trials end')} in the next 3 days`, icon('clock')),
       tile('Given a plan', count(onKind('grant')), 'by an admin', icon('gift')),
+      tile('From an offer', count(onKind('offer')), 'free days taken', icon('tag')),
       tile('On Free', count(onKind('free')), 'no plan now', icon('user')),
     ].join('');
 
     const paidCell = (u: (typeof uses)[number]) =>
       e(u.plan === 'free' ? '—' : `${count(u.kinds.play)}${u.kinds.test ? ` + ${count(u.kinds.test)} test` : ''}`);
     const mix = table(
-      ['Plan', 'Accounts', 'Share', 'Free trial', 'Given', 'Paid', 'Active, last 7 days'],
+      ['Plan', 'Accounts', 'Share', 'Free trial', 'Given', 'Offer', 'Paid', 'Active, last 7 days'],
       uses.map((u) => [
         planLink(u.plan),
         meter(u.accounts, act.accounts, count(u.accounts)),
         e(percent(u.accounts, act.accounts)),
         e(u.plan === 'free' ? '—' : count(u.kinds.trial)),
         e(u.plan === 'free' ? '—' : count(u.kinds.grant)),
+        e(u.plan === 'free' ? '—' : count(u.kinds.offer)),
         paidCell(u),
         e(count(u.active7)),
       ]),
       'No plans.',
-      [2, 3, 4, 5, 6],
+      [2, 3, 4, 5, 6, 7],
     );
     const use = table(
       [
@@ -559,7 +577,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
     });
 
     const trialTable = table(
-      ['Running now', 'End in the next 3 days', 'Ended, last 30 days', 'Now paying', 'Given a plan', 'Test purchase', 'Back on Free'],
+      ['Running now', 'End in the next 3 days', 'Ended, last 30 days', 'Now paying', 'Given a plan', 'Took an offer', 'Test purchase', 'Back on Free'],
       [
         [
           e(count(trial.running)),
@@ -567,6 +585,7 @@ for (const button of form.querySelectorAll('[data-provider]')) {
           e(count(trial.ended)),
           e(`${count(trial.endedNow.paid)} (${percent(trial.endedNow.paid, trial.ended)})`),
           e(count(trial.endedNow.given)),
+          e(count(trial.endedNow.offer)),
           e(count(trial.endedNow.test)),
           e(count(trial.endedNow.free)),
         ],
@@ -875,6 +894,7 @@ ${card(
         accountUse(db, env.ai.prices, userId, now),
       ]),
     );
+    const fromOffers = await data(c, () => offersOfSubscriptions(db, subs.filter((s) => s.source === 'offer').map((s) => s.id)));
     const at = now.getTime();
     /** How the account has its plan now, a licence tester's purchase told apart from a paid one. */
     const nowSource = mine.source === 'play' && subs.some((s) => s.id === mine.subscriptionId && s.purchase?.testPurchase) ? 'test' : mine.source;
@@ -890,6 +910,8 @@ ${card(
             : '<span class="badge">Ended</span>';
     /** For a plan paid for through Google Play: whether it renews, and whether it was a tester's. */
     const how = (s: (typeof subs)[number]) => {
+      const offer = fromOffers.get(s.id);
+      if (offer) return `From the offer “${offer.title}”`;
       const renews = s.purchase && running(s) ? (s.purchase.autoRenewing ? ', renews' : ", doesn't renew") : '';
       return `${SOURCE_LABELS[s.source] ?? s.source}${renews}${s.purchase?.testPurchase ? ' (test purchase, no money paid)' : ''}`;
     };
@@ -1041,6 +1063,151 @@ ${card('What admins did', '', actionsTable(actions))}`;
       note,
     });
     return c.redirect(`/admin/users/${encodeURIComponent(userId)}?done=granted`, 303);
+  });
+
+  // --- offers ------------------------------------------------------------------------------------
+
+  /** An offer's state now, as a badge; ended early says when under it. */
+  const offerStatus = (o: Offer, now: Date) => {
+    if (o.endedAt) return `<span class="badge bad">Ended early</span><span class="small nowrap">${e(when(o.endedAt))}</span>`;
+    if (o.endsAt && Date.parse(o.endsAt) <= now.getTime()) return '<span class="badge">Ended</span>';
+    if (Date.parse(o.startsAt) > now.getTime()) return '<span class="badge info">Not started</span>';
+    if (placesLeft(o) === 0) return '<span class="badge warn">Full</span>';
+    return '<span class="badge good">Running</span>';
+  };
+
+  async function offersScreen(c: AdminContext, { error = '', values }: { error?: string; values?: FormFields } = {}) {
+    const now = new Date();
+    const [offers, plans] = await data(c, () => Promise.all([allOffers(db), currentPlans(db)]));
+    const nameOf = (id: string) => plans.find((p) => p.id === id)?.name ?? id;
+    const v = (name: string, fallback = '') => e(values ? field(values, name) : fallback);
+    const picked = (name: string, value: string, fallback: boolean) => ((values ? field(values, name) === value : fallback) ? ' checked' : '');
+    const chosen = (name: string, value: string, fallback: boolean) => ((values ? field(values, name) === value : fallback) ? ' selected' : '');
+    const billingOn = env.billing.play !== null;
+    const running = (o: Offer) => !o.endedAt && (!o.endsAt || Date.parse(o.endsAt) > now.getTime());
+    const offerCell = (o: Offer) =>
+      `<strong>${e(o.title)}</strong>${o.details ? `<span class="small prose">${e(o.details)}</span>` : ''}${
+        o.code ? `<span class="small">Link: <code>${e(offerLink(env.baseURL, o.code))}</code></span>` : ''
+      }`;
+    const givesCell = (o: Offer) =>
+      prose(o.gives === 'days' ? givesText(o, nameOf(o.plan)) : `${nameOf(o.plan)} for less: Google Play offer ${o.playOfferId ?? '?'} on the ${o.playBasePlan ?? '?'} base plan`);
+    const whoCell = (o: Offer & { unlocked: number }) => {
+      const rules = [
+        o.newBuyersOnly ? 'Accounts that never bought a plan' : '',
+        o.code ? `Code ${o.code}: ${plural(o.unlocked, 'account', 'accounts')} opened it` : '',
+        o.sharePercent < 100 ? `${o.sharePercent}% of accounts` : '',
+      ].filter(Boolean);
+      return prose(rules.length ? rules.join('; ') : 'Every account');
+    };
+    const periodCell = (o: Offer) =>
+      `${oneLine(`From ${dayText(o.startsAt)}`)} ${oneLine(o.endsAt ? `to ${lastDayText(o.endsAt)}` : 'until ended')}`;
+    const endForm = (o: Offer) =>
+      running(o)
+        ? `<form method="post" action="/admin/offers/${encodeURIComponent(o.id)}/end" class="row">${tokenField(c)}
+             <input name="note" required maxlength="500" placeholder="Why" aria-label="Why end it"><button type="submit" class="secondary">End now</button></form>`
+        : '';
+    const done = c.req.query('done');
+    const body = `
+<section class="card">
+  <div class="card-head"><h2>New offer</h2>
+  <p class="small prose">Main accounts see it on Plans in the app while it runs; users they added share their plan. Nothing about an offer can be changed once made: end it and make another.</p></div>
+  <form method="post" action="/admin/offers" class="stack">
+    ${tokenField(c)}
+    <div class="grid">
+      ${inputField('Name students see', 'title', values ? field(values, 'title') : '', 'Up to 60 characters, like “Diwali offer”.', 'required maxlength="60"')}
+      <label>Plan<select name="plan" required>${OFFER_PLANS.map((p) => `<option value="${p}"${chosen('plan', p, p === 'plus')}>${e(nameOf(p))}</option>`).join('')}</select></label>
+    </div>
+    ${inputField('A line about it (optional)', 'details', values ? field(values, 'details') : '', 'Up to 200 characters.', 'maxlength="200"')}
+    <fieldset class="group"><legend>It gives</legend>
+      <label class="check"><input type="radio" name="gives" value="days"${picked('gives', 'days', true)}> The plan free for some days</label>
+      ${inputField('Days free', 'days', values ? field(values, 'days') : '7', 'From the moment they take it.', 'inputmode="numeric"')}
+      <label class="check"><input type="radio" name="gives" value="play"${picked('gives', 'play', false)}> The plan for less: a Google Play offer</label>
+      <label>Base plan<select name="playBasePlan">${OFFER_BASE_PLANS.map((b) => `<option value="${b}"${chosen('playBasePlan', b, b === 'monthly')}>${e(b === 'monthly' ? 'Monthly' : 'Yearly')}</option>`).join('')}</select></label>
+      ${inputField('Offer id in the Play Console', 'playOfferId', values ? field(values, 'playOfferId') : '', 'Make it there first, eligibility “Developer determined”: its price comes from Google Play.', 'maxlength="63"')}
+    </fieldset>
+    ${billingOn ? '' : '<p class="small">Google Play billing is off (BILLING_PLAY): an offer of a lower price is shown to nobody until it is on.</p>'}
+    <fieldset class="group"><legend>Who sees it</legend>
+      <label class="check"><input type="checkbox" name="newBuyersOnly"${values ? (field(values, 'newBuyersOnly') === 'on' ? ' checked' : '') : ''}> Only accounts that have never bought a plan (a first purchase)</label>
+      ${inputField('Code', 'code', values ? field(values, 'code') : '', 'Blank: no code. With one, only accounts that open its link or type it see it. A code is never used again.', 'maxlength="32" autocapitalize="characters"')}
+      ${inputField('Share of accounts (%)', 'sharePercent', values ? field(values, 'sharePercent') : '', 'Blank: every account. 20: one account in five, always the same ones.', 'inputmode="numeric"')}
+      ${inputField('Places', 'places', values ? field(values, 'places') : '', 'Blank: no limit. It closes when this many have taken it.', 'inputmode="numeric"')}
+    </fieldset>
+    <div class="grid">
+      ${inputField('Starts on', 'startsOn', values ? field(values, 'startsOn') : '', 'India time. Blank: now.', 'type="date"')}
+      ${inputField('Last day', 'endsOn', values ? field(values, 'endsOn') : '', 'It ends as this day does, India time. Blank: until it is ended.', 'type="date"')}
+    </div>
+    <label>Note: why<textarea name="note" rows="2" maxlength="500" required>${v('note')}</textarea></label>
+    <button type="submit" class="primary">Make offer</button>
+  </form>
+</section>
+${card(
+  'Offers',
+  'Newest first. Places: accounts that took it, free days or bought with it.',
+  table(
+    ['Offer', 'Gives', 'Who sees it', 'When (India time)', 'Places', 'Status', 'End it'],
+    offers.map((o) => [
+      offerCell(o),
+      givesCell(o),
+      whoCell(o),
+      periodCell(o),
+      e(o.places === null ? `${count(o.taken)} taken, no limit` : `${count(o.taken)} of ${count(o.places)}`),
+      offerStatus(o, now),
+      endForm(o),
+    ]),
+    'No offers yet.',
+  ),
+)}`;
+    return shell('Offers', c.get('admin'), body, {
+      where: 'offers',
+      lede: 'A plan free for some days, or for less through Google Play, for the accounts each offer is for.',
+      banner: c.get('banner'),
+      notice: done === 'made' ? 'The offer was made.' : done === 'ended' ? 'The offer was ended.' : '',
+      error,
+    });
+  }
+
+  app.get('/offers', guard, async (c) => c.html(await offersScreen(c)));
+
+  app.post('/offers', guard, async (c) => {
+    const form = c.get('form');
+    const checked = offerFrom(form);
+    if (!checked.ok) return c.html(await offersScreen(c, { error: checked.error, values: form }), 400);
+    const admin = c.get('admin');
+    let made: Offer;
+    try {
+      made = await createOffer(db, checked.value, { by: admin.email });
+    } catch (error) {
+      if (!(error instanceof OfferCodeTaken)) throw error;
+      return c.html(await offersScreen(c, { error: `${error.message} A code is never used twice: pick another.`, values: form }), 409);
+    }
+    const { id, title, plan, gives, days, playBasePlan, playOfferId, newBuyersOnly, code, places, sharePercent, startsAt, endsAt } = made;
+    await logAction(db, admin, 'create_offer', null, {
+      offer: id,
+      title,
+      plan,
+      gives,
+      days,
+      playBasePlan,
+      playOfferId,
+      newBuyersOnly,
+      code,
+      places,
+      sharePercent,
+      startsAt,
+      endsAt,
+      note: checked.value.note,
+    });
+    return c.redirect('/admin/offers?done=made', 303);
+  });
+
+  app.post('/offers/:id/end', guard, async (c) => {
+    const id = c.req.param('id') ?? '';
+    const checked = endFrom(c.get('form'));
+    if (!checked.ok) return c.html(await offersScreen(c, { error: checked.error }), 400);
+    const ended = await endOffer(db, id);
+    if (!ended) return c.html(await offersScreen(c, { error: 'That offer had already ended.' }), 409);
+    await logAction(db, c.get('admin'), 'end_offer', null, { offer: id, title: ended.title, note: checked.value.note });
+    return c.redirect('/admin/offers?done=ended', 303);
   });
 
   app.post('/subscriptions/:id/end', guard, async (c) => {

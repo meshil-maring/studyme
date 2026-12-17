@@ -56,6 +56,7 @@ describe('what Google is asked', () => {
       state: 'active',
       productId: 'pro_max',
       basePlanId: 'monthly',
+      offerId: null,
       accountId: 'abc',
       expiresAt: new Date('2027-01-14T06:00:00.123Z'),
       autoRenewing: true,
@@ -120,6 +121,9 @@ describe('what Google is asked', () => {
       outOfAppPurchaseContext: { expiredExternalAccountIdentifiers: { obfuscatedExternalAccountId: 'before' } },
     });
     expect(outside.accountId).toBe('before');
+    // Bought with a Play Console offer (src/offers): its id, beside the base plan's.
+    const offered = readPurchase({ ...ANSWER, lineItems: [{ ...item, offerDetails: { basePlanId: 'yearly', offerId: 'diwali-half' } }] });
+    expect([offered.basePlanId, offered.offerId]).toEqual(['yearly', 'diwali-half']);
   });
 });
 

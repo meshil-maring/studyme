@@ -149,6 +149,7 @@ export function Field({
   maxLength,
   placeholder,
   onSubmitEditing,
+  capitalize,
 }: {
   label: string;
   value: string;
@@ -161,6 +162,8 @@ export function Field({
   maxLength?: number;
   placeholder?: string;
   onSubmitEditing?: () => void;
+  /** What the keyboard puts in capitals; by default the start of each word, or nothing in a password or email. */
+  capitalize?: 'none' | 'words' | 'characters';
 }) {
   const colors = useDashboardColors();
   const [focused, setFocused] = useState(false);
@@ -179,7 +182,7 @@ export function Field({
           secureTextEntry={secure && !shown}
           autoComplete={autoComplete}
           keyboardType={keyboard}
-          autoCapitalize={secure || keyboard === 'email-address' ? 'none' : 'words'}
+          autoCapitalize={capitalize ?? (secure || keyboard === 'email-address' ? 'none' : 'words')}
           autoCorrect={false}
           maxLength={maxLength}
           placeholder={placeholder}

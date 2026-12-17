@@ -17,6 +17,8 @@ export type PlayPurchase = {
   state: PlayState;
   productId: string;
   basePlanId: string | null;
+  /** The Play Console offer it was bought with (a lower price for a while), if any: one of ours in src/offers, or not. */
+  offerId: string | null;
   /** The buyer's StudyMe account (playAccountId), from this purchase or the one it renews from Play's own pages. */
   accountId: string | null;
   expiresAt: Date | null;
@@ -73,7 +75,7 @@ type LineItem = {
   expiryTime?: string;
   latestSuccessfulOrderId?: string;
   autoRenewingPlan?: { autoRenewEnabled?: boolean; recurringPrice?: { currencyCode?: string } };
-  offerDetails?: { basePlanId?: string };
+  offerDetails?: { basePlanId?: string; offerId?: string };
   deferredItemReplacement?: { productId?: string };
 };
 type AccountIds = { obfuscatedExternalAccountId?: string };
@@ -102,6 +104,7 @@ export function readPurchase(body: SubscriptionPurchaseV2): PlayPurchase {
     state,
     productId: item.productId,
     basePlanId: item.offerDetails?.basePlanId ?? null,
+    offerId: item.offerDetails?.offerId ?? null,
     accountId:
       body.externalAccountIdentifiers?.obfuscatedExternalAccountId ??
       body.outOfAppPurchaseContext?.expiredExternalAccountIdentifiers?.obfuscatedExternalAccountId ??

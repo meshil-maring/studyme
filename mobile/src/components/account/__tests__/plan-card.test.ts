@@ -31,4 +31,10 @@ describe('what the plan card says about the plan', () => {
     expect(planStatus(mine({ sharedBy: null }), now)).toBe('Given to you by StudyMeAI.');
     expect(planStatus(mine({}), now)).toBe('Given to you by StudyMeAI.');
   });
+
+  it('says a plan from an offer is one, and when it ends', () => {
+    const in3Days = new Date(2026, 11, 12, 10, 0).toISOString();
+    expect(planStatus(mine({ source: 'offer', endsAt: in3Days }), now)).toBe("From an offer. It ends on Saturday 12 December (in 3 days), then you're on Free.");
+    expect(planStatus(mine({ source: 'offer' }), now)).toBe('From an offer.');
+  });
 });
