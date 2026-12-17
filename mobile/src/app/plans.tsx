@@ -1,6 +1,7 @@
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { AccountScreen, ActionButton, Card, CardTitle, Message } from '@/components/account/account-ui';
+import { OffersSection } from '@/components/account/offers';
 import { planStatus } from '@/components/account/plan-card';
 import { useDashboardColors } from '@/components/stats/dashboard-theme';
 import { Icon } from '@/components/ui';
@@ -8,7 +9,10 @@ import { planLines, priceText } from '@/lib/plans';
 import { useAccount } from '@/providers/account';
 import { useMyPlan, usePlans } from '@/services/plans-api';
 
-/** URL: /plans — every plan, what it gives and costs, and which one is yours. Open to guests too. */
+/**
+ * URL: /plans — every plan, what it gives and costs, and which one is yours, with the offers for a main
+ * account (components/account/offers.tsx). Open to guests too.
+ */
 export default function PlansScreen() {
   const colors = useDashboardColors();
   const { user } = useAccount();
@@ -23,6 +27,9 @@ export default function PlansScreen() {
           <CardTitle title={`You're on ${yours.plan.name}`} detail={planStatus(yours) ?? undefined} />
         </Card>
       ) : null}
+
+      {/* Offers are for the plan, so a user added to one sees none: the main account takes them. */}
+      {user && yours && !yours.sharedBy ? <OffersSection userId={user.id} /> : null}
 
       {/* PLACEHOLDER (Gate 4, billing): buying a plan through Google Play billing (the server's side is
           built and off, backend/docs/billing-design.md), links to the terms, and whatever the prices must

@@ -413,6 +413,26 @@ the student studies. The server decides who sees them, when and what they earn (
      `https://api.studymeai.com/api/ads/reward`, and press Verify URL.
   5. Build again. In the Play Console, answer "Contains ads: yes", and list the advertising ID in Data safety.
 
+## Offers
+
+StudyMeAI makes offers on the server's admin pages, and the server decides who sees which (backend/README.md,
+"Offers"): every account, accounts that have never bought a plan, a share of accounts, or whoever has the code or
+link, with places and an end day when it likes. The app shows them and takes them.
+
+- **On Plans** (`components/account/offers.tsx`), for a signed-in main account: "Offers for you", each with what it
+  gives ("30 days of Pro, free."), its words, the day to take it by and the places left, and "Get 30 days of Pro".
+  Taking it (`POST /api/offers/<id>/take`, `services/offers-api.ts`) gives the plan at once: the server's answer goes
+  into Plans and Your plan ("From an offer. It ends …"), and the AI credits, ads and offers are asked for again.
+- **A code**: "I have an offer code" on Plans opens an offer by its code (`POST /api/offers/unlock`), which then
+  shows with the others.
+- **A link** (`app/offer/[code].tsx`, URL `/offer/<code>`, or `studyme://offer/<code>`): the server's page at
+  `https://api.studymeai.com/offer/<code>` opens it in the app, or the web app. It opens the offer as the code does,
+  to take it there; a guest is asked to sign in first, and can come back to it.
+- **Who sees none**: guests, and users added to a plan (the main account takes offers for the plan; the server
+  refuses them too). An offer that sells a plan for less through Google Play isn't listed: PLACEHOLDER (Gate 4,
+  billing), as nothing can be bought in the app yet; the server keeps those back while billing is off.
+- An older server (no `/api/offers`) means no offers, and nothing says so.
+
 ## Type with AI (handwriting to typed notes)
 
 `app/handwriting-ai.tsx?noteId=…[&from=ai]` types out a handwritten note with StudyMe AI (signed in). It opens

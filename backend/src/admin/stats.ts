@@ -18,11 +18,11 @@ import { holderOf, isMainAccount } from '../members/household.ts';
 import { PLAN_IDS, type PlanId } from '../plans/catalog.ts';
 
 /**
- * How an account has the plan it has now: a free trial, given by an admin, paid for through Google Play, a licence
- * tester's test purchase (the plan, but no money), or no subscription (Free).
+ * How an account has the plan it has now: a free trial, given by an admin, free days from an offer (src/offers), paid
+ * for through Google Play, a licence tester's test purchase (the plan, but no money), or no subscription (Free).
  */
-export type PlanKind = 'trial' | 'grant' | 'play' | 'test' | 'free';
-export const PLAN_KINDS: readonly PlanKind[] = ['trial', 'grant', 'play', 'test', 'free'];
+export type PlanKind = 'trial' | 'grant' | 'offer' | 'play' | 'test' | 'free';
+export const PLAN_KINDS: readonly PlanKind[] = ['trial', 'grant', 'offer', 'play', 'test', 'free'];
 export const isPlanKind = (value: unknown): value is PlanKind => PLAN_KINDS.includes(value as PlanKind);
 
 /** The India days the dashboard looks back over, today included. */
@@ -186,6 +186,7 @@ export async function useByPlan(db: Db, prices: Prices, now = new Date()): Promi
         count(*) as accounts,
         count(*) filter (where p.kind = 'trial') as trial,
         count(*) filter (where p.kind = 'grant') as given,
+        count(*) filter (where p.kind = 'offer') as offer,
         count(*) filter (where p.kind = 'play') as play,
         count(*) filter (where p.kind = 'test') as test,
         count(*) filter (where p.kind = 'free') as free,
@@ -216,7 +217,7 @@ export async function useByPlan(db: Db, prices: Prices, now = new Date()): Promi
     return {
       plan,
       accounts: num(r.accounts),
-      kinds: { trial: num(r.trial), grant: num(r.given), play: num(r.play), test: num(r.test), free: num(r.free) },
+      kinds: { trial: num(r.trial), grant: num(r.given), offer: num(r.offer), play: num(r.play), test: num(r.test), free: num(r.free) },
       active7: num(r.active_7),
       aiAccounts7: num(r.ai_accounts_7),
       creditsToday: num(r.credits_today),
@@ -305,7 +306,7 @@ export type Trials = {
   endingSoon: number;
   /** Trials that ended in the last 30 days (ran out, or were ended early), and what those accounts are on now. */
   ended: number;
-  endedNow: { paid: number; given: number; test: number; free: number };
+  endedNow: { paid: number; given: number; offer: number; test: number; free: number };
 };
 
 export async function trials(db: Db, now = new Date()): Promise<Trials> {
@@ -326,6 +327,7 @@ export async function trials(db: Db, now = new Date()): Promise<Trials> {
         (select count(*) from ended) as ended,
         (select count(*) from ended where kind = 'play') as paid,
         (select count(*) from ended where kind = 'grant') as given,
+        (select count(*) from ended where kind = 'offer') as offer,
         (select count(*) from ended where kind = 'test') as test,
         (select count(*) from ended where kind = 'free') as free`,
   );
@@ -333,7 +335,7 @@ export async function trials(db: Db, now = new Date()): Promise<Trials> {
     running: num(row?.running),
     endingSoon: num(row?.ending_soon),
     ended: num(row?.ended),
-    endedNow: { paid: num(row?.paid), given: num(row?.given), test: num(row?.test), free: num(row?.free) },
+    endedNow: { paid: num(row?.paid), given: num(row?.given), offer: num(row?.offer), test: num(row?.test), free: num(row?.free) },
   };
 }
 

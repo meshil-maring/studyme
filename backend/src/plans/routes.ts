@@ -38,7 +38,7 @@ export const planView = (plan: Plan) => ({
  *              While plans can be bought (BILLING_PLAY), each paid one has `play` = { productId, monthly,
  *              yearly }: its product and base plans in Google Play. Without it the app shows no Buy button.
  * GET /mine  → { plan, source, endsAt, usage }: the plan the signed-in user has now ('free', 'trial',
- *              'grant' or 'play'), and how much of it they use: `usage.ai` = today's AI credits as GET /api/ai
+ *              'grant', 'offer' (free days from an offer, src/offers) or 'play'), and how much of it they use: `usage.ai` = today's AI credits as GET /api/ai
  *              gives them, `usage.storage` = { usedBytes, limitBytes } and `usage.mcp` = { writesToday,
  *              limit (null = no daily limit), resetsAt }. `usage.storage.keptUntil` is there only when
  *              files over Free's storage are to be deleted after that moment (src/files/retention.ts).

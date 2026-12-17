@@ -360,7 +360,7 @@ describe('the admin pages', () => {
       expect(page).not.toContain('a-token');
       // The overview counts it as paying, on Plus.
       const paying = /<span class="label">Paying<\/span><span class="value">(\d+)<\/span>/;
-      const paidOnPlus = (page: string) => cells(section(page, 'Accounts on each plan'), 'Plus')[4];
+      const paidOnPlus = (page: string) => cells(section(page, 'Accounts on each plan'), 'Plus')[5];
       const overview = await (await admin.get('/admin')).text();
       expect(overview).toMatch(paying);
       expect(paidOnPlus(overview)).toBe('1');
@@ -655,7 +655,7 @@ describe('the dashboard', () => {
     const plans = await useByPlan(server.db, server.env.ai.prices, now);
     expect(plans.map((p) => p.plan)).toEqual([...PLAN_IDS]);
     const by = Object.fromEntries(plans.map((p) => [p.plan, p]));
-    const kinds = (some: Partial<Record<PlanKind, number>>) => ({ trial: 0, grant: 0, play: 0, test: 0, free: 0, ...some });
+    const kinds = (some: Partial<Record<PlanKind, number>>) => ({ trial: 0, grant: 0, offer: 0, play: 0, test: 0, free: 0, ...some });
     expect(by.free).toEqual({
       plan: 'free',
       accounts: 5,
@@ -720,7 +720,7 @@ describe('the dashboard', () => {
   });
 
   it('follows the free trials, and the plans paid through Google Play', async () => {
-    expect(await trials(server.db, now)).toEqual({ running: 2, endingSoon: 1, ended: 2, endedNow: { paid: 1, given: 0, test: 0, free: 1 } });
+    expect(await trials(server.db, now)).toEqual({ running: 2, endingSoon: 1, ended: 2, endedNow: { paid: 1, given: 0, offer: 0, test: 0, free: 1 } });
     expect(await paidPlans(server.db, now)).toEqual({
       accounts: 2,
       monthly: 1,
@@ -810,15 +810,16 @@ describe('the dashboard', () => {
     expect(tileOf('Paying')).toEqual(['2', 'Payments are off (BILLING_PLAY)']);
     expect(tileOf('On a free trial')).toEqual(['2', '1 trial ends in the next 3 days']);
     expect(tileOf('Given a plan')).toEqual(['1', 'by an admin']);
+    expect(tileOf('From an offer')).toEqual(['0', 'free days taken']);
     expect(tileOf('On Free')).toEqual(['5', 'no plan now']);
     expect(tileOf('AI credits used today')).toEqual(['22', '3 accounts, 20 answered requests']);
 
     const mix = section(page, 'Accounts on each plan');
-    expect(cells(mix, 'Free')).toEqual(['5', '45%', '—', '—', '—', '2']);
-    expect(cells(mix, 'Starter')).toEqual(['2', '18%', '2', '0', '0', '2']);
-    expect(cells(mix, 'Plus')).toEqual(['2', '18%', '0', '0', '1 + 1 test', '1']);
-    expect(cells(mix, 'Pro')).toEqual(['2', '18%', '0', '1', '1', '0']);
-    expect(cells(mix, 'Pro Max')).toEqual(['0', '0%', '0', '0', '0', '0']);
+    expect(cells(mix, 'Free')).toEqual(['5', '45%', '—', '—', '—', '—', '2']);
+    expect(cells(mix, 'Starter')).toEqual(['2', '18%', '2', '0', '0', '0', '2']);
+    expect(cells(mix, 'Plus')).toEqual(['2', '18%', '0', '0', '0', '1 + 1 test', '1']);
+    expect(cells(mix, 'Pro')).toEqual(['2', '18%', '0', '1', '0', '1', '0']);
+    expect(cells(mix, 'Pro Max')).toEqual(['0', '0%', '0', '0', '0', '0', '0']);
     // The bars: 5 of 11 accounts.
     expect(mix).toContain('<span class="fill" style="width:45.5%"></span>');
 
@@ -839,7 +840,7 @@ describe('the dashboard', () => {
     expect(last30).toContain(`<td>${today}</td><td class="num">7</td>`);
     expect(last30).toContain(`<td>${today}</td><td class="num">3</td><td class="num">20</td><td class="num">22</td><td class="num">12</td>`);
 
-    expect(cells(section(page, 'Free trials'), '2')).toEqual(['1', '2', '1 (50%)', '0', '0', '1']);
+    expect(cells(section(page, 'Free trials'), '2')).toEqual(['1', '2', '1 (50%)', '0', '0', '0', '1']);
     expect(cells(section(page, 'Paid through Google Play'), '2')).toEqual(['1', '1', '1', '1', '1', rupeesText(Math.round(15_900 + 499_000 / 12))]);
     const busiest = [...section(page, 'Most AI use, last 30 days').matchAll(/<a href="\/admin\/users\/[^"]+">([^<]+)<\/a>/g)].map((m) => m[1]);
     expect(busiest).toEqual(['payer@example.com', 'trial2@example.com', 'free1@example.com', 'trial1@example.com']);
@@ -931,12 +932,15 @@ describe('which plan the dashboard counts each account on', () => {
     const DAY = 86_400_000;
     const at = (ms: number) => new Date(now.getTime() + ms);
     const made: Record<string, string> = {};
-    for (const name of ['none', 'trial', 'trial-and-pro', 'longest', 'revoked', 'expired', 'future', 'paid', 'tester', 'paid-and-given', 'newest']) {
+    for (const name of ['none', 'trial', 'trial-and-pro', 'longest', 'revoked', 'expired', 'future', 'paid', 'tester', 'paid-and-given', 'newest', 'offered']) {
       made[name] = (await server.signUp(`${name}@example.com`)).user.id;
     }
-    const add = (name: string, plan: Exclude<PlanId, 'free'>, source: 'trial' | 'grant' | 'play', from: number, until: number | null) =>
+    const add = (name: string, plan: Exclude<PlanId, 'free'>, source: 'trial' | 'grant' | 'offer' | 'play', from: number, until: number | null) =>
       addSubscription(db, { userId: made[name], plan, source, startsAt: at(from), endsAt: until === null ? null : at(until) });
     await add('trial', 'starter', 'trial', -DAY, 6 * DAY);
+    // Free days from an offer (src/offers), over the account's trial.
+    await add('offered', 'starter', 'trial', -DAY, 6 * DAY);
+    await add('offered', 'plus', 'offer', -60_000, 7 * DAY);
     // The highest plan wins, though it ends first.
     await add('trial-and-pro', 'starter', 'trial', -DAY, 6 * DAY);
     await add('trial-and-pro', 'pro', 'grant', -DAY, 3 * DAY);
@@ -974,7 +978,7 @@ describe('which plan the dashboard counts each account on', () => {
     await publishPlanVersion(db, 'free', { ...LAUNCH_PLANS.free, dailyCredits: 4 }, { by: 'test' });
 
     const { rows, total } = await accountList(db, { limit: 100 }, now);
-    expect(total).toBe(12);
+    expect(total).toBe(13);
     for (const row of rows) {
       const mine = await planOf(db, row.id, now);
       const kind = mine.source === 'play' && mine.subscriptionId === tested.id ? 'test' : mine.source;
@@ -1001,10 +1005,12 @@ describe('which plan the dashboard counts each account on', () => {
       tester: 'plus v1 test',
       'paid-and-given': 'pro_max v1 grant',
       newest: 'pro v2 grant',
+      offered: 'plus v1 offer',
     });
     // The overview's plan counts follow the same rule.
-    const counted = Object.fromEntries((await useByPlan(db, server.env.ai.prices, now)).map((p) => [p.plan, p.accounts]));
-    expect(counted).toEqual({ free: 4, starter: 2, plus: 3, pro: 2, pro_max: 1 });
+    const uses = await useByPlan(db, server.env.ai.prices, now);
+    expect(Object.fromEntries(uses.map((p) => [p.plan, p.accounts]))).toEqual({ free: 4, starter: 2, plus: 4, pro: 2, pro_max: 1 });
+    expect(uses.find((p) => p.plan === 'plus')?.kinds).toMatchObject({ grant: 1, offer: 1, play: 1, test: 1 });
   });
 
   it('puts an account on the India day it joined', async () => {
@@ -1035,11 +1041,11 @@ describe('which plan the dashboard counts each account on', () => {
       })),
     );
     const first = await (await admin.get('/admin/users')).text();
-    expect(first).toContain('1–50 of 64 accounts');
+    expect(first).toContain('1–50 of 65 accounts');
     expect(first).toContain('<a href="/admin/users?page=2">Next</a>');
     expect(first).not.toContain('>Previous<');
     const second = await (await admin.get('/admin/users?page=2')).text();
-    expect(second).toContain('51–64 of 64 accounts');
+    expect(second).toContain('51–65 of 65 accounts');
     expect(second).toContain('<a href="/admin/users">Previous</a>');
     expect(second).not.toContain('>Next<');
     const filtered = await (await admin.get('/admin/users?q=example&sort=ai')).text();

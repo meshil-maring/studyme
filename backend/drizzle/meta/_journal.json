@@ -176,6 +176,13 @@
       "when": 1797442968664,
       "tag": "0024_plan_users",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797512830827,
+      "tag": "0025_offers",
+      "breakpoints": true
     }
   ]
 }

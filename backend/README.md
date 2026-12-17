@@ -67,6 +67,9 @@ src/
                   (deletion.ts), emailed links (tokens.ts, pages.ts, emails.ts), the audit log (audit.ts)
   members/        users on one plan (Pro, Pro Max): who is on whose plan (household.ts), /api/members to add,
                   rename and remove them (routes.ts, service.ts), switching user on a device (switch.ts)
+  offers/         offers of a plan: who sees one (rules.ts), /api/offers to list, open by code and take them
+                  (routes.ts, service.ts, which also makes and ends them for the admin pages), and the page an
+                  offer's link opens, /offer/<code> (page.ts)
   ai/             the in-app AI assistant: /api/ai routes (routes.ts), what it can do (actions.ts),
                   the provider + retries (model.ts), AI credits: prices (credit-prices.ts, price-list.ts),
                   charges, refunds and rollover (credits.ts), the India day (usage.ts); what requests really
@@ -245,9 +248,13 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | `POST /api/ai/<action>` | Signed-in only. Runs one AI action → its result plus `usage` (and `cached: true` for a kept answer, `replayed: true` for an answer given again for its `Idempotency-Key`; at the AI ceiling, `usage.ceiling`), or `{ error }` to show the student. `?fresh=1` skips kept answers, `?model=fast` asks for the lighter version |
 | `/api/handwriting/*` | Signed-in only. Importing handwritten notes from photos and PDFs (see "Importing handwritten notes") |
 | `GET /api/plans` | `{ currency: 'INR', plans[] }`: every plan's current terms, cheapest first, for anyone (see "Plans") |
-| `GET /api/plans/mine` | Signed-in only. `{ plan, source, endsAt, usage }`: the plan the user has now (`source` is `free`, `trial`, `grant` or `play`; a `play` one also has `renews` and `period`), `usage.storage` = `{ usedBytes, limitBytes }` (and `keptUntil` once a date is set, see "File storage"), `usage.mcp` = `{ writesToday, limit, resetsAt }` and `usage.ai` = `{ used, limit, left, rollover, resetsAt }` |
+| `GET /api/plans/mine` | Signed-in only. `{ plan, source, endsAt, usage }`: the plan the user has now (`source` is `free`, `trial`, `grant`, `offer` or `play`; a `play` one also has `renews` and `period`), `usage.storage` = `{ usedBytes, limitBytes }` (and `keptUntil` once a date is set, see "File storage"), `usage.mcp` = `{ writesToday, limit, resetsAt }` and `usage.ai` = `{ used, limit, left, rollover, resetsAt }` |
 | `POST /api/billing/play/purchases` | Signed-in only. `{ purchaseToken }` → the plan, as `GET /api/plans/mine` gives it. `409 purchase_other_account`, `422 purchase_not_active` or `unknown_product`, `502 play_unreachable`; `503 billing_off` while `BILLING_PLAY` is off (see "Buying a plan") |
 | `POST /api/billing/play/notifications` | Google Pub/Sub only (checked): a purchase changed → 204 |
+| `GET /api/offers` | Signed-in only. `{ offers[] }`: the offers the account sees now, the soonest to end first; none for a user a main account added (see "Offers") |
+| `POST /api/offers/unlock` | Signed-in only. `{ code }` → `{ offer }`: opens an offer by its code, so it shows on Plans. `404 no_such_code`, `429` after 20 codes in an hour, or why it can't be taken (as below) |
+| `POST /api/offers/<id>/take` | Signed-in only. Takes an offer of free days → the plan, as `GET /api/plans/mine` gives it. `403 added_user` or `bought_before`, `404 no_such_offer`, `409 not_started`, `taken`, `has_it`, `billing_off` or `buy_it` (a Google Play offer is taken by buying), `410 ended` or `full` |
+| `GET /offer/<code>` | The web page an offer's link opens: what it gives, until when, and a button that opens it in the app. `404` for no such code, `410` once it ended or is full |
 | `POST /mcp` | MCP (Streamable HTTP, stateless). Needs an OAuth access token from the flow below |
 | `GET /.well-known/oauth-protected-resource/mcp` | Where AI apps find the authorization server (RFC 9728) |
 | `GET /.well-known/oauth-authorization-server/api/auth` | Authorization server metadata (RFC 8414) |
@@ -448,6 +455,44 @@ the app's side is in mobile/README.md, "Ads"). Both are kept away from studying:
   an account's page shows today's credits from ads next to its plan's. Break ads aren't counted (only the last one's
   time is kept).
 
+### Offers
+
+Admins make offers on the admin pages (`/admin/offers`), and the app shows each main account the ones that are for it,
+on Plans (`src/offers`; the app's side is in mobile/README.md, "Offers").
+
+- **What one gives.** Either its plan free for 1 to 366 days from when the account takes it: a subscription with
+  source `offer`, on the plan's newest version, that counts like any other (the best plan in force wins; when it ends
+  the account is on its next best plan, else Free). Or a Google Play offer that sells the plan for less: its base plan
+  (monthly or yearly) and its id in the Play Console, where its price and how long that lasts are set. That kind is
+  taken by buying the plan with it, so it shows only while plans can be bought (`BILLING_PLAY`), and needs the app's
+  Buy button, which isn't built ([docs/billing-design.md](docs/billing-design.md), "Offers").
+- **Who sees it**, each as the admin picks it, together:
+  - **a first purchase**: only accounts that never bought a plan through Google Play (a test purchase counts);
+  - **a link or a code** (3 to 32 letters, digits and hyphens, in any case): only accounts that opened its link,
+    `<server>/offer/<code>`, or typed the code on Plans. The link's page says what it gives, and opens it in the app
+    on Android, else in the web app. A code is never used for a second offer. An account can try 20 codes an hour;
+  - **a share of accounts** (1 to 100%): the same accounts every time, picked by a hash of the offer's and the
+    account's ids, so two offers for 20% don't go to the same fifth. Not with a code: a code is for whoever has it;
+  - **places**: it closes once that many accounts took it, and shows how many are left. They are counted with the
+    offer's row locked, so two at once never take more than there are;
+  - **dates**: from a day until the end of a day, India time (blank: from now, until an admin ends it).
+- **For every offer.** Only main accounts see and take offers: a user a main account added gets none and is told to
+  switch to the main account, and what the main account takes is for everyone on its plan. An account takes an offer
+  once. An offer is hidden when it would give nothing: free days of a plan the account already has, or a better one,
+  for at least as long; a lower price for a plan it already pays for, or a better one, through Google Play.
+- **Bought with a Google Play offer** (`src/billing/play.ts`): Google says which offer a purchase used. When it is one
+  of ours on the same plan and base plan, the buyer takes a place (of several offers on the same Play offer, the one
+  they opened by its code, else the newest live one), even past the places or when it wasn't shown to them: Google
+  charged its price all the same. So make the offer in the Play Console with "Developer determined" eligibility,
+  for the app alone to decide who is offered it.
+- **Kept.** `offers` (made and ended by admins, never edited) and `offer_claims`, per offer and account: when it
+  opened the link or typed the code, when it took the offer, and the subscription or purchase that gave. Making and
+  ending one are rows in `admin_actions`. Deleting an account deletes its claims; the places it took stay taken.
+- **Not stopped:** someone making new accounts to take an offer of free days again. Places and dates limit what that
+  can cost.
+- **Undo**, only while no offer has been taken: deploy the previous version, then run the SQL in the header of
+  `drizzle/0025_offers.sql`.
+
 ## Admin
 
 Pages at `/admin` for seeing who is on which plan and how much they use, changing plans and giving them by hand
@@ -463,9 +508,9 @@ and password, or Google, Microsoft or Facebook when they're set up). **Without `
   in the page, as its Content Security Policy allows nothing from anywhere else.
 - **Overview** (`/admin`), its numbers in `src/admin/stats.ts`. Each account counts once, on the plan `planOf` gives
   it now; days are India days. At the top: accounts (and how many are new in the last 7 days), active in the last 7
-  and 30 days, and AI credits used today; then paying, on a free trial, given a plan and on Free. Then:
-  - **accounts on each plan**, and how they have it: a free trial, given by an admin, paid through Google Play, or a
-    licence tester's test purchase (no money); with how many were active in the last 7 days;
+  and 30 days, and AI credits used today; then paying, on a free trial, given a plan, from an offer and on Free. Then:
+  - **accounts on each plan**, and how they have it: a free trial, given by an admin, free days from an offer, paid
+    through Google Play, or a licence tester's test purchase (no money); with how many were active in the last 7 days;
   - **how much each plan uses**: today's AI credits against what the plan gives, accounts out of them today, accounts
     that used AI in the last 7 days; AI credits, requests, what their AI really cost us (failed answers included,
     priced as the AI ceiling prices them; deleted accounts aren't in it) and AI apps' changes in the last 30 days;
@@ -502,8 +547,13 @@ and password, or Google, Microsoft or Facebook when they're set up). **Without `
   use; and all its subscriptions, including ended ones. **Give a plan** (Starter to Pro Max, for 1 to 3,660 days or until it is
   ended) or **end one early** (it is revoked; the account falls back to its next plan, else Free). Both need a note.
   A plan paid for through Google Play says whether it renews, and can't be ended here: Google would go on charging.
-  Cancel or refund it in the Play Console, and it ends here by itself.
-- **Kept.** Every publish, plan given and plan ended is a row in `admin_actions`: who, when, which account, what it
+  Cancel or refund it in the Play Console, and it ends here by itself. Free days from an offer say which offer.
+- **Offers** (`/admin/offers`; see "Offers" under "Plans"): a form for a new one (its name and a line for students,
+  its plan, free days or a Google Play offer, who sees it, places, its first and last day, and a note), and every
+  offer, newest first: what it gives, who sees it (with how many accounts opened its code), when, places taken, and
+  whether it runs, with **End now** (a note again). Nothing about an offer is changed once made: end it and make
+  another. Its link is under its name, to copy.
+- **Kept.** Every publish, plan given, plan ended, offer made and offer ended is a row in `admin_actions`: who, when, which account, what it
   was before and after, and the note. Rows stay when the admin's account is deleted (the admin's email is kept with
   them) and go with the account they were about.
 - **Timing.** Every page an admin opens carries a `Server-Timing` header (`src/admin/timing.ts`): the browser's
@@ -1183,6 +1233,8 @@ Only the server brings the tables up to date: every script in `scripts/` opens t
   Pro and 5 on Pro Max, 1 on the others; see "Users on one plan" under "Plans"). A new table, and new columns that are
   nullable or have a default, so it is safe while the old version still runs. The file says how to undo it: only
   while nobody has added a user.
+- `0025_offers`: the `offers` and `offer_claims` tables (see "Offers" under "Plans"). New tables only, so it is safe
+  while the old version still runs. The file says how to undo it: only while no offer has been taken.
 
 `test/upgrade.test.ts` applies this release's migrations (`0012` onward) the way the deploy will: on a database
 brought up to date by `main`'s migrations (to `0011_account`) and holding rows written in `main`'s columns, then
@@ -1260,6 +1312,11 @@ and AI apps' changes, each user's own data, what an added user may not do, no em
 a plan (the main account only) and rewarded ads (one pool, one daily limit); and removing a user or deleting the
 main account. `test/admin.test.ts` checks the admin pages with them, `test/retention.test.ts` their files kept over
 Free, and `test/launch-check.test.ts` that they aren't counted as accounts without a trial.
+`test/offers.test.ts` checks offers: who sees one and why not (dates, places, a code, a share of accounts that stays
+the same, a first purchase, and an offer that would give nothing), the new offer form, taking free days once (the
+plan, the place, and three at once for the last place), codes and their limit, only the main account taking one for
+everyone on its plan, Google Play offers (shown only while plans can be bought, a place taken once by a purchase made
+with one), an offer link's page, and the admin page that makes and ends them.
 `test/trial.test.ts` checks the free trial:
 - 7 days of Starter from sign-up, once per account, ever;
 - a sign-up whose trial can't start still works, and the sweep starts it later;

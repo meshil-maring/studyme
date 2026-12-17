@@ -30,8 +30,11 @@ export type Plan = {
 
 export type PlanList = { currency: string; plans: Plan[] };
 
-/** Where the plan comes from: none (Free), the free trial, given by StudyMeAI, or paid for through Google Play. */
-export type PlanSource = 'free' | 'trial' | 'grant' | 'play';
+/**
+ * Where the plan comes from: none (Free), the free trial, given by StudyMeAI, free days from an offer
+ * (services/offers-api.ts), or paid for through Google Play.
+ */
+export type PlanSource = 'free' | 'trial' | 'grant' | 'offer' | 'play';
 
 export type MyPlan = {
   plan: Plan;
@@ -83,7 +86,7 @@ function isPlan(v: unknown): v is Plan {
   );
 }
 
-function isMyPlan(v: unknown): v is MyPlan {
+export function isMyPlan(v: unknown): v is MyPlan {
   const m = v as MyPlan | null;
   return (
     typeof m === 'object' &&

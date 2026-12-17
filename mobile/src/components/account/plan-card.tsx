@@ -20,6 +20,7 @@ export function planStatus(mine: MyPlan, now = new Date()): string | null {
     return ends ? `Free trial. It ends ${ends}, then you're on Free. Nothing is deleted.` : 'Free trial.';
   }
   if (mine.source === 'grant') return ends ? `Given to you by StudyMeAI. It ends ${ends}, then you're on Free.` : 'Given to you by StudyMeAI.';
+  if (mine.source === 'offer') return ends ? `From an offer. It ends ${ends}, then you're on Free.` : 'From an offer.';
   if (mine.source === 'play') {
     const paid = `Paid${mine.period ? ` ${mine.period}` : ''} through Google Play.`;
     if (!ends) return paid;

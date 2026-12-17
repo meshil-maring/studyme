@@ -501,9 +501,9 @@ export const planVersions = pgTable(
 );
 
 /**
- * Who has which plan, from when until when (src/plans/service.ts): a free trial or a plan given by
- * hand, or one paid for through Google Play (src/billing). A user with none in force is on Free. Rows stay
- * when they end, so what someone had at any time can be looked up.
+ * Who has which plan, from when until when (src/plans/service.ts): a free trial, a plan given by hand,
+ * free days from an offer (src/offers), or one paid for through Google Play (src/billing). A user with none
+ * in force is on Free. Rows stay when they end, so what someone had at any time can be looked up.
  */
 export const subscriptions = pgTable(
   'subscriptions',
@@ -516,7 +516,7 @@ export const subscriptions = pgTable(
     planVersionId: bigint('plan_version_id', { mode: 'number' })
       .notNull()
       .references(() => planVersions.id),
-    /** trial | grant (given by hand) | play (paid for through Google Play) */
+    /** trial | grant (given by hand) | offer (free days from an offer) | play (paid for through Google Play) */
     source: text('source').notNull(),
     startsAt: timestamp('starts_at', { withTimezone: true, mode: 'string' }).notNull(),
     /** Null = until it is revoked. */
@@ -563,7 +563,7 @@ export const adminActions = pgTable(
     id: bigserial('id', { mode: 'number' }).primaryKey(),
     adminId: text('admin_id').references(() => user.id, { onDelete: 'set null' }),
     adminEmail: text('admin_email').notNull(),
-    /** publish_plan | grant_plan | end_subscription */
+    /** publish_plan | grant_plan | end_subscription | create_offer | end_offer */
     action: text('action').notNull(),
     /** The user it was about, if any. */
     userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
@@ -818,4 +818,66 @@ export const accountMembers = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
   },
   (t) => [index('account_members_owner_idx').on(t.ownerId)],
+);
+
+/**
+ * Offers (src/offers): a plan free for some days, or a Google Play offer that sells it for less, shown on
+ * Plans to the main accounts it is for. Who sees one: accounts that never bought a plan (`new_buyers_only`),
+ * those that opened its link or typed its `code`, a `share_percent` of accounts, from `starts_at` until
+ * `ends_at`, while places are left (`taken` of `places`). Made and ended on the admin pages; never edited.
+ */
+export const offers = pgTable('offers', {
+  id: text('id').primaryKey(),
+  /** What students see: a name, and a line about it. */
+  title: text('title').notNull(),
+  details: text('details'),
+  /** starter | plus | pro | pro_max */
+  plan: text('plan').notNull(),
+  /** days: the plan free for `days` days (a subscription with source 'offer'); play: a Google Play offer on it. */
+  gives: text('gives').notNull(),
+  days: integer('days'),
+  /** The Play offer: its base plan (monthly | yearly) and its id in the Play Console. */
+  playBasePlan: text('play_base_plan'),
+  playOfferId: text('play_offer_id'),
+  /** Only for accounts that never bought a plan through Google Play (a first purchase). */
+  newBuyersOnly: boolean('new_buyers_only').notNull().default(false),
+  /** Upper case. Set: only accounts that opened the offer's link or typed this code see it. */
+  code: text('code').unique(),
+  /** Most accounts that can take it; null = no limit. */
+  places: integer('places'),
+  /** Places taken so far. */
+  taken: integer('taken').notNull().default(0),
+  /** The share of accounts that see it, 1 to 100: the same accounts always, picked by the offer and account ids. */
+  sharePercent: integer('share_percent').notNull().default(100),
+  startsAt: timestamp('starts_at', { withTimezone: true, mode: 'string' }).notNull(),
+  /** Null = until it is ended. */
+  endsAt: timestamp('ends_at', { withTimezone: true, mode: 'string' }),
+  /** Set when an admin ends it early. */
+  endedAt: timestamp('ended_at', { withTimezone: true, mode: 'string' }),
+  /** Who made it (an admin's email), and why. */
+  createdBy: text('created_by').notNull(),
+  note: text('note'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+});
+
+/**
+ * Each main account's use of an offer (src/offers): when it opened the offer's link or typed its code, and
+ * when it took it, with what that gave: the subscription of its free days, or the Google Play purchase it was
+ * bought with. One row per offer and account, so an account takes an offer once.
+ */
+export const offerClaims = pgTable(
+  'offer_claims',
+  {
+    offerId: text('offer_id')
+      .notNull()
+      .references(() => offers.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    unlockedAt: timestamp('unlocked_at', { withTimezone: true, mode: 'string' }),
+    takenAt: timestamp('taken_at', { withTimezone: true, mode: 'string' }),
+    subscriptionId: text('subscription_id').references(() => subscriptions.id, { onDelete: 'set null' }),
+    purchaseToken: text('purchase_token').references(() => playPurchases.purchaseToken, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ columns: [t.offerId, t.userId] }), index('offer_claims_user_idx').on(t.userId)],
 );

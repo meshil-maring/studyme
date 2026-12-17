@@ -1,5 +1,7 @@
 // What the admin pages' forms send, read and checked (src/admin/pages.ts). Pure functions: no database.
 
+import { MOST_OFFER_DAYS, OFFER_BASE_PLANS, OFFER_PLANS, offerCode } from '../offers/rules.ts';
+import type { NewOffer } from '../offers/service.ts';
 import { FEATURES, PLAN_IDS, termsProblem, type Feature, type PlanId, type PlanTerms } from '../plans/catalog.ts';
 
 /** A form as Hono's parseBody({ all: true }) gives it: a field can come more than once (checkboxes). */
@@ -126,8 +128,98 @@ export function grantFrom(form: FormFields): Checked<{ plan: PlanId; days: numbe
   return { ok: true, value: { plan: plan as PlanId, days, note: why.value } };
 }
 
-/** Ending a subscription early: only why. */
+/** Ending a subscription or an offer early: only why. */
 export function endFrom(form: FormFields): Checked<{ note: string }> {
   const why = note(form);
   return why.ok ? { ok: true, value: { note: why.value } } : why;
+}
+
+const MOST_OFFER_TITLE = 60;
+const MOST_OFFER_DETAILS = 200;
+const MOST_PLACES = 1_000_000;
+const DAY_MS = 86_400_000;
+
+/** A day typed in a date box ('2026-12-20') as the moment it starts in India; null when blank; undefined when it isn't a day. */
+export function indiaDayStart(text: string): Date | null | undefined {
+  if (text === '') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return undefined;
+  const at = new Date(`${text}T00:00:00+05:30`);
+  // 2026-02-30 would roll over into March: only a day that exists is one.
+  const back = new Date(at.getTime() + 5.5 * 3_600_000);
+  if (Number.isNaN(at.getTime()) || back.getUTCFullYear() !== Number(match[1]) || back.getUTCMonth() + 1 !== Number(match[2]) || back.getUTCDate() !== Number(match[3])) return undefined;
+  return at;
+}
+
+/**
+ * A new offer from its form (README "Offers"): its name and line for students, its plan, what it gives (free days,
+ * or a Google Play offer's base plan and id), who sees it (accounts that never bought a plan, those with its code,
+ * a share of accounts), how many places, from which India day until the end of which (blank: from now, until it is
+ * ended), and why. A code is for whoever has it, so an offer with one is for every account that opens it.
+ */
+export function offerFrom(form: FormFields, now = new Date()): Checked<NewOffer> {
+  const title = field(form, 'title');
+  if (!title || title.length > MOST_OFFER_TITLE) return { ok: false, error: `Give the offer a name of 1 to ${MOST_OFFER_TITLE} characters: students see it.` };
+  const details = field(form, 'details');
+  if (details.length > MOST_OFFER_DETAILS) return { ok: false, error: `Keep the line about it to ${MOST_OFFER_DETAILS} characters.` };
+  const plan = field(form, 'plan');
+  if (!(OFFER_PLANS as readonly string[]).includes(plan)) return { ok: false, error: 'Pick the plan it is for: Starter, Plus, Pro or Pro Max.' };
+  const gives = field(form, 'gives');
+  let days: number | null = null;
+  let playBasePlan: string | null = null;
+  let playOfferId: string | null = null;
+  if (gives === 'days') {
+    const typed = wholeOf(field(form, 'days'));
+    if (typed === undefined || typed === null || typed < 1 || typed > MOST_OFFER_DAYS) return { ok: false, error: `Days free must be a whole number from 1 to ${MOST_OFFER_DAYS}.` };
+    days = typed;
+  } else if (gives === 'play') {
+    playBasePlan = field(form, 'playBasePlan');
+    if (!(OFFER_BASE_PLANS as string[]).includes(playBasePlan)) return { ok: false, error: 'Pick the base plan the Google Play offer is on: monthly or yearly.' };
+    playOfferId = field(form, 'playOfferId');
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(playOfferId)) {
+      return { ok: false, error: 'Type the Google Play offer id exactly as in the Play Console: lower-case letters, digits and hyphens, up to 63.' };
+    }
+  } else {
+    return { ok: false, error: 'Pick what the offer gives: days of the plan free, or a Google Play offer.' };
+  }
+  const typedCode = field(form, 'code');
+  const code = typedCode === '' ? null : offerCode(typedCode);
+  if (code === null && typedCode !== '') return { ok: false, error: 'A code is 3 to 32 letters, digits and hyphens, starting with a letter or digit (DIWALI, EXAM-2027).' };
+  const places = wholeOf(field(form, 'places'));
+  if (places === undefined || places === 0 || (places !== null && places > MOST_PLACES)) {
+    return { ok: false, error: `Places must be a whole number from 1 to ${MOST_PLACES.toLocaleString('en-IN')}, or blank for no limit.` };
+  }
+  const share = wholeOf(field(form, 'sharePercent').replace(/%$/, ''));
+  if (share === undefined || share === 0 || (share !== null && share > 100)) return { ok: false, error: 'The share of accounts must be a whole number from 1 to 100, or blank for every account.' };
+  if (code !== null && share !== null && share < 100) return { ok: false, error: 'An offer with a code is for whoever has the code: leave the share of accounts at 100.' };
+  const from = indiaDayStart(field(form, 'startsOn'));
+  const until = indiaDayStart(field(form, 'endsOn'));
+  if (from === undefined) return { ok: false, error: 'The start must be a day, or blank for now.' };
+  if (until === undefined) return { ok: false, error: 'The end must be a day, or blank for until it is ended.' };
+  const startsAt = from && from.getTime() > now.getTime() ? from : now;
+  // It runs to the end of its last day, India time.
+  const endsAt = until && new Date(until.getTime() + DAY_MS);
+  if (endsAt && endsAt.getTime() <= now.getTime()) return { ok: false, error: 'That end day has gone by.' };
+  if (endsAt && endsAt.getTime() <= startsAt.getTime()) return { ok: false, error: 'The offer must end on or after the day it starts.' };
+  const why = note(form);
+  if (!why.ok) return why;
+  return {
+    ok: true,
+    value: {
+      title,
+      details: details || null,
+      plan: plan as NewOffer['plan'],
+      gives,
+      days,
+      playBasePlan,
+      playOfferId,
+      newBuyersOnly: field(form, 'newBuyersOnly') === 'on',
+      code,
+      places,
+      sharePercent: share ?? 100,
+      startsAt,
+      endsAt,
+      note: why.value,
+    },
+  };
 }
