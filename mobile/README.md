@@ -331,13 +331,21 @@ The server decides everything (backend/README.md, "Plans" and "AI credits"); the
   (backend/docs/billing-design.md). Links to
   the terms and privacy policy are PLACEHOLDERs too (sign-up, Account settings, Plans; backend/docs/legal).
 - **Feature locks** (`lib/features.ts`; the server's are in backend/README.md, "Feature locks"). Below a plan with
-  them (Plus and up at launch):
+  them (Plus and up at launch for learning paths and Memories, Starter and up for study sounds):
   - **New learning path** (`app/paths/new.tsx`): says which plan it needs, with See plans, instead of both ways of
     planning one (StudyMe AI, ChatGPT or Claude). Paths already there keep working.
   - **Memories**: a quiz's Memories switch (`app/note-tab.tsx`) is off and can't be turned on, with what it needs
     and See plans; a quiz already in Memories stays in and can be taken out. Saving keeps a new quiz out of
     Memories however it was made (AI, Summarize, an import, a file: `data/note-tabs.ts`). The Memories screen says
     the questions in it keep coming back.
+  - **Study music and background sounds** (Starter and up, the free trial included): in the sounds sheet
+    (`components/study/focus-sound.tsx`, the music button on the study and note screens) the music needs study
+    music and the rest background sounds (`soundFeature`, `lib/focus-sounds.ts`). Below it they show with a lock,
+    "Study music and background sounds need Starter or higher" and See plans; they don't play or download
+    (`providers/focus-sound.tsx` refuses them too), and the Pomodoro timer still works. A sound already playing when
+    the plan changes plays on until it's stopped. Plans lists "Study music and background sounds" on the plans
+    that have them.
+  - **Themes** for notes and flashcards are in the plans (Starter and up) but not built: nothing shows them yet.
   - Which features the student has comes from `components/account/feature-keeper.tsx` (on every screen, in
     `app/_layout.tsx`): their plan, or Free's for a guest, kept in `services/feature-locks.ts`. **While it isn't
     known** (checking the session, offline, an older server) **nothing is locked**; the server still refuses a new

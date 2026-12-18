@@ -38,7 +38,8 @@ const named = (checks: LaunchCheck[], name: string) => checks.find((c) => c.name
 
 /**
  * The "To undo" SQL in a migration's header comment (docs/pilot-checklist.md, "Rolling back"), as
- * statements: what follows "To undo:", without the words around the SQL.
+ * statements: what follows "To undo:", without the words around the SQL. A migration that only changes
+ * rows (0026) is undone with an UPDATE.
  */
 function undoOf(tag: string): string[] {
   const header = readFileSync(join(MIGRATIONS, `${tag}.sql`), 'utf8')
@@ -47,7 +48,7 @@ function undoOf(tag: string): string[] {
     .map((line) => line.slice(2).trim())
     .join(' ');
   const from = header.indexOf('To undo:');
-  return from < 0 ? [] : (header.slice(from).match(/\b(?:ALTER TABLE|DROP TABLE|DROP INDEX|DELETE FROM)\b[^;]*;/g) ?? []);
+  return from < 0 ? [] : (header.slice(from).match(/\b(?:ALTER TABLE|DROP TABLE|DROP INDEX|DELETE FROM|UPDATE)\b[^;]*;/g) ?? []);
 }
 
 let folder: string;

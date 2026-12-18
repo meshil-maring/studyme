@@ -80,6 +80,9 @@ const FEATURE_LABELS: Record<string, string> = {
   memories: 'Memories',
   advanced_reminders: 'Advanced reminders',
   advanced_ai: 'Advanced AI',
+  themes: 'Themes',
+  study_music: 'Study music',
+  background_sounds: 'Background sounds',
 };
 const SOURCE_LABELS: Record<string, string> = {
   trial: 'Free trial',

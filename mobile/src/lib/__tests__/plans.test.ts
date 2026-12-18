@@ -88,6 +88,14 @@ describe('plans as the app shows them', () => {
       { icon: 'repeat-outline', text: 'Memories: questions that come back in time' },
       { icon: 'checkmark-circle-outline', text: 'No ads' },
     ]);
+    // Study music and background sounds (Starter and up), one line; themes aren't built, so not shown.
+    expect(planLines(plan({ features: ['themes', 'study_music', 'background_sounds'] })).slice(3)).toEqual([
+      { icon: 'musical-notes-outline', text: 'Study music and background sounds' },
+      { icon: 'checkmark-circle-outline', text: 'No ads' },
+    ]);
+    expect(planLines(plan({ features: ['study_music'] })).slice(3, 4)).toEqual([{ icon: 'musical-notes-outline', text: 'Study music' }]);
+    expect(planLines(plan({ features: ['background_sounds'] })).slice(3, 4)).toEqual([{ icon: 'musical-notes-outline', text: 'Background sounds' }]);
+    expect(planLines(plan({ features: ['themes'] })).map((l) => l.text)).not.toContain('Themes for notes and flashcards');
     // A plan for more than one person (the main account included); a server from before says nothing.
     expect(planLines(plan({ maxUsers: 3 })).slice(3, 4)).toEqual([{ icon: 'people-outline', text: 'Up to 3 users, each with their own notes and decks' }]);
     expect(planLines(plan({ maxUsers: 1 })).map((l) => l.icon)).not.toContain('people-outline');

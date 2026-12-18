@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { featureState, needsText, type Feature, type FeatureState } from '@/lib/features';
+import { featureState, lockedSentence, needsText, type Feature, type FeatureState } from '@/lib/features';
 import type { Plan } from '@/services/plans-api';
 
 // Which plan features the student has (lib/features.ts), for screens and for saving (data/note-tabs.ts
@@ -32,6 +32,11 @@ function subscribe(listener: () => void): () => void {
 /** True only when the plan is known and doesn't have it. */
 export function isLocked(feature: Feature): boolean {
   return featureState(known?.features ?? null, feature) === 'off';
+}
+
+/** "Study music needs Starter or higher.": what a locked feature needs, said outside a screen. */
+export function lockedText(feature: Feature): string {
+  return lockedSentence(feature, needsText(known?.plans ?? null, feature));
 }
 
 /** For a screen: whether the student's plan has `feature`, and what it needs ("Plus or higher"). */

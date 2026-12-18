@@ -1,4 +1,4 @@
-import { featureState, needsText } from '@/lib/features';
+import { featureState, lockedSentence, needsText } from '@/lib/features';
 import type { Plan } from '@/services/plans-api';
 
 const plan = (id: string, name: string, features: string[]): Plan => ({
@@ -30,5 +30,12 @@ describe('plan features', () => {
     expect(needsText(plans, 'advanced_ai')).toBe('Pro Max');
     expect(needsText(plans, 'learning_paths')).toBe('a higher plan');
     expect(needsText(null, 'memories')).toBe('a higher plan');
+  });
+
+  it('says what a locked feature needs, as a sentence', () => {
+    expect(lockedSentence('study_music', 'Starter or higher')).toBe('Study music needs Starter or higher.');
+    expect(lockedSentence('background_sounds', 'Starter or higher')).toBe('Background sounds need Starter or higher.');
+    expect(lockedSentence('themes', 'Plus or higher')).toBe('Themes for notes and flashcards need Plus or higher.');
+    expect(lockedSentence('memories', 'a higher plan')).toBe('Memories needs a higher plan.');
   });
 });
