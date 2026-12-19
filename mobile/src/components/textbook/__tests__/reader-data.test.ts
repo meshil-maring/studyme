@@ -28,7 +28,6 @@ const data: TextbookReaderData = {
   extraImages: [],
   appTheme: 'dark',
   prefs: DEFAULT_PREFS,
-  bookmarks: [],
   previous: null,
   next: { title: 'Chapter 2' },
 };

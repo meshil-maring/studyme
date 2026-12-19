@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const APP_FILES = ['note-html', 'math-html', 'rich-text', 'math-text', 'svg', 'ink', 'studyme-file'] as const;
+export const APP_FILES = ['note-html', 'math-html', 'rich-text', 'math-text', 'svg', 'ink', 'studyme-file', 'note-path'] as const;
 
 const appPath = (name: string) => fileURLToPath(new URL(`../../mobile/src/lib/${name}.ts`, import.meta.url));
 export const copyPath = (name: string) => fileURLToPath(new URL(`../src/share/app/${name}.ts`, import.meta.url));

@@ -21,10 +21,12 @@ import {
   deleteNoteAttachment,
   deleteNoteImage,
   filterNotes,
+  findLinkedNote,
   getLastReadNote,
   getNote,
   listNoteAttachments,
   listNotes,
+  listNoteTitles,
   markNoteRead,
   moveNotes,
   searchNotes,
@@ -490,5 +492,51 @@ describe('moving', () => {
 
     await expect(moveFolders(db, [maths9, physics9], classId)).rejects.toThrow(FolderNameTakenError);
     expect((await listFolders(db, classId)).map((f) => f.id)).toEqual([subject]);
+  });
+});
+
+describe('note links (findLinkedNote)', () => {
+  it('finds the note a link names, in any case and spacing, with the section after "#"', async () => {
+    const { topic } = await makeTree();
+    const india = await createNote(db, topic, { title: 'India history', style: 'plain', body: 'In [[1990 history]], …' });
+    const nineties = await createNote(db, topic, { title: '1990 History', style: 'plain', body: '# Economy\nReforms.' });
+
+    expect(await findLinkedNote(db, '1990 history', india)).toMatchObject({ note: { id: nineties }, section: null });
+    expect(await findLinkedNote(db, ' 1990   HISTORY#Economy ', india)).toMatchObject({ note: { id: nineties }, section: 'Economy' });
+    expect(await findLinkedNote(db, 'Partition', india)).toBeNull();
+  });
+
+  it('goes to a section of the note the link is in when it names no note', async () => {
+    const india = await createNote(db, null, { title: 'India history', style: 'plain', body: '# Causes\n…' });
+    expect(await findLinkedNote(db, '#Causes', india)).toMatchObject({ note: { id: india }, section: 'Causes' });
+    expect(await findLinkedNote(db, '#Causes', null)).toBeNull();
+  });
+
+  it('tries a title with "#" in it whole first', async () => {
+    const csharp = await createNote(db, null, { title: 'C# basics', style: 'plain' });
+    const c = await createNote(db, null, { title: 'C', style: 'plain' });
+    expect(await findLinkedNote(db, 'C# basics', null)).toMatchObject({ note: { id: csharp }, section: null });
+    expect(await findLinkedNote(db, 'C#Pointers', null)).toMatchObject({ note: { id: c }, section: 'Pointers' });
+  });
+
+  it('picks the note in the same folder when several have the title, and never a deleted one', async () => {
+    const { subject, topic } = await makeTree();
+    const there = await createNote(db, subject, { title: 'Revision', style: 'plain' });
+    const here = await createNote(db, topic, { title: 'Revision', style: 'plain' });
+    const from = await createNote(db, topic, { title: 'Speed', style: 'plain', body: '[[Revision]]' });
+
+    expect(await findLinkedNote(db, 'Revision', from)).toMatchObject({ note: { id: here } });
+    await deleteNote(db, here);
+    expect(await findLinkedNote(db, 'Revision', from)).toMatchObject({ note: { id: there } });
+    // A note's link to its own title opens itself when no other note has it.
+    expect(await findLinkedNote(db, 'Speed', from)).toMatchObject({ note: { id: from } });
+  });
+
+  it('lists every note title, without deleted notes', async () => {
+    const { topic } = await makeTree();
+    const kept = await createNote(db, topic, { title: 'Kept', style: 'plain' });
+    const gone = await createNote(db, null, { title: 'Gone', style: 'plain' });
+    await deleteNote(db, gone);
+    expect(await listNoteTitles(db)).toEqual([{ id: kept, title: 'Kept', folderId: topic }]);
   });
 });

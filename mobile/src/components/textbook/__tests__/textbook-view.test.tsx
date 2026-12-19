@@ -19,7 +19,6 @@ function page(body: string, overrides: Partial<TextbookReaderProps> = {}): strin
       extraImages={[]}
       appTheme="light"
       prefs={DEFAULT_PREFS}
-      bookmarks={[]}
       previous={null}
       next={null}
       {...overrides}
@@ -173,12 +172,13 @@ describe('textbook structure', () => {
     expect(html).toContain('<em>Calculus</em>');
   });
 
-  it('lists the sections in the contents, with bookmarks', () => {
-    const html = page('# One\n## One A\n# Two', { bookmarks: ['sec-2-2'] });
+  it('lists the sections in the contents, each with a mark to put on or take off', () => {
+    const html = page('# One\n## One A\n# Two {#}');
     expect(html).toContain('<nav class="tb-toc" aria-label="Contents">');
     expect(html).toContain('<span class="tb-toc-num">2.1.1</span><span>One A</span>');
-    expect(html).toContain('aria-label="Remove bookmark from Two"');
-    expect(html).toContain('<h2>Bookmarks</h2>');
+    expect(html).toContain('aria-label="Mark One A"');
+    expect(html).toContain('aria-label="Remove the mark from Two"');
+    expect(html).toContain('<h2>Marks</h2>');
   });
 
   it('offers the previous and next chapters at the end', () => {

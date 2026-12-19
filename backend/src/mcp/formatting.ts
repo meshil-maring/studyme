@@ -56,7 +56,15 @@ export const NOTE_EXTRAS =
   '":::example Title" (a worked example: start paragraphs with "Question:", "Step 1: …", "Step 2: …" and ' +
   '"Final answer:", each followed by its equations; \\boxed{} the result), ":::exercise [easy|medium|hard] Title" ' +
   '(numbered questions, with ":::hint" and ":::solution" blocks inside, shown folded), ":::summary" at the end ' +
-  'and ":::references". Put "Chapter N: " in the title to number the chapter.';
+  'and ":::references". Put "Chapter N: " in the title to number the chapter. ' +
+  'MARKS: "{#Name}" written just before some words (or "{#}" at the end of a heading\'s line, for the whole ' +
+  'section) is a place the student marked to come back to; the app lists the marks at the side of the note and ' +
+  'jumps to them. Keep every mark where it is when you change a note, and add one only when the user asks. ' +
+  'LINKS TO NOTES: "[[Note title]]" in the text links to the student\'s note with that exact title (any case), ' +
+  '"[[Note title#Section]]" to a section in it (a heading\'s words), "[[Note title|words]]" shows other words, ' +
+  'and "[[#Section]]" goes to a section of the same note. Tapped, the app opens that note there, e.g. "In ' +
+  '[[1990 history|1990]], …". Only link to notes you know exist, by their exact title, and keep links when you ' +
+  'change a note.';
 
 /**
  * Where a connected AI app (ChatGPT, Claude) gets a note's diagram from, best first. Only for the MCP

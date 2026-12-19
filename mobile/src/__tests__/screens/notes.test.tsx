@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import * as Clipboard from 'expo-clipboard';
 import * as Speech from 'expo-speech';
 import type { ReactElement } from 'react';
 import { Share } from 'react-native';
@@ -10,6 +11,7 @@ import NotesScreen from '@/app/(tabs)/notes';
 import FolderScreen from '@/app/folder/[id]';
 import NoteCardsScreen from '@/app/note-cards';
 import NoteEditorScreen from '@/app/note-editor';
+import NoteLinkScreen from '@/app/note-link';
 import NotePageScreen from '@/app/note-page';
 import NoteTabScreen from '@/app/note-tab';
 import * as noteTabs from '@/data/note-tabs';
@@ -79,6 +81,8 @@ jest.mock('@/data/notes', () => ({
   deleteNote: jest.fn(),
   renameNote: jest.fn(),
   updateNote: jest.fn(),
+  findLinkedNote: jest.fn(),
+  listNoteTitles: jest.fn(),
 }));
 jest.mock('@/data/tags', () => ({
   ...jest.requireActual('@/data/tags'),
@@ -114,7 +118,10 @@ jest.mock('@/data/settings', () => ({
 }));
 // What the stand-in reader below was last given to call back with, so a test can act as the
 // reader does (an action picked on selected text).
-const mockReader: { onSelectionAction?: (action: string, selection: { text: string; position: number | null; section: string | null }) => void } = {};
+const mockReader: {
+  onSelectionAction?: (action: string, selection: { text: string; position: number | null; section: string | null }) => void;
+  onOpenNote?: (link: { target: string; note: string; section: string | null }) => void;
+} = {};
 // The textbook reader runs in a web view on phones; here it is a stand-in that shows what it was given.
 jest.mock('@/components/textbook/textbook-reader', () => {
   const { Pressable, Text, View } = jest.requireActual('react-native');
@@ -127,9 +134,11 @@ jest.mock('@/components/textbook/textbook-reader', () => {
       onNavigate: (to: 'previous' | 'next') => void;
       onFocusChange: (on: boolean) => void;
       onSelectionAction?: typeof mockReader.onSelectionAction;
+      onOpenNote?: typeof mockReader.onOpenNote;
     }) => {
       const props = { ...given, ...jest.requireActual('@/components/textbook/types').decodeReaderData(given.data) };
       mockReader.onSelectionAction = given.onSelectionAction;
+      mockReader.onOpenNote = given.onOpenNote;
       return (
       <View testID="textbook-reader">
         <Pressable onPress={() => props.onFocusChange(!props.focus)} accessibilityRole="button">
@@ -137,6 +146,7 @@ jest.mock('@/components/textbook/textbook-reader', () => {
         </Pressable>
         <Text>Textbook: {props.chapter.title}</Text>
         <Text testID="textbook-body">{props.chapter.body}</Text>
+        {props.jumpTo ? <Text testID="reader-jump-to">{JSON.stringify(props.jumpTo)}</Text> : null}
         <Pressable onPress={props.onUseStandard} accessibilityRole="button">
           <Text>Standard view</Text>
         </Pressable>
@@ -150,6 +160,7 @@ jest.mock('@/components/textbook/textbook-reader', () => {
     },
   };
 });
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('expo-speech', () => ({
   speak: jest.fn(),
   stop: jest.fn(() => Promise.resolve()),
@@ -2208,5 +2219,374 @@ describe('Sharing and importing', () => {
     await fireEvent.press(screen.getByText('Open'));
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/shared/[token]', params: { token: 'aB3_dE5-fG7hI9jK1lM2nO4p' } });
     alert.mockRestore();
+  });
+});
+
+describe('Marks: places in a note to come back to', () => {
+  beforeEach(() => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(settings.getNoteView).mockResolvedValue(null);
+    jest.mocked(settings.getNoteViewDefault).mockResolvedValue('auto');
+    jest.mocked(settings.getNoteBookmarks).mockResolvedValue([]);
+  });
+
+  it('marks a place from the menu in the standard view, shows it, and lists it at the side', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Roads meet at junctions.\n## Bridges\nThey cross rivers.' }));
+
+    await render(<NoteScreen />);
+    await fireEvent.press(await screen.findByLabelText('More options'));
+    await fireEvent.press(screen.getByText('Mark places'));
+    expect(screen.getByText('Mark places', { exact: true })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('junctions.'));
+    expect(notes.updateNote).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'n-1',
+      expect.objectContaining({ body: 'Roads meet at {#junctions.}junctions.\n## Bridges\nThey cross rivers.' }),
+    );
+    // A heading's words mark its section.
+    await fireEvent.press(screen.getByText('Bridges'));
+    expect(notes.updateNote).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'n-1',
+      expect.objectContaining({ body: 'Roads meet at {#junctions.}junctions.\n## Bridges {#}\nThey cross rivers.' }),
+    );
+    await fireEvent.press(screen.getByText('Done'));
+
+    expect(await screen.findByLabelText('Mark: junctions.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Mark: Bridges')).toBeOnTheScreen();
+    // No "{#…}" in the text.
+    expect(screen.queryByText(/\{#/)).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Marks (2)'));
+    expect(screen.getByRole('menuitem', { name: 'Bridges' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Next mark' })).toBeOnTheScreen();
+  });
+
+  it('renames and removes a mark from its bookmark in the text', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Roads {#Meeting}meet at junctions.' }));
+
+    await render(<NoteScreen />);
+    await fireEvent.press(await screen.findByLabelText('Mark: Meeting'));
+    await fireEvent.press(screen.getByText('Rename'));
+    await fireEvent.changeText(await screen.findByPlaceholderText('Left empty, it is named after its words'), 'Where roads meet');
+    await fireEvent.press(screen.getByText('Rename'));
+    expect(notes.updateNote).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'n-1',
+      expect.objectContaining({ body: 'Roads {#Where roads meet}meet at junctions.' }),
+    );
+
+    await fireEvent.press(await screen.findByLabelText('Mark: Where roads meet'));
+    await fireEvent.press(screen.getByText('Remove mark'));
+    expect(notes.updateNote).toHaveBeenLastCalledWith(expect.anything(), 'n-1', expect.objectContaining({ body: 'Roads meet at junctions.' }));
+  });
+
+  it('shows a Cornell cue with its mark as a bookmark, not as written', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(
+      note({ style: 'cornell', rows: [{ cue: 'Inertia {#}', notes: 'Objects keep {#still}moving.' }], summary: '' }),
+    );
+
+    await render(<NoteScreen />);
+    expect(await screen.findByLabelText('Mark: Inertia')).toBeOnTheScreen();
+    expect(screen.queryByText(/\{#/)).toBeNull();
+    expect(screen.getByLabelText('Mark: still')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Marks (2)')).toBeOnTheScreen();
+  });
+
+  describe('in the textbook reader', () => {
+    beforeEach(() => {
+      jest.mocked(settings.getNoteView).mockResolvedValue('textbook');
+      jest.mocked(notes.getNote).mockResolvedValue(note({ body: '## Blood\nThe heart pumps blood around the body.' }));
+    });
+
+    it('marks the words picked, and says so', async () => {
+      const toast = jest.spyOn(dialogs, 'toast').mockImplementation(() => {});
+      await render(<NoteScreen />);
+      await screen.findByTestId('textbook-reader');
+      await act(async () => mockReader.onSelectionAction?.('mark', { text: 'heart pumps', position: null, section: 'Blood' }));
+      expect(notes.updateNote).toHaveBeenLastCalledWith(
+        expect.anything(),
+        'n-1',
+        expect.objectContaining({ body: '## Blood\nThe {#heart pumps}heart pumps blood around the body.' }),
+      );
+      expect(toast).toHaveBeenLastCalledWith('Marked');
+      toast.mockRestore();
+    });
+
+    it('marks old bookmarks of sections in the text, once', async () => {
+      jest.mocked(settings.getNoteBookmarks).mockResolvedValue(['sec-1']);
+      await render(<NoteScreen />);
+      await waitFor(() =>
+        expect(notes.updateNote).toHaveBeenLastCalledWith(
+          expect.anything(),
+          'n-1',
+          expect.objectContaining({ body: '## Blood {#}\nThe heart pumps blood around the body.' }),
+        ),
+      );
+      expect(settings.setNoteBookmarks).toHaveBeenCalledWith(expect.anything(), 'n-1', []);
+    });
+  });
+});
+
+describe('Copy path for AI: where a part of a note is, for ChatGPT or Claude', () => {
+  const LINK = 'https://studymeai.com/note/n-1';
+  beforeEach(() => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(settings.getNoteView).mockResolvedValue(null);
+    jest.mocked(settings.getNoteViewDefault).mockResolvedValue('auto');
+    jest.mocked(settings.getNoteBookmarks).mockResolvedValue([]);
+    jest.mocked(folders.getFolderPath).mockResolvedValue([{ id: 'f-1', name: 'History' }]);
+  });
+
+  it('copies the note’s path, or a request for an AI app with it, from the ⋮ menu', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'India history', body: 'Reforms began in 1991.' }));
+    await render(<NoteScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('More options'));
+    await fireEvent.press(screen.getByText('Copy path for AI'));
+    // The sheet says where the path goes to.
+    expect(await screen.findByText('History › India history')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Copy path'));
+    expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(`StudyMeAI note: History › India history\n${LINK}`);
+
+    await fireEvent.press(screen.getByLabelText('More options'));
+    await fireEvent.press(screen.getByText('Copy path for AI'));
+    await fireEvent.press(await screen.findByText('Improve this note'));
+    expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(
+      `Using StudyMe AI, improve this part of my notes: make it clearer and fix any mistakes. Change only this part, and keep my marks, links and images.\n\nStudyMeAI note: History › India history\n${LINK}`,
+    );
+  });
+
+  it('copies a tab’s path from its menu', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'SIMD', body: 'Some text.' }));
+    jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([
+      {
+        id: 't-1',
+        noteId: 'n-1',
+        kind: 'key_points',
+        title: 'Key points',
+        body: '- One instruction',
+        position: 0,
+        createdBy: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ]);
+    await render(<NoteScreen />);
+
+    await fireEvent(await screen.findByRole('tab', { name: /Key points/ }), 'longPress');
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy path for AI' }));
+    await fireEvent.press(await screen.findByText('Copy path'));
+    expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(`StudyMeAI note: History › SIMD › Key points\n${LINK}?tab=t-1`);
+  });
+
+  it('copies a mark’s path from its menu', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'Roads', body: 'Roads {#Meeting}meet at junctions.' }));
+    await render(<NoteScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Mark: Meeting'));
+    await fireEvent.press(screen.getByText('Copy path for AI'));
+    await fireEvent.press(await screen.findByText('Explain this part'));
+    expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^Using StudyMe AI, read this part of my notes.*\n\nStudyMeAI note: History › Roads › Mark "Meeting"\n.*\/note\/n-1\?mark=Meeting$/s),
+    );
+  });
+
+  describe('in the textbook reader', () => {
+    beforeEach(() => {
+      jest.mocked(settings.getNoteView).mockResolvedValue('textbook');
+      jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'Body', body: '## Blood\nThe heart pumps blood around the body.' }));
+    });
+
+    it('copies the path of the section picked words are in', async () => {
+      await render(<NoteScreen />);
+      await screen.findByTestId('textbook-reader');
+      await act(async () => mockReader.onSelectionAction?.('path', { text: 'heart pumps', position: null, section: 'Blood' }));
+      await fireEvent.press(await screen.findByText('Copy path'));
+      expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(`StudyMeAI note: History › Body › Section "Blood"\n${LINK}?section=Blood`);
+    });
+
+    it('opens at the section or mark a path names', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1', section: 'Blood' });
+      await render(<NoteScreen />);
+      expect(JSON.parse((await screen.findByTestId('reader-jump-to')).props.children)).toEqual({ section: 'Blood', mark: null, key: 1 });
+    });
+  });
+});
+
+describe('Links to other notes: "[[1990 history]]" in a note opens that note', () => {
+  beforeEach(() => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(settings.getNoteView).mockResolvedValue(null);
+    jest.mocked(settings.getNoteViewDefault).mockResolvedValue('auto');
+    jest.mocked(settings.getNoteBookmarks).mockResolvedValue([]);
+    jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([]);
+    jest.mocked(notes.findLinkedNote).mockResolvedValue(null);
+  });
+
+  it('opens the note a link names, and leaves one that isn’t there to the link screen', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(
+      note({ title: 'India history', body: 'Reforms came in [[1990 history#Economy|1991]], after [[Partition]].' }),
+    );
+    jest.mocked(notes.findLinkedNote).mockImplementation(async (_db, target) =>
+      target === '1990 history#Economy' ? { note: note({ id: 'n-2', title: '1990 history' }), section: 'Economy' } : null,
+    );
+    await render(<NoteScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Open note: 1991'));
+    await waitFor(() =>
+      expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note/[id]', params: { id: 'n-2', section: 'Economy' } }),
+    );
+    expect(notes.findLinkedNote).toHaveBeenCalledWith(expect.anything(), '1990 history#Economy', 'n-1');
+
+    await fireEvent.press(screen.getByLabelText('Open note: Partition'));
+    await waitFor(() =>
+      expect(mockRouter.router.push).toHaveBeenLastCalledWith({ pathname: '/note-link', params: { to: 'Partition', from: 'n-1' } }),
+    );
+  });
+
+  it('goes to the section in place when a link names this note by its title', async () => {
+    jest.mocked(settings.getNoteView).mockResolvedValue('textbook');
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'Body', body: '## Blood\nSee [[Body#Blood]].' }));
+    jest.mocked(notes.findLinkedNote).mockResolvedValue({ note: note({ title: 'Body' }), section: 'Blood' });
+    await render(<NoteScreen />);
+    await screen.findByTestId('textbook-reader');
+
+    await act(async () => mockReader.onOpenNote?.({ target: 'Body#Blood', note: 'Body', section: 'Blood' }));
+    expect(JSON.parse(screen.getByTestId('reader-jump-to').props.children)).toEqual({ section: 'Blood', mark: null, key: 2 });
+    expect(mockRouter.router.push).not.toHaveBeenCalled();
+  });
+
+  it('goes to a section of the same note in place, and says when there is no such part', async () => {
+    jest.mocked(notes.getNote).mockResolvedValue(
+      note({ title: 'India history', body: '# Causes\nTrade and taxes.\n\n# Results\nSee [[#Causes]] and [[#Origins]].' }),
+    );
+    const toast = jest.spyOn(dialogs, 'toast').mockImplementation(() => {});
+    await render(<NoteScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Go to section: Causes'));
+    expect(mockRouter.router.push).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Go to section: Origins'));
+    expect(toast).toHaveBeenLastCalledWith('This note has no part called "Origins"');
+    expect(mockRouter.router.push).not.toHaveBeenCalled();
+    toast.mockRestore();
+  });
+
+  it('opens links in a tab too', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1', tab: 't-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'India history', body: 'Some text.' }));
+    jest.mocked(noteTabs.listNoteTabs).mockResolvedValue([
+      {
+        id: 't-1',
+        noteId: 'n-1',
+        kind: 'key_points',
+        title: 'Key points',
+        body: '- Economy: [[1990 history#Economy]]',
+        position: 0,
+        createdBy: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ]);
+    await render(<NoteScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Open note: 1990 history › Economy'));
+    await waitFor(() =>
+      expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-link', params: { to: '1990 history#Economy', from: 'n-1' } }),
+    );
+  });
+
+  it('opens links tapped in the textbook reader, and goes to its own sections there', async () => {
+    jest.mocked(settings.getNoteView).mockResolvedValue('textbook');
+    jest.mocked(notes.getNote).mockResolvedValue(note({ title: 'Body', body: '## Blood\nThe heart pumps [[Blood|blood]].' }));
+    await render(<NoteScreen />);
+    await screen.findByTestId('textbook-reader');
+
+    await act(async () => mockReader.onOpenNote?.({ target: 'Blood', note: 'Blood', section: null }));
+    await waitFor(() => expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-link', params: { to: 'Blood', from: 'n-1' } }));
+
+    await act(async () => mockReader.onOpenNote?.({ target: '#Blood', note: '', section: 'Blood' }));
+    expect(JSON.parse(screen.getByTestId('reader-jump-to').props.children)).toEqual({ section: 'Blood', mark: null, key: 2 });
+    await act(async () => mockReader.onOpenNote?.({ target: '#Blood', note: '', section: 'Blood' }));
+    expect(JSON.parse(screen.getByTestId('reader-jump-to').props.children)).toEqual({ section: 'Blood', mark: null, key: 3 });
+  });
+
+  describe('the link screen', () => {
+    it('opens the note it finds in its place, at the section the link names', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ to: '1990 history#Economy', from: 'n-1' });
+      jest.mocked(notes.findLinkedNote).mockResolvedValue({ note: note({ id: 'n-2', title: '1990 history' }), section: 'Economy' });
+      await render(<NoteLinkScreen />);
+
+      await waitFor(() =>
+        expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/note/[id]', params: { id: 'n-2', section: 'Economy' } }),
+      );
+      expect(notes.findLinkedNote).toHaveBeenCalledWith(expect.anything(), '1990 history#Economy', 'n-1');
+    });
+
+    it('offers to write a note that isn’t there yet, in the folder of the note the link is in', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ to: '1990 history#Economy', from: 'n-1' });
+      jest.mocked(notes.findLinkedNote).mockResolvedValue(null);
+      jest.mocked(notes.getNote).mockResolvedValue(note({ folderId: 'f-1', title: 'India history' }));
+      await render(<NoteLinkScreen />);
+
+      expect(await screen.findByText('No note called "1990 history"')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Write this note'));
+      expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/note-editor', params: { title: '1990 history', folderId: 'f-1' } });
+      await fireEvent.press(screen.getByText('Go back'));
+      expect(mockRouter.router.back).toHaveBeenCalled();
+    });
+
+    it('starts the new note with the title the link names', async () => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ folderId: 'f-1', title: '1990 history' });
+      await render(<NoteEditorScreen />);
+      expect(await screen.findByLabelText('Title')).toHaveDisplayValue('1990 history');
+    });
+  });
+
+  describe('Link to a note, in the editor', () => {
+    beforeEach(() => {
+      mockRouter.useLocalSearchParams.mockReturnValue({ noteId: 'n-1' });
+      jest.mocked(folders.listAllFolders).mockResolvedValue([
+        { id: 'f-1', parentId: null, name: 'History', favoritedAt: null, createdAt: NOW, updatedAt: NOW, deletedAt: null },
+      ]);
+      jest.mocked(notes.listNoteTitles).mockResolvedValue([
+        { id: 'n-1', title: 'India history', folderId: 'f-1' },
+        { id: 'n-2', title: '1990 history', folderId: 'f-1' },
+      ]);
+      jest.mocked(notes.getNote).mockImplementation(async (_db, id) =>
+        id === 'n-2'
+          ? note({ id: 'n-2', title: '1990 history', folderId: 'f-1', body: '# Economy\nReforms.\n\n# Politics\nElections.' })
+          : note({ id: 'n-1', title: 'India history', folderId: 'f-1', body: 'Reforms came in 1991.' }),
+      );
+    });
+
+    it('makes the selected words a link to the note picked, leaving out the note being written', async () => {
+      await render(<NoteEditorScreen />);
+      const text = await screen.findByLabelText('Note');
+      await waitFor(() => expect(text).toHaveDisplayValue('Reforms came in 1991.'));
+      await fireEvent(text, 'selectionChange', { nativeEvent: { selection: { start: 16, end: 20 } } });
+
+      await fireEvent.press(screen.getByLabelText('Link to a note'));
+      expect(await screen.findByText('"1991" will open the note you pick.')).toBeOnTheScreen();
+      expect(screen.getByText('1990 history')).toBeOnTheScreen();
+      expect(screen.queryByText('India history')).toBeNull();
+      await fireEvent.press(screen.getByText('1990 history'));
+
+      expect(screen.getByLabelText('Note')).toHaveDisplayValue('Reforms came in [[1990 history|1991]].');
+    });
+
+    it('links to a section of a note', async () => {
+      await render(<NoteEditorScreen />);
+      const text = await screen.findByLabelText('Note');
+      await waitFor(() => expect(text).toHaveDisplayValue('Reforms came in 1991.'));
+      await fireEvent(text, 'selectionChange', { nativeEvent: { selection: { start: 21, end: 21 } } });
+
+      await fireEvent.press(screen.getByLabelText('Link to a note'));
+      await fireEvent.press(await screen.findByLabelText('Link to a section of 1990 history'));
+      await fireEvent.press(await screen.findByText('Economy'));
+
+      expect(screen.getByLabelText('Note')).toHaveDisplayValue('Reforms came in 1991. [[1990 history#Economy]]');
+    });
   });
 });

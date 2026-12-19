@@ -156,6 +156,7 @@ export function readingOrder(book: Textbook, placed: Map<Span[], PlacedAnchor[]>
 /** The spans from offset `from` to `to` of the block's text; a formula goes with the side it starts on. */
 export function sliceSpans(spans: Span[], from: number, to: number): Span[] {
   const out: Span[] = [];
+  const total = blockText(spans).length;
   let at = 0;
   for (const span of spans) {
     const start = at;
@@ -163,6 +164,11 @@ export function sliceSpans(spans: Span[], from: number, to: number): Span[] {
     at = end;
     if (span.math !== undefined) {
       if (start >= from && start < to) out.push(span);
+      continue;
+    }
+    // A mark ("{#…}") has no text: it goes with the words after it, or at the very end with the last piece.
+    if (span.mark) {
+      if (start >= from && (start < to || to === total)) out.push(span);
       continue;
     }
     const a = Math.max(start, from);

@@ -1,7 +1,7 @@
 // Around the text: the chapter heading, the table of contents and the reading controls.
 import type { TextbookChapter, TextbookPrefs } from '@/components/textbook/types';
 import { TEXT_SCALES } from '@/components/textbook/textbook-theme';
-import type { TocEntry } from '@/lib/textbook';
+import type { BookMark, TocEntry } from '@/lib/textbook';
 
 export const ICONS = {
   contents: (
@@ -32,6 +32,23 @@ export const ICONS = {
   close: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
       <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  ),
+  up: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 15 6-6 6 6" />
+    </svg>
+  ),
+  down: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  ),
+  more: (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.8" />
+      <circle cx="12" cy="12" r="1.8" />
+      <circle cx="19" cy="12" r="1.8" />
     </svg>
   ),
 };
@@ -81,21 +98,29 @@ export function ChapterHeading({
   );
 }
 
-/** The chapter's sections; the one being read is marked. Each can be bookmarked. */
+/** The chapter's sections; the one being read is shown. Each can be marked, to come back to (lib/marks.ts). */
 export function TableOfContents({
   toc,
   active,
-  bookmarks,
+  marked,
   onJump,
-  onToggleBookmark,
+  onToggleMark,
+  marks,
+  activeMark,
+  onJumpToMark,
+  onMarkMenu,
 }: {
   toc: TocEntry[];
   active: string | null;
-  bookmarks: ReadonlySet<string>;
+  /** The sections whose heading has a mark. */
+  marked: ReadonlySet<string>;
   onJump: (id: string) => void;
-  onToggleBookmark: (id: string) => void;
+  onToggleMark: (id: string) => void;
+  marks: BookMark[];
+  activeMark: number | null;
+  onJumpToMark: (index: number) => void;
+  onMarkMenu: (index: number, label: string) => void;
 }) {
-  const marked = toc.filter((entry) => bookmarks.has(entry.id));
   return (
     <nav className="tb-toc" aria-label="Contents">
       <h2>Contents</h2>
@@ -114,34 +139,69 @@ export function TableOfContents({
               {entry.number ? <span className="tb-toc-num">{entry.number}</span> : null}
               <span>{entry.title}</span>
             </a>
-            <button
-              type="button"
-              className="tb-toc-mark"
-              aria-pressed={bookmarks.has(entry.id)}
-              aria-label={`${bookmarks.has(entry.id) ? 'Remove bookmark from' : 'Bookmark'} ${entry.title}`}
-              onClick={() => onToggleBookmark(entry.id)}
-            >
-              {bookmarks.has(entry.id) ? ICONS.bookmarked : ICONS.bookmark}
-            </button>
+            {/* A question (a chapter without sections lists its questions) has no heading to mark. */}
+            {entry.question ? null : (
+              <button
+                type="button"
+                className="tb-toc-mark"
+                aria-pressed={marked.has(entry.id)}
+                aria-label={`${marked.has(entry.id) ? 'Remove the mark from' : 'Mark'} ${entry.title}`}
+                onClick={() => onToggleMark(entry.id)}
+              >
+                {marked.has(entry.id) ? ICONS.bookmarked : ICONS.bookmark}
+              </button>
+            )}
           </li>
         ))}
       </ol>
-      {marked.length > 0 ? (
-        <div className="tb-bookmarks">
-          <h2>Bookmarks</h2>
-          <ol>
-            {marked.map((entry) => (
-              <li key={entry.id}>
-                <a href={`#${entry.id}`} onClick={(e) => (e.preventDefault(), onJump(entry.id))}>
-                  {entry.number ? <span className="tb-toc-num">{entry.number}</span> : null}
-                  <span>{entry.title}</span>
-                </a>
-              </li>
-            ))}
-          </ol>
+      {marks.length > 0 ? (
+        <div className="tb-toc-marks">
+          <h2>Marks</h2>
+          <MarkList marks={marks} active={activeMark} onJump={onJumpToMark} onMenu={onMarkMenu} />
         </div>
       ) : null}
     </nav>
+  );
+}
+
+/**
+ * The chapter's marks, in reading order: each goes to its place, and its ⋯ lets the app rename or
+ * remove it. The one being read is shown. Under the contents, and in the list from the mark rail.
+ */
+export function MarkList({
+  marks,
+  active,
+  onJump,
+  onMenu,
+}: {
+  marks: BookMark[];
+  active: number | null;
+  onJump: (index: number) => void;
+  onMenu: (index: number, label: string) => void;
+}) {
+  return (
+    <ol className="tb-mark-list">
+      {marks.map((mark) => (
+        <li key={mark.index} data-active={mark.index === active}>
+          <button
+            type="button"
+            className="tb-mark-go"
+            aria-current={mark.index === active ? true : undefined}
+            onClick={() => onJump(mark.index)}
+          >
+            <span className="tb-mark-dash" aria-hidden="true" />
+            <span className="tb-mark-text">
+              <span className="tb-mark-label">{mark.label}</span>
+              {/* Where it is, unless it marks that section's heading. */}
+              {mark.section && !mark.heading ? <small>{mark.section}</small> : null}
+            </span>
+          </button>
+          <button type="button" className="tb-mark-more" aria-label={`Rename or remove ${mark.label}`} onClick={() => onMenu(mark.index, mark.label)}>
+            {ICONS.more}
+          </button>
+        </li>
+      ))}
+    </ol>
   );
 }
 

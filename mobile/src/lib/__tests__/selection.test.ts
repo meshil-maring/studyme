@@ -106,6 +106,11 @@ describe('toggleSelectionHighlight', () => {
     );
   });
 
+  it('finds words that are a link to a note by the words it shows, and highlights the whole link', () => {
+    const n = note('Trade grew after [[1990 history|the reforms]] in India.');
+    expect(toggleSelectionHighlight(n, pick('after the reforms'))?.body).toBe('Trade grew ==after [[1990 history|the reforms]]== in India.');
+  });
+
   it('takes the highlight off when everything picked is highlighted already', () => {
     const n = note('Some ==highlighted words== here.');
     expect(toggleSelectionHighlight(n, pick('highlighted words'))?.body).toBe('Some highlighted words here.');

@@ -68,17 +68,18 @@ const STYLES: { style: NoteStyle; label: string; icon: IconName; hint: string }[
 
 /**
  * Write or edit a note. URL: /note-editor?folderId=… (new note in a folder; no folderId =
- * top level) or ?noteId=… (edit).
+ * top level; title=… starts it with that title, as when a note link names a note not written yet)
+ * or ?noteId=… (edit).
  */
 export default function NoteEditorScreen() {
   const colors = useColors();
-  const { folderId, noteId } = useLocalSearchParams<{ folderId?: string; noteId?: string }>();
+  const { folderId, noteId, title: startTitle } = useLocalSearchParams<{ folderId?: string; noteId?: string; title?: string }>();
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const editing = Boolean(noteId);
 
   const [loading, setLoading] = useState(editing);
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(() => (noteId ? '' : (startTitle ?? '')));
   const [style, setStyle] = useState<NoteStyle>('plain');
   const [body, setBody] = useState('');
   const [rows, setRows] = useState<RowDraft[]>(() => [emptyRow()]);
@@ -327,6 +328,8 @@ export default function NoteEditorScreen() {
                 onChangeText={setBody}
                 label="Note"
                 voice="note"
+                marks
+                noteId={noteId ?? null}
                 placeholder={'Write your notes. Tip: lines like "Speed: distance ÷ time" and headings become flashcards.'}
               />
             ) : (
@@ -368,6 +371,8 @@ export default function NoteEditorScreen() {
                       accent={colors.calm}
                       compact
                       voice="note"
+                      marks
+                      noteId={noteId ?? null}
                       placeholder="Notes for this cue"
                     />
                   </View>
@@ -393,6 +398,8 @@ export default function NoteEditorScreen() {
                     accent={colors.calm}
                     compact
                     voice="note"
+                    marks
+                    noteId={noteId ?? null}
                     placeholder="Sum up the main ideas in your own words"
                   />
                 </View>

@@ -4,6 +4,7 @@
 import type { Note } from '@/data/types';
 import { highlightLines, highlightRange, removeHighlight, type HighlightWord } from '@/lib/highlight';
 import { bodyWithoutTitle } from '@/lib/notes';
+import { MARK_TOKEN, withLinksAsWords } from '@/lib/rich-text';
 import type { QuizQuestion } from '@/lib/quiz';
 import { BLANK } from '@/lib/tab-quiz';
 
@@ -26,9 +27,9 @@ export function noteParts(note: Note): Part[] {
 
 /**
  * Where picked text can be: the note's parts, and a Cornell note's cues (shown as its headings),
- * in reading order.
+ * in reading order (the order the textbook reader shows them in).
  */
-function searchedParts(note: Note): Part[] {
+export function searchedParts(note: Note): Part[] {
   const parts = noteParts(note);
   if (note.style !== 'cornell') return parts;
   return parts.flatMap((part) =>
@@ -66,8 +67,15 @@ export const selectionWords = (text: string) => text.split(/\s+/).map(normalizeW
 type Located = { part: Part; words: HighlightWord[] };
 type Indexed = { part: Part; word: HighlightWord; norm: string; index: number };
 
-/** The selection's words in the note, or null if they can't be found. */
-export function locateSelection(note: Note, selection: ReaderSelection): Located | null {
+/**
+ * The selection's words in the note, or null if they can't be found. `accept` can rule places out,
+ * e.g. all but headings for a section's mark.
+ */
+export function locateSelection(
+  note: Note,
+  selection: ReaderSelection,
+  accept?: (part: Part, words: HighlightWord[]) => boolean,
+): Located | null {
   const withNumbers = selectionWords(selection.text);
   if (withNumbers.length === 0) return null;
   // A list's numbers ("1.", "2.") are shown on the page but aren't words of the text.
@@ -106,7 +114,9 @@ export function locateSelection(note: Note, selection: ReaderSelection): Located
     const found: Indexed[][] = [];
     for (const words of all) {
       for (let at = 0; at < words.length; at++) {
-        if (matches(words, at, want)) found.push(words.slice(at, at + want.length));
+        if (!matches(words, at, want)) continue;
+        const run = words.slice(at, at + want.length);
+        if (!accept || accept(run[0].part, run.map((w) => w.word))) found.push(run);
       }
     }
     return found;
@@ -401,9 +411,10 @@ export function cardFromSelection(selection: ReaderSelection, note?: Note): { fr
 /** The most words picked that make a blank to fill in; more is something to explain in words. */
 const MAX_BLANK_WORDS = 6;
 
-/** Text as a question shows it: without formatting marks, links' addresses or a line's own start ("- ", "2. ", "## "). */
+/** Text as a question shows it: without formatting marks, place marks, links' addresses or a line's own start ("- ", "2. ", "## "). */
 function plainSentence(text: string): string {
-  return text
+  return withLinksAsWords(text)
+    .replace(MARK_TOKEN, '')
     .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\(?\d{1,2}[.)]\s+)/gm, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\*\*|__|==|~~/g, '')

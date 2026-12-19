@@ -326,6 +326,72 @@ button.tb-ink:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
 .tb-size-row button{all:unset;cursor:pointer;width:44px;height:40px;border:1px solid var(--tb-border);border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--tb-heading);font-family:${FONTS.body}}
 .tb-size-row button[disabled]{opacity:.35;cursor:default}
 .tb-link-btn{all:unset;cursor:pointer;font:600 13px/1.4 ${FONTS.heading};color:var(--tb-link);padding:10px 0;min-height:24px}
-.tb-bookmarks{margin-top:20px}
+.tb-toc-marks{margin-top:22px}
+
+/* Links to other notes ("[[…]]", lib/rich-text.ts): the note's words in the link colour, with a page icon. */
+.tb-note-link{color:var(--tb-link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em;cursor:pointer;border-radius:3px}
+.tb-note-link svg{display:inline-block;width:.85em;height:.85em;margin:0 .18em 0 .04em;vertical-align:-.1em;-webkit-user-select:none;user-select:none}
+.tb-note-link:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
+
+/* Marks ("{#…}", lib/marks.ts): a small bookmark in the text (tapped, its menu), and a place to go to. */
+.tb-mark{display:inline-block;width:.72em;height:.9em;margin:0 .22em 0 .06em;vertical-align:-.08em;color:var(--tb-example);cursor:pointer;
+  scroll-margin-top:72px;-webkit-user-select:none;user-select:none;border-radius:3px}
+.tb-mark svg{display:block;width:100%;height:100%}
+.tb-mark.tb-mark-place{display:inline;width:auto;height:auto;margin:0;cursor:default}
+/* Where going to a mark landed, for a moment: a heading glows, a bookmark pops. */
+.tb-flash{animation:tb-flash 1.6s ease-out}
+@keyframes tb-flash{0%{background:color-mix(in srgb,var(--tb-example) 20%,transparent)}30%{background:color-mix(in srgb,var(--tb-example) 20%,transparent)}100%{background:transparent}}
+.tb-mark.tb-flash{animation:tb-flash-mark .6s ease-out}
+@keyframes tb-flash-mark{from{transform:scale(1.8)}to{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.tb-flash,.tb-mark.tb-flash{animation:none}}
+
+/* The mark rail at the page's right edge: arrows to the previous and next mark, and a tick for each
+   (the one being read longer, in blue). The ticks open the list of marks. */
+.tb-rail{position:absolute;right:3px;top:50%;transform:translateY(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:4px;
+  width:26px;padding:2px;border-radius:999px;background:rgba(30,34,40,.9);border:1px solid rgba(255,255,255,.08);
+  box-shadow:0 6px 18px rgba(0,0,0,.2)}
+.tb-rail-step{all:unset;box-sizing:border-box;position:relative;cursor:pointer;width:20px;height:20px;border-radius:50%;display:flex;
+  align-items:center;justify-content:center;background:rgba(255,255,255,.12);color:#E8EAED}
+.tb-rail-step::after{content:"";position:absolute;inset:-8px -6px}
+.tb-rail-step svg{width:13px;height:13px}
+.tb-rail-step[disabled]{opacity:.35;cursor:default}
+.tb-rail-ticks{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;
+  padding:7px 0;max-height:min(40vh,300px);overflow:hidden}
+.tb-rail-tick{display:block;flex:none;width:8px;height:2px;border-radius:2px;background:rgba(232,234,237,.5);transition:width .15s,background .15s}
+.tb-rail-tick[data-active=true]{width:14px;height:3px;background:#9DB8E0}
+.tb-rail button:focus-visible{outline:2px solid #9DB8E0;outline-offset:1px}
+/* Room for the rail beside the text when it shares the page's width (phones, tablets). */
+@media (max-width:1099px){.tb-shell[data-marks=true] .tb-layout{padding-right:32px}}
+
+/* The list of marks from the rail: a dark panel beside it. Each mark has a dash; the one being read
+   has a blue dash, a lighter pill and bold words. Under the contents it takes the page's colours. */
+.tb-marks{position:absolute;right:36px;top:50%;transform:translateY(-50%);z-index:12;width:min(300px,calc(100% - 52px));
+  max-height:min(70%,520px);overflow-y:auto;padding:10px 6px 6px;border-radius:16px;background:#1E2228;
+  border:1px solid rgba(255,255,255,.08);box-shadow:0 12px 32px rgba(0,0,0,.32);color:#E8EAED;font-family:${FONTS.heading}}
+.tb-marks-head{display:flex;align-items:center;justify-content:space-between;padding:2px 10px 8px;
+  font:700 11px/1.5 ${FONTS.heading};letter-spacing:.14em;text-transform:uppercase;color:#9AA0A6}
+.tb-marks-count{letter-spacing:0;font-variant-numeric:tabular-nums}
+.tb-mark-list{list-style:none;margin:0;padding:0}
+.tb-mark-list li{display:flex;align-items:center;border-radius:10px}
+.tb-mark-go{all:unset;box-sizing:border-box;cursor:pointer;flex:1;min-width:0;display:flex;align-items:center;gap:10px;
+  padding:9px 4px 9px 10px;min-height:40px}
+.tb-mark-dash{flex:none;width:10px;height:2px;border-radius:2px;background:currentColor;opacity:.5;transition:width .15s}
+.tb-mark-text{min-width:0;display:flex;flex-direction:column;gap:2px}
+.tb-mark-label{font:500 14px/1.35 ${FONTS.heading};overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.tb-mark-text small{font:500 11.5px/1.3 ${FONTS.heading};opacity:.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-mark-list li[data-active=true] .tb-mark-label{font-weight:700}
+.tb-mark-list li[data-active=true] .tb-mark-dash{width:14px;opacity:1}
+.tb-mark-more{all:unset;box-sizing:border-box;cursor:pointer;flex:none;width:36px;height:36px;display:flex;align-items:center;
+  justify-content:center;border-radius:8px;opacity:.5}
+.tb-mark-more svg{width:16px;height:16px}
+.tb-mark-more:hover,.tb-mark-more:focus-visible{opacity:1}
+.tb-marks .tb-mark-list li:hover{background:rgba(255,255,255,.06)}
+.tb-marks .tb-mark-list li[data-active=true]{background:rgba(255,255,255,.1)}
+.tb-marks .tb-mark-list li[data-active=true] .tb-mark-dash{background:#9DB8E0}
+.tb-toc .tb-mark-list li{color:var(--tb-text)}
+.tb-toc .tb-mark-list li:hover{background:var(--tb-surface)}
+.tb-toc .tb-mark-list li[data-active=true]{background:var(--tb-surface);color:var(--tb-heading)}
+.tb-toc .tb-mark-list li[data-active=true] .tb-mark-dash{background:var(--tb-example)}
+.tb-toc .tb-mark-go{padding:7px 4px 7px 10px;min-height:36px}
 .tb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 `;

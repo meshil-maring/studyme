@@ -44,7 +44,6 @@ beforeEach(() => {
         extraImages={[]}
         appTheme="light"
         prefs={DEFAULT_PREFS}
-        bookmarks={[]}
         previous={null}
         next={null}
         selectionMenu="page"
