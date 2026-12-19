@@ -17,6 +17,8 @@ const THEOREM_KINDS = new Set<EnvKind>(['theorem', 'lemma', 'proposition', 'coro
 const FOLDED = new Set<EnvKind>(['hint', 'solution', 'answer']);
 
 const hasText = (spans: Span[]) => spans.some((s) => s.math !== undefined || s.text.trim() !== '');
+/** A title's marks, when it has no words to show (":::example {#}"). */
+const MarksOnly = ({ spans }: { spans: Span[] }) => <Spans spans={spans.filter((s) => s.mark)} />;
 
 /** "Definition 1.2 — Derivative", with the kind's colour from CSS. */
 function Label({ node, extra }: { node: EnvNode; extra?: ReactNode }) {
@@ -30,7 +32,9 @@ function Label({ node, extra }: { node: EnvNode; extra?: ReactNode }) {
         <span className="tb-label-title">
           — <Spans spans={node.title} />
         </span>
-      ) : null}
+      ) : (
+        <MarksOnly spans={node.title} />
+      )}
       {extra}
     </p>
   );
@@ -64,7 +68,9 @@ function Proof({ node, render }: { node: EnvNode; render: RenderNodes }) {
             {' '}
             (<Spans spans={node.title} />)
           </>
-        ) : null}
+        ) : (
+          <MarksOnly spans={node.title} />
+        )}
         .
       </span>
       <div className="tb-env-body">
@@ -88,7 +94,9 @@ function Fold({ node, render }: { node: EnvNode; render: RenderNodes }) {
             {' '}
             — <Spans spans={node.title} />
           </span>
-        ) : null}
+        ) : (
+          <MarksOnly spans={node.title} />
+        )}
       </summary>
       <div className="tb-env-body">{node.parts ? <Parts parts={node.parts} render={render} /> : render(node.children)}</div>
     </details>

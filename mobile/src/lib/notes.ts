@@ -1,6 +1,6 @@
 // Helpers for notes that don't touch the database.
 import type { CornellRow, Note, NoteStyle } from '@/data/types';
-import { toPlainText } from '@/lib/rich-text';
+import { toPlainText, withoutMarks } from '@/lib/rich-text';
 
 export type SuggestedCard = { front: string; back: string };
 
@@ -21,10 +21,11 @@ function plainLine(text: string): string {
  */
 export function suggestCards(note: Pick<Note, 'style' | 'body' | 'rows'>): SuggestedCard[] {
   if (note.style === 'handwritten') return [];
+  // Marks ("{#…}") are places in the note, not part of a card.
   if (note.style === 'cornell') {
     return note.rows
       .filter((r) => r.cue.trim() && r.notes.trim())
-      .map((r) => ({ front: plainLine(r.cue), back: r.notes.trim() }));
+      .map((r) => ({ front: plainLine(r.cue), back: withoutMarks(r.notes).trim() }));
   }
 
   const cards: SuggestedCard[] = [];
@@ -40,7 +41,7 @@ export function suggestCards(note: Pick<Note, 'style' | 'body' | 'rows'>): Sugge
 
   // Lines of a diagram's SVG are kept with the section they're in, but never read as terms.
   let inDiagram: 'fence' | 'backticks' | 'svg' | null = null;
-  for (const line of note.body.split('\n')) {
+  for (const line of withoutMarks(note.body).split('\n')) {
     const trimmed = line.trim();
     if (!inDiagram) {
       if (/^:::\s*(diagram|svg)\b/i.test(trimmed)) inDiagram = 'fence';

@@ -1,17 +1,20 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SelectionAiSheet } from '@/components/ai/selection-ai';
+import { AiPathSheet, type AiPathTarget } from '@/components/notes/ai-path-sheet';
 import { AttachmentList } from '@/components/cards/attachments';
 import { AiBadge, FolderTrail } from '@/components/notes/folder-browser';
 import { FocusReader } from '@/components/notes/focus-reader';
 import { HandwrittenPage } from '@/components/notes/handwriting';
 import { NoteHighlighter } from '@/components/notes/highlighter';
 import { HandwritingList } from '@/components/notes/inline-handwriting';
+import { MarkMenu } from '@/components/notes/mark-menu';
+import { MarkRail, useMarkRail } from '@/components/notes/mark-rail';
 import { ArticleHeader, ArticleNote, CornellPaper } from '@/components/notes/note-layouts';
 import { NoteAiBar } from '@/components/notes/note-ai-bar';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
@@ -32,10 +35,21 @@ import {
 } from '@/components/ui/rich-text';
 import { TagChip } from '@/components/tags/tag-chip';
 import { Button, EmptyState, Icon, IconButton, scaled, useColors } from '@/components/ui';
+import { NoteLinksProvider, openNoteLink } from '@/components/ui/note-links';
+import { NoteMarksProvider } from '@/components/ui/note-marks';
 import { countCardsFromNote } from '@/data/cards';
 import { getFolderPath } from '@/data/folders';
 import { TRASH_DAYS } from '@/data/trash';
-import { deleteNote, getNote, listNoteAttachments, listNotes, markNoteRead, setNoteFavorite, updateNote } from '@/data/notes';
+import {
+  deleteNote,
+  findLinkedNote,
+  getNote,
+  listNoteAttachments,
+  listNotes,
+  markNoteRead,
+  setNoteFavorite,
+  updateNote,
+} from '@/data/notes';
 import {
   getNoteHandwriting,
   getNoteView,
@@ -56,11 +70,14 @@ import { useReadingTime } from '@/hooks/use-reading-time';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { removeFile } from '@/lib/attachment-files';
 import { confirm } from '@/lib/confirm';
-import { tell } from '@/lib/dialogs';
+import { tell, toast } from '@/lib/dialogs';
+import { noteMarks } from '@/lib/marks';
+import { pickName } from '@/lib/note-path';
 import { MAX_TABS_PER_NOTE, tabBodyFromTextbook, type NoteTab } from '@/lib/note-tabs';
 import type { QuizQuestion } from '@/lib/quiz';
 import { useOptionalAccount } from '@/providers/account-context';
-import { bodyWithoutTitle, isGoodToKnow, suggestCards } from '@/lib/notes';
+import { bodyWithoutTitle, isGoodToKnow, noteSections, suggestCards } from '@/lib/notes';
+import type { NoteLink } from '@/lib/rich-text';
 import { looksLikeTextbook } from '@/lib/textbook';
 import { inkPreviews, parseSheets, sheetsHaveInk, type Handwriting } from '@/lib/ink';
 import type { ReaderSelection } from '@/lib/selection';
@@ -74,8 +91,15 @@ import { useNoteAiJobs, type NoteAiJob } from '@/services/note-ai-jobs';
  * maths or textbook blocks open as a textbook unless the ⋮ menu says otherwise for that note.
  */
 export default function NoteScreen() {
-  // focus=1: opened with Previous / Next from focus mode, so stay in focus mode. tab=<id>: open on that tab.
-  const { id, focus: startInFocus, tab: startTab } = useLocalSearchParams<{ id: string; focus?: string; tab?: string }>();
+  // focus=1: opened with Previous / Next from focus mode, so stay in focus mode. tab=<id>: open on that
+  // tab. section=<heading> or mark=<name>: open at that place (a path from "Copy path for AI", lib/note-path.ts).
+  const {
+    id,
+    focus: startInFocus,
+    tab: startTab,
+    section: startSection,
+    mark: startMark,
+  } = useLocalSearchParams<{ id: string; focus?: string; tab?: string; section?: string; mark?: string }>();
   // The music button is in the header here, so the floating pill isn't needed.
   useHideStudyPill();
   const db = useSQLiteContext();
@@ -112,12 +136,26 @@ export default function NoteScreen() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   // The page scrolls to a section when one is picked from a plain note's contents.
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  // Marks in the standard view (lib/marks.ts): the rail at the right edge goes to them.
+  const viewMarks = useMemo(() => (note && note.style !== 'handwritten' ? noteMarks(note) : []), [note]);
+  const markRail = useMarkRail(scroll, viewMarks.length);
+  // A place to go to once the text is drawn, in the reader or the standard view: the section or
+  // mark the note was opened at, or one of its sections a link in it names ("[[#Causes]]"). Each
+  // new key goes again; picking a tab drops it.
+  const [jumpTo, setJumpTo] = useState<JumpTo | null>(() =>
+    startSection || startMark ? { section: startSection || null, mark: startMark || null, key: 1 } : null,
+  );
+  // Keys only go up, so a place gone to before is gone to again.
+  const jumps = useRef(1);
+  // "Copy path for AI" (components/notes/ai-path-sheet.tsx): the part its sheet is open for.
+  const [pathFor, setPathFor] = useState<AiPathTarget | null>(null);
   // The other notes in the same folder (or at the top level), in the order they're listed, for Previous / Next.
   const [siblings, setSiblings] = useState<Note[]>([]);
   const [focus, setFocus] = useState(startInFocus === '1');
   const exitFocus = useCallback(() => setFocus(false), []);
-  // Highlighting: the note's words are shown to tap.
+  // Highlighting: the note's words are shown to tap (to highlight them, or to mark places).
   const [highlighting, setHighlighting] = useState(false);
+  const [highlightMode, setHighlightMode] = useState<'highlight' | 'mark'>('highlight');
   const stopHighlighting = useCallback(() => setHighlighting(false), []);
   const readAloud = useReadAloud(note ?? null);
   // Reading counts towards the day's study time (hooks/use-reading-time.ts).
@@ -264,8 +302,9 @@ export default function NoteScreen() {
     await load();
   }
 
-  function highlight() {
+  function highlight(mode: 'highlight' | 'mark' = 'highlight') {
     stopReading();
+    setHighlightMode(mode);
     setHighlighting(true);
   }
 
@@ -314,9 +353,54 @@ export default function NoteScreen() {
     router.push({ pathname: '/note-ai', params: openTab ? { noteId: current.id, tabId: openTab.id } : { noteId: current.id } });
   const shownTab = focus ? null : openTab;
   const editTab = (tab: NoteTab) => router.push({ pathname: '/note-tab', params: { noteId: current.id, tabId: tab.id } });
+  /** "Copy path for AI" for the note or one of its tabs, or a section or mark in it. */
+  const copyPath = (tab: NoteTab | null, place: { section?: string | null; mark?: string | null } = {}) =>
+    // After the sheet it was picked in has closed: two sheets opening at once can fail on iOS.
+    setTimeout(
+      () =>
+        setPathFor({
+          path: { noteId: current.id, tabId: tab?.id ?? null, section: place.section ?? null, mark: place.mark ?? null },
+          names: { folders: path.map((folder) => folder.name), note: current.title, tab: tab?.title ?? null },
+        }),
+      Platform.OS === 'ios' ? 350 : 0,
+    );
   async function deleteTab(tab: NoteTab) {
     if (await askToDeleteTab(db, tab)) await load();
   }
+  // A section of this note, gone to in its own text (from a tab too). The standard view's focus
+  // mode can't go to one, so it is left.
+  const goToSection = (section: string) => {
+    if (!textbook) {
+      // The standard view goes to a heading of a plain note's text, or a mark named like it.
+      const places = [...(cornell ? [] : noteSections(plainBody).map((s) => s.heading ?? '')), ...viewMarks.map((m) => m.label)];
+      if (pickName(places, section) === 'none') {
+        toast(`This note has no part called "${section}"`);
+        return;
+      }
+      setFocus(false);
+    }
+    setActiveTab(null);
+    jumps.current += 1;
+    setJumpTo({ section, mark: null, key: jumps.current });
+  };
+  // A link in the note's text or a tab's (components/ui/note-links.tsx): the note it names opens, at
+  // the section it names; one of this note's sections ("[[#Causes]]") is gone to here. A note that
+  // isn't there is left to the /note-link screen, which says so and offers to write it.
+  const openLink = async (link: NoteLink) => {
+    if (!link.note) {
+      if (link.section) goToSection(link.section);
+      return;
+    }
+    const found = await findLinkedNote(db, link.target, current.id).catch(() => null);
+    if (found?.note.id === current.id) {
+      if (found.section) goToSection(found.section);
+    } else if (found) {
+      router.push({ pathname: '/note/[id]', params: { id: found.note.id, ...(found.section ? { section: found.section } : {}) } });
+    } else {
+      openNoteLink(link, current.id);
+    }
+  };
+  const links = { open: (link: NoteLink) => void openLink(link) };
   // After a Q&A tab's last question: a new blank question in the tab editor, or the AI assistant.
   const addQuestions = (tab: NoteTab, how: 'own' | 'ai') =>
     router.push({
@@ -364,6 +448,8 @@ export default function NoteScreen() {
   }
   // The text on the screen: in focus mode the standard view has the note's only, the reader the tab's too.
   const editTarget: EditTarget = { noteId: current.id, tabId: (textbook ? openTab : shownTab)?.id ?? null };
+  // The tab on the screen, which "Copy path for AI" in the ⋮ menu is for.
+  const pathTab = textbook ? openTab : shownTab;
   async function undoOrRedo(way: 'undo' | 'redo') {
     const result = await stepEdit(db, editTarget, way);
     await load();
@@ -375,7 +461,16 @@ export default function NoteScreen() {
 
   const tabBar =
     tabs.length > 0 && !focus ? (
-      <NoteTabBar tabs={tabs} active={shownTab?.id ?? null} onSelect={setActiveTab} onMenu={setTabMenu} onAdd={addTab} />
+      <NoteTabBar
+        tabs={tabs}
+        active={shownTab?.id ?? null}
+        onSelect={(tabId) => {
+          setActiveTab(tabId);
+          setJumpTo(null);
+        }}
+        onMenu={setTabMenu}
+        onAdd={addTab}
+      />
     ) : null;
 
   const steps =
@@ -402,6 +497,8 @@ export default function NoteScreen() {
         tabMenu
           ? [
               { icon: 'create-outline', label: 'Edit tab', tint: 'primary', onPress: () => editTab(tabMenu) },
+              // Where the tab is, for an AI app to read or change it (lib/note-path.ts).
+              { icon: 'link-outline', label: 'Copy path for AI', tint: 'calm', onPress: () => copyPath(tabMenu) },
               {
                 icon: 'trash-outline',
                 label: 'Delete tab',
@@ -498,6 +595,11 @@ export default function NoteScreen() {
               // After this sheet has closed: two sheets opening at once can fail on iOS.
               onPress: () => setTimeout(() => setShareOpen(true), Platform.OS === 'ios' ? 350 : 0),
             },
+            // Where the note (or the tab shown) is, for an AI app to read or change it. A handwritten
+            // note's own writing is a drawing, so only its tabs.
+            ...(!handwritten || pathTab
+              ? [{ icon: 'link-outline' as const, label: 'Copy path for AI', tint: 'calm' as const, onPress: () => copyPath(pathTab) }]
+              : []),
             ...(textbook
               ? [
                   {
@@ -540,6 +642,10 @@ export default function NoteScreen() {
                   },
                 ]
               : []),
+            // Places to come back to from the mark rail. The reader marks selected text, sections from its contents.
+            ...(!handwritten && !isEmpty && !textbook && !shownTab
+              ? [{ icon: 'bookmark-outline' as const, label: 'Mark places', tint: 'primary' as const, onPress: () => highlight('mark') }]
+              : []),
             ...(tabs.length === 0
               ? [{ icon: 'albums-outline' as const, label: 'Add a tab (Key points, Q&A, Quiz…)', tint: 'calm' as const, onPress: addTab }]
               : []),
@@ -568,6 +674,7 @@ export default function NoteScreen() {
       item={{ kind: 'note', id: current.id }}
       onClose={() => setDetailsOpen(false)}
     />
+    <AiPathSheet target={pathFor} onClose={() => setPathFor(null)} />
     {shareOpen ? (
       <ShareSheet
         visible
@@ -619,7 +726,7 @@ export default function NoteScreen() {
     return (
       <>
         <Stack.Screen options={{ headerShown: false }} />
-        <NoteHighlighter note={current} onChange={(next) => void saveText(next)} onDone={stopHighlighting} />
+        <NoteHighlighter note={current} startMode={highlightMode} onChange={(next) => void saveText(next)} onDone={stopHighlighting} />
       </>
     );
   }
@@ -633,14 +740,16 @@ export default function NoteScreen() {
         {header}
         {tabBar}
         {aiBar}
-        <NoteTabView
-          tab={shownTab}
-          bottomInset={insets.bottom}
-          onEdit={() => editTab(shownTab)}
-          onMakeCards={() => makeTabCards(shownTab)}
-          onOpenQuestions={() => addQuestions(shownTab, 'ai')}
-          onAddQuestion={() => addQuizQuestion(shownTab)}
-        />
+        <NoteLinksProvider links={links}>
+          <NoteTabView
+            tab={shownTab}
+            bottomInset={insets.bottom}
+            onEdit={() => editTab(shownTab)}
+            onMakeCards={() => makeTabCards(shownTab)}
+            onOpenQuestions={() => addQuestions(shownTab, 'ai')}
+            onAddQuestion={() => addQuizQuestion(shownTab)}
+          />
+        </NoteLinksProvider>
         {menu}
       </View>
     );
@@ -690,6 +799,9 @@ export default function NoteScreen() {
           onMakeQuestion={makeQuestion}
           onAskAi={(selection) => setAsking({ tabId: openTab?.id ?? null, selection, jobId: null })}
           onDeleteImage={deleteImage}
+          onCopyPath={(place) => copyPath(openTab, place)}
+          onOpenNote={links.open}
+          jumpTo={jumpTo}
         />
         {readAloud.open || (files.length > 0 && !focus) ? (
           <View className="gap-3 border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
@@ -713,6 +825,7 @@ export default function NoteScreen() {
         <StatusBar hidden />
         <NoteLookProvider look={look}>
           <NoteImagesProvider images={images} sync={imageSync} onDelete={deleteImage}>
+          <NoteLinksProvider links={links}>
             <FocusReader
               note={current}
               onExit={exitFocus}
@@ -725,6 +838,7 @@ export default function NoteScreen() {
                 </>
               }
             />
+          </NoteLinksProvider>
           </NoteImagesProvider>
         </NoteLookProvider>
       </>
@@ -739,7 +853,14 @@ export default function NoteScreen() {
 
       <NoteLookProvider look={look}>
       <NoteImagesProvider images={images} sync={imageSync} onDelete={deleteImage}>
-      <ScrollView ref={scroll} contentContainerClassName="w-full max-w-3xl self-center gap-4 px-5 pb-8 pt-2">
+      <NoteMarksProvider places={markRail.places}>
+      <NoteLinksProvider links={links}>
+      <View className="flex-1">
+      <ScrollView
+        ref={scroll}
+        {...markRail.scrollProps}
+        contentContainerClassName={`w-full max-w-3xl self-center gap-4 pb-8 pt-2 ${viewMarks.length > 0 ? 'pl-5 pr-9' : 'px-5'}`}
+      >
         <View className="gap-1">
           <FolderTrail path={path} />
           {handwritten ? (
@@ -785,17 +906,22 @@ export default function NoteScreen() {
           <HandwrittenPage sheets={sheets} title={current.title} />
         ) : cornell ? (
           <>
-            <CornellPaper note={current} />
+            <View {...markRail.rootProps}>
+              <CornellPaper note={current} />
+            </View>
             <HandwritingList entries={shownWriting} onOpen={openPage} />
           </>
         ) : (
-          <ArticleNote
-            body={plainBody}
-            onJump={(y) => scroll.current?.scrollTo({ y: Math.max(0, y - 8), animated: true })}
-            writtenPages={writtenPages}
-            onOpenPage={openPage}
-            handwriting={shownWriting}
-          />
+          <View {...markRail.rootProps}>
+            <ArticleNote
+              body={plainBody}
+              onJump={(y) => scroll.current?.scrollTo({ y: Math.max(0, markRail.rootY() + y - 8), animated: true })}
+              jumpTo={jumpTo?.section ? { section: jumpTo.section, key: jumpTo.key } : null}
+              writtenPages={writtenPages}
+              onOpenPage={openPage}
+              handwriting={shownWriting}
+            />
+          </View>
         )}
 
         {otherImages.length > 0 ? (
@@ -813,8 +939,30 @@ export default function NoteScreen() {
           </View>
         ) : null}
       </ScrollView>
+      {!isEmpty && !sheets ? (
+        <MarkRail
+          marks={viewMarks}
+          active={markRail.active}
+          onStep={markRail.step}
+          onJump={markRail.jump}
+          onMenu={({ index, label }) => markRail.places.open(index, label)}
+        />
+      ) : null}
+      {sheets ? null : (
+        <GoToMark jumpTo={jumpTo} marks={viewMarks} body={cornell ? null : plainBody} goTo={markRail.goTo} />
+      )}
+      </View>
+      </NoteLinksProvider>
+      </NoteMarksProvider>
       </NoteImagesProvider>
       </NoteLookProvider>
+      <MarkMenu
+        note={current}
+        mark={markRail.menu}
+        onClose={markRail.closeMenu}
+        onChange={(next) => void saveText(next)}
+        onCopyPath={(mark) => copyPath(null, { mark: mark.label })}
+      />
 
       <View className="gap-3 border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
         <ReadAloudPlayer readAloud={readAloud} />
@@ -827,7 +975,7 @@ export default function NoteScreen() {
           {isEmpty ? null : handwritten ? (
             <IconButton icon="sparkles-outline" label="Type it with AI" onPress={typeWithAi} />
           ) : (
-            <IconButton icon="color-wand-outline" label="Highlight words" onPress={highlight} />
+            <IconButton icon="color-wand-outline" label="Highlight words" onPress={() => highlight()} />
           )}
           {steps ? <View className="flex-1">{steps}</View> : null}
         </View>
@@ -957,4 +1105,38 @@ function NoteCardsButton({ count, onPress }: { count: number; onPress: () => voi
       </Text>
     </Pressable>
   );
+}
+
+type JumpTo = { section: string | null; mark: string | null; key: number };
+
+/**
+ * In the standard view, goes by the rail to the mark a path names, or to one named like a section
+ * the text has no heading for ("[[#Causes]]" for a place marked "Causes"). ArticleNote goes to headings.
+ */
+function GoToMark({
+  jumpTo,
+  marks,
+  body,
+  goTo,
+}: {
+  jumpTo: JumpTo | null;
+  marks: { index: number; label: string }[];
+  /** A plain note's text, for its headings; null for Cornell notes. */
+  body: string | null;
+  goTo: (index: number) => void;
+}) {
+  const headings = useMemo(() => (body === null ? [] : noteSections(body).map((s) => s.heading ?? '')), [body]);
+  const wentFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!jumpTo || wentFor.current === jumpTo.key || marks.length === 0) return;
+    const name = jumpTo.mark ?? (jumpTo.section !== null && pickName(headings, jumpTo.section) === 'none' ? jumpTo.section : null);
+    if (name === null) return;
+    wentFor.current = jumpTo.key;
+    const at = pickName(
+      marks.map((m) => m.label),
+      name,
+    );
+    if (typeof at === 'number') goTo(marks[at].index);
+  }, [jumpTo, marks, headings, goTo]);
+  return null;
 }

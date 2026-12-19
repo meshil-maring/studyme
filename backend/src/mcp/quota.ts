@@ -33,6 +33,7 @@ export const READ_TOOLS: ReadonlySet<string> = new Set([
   'list_folders',
   'list_notes',
   'get_note',
+  'get_note_part',
   'list_note_attachments',
   ...PATH_READ_TOOLS,
   ...REMINDER_READ_TOOLS,

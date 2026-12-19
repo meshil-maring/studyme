@@ -344,6 +344,7 @@ export default function NoteTabScreen() {
             placeholder={kind === 'key_points' ? '- The most important point\n- Another one' : 'Write this tab'}
             label={title || 'Tab text'}
             voice="note"
+            marks
           />
         )}
       </ScrollView>

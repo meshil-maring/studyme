@@ -2,6 +2,7 @@
 // plain data (functions only at the top level, and they can't return anything synchronously).
 import type { ColumnWidth, TextbookTheme } from '@/components/textbook/textbook-theme';
 import type { Handwriting } from '@/lib/ink';
+import type { NoteLink } from '@/lib/rich-text';
 
 /** Reading settings the reader saves through `onPrefsChange`. */
 export type TextbookPrefs = {
@@ -45,11 +46,9 @@ export type TextbookReaderProps = {
   extraImages: string[];
   appTheme: TextbookTheme;
   prefs: TextbookPrefs;
-  bookmarks: string[];
   previous: TextbookNeighbour;
   next: TextbookNeighbour;
   onPrefsChange?: (prefs: TextbookPrefs) => void | Promise<void>;
-  onBookmarksChange?: (ids: string[]) => void | Promise<void>;
   onNavigate?: (to: 'previous' | 'next') => void | Promise<void>;
   onOpenImage?: (ref: string) => void | Promise<void>;
   /** A web link was tapped, e.g. an image's source (opened by the app, in the browser). */
@@ -88,6 +87,18 @@ export type TextbookReaderProps = {
   /** More questions being written by AI for it, or written and waiting to be checked. */
   questionsStatus?: 'writing' | 'ready' | 'failed' | null;
   onAddQuestions?: (how: 'own' | 'ai') => void | Promise<void>;
+  /**
+   * The ⋯ of a mark in the list of marks (see lib/marks.ts): the app offers to rename or remove
+   * it. `index` is its number in reading order, as lib/marks.ts noteMarks counts them.
+   */
+  onMarkMenu?: (index: number, label: string) => void | Promise<void>;
+  /** A link to a note ("[[1990 history]]", lib/rich-text.ts) was tapped: the app opens that note. */
+  onOpenNote?: (link: NoteLink) => void | Promise<void>;
+  /**
+   * Go to a place once the page is drawn: a section (a heading's words, or a question's) or a
+   * mark (its name), as a path names them (lib/note-path.ts). A new `key` goes again.
+   */
+  jumpTo?: { section: string | null; mark: string | null; key: number } | null;
 };
 
 /** The reader's props that are functions (calls back into the app). */
@@ -112,7 +123,6 @@ export const decodeReaderData = (encoded: string): TextbookReaderData =>
 /** The names of the reader's actions (every function prop of TextbookReaderProps). */
 const READER_ACTIONS: { [K in keyof Required<TextbookReaderActions>]: true } = {
   onPrefsChange: true,
-  onBookmarksChange: true,
   onNavigate: true,
   onOpenImage: true,
   onOpenLink: true,
@@ -124,6 +134,8 @@ const READER_ACTIONS: { [K in keyof Required<TextbookReaderActions>]: true } = {
   onSelectionAction: true,
   onOpenAi: true,
   onAddQuestions: true,
+  onMarkMenu: true,
+  onOpenNote: true,
 };
 
 /**
@@ -146,7 +158,7 @@ export function readerStartScript(props: { data: string }): string {
   );
 }
 
-export type SelectionAction = 'highlight' | 'flashcard' | 'question' | 'write' | 'edit' | 'ai' | 'copy';
+export type SelectionAction = 'highlight' | 'flashcard' | 'question' | 'mark' | 'write' | 'edit' | 'ai' | 'path' | 'copy';
 
 /** The actions on selected text, in order (the app's selection menu lists the same). */
 export const SELECTION_ACTIONS: { action: SelectionAction; label: string }[] = [
@@ -154,9 +166,13 @@ export const SELECTION_ACTIONS: { action: SelectionAction; label: string }[] = [
   { action: 'flashcard', label: 'Make flashcard' },
   // A question for the note's Quiz tab: the selected words become the blank (lib/selection.ts).
   { action: 'question', label: 'Make question' },
+  // A place to jump back to from the list of marks (lib/marks.ts); picked again, it is taken off.
+  { action: 'mark', label: 'Mark this place' },
   { action: 'write', label: 'Write by hand' },
   { action: 'edit', label: 'Edit text' },
   { action: 'ai', label: 'Ask AI' },
+  // Where the selected words are (the note, tab and section), for an AI app (lib/note-path.ts).
+  { action: 'path', label: 'Copy path for AI' },
   { action: 'copy', label: 'Copy' },
 ];
 
@@ -167,6 +183,8 @@ export type ReaderSelectionInfo = {
   section: string | null;
   /** The handwriting page it belongs to (its question or exercise, else its heading), if any. */
   page?: { key: string; title: string } | null;
+  /** A section's heading, from the contents or the toolbar rather than selected: its mark is the section's. */
+  heading?: boolean;
 };
 
 export const DEFAULT_PREFS: TextbookPrefs = { size: 1, width: 'normal', theme: 'app', ink: 'paragraph' };

@@ -1,7 +1,7 @@
 // Highlighting words while reading: splits a note's text into tappable words that remember where
 // they are in the text, so a picked section can be wrapped in "==" marks (see rich-text.ts).
 import { latexToText, nextInlineMath } from '@/lib/math-text';
-import { toPlainText } from '@/lib/rich-text';
+import { lineMarkTokens, NOTE_LINK, readNoteLink, toPlainText } from '@/lib/rich-text';
 
 export type HighlightWord = {
   /** Where the word is in the note's text. */
@@ -22,6 +22,8 @@ export type HighlightLine = {
   /** "•", "3." … */
   marker?: string;
   words: HighlightWord[];
+  /** Where the line's place marks ("{#…}") are in the note's text: they aren't words. */
+  marks: { start: number; end: number }[];
 };
 
 // The same marks, in the same order, as rich-text.ts reads them.
@@ -29,6 +31,13 @@ const INLINE = /\*\*(.+?)\*\*|__(.+?)__|==(.+?)==|\*([^*\s][^*]*?)\*/;
 const PREFIX = /^(#{1,4} |- |• |(\d+)\. )/;
 /** A formula is hidden as this while marks are read, so its signs aren't taken for marks. */
 const HIDDEN = '\u0001';
+/** A place mark ("{#…}") is hidden as this: it is no word, and a word next to it starts or ends there. */
+const MARK_HIDDEN = '\u0002';
+/** A note link ("[[Title]]") is hidden as this while the line's words are found: its words are added for it. */
+const LINK_HIDDEN = '\u0003';
+
+/** The text with its note links hidden (same length), so the "|" in "[[Title|words]]" splits nothing. */
+const hideLinks = (text: string) => (text.includes('[[') ? text.replace(NOTE_LINK, (link) => LINK_HIDDEN.repeat(link.length)) : text);
 
 type Style = Pick<HighlightWord, 'bold' | 'italic' | 'underline' | 'mark'>;
 
@@ -47,26 +56,57 @@ function hideFormulas(line: string) {
 
 /** The words of one line (or table cell), which starts at `offset` in the note's text. */
 function lineWords(line: string, offset: number, nextRun: () => number): HighlightWord[] {
-  const { masked, formulas } = hideFormulas(line);
+  const hidden = hideFormulas(line);
+  const formulas = hidden.formulas;
+  let masked = hidden.masked;
+  for (const mark of lineMarkTokens(line)) {
+    masked = masked.slice(0, mark.start) + MARK_HIDDEN.repeat(mark.end - mark.start) + masked.slice(mark.end);
+  }
+  // A note link shows its words, each of them standing for the whole link, so a highlight (or a
+  // mark) goes round all of it and never into its brackets.
+  const links: { start: number; end: number; words: string[] }[] = [];
+  for (const link of masked.matchAll(NOTE_LINK)) {
+    const start = link.index;
+    const end = start + link[0].length;
+    links.push({ start, end, words: readNoteLink(line.slice(start + 2, end - 2)).text.split(/\s+/).filter(Boolean) });
+  }
+  masked = hideLinks(masked);
+  // The line's own characters from `a` to `b`, without any mark in between.
+  const visible = (a: number, b: number) => {
+    let out = '';
+    for (let k = a; k < b; k++) if (masked[k] !== MARK_HIDDEN) out += line[k];
+    return out;
+  };
 
   const shown = (start: number, end: number) => {
     let out = '';
     let at = start;
     for (const f of formulas) {
       if (f.start < start || f.end > end) continue;
-      out += line.slice(at, f.start) + f.text;
+      out += visible(at, f.start) + f.text;
       at = f.end;
     }
-    return (out + line.slice(at, end)).replace(/\\\$/g, '$');
+    return (out + visible(at, end)).replace(/\\\$/g, '$');
   };
 
   const words: HighlightWord[] = [];
   const plain = (from: number, to: number, style: Style) => {
     const run = nextRun();
     for (const m of masked.slice(from, to).matchAll(/\S+/g)) {
-      const start = from + m.index;
-      const end = start + m[0].length;
-      words.push({ ...style, run, start: offset + start, end: offset + end, text: shown(start, end) });
+      let start = from + m.index;
+      let end = start + m[0].length;
+      // A mark written against a word ("{#}Binary") isn't part of it.
+      while (start < end && masked[start] === MARK_HIDDEN) start++;
+      while (end > start && masked[end - 1] === MARK_HIDDEN) end--;
+      if (start === end) continue;
+      let at = start;
+      for (const link of links) {
+        if (link.end <= start || link.start >= end) continue;
+        if (link.start > at) words.push({ ...style, run, start: offset + at, end: offset + link.start, text: shown(at, link.start) });
+        for (const word of link.words) words.push({ ...style, run, start: offset + link.start, end: offset + link.end, text: word });
+        at = link.end;
+      }
+      if (at < end) words.push({ ...style, run, start: offset + at, end: offset + end, text: shown(at, end) });
     }
   };
   const read = (from: number, to: number, style: Style) => {
@@ -131,7 +171,7 @@ export function highlightLines(text: string): HighlightLine[] {
     if (end !== null) {
       skipTo = end;
     } else if (trimmed === '') {
-      out.push({ kind: 'blank', words: [] });
+      out.push({ kind: 'blank', words: [], marks: [] });
     } else if (trimmed.startsWith(':::')) {
       // The first and last lines of a box or textbook block, and image lines.
       continue;
@@ -139,20 +179,24 @@ export function highlightLines(text: string): HighlightLine[] {
       if (/^[\s|:-]+$/.test(trimmed)) continue;
       // Each cell on its own, so a highlight never runs across a "|" (formulas may hold one).
       const words: HighlightWord[] = [];
-      for (const cell of hideFormulas(line).masked.matchAll(/[^|]+/g)) {
+      for (const cell of hideLinks(hideFormulas(line).masked).matchAll(/[^|]+/g)) {
         words.push(...lineWords(line.slice(cell.index, cell.index + cell[0].length), start + cell.index, nextRun));
       }
-      out.push({ kind: 'row', words });
+      out.push({ kind: 'row', words, marks: marksAt(line, start) });
     } else {
       const prefix = PREFIX.exec(line);
       const skip = prefix?.[0].length ?? 0;
       const kind = !prefix ? 'text' : prefix[0].startsWith('#') ? 'heading' : prefix[2] ? 'number' : 'bullet';
       const marker = kind === 'number' ? `${prefix?.[2]}.` : kind === 'bullet' ? '•' : undefined;
-      out.push({ kind, marker, words: lineWords(line.slice(skip), start + skip, nextRun) });
+      out.push({ kind, marker, words: lineWords(line.slice(skip), start + skip, nextRun), marks: marksAt(line, start) });
     }
   }
   return out;
 }
+
+/** A line's place marks, where they are in the note's text (the line starts at `offset`). */
+const marksAt = (line: string, offset: number) =>
+  lineMarkTokens(line).map((mark) => ({ start: offset + mark.start, end: offset + mark.end }));
 
 const wordsOf = (text: string) => highlightLines(text).flatMap((line) => line.words);
 

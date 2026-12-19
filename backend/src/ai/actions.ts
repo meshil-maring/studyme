@@ -60,7 +60,9 @@ export const NOTE_FORMAT = `${FORMATTING} ${NOTE_EXTRAS}`;
 const KEEP_PARTS =
   'Keep every ":::image <id>" line exactly as it is (it shows one of the student\'s pictures), near the text it ' +
   'belongs to. Keep existing diagrams unless asked to change them. Keep every "[?]" where it is: it marks a word ' +
-  'the student still has to read from their handwritten page, so never guess what it says.';
+  'the student still has to read from their handwritten page, so never guess what it says. Keep every "{#…}" ' +
+  'mark (a place the student marked to come back to) just before the words it is in front of, and every "[[…]]" ' +
+  'link to another note as it is written (its words may move with the sentence they are in).';
 
 /** Extra wishes the student typed, if any. */
 export const wishes = (text: string | undefined) => (text ? `\n\nThe student also asked: ${text}` : '');

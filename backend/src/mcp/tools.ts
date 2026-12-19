@@ -13,6 +13,7 @@ import { audit, auditDetail, type AuditEntry } from './audit.ts';
 import { cleanDiagrams } from './diagrams.ts';
 import * as edits from './edits.ts';
 import * as noteImages from './note-images.ts';
+import * as parts from './parts.ts';
 import { PATH_TOOL_NAMES, registerPathTools, type PathToolOptions } from './path-tools.ts';
 import {
   argsHash,
@@ -116,6 +117,7 @@ export const MCP_TOOL_NAMES = [
   'list_folders',
   'list_notes',
   'get_note',
+  'get_note_part',
   'create_note',
   'add_note_tab',
   'update_note_tab',
@@ -132,6 +134,7 @@ export const MCP_TOOL_NAMES = [
   'move_cards',
   'delete_cards',
   'update_note',
+  'edit_note_part',
   'move_notes',
   'delete_notes',
   'rename_folder',
@@ -294,6 +297,14 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'say. Read list_reminders before changing or deleting reminders. ' +
         'DAILY CHANGES: on some plans the changes you can make a day are limited (reading never is). A change refused ' +
         'for that says so: tell the student, and do not try it again today. ' +
+        'NOTE PATHS: the app copies a path to a note, one of its tabs, a section or a marked place ("StudyMeAI note: ' +
+        'Folder › Note › Tab › Section …" with a studymeai.com/note/… link). When the student gives you one, read that ' +
+        'part with get_note_part and change only that part with edit_note_part (unless they ask for more); the rest of ' +
+        'the note stays as it is. ' +
+        'LINKS TO NOTES: "[[Note title]]" in a note links to another of the student\'s notes (see create_note), and ' +
+        'the app opens it when tapped. To connect notes on related topics (e.g. a note "India history" and a note ' +
+        '"1990 history"), find them with list_notes and add links where the text mentions the topic, with ' +
+        'edit_note_part or update_note. ' +
         'PLANS: making a new learning path and putting questions in Memories need a plan that has them; a tool refused ' +
         'for that says which plan, and what the student keeps: tell them. Every tool that changes something takes an ' +
         'optional idempotency_key: use a new random one for each change, and the same one only to retry that change.',
@@ -514,6 +525,54 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         ...(await store.getNote(db, userId, note_id)),
         tabs: (await tabs.noteTabs(db, userId, note_id)).map(tabs.tabView),
       })),
+  );
+
+  // One part of a note (parts.ts): by the path the app copies ("Copy path for AI"), or by its pieces.
+  const partQuery = {
+    path: z
+      .string()
+      .trim()
+      .max(4000)
+      .optional()
+      .describe(
+        'The path the student copied in the app: a "StudyMeAI note: … › …" line with a studymeai.com/note/<id>… link. ' +
+          'Pass it as it is (or just its link).',
+      ),
+    note_id: z.string().trim().max(100).optional().describe('Instead of `path`: the note, from list_notes.'),
+    tab_id: z.string().trim().max(100).optional().describe("One of the note's tabs (from get_note), instead of the note's own text."),
+    section: z
+      .string()
+      .trim()
+      .max(300)
+      .optional()
+      .describe(
+        'A section: its heading as the note shows it (in a Cornell note a row\'s cue, or "Summary"; in a questions & ' +
+          'answers tab a question). Leave out for the whole text.',
+      ),
+    mark: z.string().trim().max(300).optional().describe('A place the student marked ("{#…}" in the text): its name.'),
+  };
+  type PartArgs = { path?: string; note_id?: string; tab_id?: string; section?: string; mark?: string };
+  const partOf = ({ path, note_id, tab_id, section, mark }: PartArgs): parts.PartQuery => ({
+    path,
+    noteId: note_id,
+    tabId: tab_id,
+    section,
+    mark,
+  });
+
+  server.registerTool(
+    'get_note_part',
+    {
+      title: 'Read part of a note',
+      description:
+        'Reads one part of a note: the part a path the student copied in the app names (a section, a marked place, a ' +
+        'Cornell row, one of the note\'s tabs, or the whole note), or a section or mark you name. Gives its text and ' +
+        'where it is, with the sections and marks of the note (or tab) to name another part. Read a part before ' +
+        'changing it with edit_note_part.',
+      inputSchema: partQuery,
+      annotations: READ_ONLY,
+    },
+    (args) => run(() => parts.getPart(db, userId, partOf(args))),
   );
 
   const questionAnswers = z
@@ -1086,6 +1145,35 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
           caller.appName,
         ),
       ),
+  );
+
+  server.registerTool(
+    'edit_note_part',
+    {
+      title: 'Edit part of a note',
+      description:
+        'Changes one part of a note and leaves the rest as it is: the part get_note_part reads (pass the same `path`, ' +
+        'or note_id with section, mark or tab_id). `action`: "replace" puts `text` in place of the part (a section keeps ' +
+        'its heading unless `text` starts with a new one); "append" adds `text` at the end of the part (to add a new ' +
+        'section, append it to the whole note with its heading); "prepend" adds `text` at its start (under a section\'s ' +
+        'heading); "replace_text" changes the words `find`, which must be in the part once, to `text`: best for small ' +
+        'fixes; "delete" removes the part, only when the student asks. Keep the student\'s marks ("{#…}") where they ' +
+        'are. In a questions & answers tab a part is a question: a "Q: …" line with its answer on an "A: …" line under ' +
+        `it; a quiz tab is changed with update_note_tab. ${FORMATTING} ${NOTE_EXTRAS} ${DIAGRAM_ORDER}`,
+      inputSchema: {
+        ...partQuery,
+        action: z.enum(['replace', 'append', 'prepend', 'replace_text', 'delete']),
+        text: z.string().max(100_000).optional().describe('The new text (not for "delete"). For "replace_text": what `find` becomes.'),
+        find: z.string().max(20_000).optional().describe('For "replace_text": the exact words to change, as get_note_part gave them.'),
+        remove_marks: z
+          .boolean()
+          .optional()
+          .describe('Only when the student asked for their marks to go: lets the change leave out marks that were in the part.'),
+      },
+      annotations: CHANGES,
+    },
+    ({ action, text: newText, find, remove_marks, ...where }) =>
+      run(() => parts.editPart(db, userId, partOf(where), { action, text: newText, find, removeMarks: remove_marks }, caller.appName)),
   );
 
   server.registerTool(

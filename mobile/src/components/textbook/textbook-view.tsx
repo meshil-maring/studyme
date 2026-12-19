@@ -10,10 +10,12 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
 
-import { ChapterHeading, ICONS, ReadingControls, TableOfContents } from '@/components/textbook/chrome';
+import { ChapterHeading, ICONS, MarkList, ReadingControls, TableOfContents } from '@/components/textbook/chrome';
 import { ContentContext, FigureBlock, Nodes, type ContentContextValue } from '@/components/textbook/content';
 import { PageInk, PagesContext, type PagesContextValue } from '@/components/textbook/pages';
 import { TEXT_SCALES, TEXTBOOK_THEMES, type TextbookTheme } from '@/components/textbook/textbook-theme';
@@ -25,7 +27,8 @@ import {
   type TextbookReaderProps,
 } from '@/components/textbook/types';
 import { anchorPage, anchorTitle, placeAnchors, readingOrder, textBlocks, type TextBlock } from '@/lib/ink-anchors';
-import { buildTextbook, notePages, parseChapterTitle, type TocEntry } from '@/lib/textbook';
+import { pickName } from '@/lib/note-path';
+import { bookMarks, buildTextbook, notePages, parseChapterTitle, type TocEntry } from '@/lib/textbook';
 
 /** The theme's tokens as CSS variables on the reader's root. */
 function themeStyle(theme: TextbookTheme, scale: number): CSSProperties {
@@ -46,6 +49,9 @@ const icon = (path: ReactNode) => (
     {path}
   </svg>
 );
+
+/** How far down the page a section or mark has to be to count as the one being read. */
+const READING_LINE = 96;
 
 /** On the bar itself (it has to fit a phone's width); the others are under More. */
 const SELBAR_MAIN: SelectionAction[] = ['highlight', 'flashcard', 'question', 'ai'];
@@ -93,6 +99,11 @@ const SELBAR: Record<SelectionAction, { short: string; name: string; icon: React
       </>,
     ),
   },
+  mark: {
+    short: 'Mark',
+    name: 'Mark this place',
+    icon: icon(<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" />),
+  },
   write: {
     short: 'Write',
     name: 'Write by hand',
@@ -126,6 +137,16 @@ const SELBAR: Record<SelectionAction, { short: string; name: string; icon: React
       </>,
     ),
   },
+  path: {
+    short: 'Path',
+    name: 'Copy path for AI',
+    icon: icon(
+      <>
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+      </>,
+    ),
+  },
   copy: {
     short: 'Copy',
     name: 'Copy',
@@ -138,6 +159,14 @@ const SELBAR: Record<SelectionAction, { short: string; name: string; icon: React
   },
 };
 
+/** A moment's glow on what was gone to, to show where it landed. */
+function flash(target: HTMLElement) {
+  target.classList.remove('tb-flash');
+  void target.offsetWidth;
+  target.classList.add('tb-flash');
+  setTimeout(() => target.classList.remove('tb-flash'), 1600);
+}
+
 const countWords = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 /**
@@ -145,8 +174,8 @@ const countWords = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N
  * selected: its text, how far through the chapter it starts (by words, leaving out the maths'
  * hidden copy for screen readers) and the section it is in.
  */
-/** Text the reader adds around the note's own (maths for screen readers, list numbers, note numbers, writing). */
-const NOT_NOTE_TEXT = '.katex-mathml, .tb-li-num, .tb-note-mark, .tb-ink';
+/** Text the reader adds around the note's own (maths for screen readers, list numbers, note numbers, writing, marks). */
+const NOT_NOTE_TEXT = '.katex-mathml, .tb-li-num, .tb-note-mark, .tb-ink, .tb-mark';
 
 /** The note's own text nodes under `root`. */
 function textNodes(root: Node): Text[] {
@@ -158,6 +187,23 @@ function textNodes(root: Node): Text[] {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(node as Text);
   return out;
 }
+
+/** How far through the chapter's words an element starts, 0–1 (as readSelection counts for a selection). */
+function positionOf(root: HTMLElement | null, target: Element): number | null {
+  const article = root?.querySelector('.tb-article');
+  if (!article) return null;
+  let before = 0;
+  let total = 0;
+  for (const node of textNodes(article)) {
+    const words = countWords(node.data);
+    total += words;
+    if (target.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) before += words;
+  }
+  return total > 0 ? before / total : null;
+}
+
+/** Where the list of marks goes for a mark: its heading when it marks one, else the mark itself. */
+const markTarget = (anchor: HTMLElement): HTMLElement => anchor.closest<HTMLElement>('.tb-h') ?? anchor;
 
 /**
  * The handwriting page for picked words in a paragraph or list item (see lib/ink-anchors.ts):
@@ -260,8 +306,10 @@ const call = (fn: ((...args: never[]) => unknown) | undefined, ...args: unknown[
 export function TextbookView(props: TextbookReaderProps) {
   const { chapter, images, extraImages, appTheme, previous, next, focus = false } = props;
   const [prefs, setPrefs] = useState<TextbookPrefs>(props.prefs);
-  const [bookmarks, setBookmarks] = useState<ReadonlySet<string>>(() => new Set(props.bookmarks));
   const [active, setActive] = useState<string | null>(null);
+  // The mark being read (by its number), and whether the list from the mark rail is open.
+  const [activeMark, setActiveMark] = useState<number | null>(null);
+  const [markList, setMarkList] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [panel, setPanel] = useState(false);
   const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null);
@@ -274,6 +322,12 @@ export function TextbookView(props: TextbookReaderProps) {
   // Parsing and numbering happen once per note text, not on every scroll or setting change.
   const book = useMemo(() => buildTextbook(chapter.body, { chapter: heading.number }), [chapter.body, heading.number]);
   const blocks = useMemo(() => textBlocks(book), [book]);
+  // The marks ("{#…}", lib/marks.ts) the rail and the contents list, and the sections marked.
+  const marks = useMemo(() => bookMarks(book), [book]);
+  const markedSections = useMemo(
+    () => new Set(book.nodes.flatMap((n) => (n.kind === 'heading' && n.spans.some((s) => s.mark) ? [n.id] : []))),
+    [book],
+  );
 
   const changePrefs = useCallback(
     (nextPrefs: TextbookPrefs) => {
@@ -283,24 +337,132 @@ export function TextbookView(props: TextbookReaderProps) {
     [props.onPrefsChange],
   );
 
-  const toggleBookmark = useCallback(
-    (id: string) => {
-      setBookmarks((current) => {
-        const nextSet = new Set(current);
-        if (nextSet.has(id)) nextSet.delete(id);
-        else nextSet.add(id);
-        call(props.onBookmarksChange, [...nextSet]);
-        return nextSet;
-      });
-    },
-    [props.onBookmarksChange],
-  );
-
   const jump = useCallback((id: string) => {
     setDrawer(false);
     const target = scroller.current?.querySelector(`#${CSS.escape(id)}`);
     target?.scrollIntoView({ block: 'start' });
   }, []);
+
+  // A section's mark, from the contents or the toolbar: the app puts it on the heading in the note
+  // (or takes it off), as it does for "Mark this place" on selected words.
+  const toggleSectionMark = useCallback(
+    (id: string) => {
+      const entry = book.toc.find((e) => e.id === id);
+      const headingEl = scroller.current?.querySelector(`#${CSS.escape(id)}`);
+      if (!entry) return;
+      const position = headingEl ? positionOf(scroller.current, headingEl) : null;
+      call(props.onSelectionAction, 'mark', { text: entry.title, position, section: entry.title, page: null, heading: true });
+    },
+    [book, props.onSelectionAction],
+  );
+
+  // The last mark gone to: at the end of the page it may not reach the reading line, but it's the one being read.
+  const jumpedTo = useRef<number | null>(null);
+  const jumpToMark = useCallback((index: number) => {
+    setDrawer(false);
+    setMarkList(false);
+    const anchor = scroller.current?.querySelector<HTMLElement>(`#mark-${index}`);
+    if (!anchor) return;
+    // In a folded hint, solution or answer: unfold it first.
+    for (let fold = anchor.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
+    const target = markTarget(anchor);
+    jumpedTo.current = index;
+    setActiveMark(index);
+    target.scrollIntoView({ block: 'start' });
+    flash(target);
+  }, []);
+
+  // Opened at a place (a path's section or mark, lib/note-path.ts), or a link in the note to one of
+  // its sections ("[[#Causes]]"): gone to once the page is drawn. Each new key goes again.
+  const jumpTo = props.jumpTo ?? null;
+  const jumpedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!jumpTo || jumpedFor.current === jumpTo.key) return;
+    const frame = requestAnimationFrame(() => {
+      jumpedFor.current = jumpTo.key;
+      const mark = jumpTo.mark ? pickName(marks.map((m) => m.label), jumpTo.mark) : 'none';
+      if (typeof mark === 'number') {
+        jumpToMark(marks[mark].index);
+        return;
+      }
+      if (!jumpTo.section) return;
+      // The contents' sections (and questions) first, then any other heading.
+      const headings = [
+        ...book.toc.map((entry) => ({ id: entry.id, title: entry.title })),
+        ...book.nodes.flatMap((n) => (n.kind === 'heading' && !book.toc.some((e) => e.id === n.id) ? [{ id: n.id, title: n.text }] : [])),
+      ];
+      const at = pickName(
+        headings.map((h) => h.title),
+        jumpTo.section,
+      );
+      if (at === 'none') {
+        // No heading is called that: a mark may be ("[[#Causes]]" for a place marked "Causes").
+        const named = pickName(
+          marks.map((m) => m.label),
+          jumpTo.section,
+        );
+        if (typeof named === 'number') jumpToMark(marks[named].index);
+        return;
+      }
+      if (typeof at !== 'number') return;
+      const target = scroller.current?.querySelector<HTMLElement>(`#${CSS.escape(headings[at].id)}`);
+      if (!target) return;
+      target.scrollIntoView({ block: 'start' });
+      flash(target);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jumpTo, marks, book, jumpToMark]);
+
+  // The rail's arrows: the next mark down the page, or back to the start of the one being read
+  // (when it is above the reading line) or else the one before.
+  const markPos = activeMark === null ? -1 : marks.findIndex((m) => m.index === activeMark);
+  const stepMark = useCallback(
+    (way: -1 | 1) => {
+      if (way === 1) {
+        const nextMark = marks[markPos + 1];
+        if (nextMark) jumpToMark(nextMark.index);
+        return;
+      }
+      const current = marks[markPos];
+      if (!current) return;
+      const el = scroller.current;
+      const anchor = el?.querySelector<HTMLElement>(`#mark-${current.index}`);
+      const top = anchor && el ? markTarget(anchor).getBoundingClientRect().top - el.getBoundingClientRect().top : 0;
+      const back = top < READING_LINE - 44 ? current : marks[markPos - 1];
+      if (back) jumpToMark(back.index);
+    },
+    [marks, markPos, jumpToMark],
+  );
+
+  const onMarkMenu = useCallback(
+    (index: number, label: string) => {
+      setMarkList(false);
+      setDrawer(false);
+      call(props.onMarkMenu, index, label);
+    },
+    [props.onMarkMenu],
+  );
+
+  // In the text, a mark's bookmark opens its menu too, and a link to a note opens that note.
+  const onArticleTap = useCallback(
+    (e: ReactMouseEvent | ReactKeyboardEvent) => {
+      if ('key' in e && e.key !== 'Enter' && e.key !== ' ') return;
+      const link = (e.target as Element).closest?.<HTMLElement>('.tb-note-link');
+      // Not the end of choosing words that started on the link.
+      if (link && !window.getSelection()?.toString()) {
+        e.preventDefault();
+        e.stopPropagation();
+        call(props.onOpenNote, { target: link.dataset.target ?? '', note: link.dataset.note ?? '', section: link.dataset.section || null });
+        return;
+      }
+      const mark = (e.target as Element).closest?.<HTMLElement>('.tb-mark[role=button]');
+      if (!mark?.dataset.mark) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onMarkMenu(Number(mark.dataset.mark), mark.dataset.label ?? '');
+    },
+    [onMarkMenu, props.onOpenNote],
+  );
 
   // Progress bar and the section being read, updated at most once a frame while scrolling.
   // The bar is moved directly, so scrolling never re-renders the chapter.
@@ -316,14 +478,30 @@ export function TextbookView(props: TextbookReaderProps) {
       bar.current?.setAttribute('data-scrolled', String(el.scrollTop > 160));
       let current: string | null = null;
       // Sections are marked in the page; a chapter without them lists its questions instead.
-      const marks = book.toc[0]?.question
+      const sectionEls = book.toc[0]?.question
         ? book.toc.flatMap((entry) => el.querySelector<HTMLElement>(`#${CSS.escape(entry.id)}`) ?? [])
         : [...el.querySelectorAll<HTMLElement>('[data-section]')];
-      for (const h of marks) {
-        if (h.getBoundingClientRect().top - el.getBoundingClientRect().top > 96) break;
+      const top = el.getBoundingClientRect().top;
+      for (const h of sectionEls) {
+        if (h.getBoundingClientRect().top - top > READING_LINE) break;
         current = h.dataset.section ?? h.id;
       }
       setActive(current);
+      // The mark being read: the last one above the reading line (ones in a folded answer don't count).
+      let mark: number | null = null;
+      for (const m of el.querySelectorAll<HTMLElement>('[data-mark]')) {
+        if (m.getClientRects().length === 0) continue;
+        if (markTarget(m).getBoundingClientRect().top - top > READING_LINE) break;
+        mark = Number(m.dataset.mark);
+      }
+      // At the end of the page the last marks can't reach the line: the one gone to counts while it's on screen.
+      const gone = jumpedTo.current;
+      if (gone !== null && max > 0 && el.scrollTop >= max - 2) {
+        const anchor = el.querySelector<HTMLElement>(`#mark-${gone}`);
+        const y = anchor ? markTarget(anchor).getBoundingClientRect().top - top : -1;
+        if (y >= 0 && y < el.clientHeight) mark = gone;
+      }
+      setActiveMark(mark);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
@@ -469,6 +647,8 @@ export function TextbookView(props: TextbookReaderProps) {
   useEffect(() => {
     setPanel(false);
     setDrawer(false);
+    setMarkList(false);
+    jumpedTo.current = null;
   }, [chapter.id]);
 
   // Escape closes whatever is open.
@@ -477,6 +657,7 @@ export function TextbookView(props: TextbookReaderProps) {
       if (e.key !== 'Escape') return;
       setDrawer(false);
       setPanel(false);
+      setMarkList(false);
       setZoom(null);
     };
     window.addEventListener('keydown', onKey);
@@ -486,12 +667,11 @@ export function TextbookView(props: TextbookReaderProps) {
   const content: ContentContextValue = useMemo(
     () => ({
       images,
-      bookmarks,
       onOpenImage: (ref: string) => call(props.onOpenImage, ref),
       onOpenLink: (url: string) => call(props.onOpenLink, url),
       onZoom: (src: string, alt: string) => setZoom({ src, alt }),
     }),
-    [images, bookmarks, props.onOpenImage, props.onOpenLink],
+    [images, props.onOpenImage, props.onOpenLink],
   );
 
   // Handwriting pages: which have writing, and opening one (in the app, outside the reader).
@@ -538,7 +718,7 @@ export function TextbookView(props: TextbookReaderProps) {
     () => (
       <ContentContext.Provider value={content}>
         <PagesContext.Provider value={pages}>
-        <article className="tb-article" lang="en">
+        <article className="tb-article" lang="en" onClick={onArticleTap} onKeyDown={onArticleTap}>
           <ChapterHeading
             chapter={chapter}
             number={heading.number}
@@ -560,11 +740,21 @@ export function TextbookView(props: TextbookReaderProps) {
         </PagesContext.Provider>
       </ContentContext.Provider>
     ),
-    [content, pages, chapter, heading, book, sections, leftOver, extraImages, props.onOpenTag],
+    [content, pages, chapter, heading, book, sections, leftOver, extraImages, props.onOpenTag, onArticleTap],
   );
 
   const contents = (
-    <TableOfContents toc={book.toc} active={active} bookmarks={bookmarks} onJump={jump} onToggleBookmark={toggleBookmark} />
+    <TableOfContents
+      toc={book.toc}
+      active={active}
+      marked={markedSections}
+      onJump={jump}
+      onToggleMark={toggleSectionMark}
+      marks={marks}
+      activeMark={activeMark}
+      onJumpToMark={jumpToMark}
+      onMarkMenu={onMarkMenu}
+    />
   );
   const controls = (
     <ReadingControls prefs={prefs} onChange={changePrefs} onUseStandard={() => call(props.onUseStandard)} />
@@ -578,6 +768,7 @@ export function TextbookView(props: TextbookReaderProps) {
       data-theme={theme}
       data-width={prefs.width}
       data-focus={focus}
+      data-marks={marks.length > 0}
       style={themeStyle(theme, TEXT_SCALES[prefs.size] ?? 1)}
     >
       <div className="tb-scroll" ref={scroller} data-testid="textbook-scroll">
@@ -595,15 +786,16 @@ export function TextbookView(props: TextbookReaderProps) {
             <div className="tb-bar-title" aria-hidden="true">
               {activeTitle ? `${activeTitle.number ? `${activeTitle.number}  ` : ''}${activeTitle.title}` : heading.title}
             </div>
-            {active ? (
+            {active && !activeTitle?.question ? (
               <button
                 type="button"
                 className="tb-icon-btn"
-                aria-pressed={bookmarks.has(active)}
-                aria-label={bookmarks.has(active) ? 'Remove bookmark from this section' : 'Bookmark this section'}
-                onClick={() => toggleBookmark(active)}
+                aria-pressed={markedSections.has(active)}
+                aria-label={markedSections.has(active) ? 'Remove the mark from this section' : 'Mark this section'}
+                title={markedSections.has(active) ? 'Remove the mark from this section' : 'Mark this section, to come back to'}
+                onClick={() => toggleSectionMark(active)}
               >
-                {bookmarks.has(active) ? ICONS.bookmarked : ICONS.bookmark}
+                {markedSections.has(active) ? ICONS.bookmarked : ICONS.bookmark}
               </button>
             ) : null}
             <button
@@ -734,6 +926,48 @@ export function TextbookView(props: TextbookReaderProps) {
           <div className="tb-drawer-backdrop" style={{ background: 'transparent' }} onClick={() => setPanel(false)} aria-hidden="true" />
           <div className="tb-panel" role="dialog" aria-label="Reading settings">
             {controls}
+          </div>
+        </>
+      ) : null}
+
+      {marks.length > 0 ? (
+        <nav className="tb-rail" aria-label="Marks">
+          <button type="button" className="tb-rail-step" aria-label="Previous mark" disabled={markPos < 0} onClick={() => stepMark(-1)}>
+            {ICONS.up}
+          </button>
+          <button
+            type="button"
+            className="tb-rail-ticks"
+            aria-label={`Marks (${marks.length})`}
+            aria-expanded={markList}
+            aria-haspopup="dialog"
+            onClick={() => setMarkList((open) => !open)}
+          >
+            {marks.map((m) => (
+              <span key={m.index} className="tb-rail-tick" data-active={m.index === activeMark} />
+            ))}
+          </button>
+          <button
+            type="button"
+            className="tb-rail-step"
+            aria-label="Next mark"
+            disabled={markPos >= marks.length - 1}
+            onClick={() => stepMark(1)}
+          >
+            {ICONS.down}
+          </button>
+        </nav>
+      ) : null}
+
+      {markList && marks.length > 0 ? (
+        <>
+          <div className="tb-drawer-backdrop" style={{ background: 'transparent' }} onClick={() => setMarkList(false)} aria-hidden="true" />
+          <div className="tb-marks" role="dialog" aria-label="Marks">
+            <div className="tb-marks-head">
+              <span>Marks</span>
+              <span className="tb-marks-count">{marks.length}</span>
+            </div>
+            <MarkList marks={marks} active={activeMark} onJump={jumpToMark} onMenu={onMarkMenu} />
           </div>
         </>
       ) : null}

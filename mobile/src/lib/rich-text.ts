@@ -19,6 +19,14 @@
 //   :::image 1b2c…          one of the note's attached images, shown right here (one line, no
 //                           closing :::). The id is the attachment's (as AI apps get it from upload_image).
 //
+//   {#Binary search}        a mark: a place the student can jump back to (the reader lists them at
+//   {#}                     its side). The name is optional: "{#}" is named after the words around it.
+//                           Put in front of the words it marks, or at the end of a heading's line.
+//
+//   [[1990 history]]        a link to another of the student's notes, by its title: tapped, the app
+//   [[India history#1990]]  opens it (at that section). "[[Title|words]]" shows other words, and
+//   [[#Causes]]             "[[#Section]]" goes to a section of the same note.
+//
 // Maths and textbook structure (typeset by the textbook reader, components/textbook):
 //
 //   $x^2$  \(x^2\)            inline maths (see math-text.ts for the $ rules)
@@ -31,14 +39,116 @@
 //   :::                       ("[easy]", "[medium]" or "[hard]" before its title), hint,
 //                             solution, answer, summary and references.
 
-import { latexToText, mendLatex, splitInlineMath } from '@/lib/math-text';
+import { latexToText, mendLatex, nextInlineMath, splitInlineMath } from '@/lib/math-text';
 
 export type SpanStyle = { bold?: boolean; italic?: boolean; underline?: boolean; highlight?: boolean; code?: boolean };
+
+/**
+ * A mark ("{#name}") in the text. `index` counts the marks in reading order from 0 (set by
+ * parseRichText; -1 from parseInline alone). `line` is the line of the text it is on, and `nth`
+ * which of that line's marks it is, so it can be found again to rename or remove it (see marks.ts).
+ * `label` is its name, or for "{#}" the words after it (or around it).
+ */
+export type SpanMark = { label: string; named: boolean; index: number; line: number; nth: number };
+
 /**
  * A piece of a line. Inline maths has its LaTeX in `math` (and `display` for $$…$$ inside a
- * line); its `text` is a plain-text reading of it, for places that can't typeset.
+ * line); its `text` is a plain-text reading of it, for places that can't typeset. A mark has no
+ * text of its own. A note link's `text` is the words it shows.
  */
-export type Span = SpanStyle & { text: string; math?: string; display?: boolean };
+export type Span = SpanStyle & { text: string; math?: string; display?: boolean; mark?: SpanMark; link?: NoteLink };
+
+/** A mark as it is written: "{#" then a name of up to 80 characters (no braces, "|" or line breaks), then "}". */
+export const MARK_TOKEN = /\{#([^{}|\n]{0,80})\}/g;
+
+/**
+ * A link to another of the student's notes ("[[1990 history]]"). `target` is all that is written
+ * before any "|": the note's title, then "#" and a section in it. `note` and `section` are that
+ * split at the first "#" ('' as `note`: the same note). A title with "#" in it ("C# basics") is
+ * looked for whole first (see data/notes.ts findLinkedNote).
+ */
+export type NoteLink = { target: string; note: string; section: string | null };
+
+/** A note link as written: "[[", up to 300 characters (no brackets or line breaks), "]]". */
+export const NOTE_LINK = /\[\[([^[\]\n]{1,300})\]\]/g;
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** What the inside of a note link ("Title#Section|words") goes to, and the words it shows. */
+export function readNoteLink(inside: string): { link: NoteLink; text: string } {
+  const bar = inside.indexOf('|');
+  const target = oneLine(bar === -1 ? inside : inside.slice(0, bar));
+  const words = bar === -1 ? '' : oneLine(inside.slice(bar + 1));
+  const hash = target.indexOf('#');
+  const note = oneLine(hash === -1 ? target : target.slice(0, hash));
+  const section = hash === -1 ? null : oneLine(target.slice(hash + 1)) || null;
+  return { link: { target, note, section }, text: words || (note && section ? `${note} › ${section}` : note || section || target) };
+}
+
+/**
+ * A note link as written: to a note by its title (and a section in it), showing `words`. They're
+ * written after "|" only when the link wouldn't show them anyway (a title with "#" in it, "C# basics",
+ * would show as "C › basics").
+ */
+export function noteLinkToken(title: string, { section = null, words = null }: { section?: string | null; words?: string | null } = {}): string {
+  const safe = (text: string) => oneLine(text.replace(/[[\]|]+/g, ' '));
+  const target = `${safe(title)}${section ? `#${safe(section)}` : ''}`;
+  const shown = words ? safe(words) : section ? `${safe(title)} › ${safe(section)}` : safe(title);
+  return `[[${target}${shown && shown !== readNoteLink(target).text ? `|${shown}` : ''}]]`;
+}
+
+/** The text with its note links as the words they show (for places that show text as it is written). */
+export const withLinksAsWords = (text: string) =>
+  text.includes('[[') ? text.replace(NOTE_LINK, (_, inside: string) => readNoteLink(inside).text) : text;
+
+/**
+ * The marks parseInline finds in one line, left to right, where they are in it: those inside a
+ * formula or `code` are only text. Which of a line's marks is which (SpanMark.nth) counts these.
+ */
+export function lineMarkTokens(line: string): { start: number; end: number; label: string }[] {
+  let masked = line;
+  const hide = (start: number, end: number) => {
+    masked = masked.slice(0, start) + '\u0001'.repeat(end - start) + masked.slice(end);
+  };
+  for (let at = 0; ; ) {
+    const found = nextInlineMath(line, at);
+    if (!found) break;
+    hide(found.start, found.end);
+    at = found.end;
+  }
+  for (const code of masked.matchAll(/`[^`\n]+`/g)) hide(code.index, code.index + code[0].length);
+  // A mark written inside a note link is part of its words.
+  for (const link of masked.matchAll(NOTE_LINK)) hide(link.index, link.index + link[0].length);
+  return [...masked.matchAll(MARK_TOKEN)].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+    label: line.slice(m.index + 2, m.index + m[0].length - 1).replace(/\s+/g, ' ').trim(),
+  }));
+}
+
+/** The text without its marks (for places that show it as it is written, such as a Cornell cue or a flashcard). */
+export function withoutMarks(text: string): string {
+  if (!text.includes('{#')) return text;
+  return text
+    .split('\n')
+    .map((line) => {
+      let out = line;
+      // Last first, so the places of the others don't move; "Binary search {#}" loses its space too.
+      for (const t of lineMarkTokens(line).reverse()) {
+        const before = out.slice(0, t.start);
+        const after = out.slice(t.end);
+        out = before.endsWith(' ') && (after === '' || after.startsWith(' ')) ? before.slice(0, -1) + after : before + after;
+      }
+      return out;
+    })
+    .join('\n');
+}
+
+/** A mark as it is written, with a name (or none: "{#}"). Braces, "|" and line breaks can't be in a name. */
+export function markToken(label = ''): string {
+  const name = label.replace(/[{}|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+  return `{#${name}}`;
+}
 
 export type BlockType =
   | 'h1'
@@ -191,22 +301,24 @@ export function extractSvg(text: string): string | null {
   return text.slice(start, end + '</svg>'.length);
 }
 
-// Order matters: `code` first, so marks inside it stay as written; ** before *, so bold isn't
-// read as two italics.
-const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|__(.+?)__|==(.+?)==|\*([^*\s][^*]*?)\*/;
+// Order matters: `code` first, so marks inside it stay as written; then a place mark ({#…}); ** before
+// *, so bold isn't read as two italics.
+const INLINE = /`([^`\n]+)`|\{#([^{}|\n]{0,80})\}|\[\[([^[\]\n]{1,300})\]\]|\*\*(.+?)\*\*|__(.+?)__|==(.+?)==|\*([^*\s][^*]*?)\*/;
 
 // While marks are read, each formula stands in as \u0001<n>\u0002, so a "*" or "_" inside the
 // maths can't be taken for a mark.
 const FORMULA = /\u0001(\d+)\u0002/;
+const FORMULAS = /\u0001(\d+)\u0002/g;
 type Formula = { math: string; display?: boolean };
 
 /**
  * Splits one line into styled pieces. Marks can be nested, e.g. **bold ==and highlighted==**.
- * Inline maths ($…$, \(…\)) becomes its own piece, keeping the styles around it.
+ * Inline maths ($…$, \(…\)) becomes its own piece, keeping the styles around it. `line` is the
+ * line of the text this is on (for the marks in it); parseRichText passes it.
  */
-export function parseInline(written: string, style: SpanStyle = {}): Span[] {
+export function parseInline(written: string, style: SpanStyle = {}, line = -1): Span[] {
   const text = mendLatex(written);
-  if (!text.includes('$') && !text.includes('\\(')) return parseMarks(text, style, []);
+  if (!text.includes('$') && !text.includes('\\(')) return parseMarks(text, style, [], line);
   const formulas: Formula[] = [];
   let masked = '';
   for (const piece of splitInlineMath(text)) {
@@ -217,10 +329,23 @@ export function parseInline(written: string, style: SpanStyle = {}): Span[] {
       masked += piece.text;
     }
   }
-  return parseMarks(masked, style, formulas);
+  return parseMarks(masked, style, formulas, line);
 }
 
-function parseMarks(text: string, style: SpanStyle, formulas: Formula[]): Span[] {
+/** Text with the formulas put back as plain text (for a mark's name). */
+const unmask = (text: string, formulas: Formula[]) =>
+  formulas.length === 0 ? text : text.replace(FORMULAS, (_, n: string) => latexToText(formulas[Number(n)]?.math ?? ''));
+
+/** Text with the formulas put back as they were written (for a note link's title). */
+const unmaskWritten = (text: string, formulas: Formula[]) =>
+  formulas.length === 0
+    ? text
+    : text.replace(FORMULAS, (_, n: string) => {
+        const f = formulas[Number(n)];
+        return f ? (f.display ? `$$${f.math}$$` : `$${f.math}$`) : '';
+      });
+
+function parseMarks(text: string, style: SpanStyle, formulas: Formula[], line: number): Span[] {
   const spans: Span[] = [];
   const plain = (part: string) => {
     let rest = part;
@@ -240,12 +365,17 @@ function parseMarks(text: string, style: SpanStyle, formulas: Formula[]): Span[]
       break;
     }
     if (match.index > 0) plain(rest.slice(0, match.index));
-    const [, code, bold, underline, highlight, italic] = match;
+    const [, code, mark, link, bold, underline, highlight, italic] = match;
     if (code !== undefined) spans.push({ ...style, text: code, code: true });
-    else if (bold !== undefined) spans.push(...parseMarks(bold, { ...style, bold: true }, formulas));
-    else if (underline !== undefined) spans.push(...parseMarks(underline, { ...style, underline: true }, formulas));
-    else if (highlight !== undefined) spans.push(...parseMarks(highlight, { ...style, highlight: true }, formulas));
-    else spans.push(...parseMarks(italic, { ...style, italic: true }, formulas));
+    else if (mark !== undefined) {
+      const label = unmask(mark, formulas).replace(/\s+/g, ' ').trim();
+      spans.push({ text: '', mark: { label, named: label !== '', index: -1, line, nth: 0 } });
+    } else if (link !== undefined) {
+      spans.push({ ...style, text: readNoteLink(unmask(link, formulas)).text, link: readNoteLink(unmaskWritten(link, formulas)).link });
+    } else if (bold !== undefined) spans.push(...parseMarks(bold, { ...style, bold: true }, formulas, line));
+    else if (underline !== undefined) spans.push(...parseMarks(underline, { ...style, underline: true }, formulas, line));
+    else if (highlight !== undefined) spans.push(...parseMarks(highlight, { ...style, highlight: true }, formulas, line));
+    else spans.push(...parseMarks(italic, { ...style, italic: true }, formulas, line));
     rest = rest.slice(match.index + match[0].length);
   }
   return spans;
@@ -261,38 +391,90 @@ function isTableDivider(line: string): boolean {
   return t.includes('|') && t.includes('-') && /^[\s|:-]+$/.test(t);
 }
 
-/** "| a | b |" -> ["a", "b"]. A "|" inside a formula ("$|x|$") doesn't split cells. */
+/**
+ * "| a | b |" -> ["a", "b"]. A "|" inside a formula ("$|x|$") or a note link ("[[Title|words]]")
+ * doesn't split cells.
+ */
 function tableCells(line: string): string[] {
   let inner = line.trim();
   if (inner.startsWith('|')) inner = inner.slice(1);
   if (inner.endsWith('|')) inner = inner.slice(0, -1);
-  if (!inner.includes('$') && !inner.includes('\\(')) return inner.split('|').map((cell) => cell.trim());
-  // Hide the formulas while splitting, then put them back as written.
+  const hasMath = inner.includes('$') || inner.includes('\\(');
+  if (!hasMath && !inner.includes('[[')) return inner.split('|').map((cell) => cell.trim());
+  // Hide the formulas and links while splitting, then put them back as written.
   const raw: string[] = [];
-  const masked = splitInlineMath(inner)
-    .map((piece) => {
-      if (!('math' in piece)) return piece.text.replace(/\$/g, '\\$');
-      raw.push(piece.display ? `$$${piece.math}$$` : `$${piece.math}$`);
-      return `\u0003${raw.length - 1}\u0004`;
-    })
-    .join('');
-  return masked.split('|').map((cell) => cell.trim().replace(/\u0003(\d+)\u0004/g, (_, n: string) => raw[Number(n)]));
+  const hide = (written: string) => {
+    raw.push(written);
+    return `\u0003${raw.length - 1}\u0004`;
+  };
+  const restore = (text: string): string => text.replace(/\u0003(\d+)\u0004/g, (_, n: string) => restore(raw[Number(n)] ?? ''));
+  const masked = (
+    hasMath
+      ? splitInlineMath(inner)
+          .map((piece) => ('math' in piece ? hide(piece.display ? `$$${piece.math}$$` : `$${piece.math}$`) : piece.text.replace(/\$/g, '\\$')))
+          .join('')
+      : inner
+  ).replace(NOTE_LINK, (link) => hide(link));
+  return masked.split('|').map((cell) => restore(cell.trim()));
 }
 
-/** A run of "|" lines. A |---| line under the first one makes it the header row. */
-function parseTable(lines: string[]): Block {
+/** A run of "|" lines (the first is line `base` of the text). A |---| line under the first one makes it the header row. */
+function parseTable(lines: string[], base: number): Block {
   const hasHeader = lines.length > 1 && isTableDivider(lines[1]);
   const rows: TableRow[] = lines
-    .filter((line) => !isTableDivider(line))
-    .map((line) => tableCells(line).map((cell) => parseInline(cell)));
+    .map((line, k) => ({ line, at: base + k }))
+    .filter(({ line }) => !isTableDivider(line))
+    .map(({ line, at }) => tableCells(line).map((cell) => parseInline(cell, {}, at)));
   return hasHeader
     ? { type: 'table', spans: [], header: rows[0], rows: rows.slice(1) }
     : { type: 'table', spans: [], rows };
 }
 
-/** The blocks of a text, with LaTeX commands JSON read as escapes put back (see math-text.ts). */
+/**
+ * The blocks of a text, with LaTeX commands JSON read as escapes put back (see math-text.ts). Its
+ * marks are numbered in reading order, and a mark without a name is named after its words.
+ */
 export function parseRichText(text: string): Block[] {
-  return parseLines(mendLatex(text).split('\n'));
+  const blocks = parseLines(mendLatex(text).split('\n'), 0);
+  numberMarks(blocks);
+  return blocks;
+}
+
+/** About six words, for a mark named after the text around it. */
+const MARK_LABEL_CHARS = 48;
+
+export function shortLabel(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= MARK_LABEL_CHARS) return flat;
+  const cut = flat.slice(0, MARK_LABEL_CHARS);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > MARK_LABEL_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/** Numbers the marks in reading order, and names each "{#}" after the words after it (or else its line's). */
+function numberMarks(blocks: Block[]): void {
+  let index = 0;
+  const perLine = new Map<number, number>();
+  const visitSpans = (spans: Span[]) => {
+    spans.forEach((span, i) => {
+      const mark = span.mark;
+      if (!mark) return;
+      mark.index = index++;
+      mark.nth = perLine.get(mark.line) ?? 0;
+      perLine.set(mark.line, mark.nth + 1);
+      if (mark.named) return;
+      const after = spans.slice(i + 1).map((s) => s.text).join('');
+      mark.label = shortLabel(after) || shortLabel(spans.map((s) => s.text).join('')) || 'Mark';
+    });
+  };
+  const visit = (list: Block[]) => {
+    for (const block of list) {
+      visitSpans(block.spans);
+      for (const row of [...(block.header ? [block.header] : []), ...(block.rows ?? [])]) for (const cell of row) visitSpans(cell);
+      visit(block.children ?? []);
+    }
+  };
+  visit(blocks);
 }
 
 /**
@@ -366,11 +548,12 @@ function displayMathAt(lines: string[], i: number): { math: string; end: number 
   return null;
 }
 
-function diagramBlock(source: string, caption: string): Block {
-  return { type: 'diagram', spans: parseInline(caption.trim()), svg: extractSvg(source) ?? '' };
+function diagramBlock(source: string, caption: string, line = -1): Block {
+  return { type: 'diagram', spans: parseInline(caption.trim(), {}, line), svg: extractSvg(source) ?? '' };
 }
 
-function parseLines(lines: string[]): Block[] {
+/** The blocks of these lines, the first of which is line `base` of the text. */
+function parseLines(lines: string[], base: number): Block[] {
   const blocks: Block[] = [];
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
@@ -391,8 +574,8 @@ function parseLines(lines: string[]): Block[] {
       blocks.push({
         type: 'env',
         env: ENV_KINDS[kind],
-        spans: parseInline(title.trim()),
-        children: parseLines(lines.slice(i + 1, end)),
+        spans: parseInline(title.trim(), {}, base + i),
+        children: parseLines(lines.slice(i + 1, end), base + i + 1),
         ...(difficulty ? { difficulty } : {}),
       });
       i = end;
@@ -403,8 +586,8 @@ function parseLines(lines: string[]): Block[] {
       const inside = lines.slice(i + 1, end);
       blocks.push(
         BOX_KINDS[kind]
-          ? { type: 'box', box: BOX_KINDS[kind], spans: parseInline(fence[2].trim()), children: parseLines(inside) }
-          : diagramBlock(inside.join('\n'), fence[2]),
+          ? { type: 'box', box: BOX_KINDS[kind], spans: parseInline(fence[2].trim(), {}, base + i), children: parseLines(inside, base + i + 1) }
+          : diagramBlock(inside.join('\n'), fence[2], base + i),
       );
       i = end;
       continue;
@@ -454,26 +637,28 @@ function parseLines(lines: string[]): Block[] {
       let end = i;
       while (end + 1 < lines.length && isTableLine(lines[end + 1])) end++;
       if (end > i) {
-        blocks.push(parseTable(lines.slice(i, end + 1)));
+        blocks.push(parseTable(lines.slice(i, end + 1), base + i));
         i = end;
         continue;
       }
     }
-    blocks.push(parseLine(lines[i]));
+    blocks.push(parseLine(lines[i], base + i));
   }
   return blocks;
 }
 
-function parseLine(line: string): Block {
+/** One line of text (line `at` of the text). */
+function parseLine(line: string, at: number): Block {
+  const inline = (text: string) => parseInline(text, {}, at);
   if (line.trim() === '') return { type: 'blank', spans: [] };
-  if (line.startsWith('#### ')) return { type: 'h4', spans: parseInline(line.slice(5)) };
-  if (line.startsWith('### ')) return { type: 'h3', spans: parseInline(line.slice(4)) };
-  if (line.startsWith('## ')) return { type: 'h2', spans: parseInline(line.slice(3)) };
-  if (line.startsWith('# ')) return { type: 'h1', spans: parseInline(line.slice(2)) };
-  if (line.startsWith('- ') || line.startsWith('• ')) return { type: 'bullet', spans: parseInline(line.slice(2)) };
+  if (line.startsWith('#### ')) return { type: 'h4', spans: inline(line.slice(5)) };
+  if (line.startsWith('### ')) return { type: 'h3', spans: inline(line.slice(4)) };
+  if (line.startsWith('## ')) return { type: 'h2', spans: inline(line.slice(3)) };
+  if (line.startsWith('# ')) return { type: 'h1', spans: inline(line.slice(2)) };
+  if (line.startsWith('- ') || line.startsWith('• ')) return { type: 'bullet', spans: inline(line.slice(2)) };
   const numbered = /^(\d+)\. (.*)$/.exec(line);
-  if (numbered) return { type: 'number', number: Number(numbered[1]), spans: parseInline(numbered[2]) };
-  return { type: 'paragraph', spans: parseInline(line) };
+  if (numbered) return { type: 'number', number: Number(numbered[1]), spans: inline(numbered[2]) };
+  return { type: 'paragraph', spans: inline(line) };
 }
 
 /** The text without formatting marks, for short previews. */
@@ -592,6 +777,33 @@ export function insertTable(text: string, selection: Selection): Edit {
 export function insertBox(text: string, selection: Selection, kind: BoxKind): Edit {
   const title = kind === 'good' ? 'Advantages' : kind === 'bad' ? 'Limitations' : 'Key points';
   return insertOnOwnLines(text, selection, `:::${kind} ${title}\n- \n:::`, title);
+}
+
+/**
+ * A link to a note (and a section in it): made of the selected words, which it then shows
+ * ("[[1990 history|the 1990s]]"), or put at the cursor ("[[1990 history]]"). Marks in the words
+ * stay, just before the link. Words over more than one line stay as they are, with the link after
+ * them. The cursor goes after the link.
+ */
+export function insertNoteLink(text: string, selection: Selection, title: string, section: string | null = null): Edit {
+  const start = Math.min(selection.start, selection.end);
+  const end = Math.max(selection.start, selection.end);
+  const picked = text.slice(start, end);
+  if (picked.trim() !== '' && !picked.includes('\n')) {
+    const lead = /^\s*/.exec(picked)![0];
+    const trail = /\s*$/.exec(picked)![0];
+    const marks = picked.match(MARK_TOKEN) ?? [];
+    const words = oneLine(toPlainText(withoutMarks(picked)));
+    const link = marks.join('') + noteLinkToken(title, { section, words });
+    const cursor = start + lead.length + link.length;
+    return { text: text.slice(0, start) + lead + link + trail + text.slice(end), selection: { start: cursor, end: cursor } };
+  }
+  // At the cursor (or after the words), with a space between it and the words around it.
+  const space = end > 0 && !/\s/.test(text[end - 1]) ? ' ' : '';
+  const after = end < text.length && /[\p{L}\p{N}]/u.test(text[end]) ? ' ' : '';
+  const link = noteLinkToken(title, { section });
+  const cursor = end + space.length + link.length;
+  return { text: text.slice(0, end) + space + link + after + text.slice(end), selection: { start: cursor, end: cursor } };
 }
 
 /** Puts `template` on its own lines at the cursor (blank line before and after) and selects `select` in it. */

@@ -273,6 +273,51 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
   };
 }
 
+/** A mark in the chapter ("{#…}", see rich-text.ts), as the reader lists them. */
+export type BookMark = {
+  /** Its number in reading order: the reader's element for it is "mark-<index>". */
+  index: number;
+  label: string;
+  /** The numbered section it is in ("2.1 Binary search"), if any. */
+  section: string | null;
+  /** It marks a heading (the whole section). */
+  heading: boolean;
+};
+
+/** The chapter's marks in reading order. */
+export function bookMarks(book: Textbook): BookMark[] {
+  const found = new Map<number, BookMark>();
+  let section: string | null = null;
+  const add = (spans: Span[], heading = false) => {
+    for (const s of spans) {
+      if (s.mark && !found.has(s.mark.index)) found.set(s.mark.index, { index: s.mark.index, label: s.mark.label, section, heading });
+    }
+  };
+  const visit = (nodes: TextbookNode[], top: boolean) => {
+    for (const node of nodes) {
+      if (node.kind === 'heading') {
+        if (top && node.level <= 2) section = [node.number, node.text].filter(Boolean).join(' ');
+        add(node.spans, true);
+      } else if (node.kind === 'paragraph') add(node.spans);
+      else if (node.kind === 'list') node.items.forEach((item) => add(item));
+      else if (node.kind === 'table') {
+        for (const row of [...(node.header ? [node.header] : []), ...node.rows]) for (const cell of row) add(cell);
+      } else if (node.kind === 'figure') add(node.caption);
+      else if (node.kind === 'env') {
+        add(node.title);
+        visit(node.children, false);
+        // A worked example is shown in parts: the same marks, some in new paragraphs.
+        for (const part of node.parts ?? []) visit(part.nodes, false);
+      } else if (node.kind === 'box') {
+        add(node.title);
+        visit(node.children, false);
+      }
+    }
+  };
+  visit(book.nodes, true);
+  return [...found.values()].sort((a, b) => a.index - b.index);
+}
+
 /** A line of text for the contents: formulas as plain symbols, cut at about 70 characters. */
 function plainWords(spans: Span[]): string {
   const text = spans
@@ -355,6 +400,9 @@ const HEADING_NUMBER = /^\s*(?:\d+[.)]|\d+(?:\.\d+)+\.?)(?:\s+(?=\S)|\s*$)/;
 
 /** A heading's spans without a section number written at its start. */
 export function withoutHeadingNumber(spans: Span[]): Span[] {
+  // A mark at the very start stays where it is; the number is looked for after it.
+  const lead = spans.findIndex((s) => !s.mark);
+  if (lead > 0) return [...spans.slice(0, lead), ...withoutHeadingNumber(spans.slice(lead))];
   const first = spans[0];
   if (!first || first.math !== undefined) return spans;
   const match = HEADING_NUMBER.exec(first.text);
@@ -397,7 +445,8 @@ export function splitStepLabel(spans: Span[]): { role: StepRole; label: string; 
   let drop = lead.length - lead.trimStart().length + match[0].length;
   const rest: Span[] = [];
   for (const s of spans) {
-    if (drop <= 0 || s.math !== undefined) {
+    // A mark stays, even in front of the label.
+    if (drop <= 0 || s.math !== undefined || s.mark) {
       rest.push(s);
       continue;
     }
@@ -428,7 +477,7 @@ export function exampleParts(nodes: TextbookNode[]): ExamplePart[] | null {
       parts.push({
         role: step.role,
         label: step.label,
-        nodes: spansText(step.rest) || step.rest.some((s) => s.math !== undefined) ? [{ kind: 'paragraph', spans: step.rest }] : [],
+        nodes: spansText(step.rest) || step.rest.some((s) => s.math !== undefined || s.mark) ? [{ kind: 'paragraph', spans: step.rest }] : [],
       });
     } else if (parts.length === 0) {
       parts.push({ role: null, label: null, nodes: [node] });

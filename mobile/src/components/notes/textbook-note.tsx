@@ -1,6 +1,7 @@
 // A note in the textbook reader (components/textbook): gets what the reader needs (images,
-// saved reading settings and bookmarks, the theme) and handles what it asks for (open an
-// image or tag, go to the previous or next note, go back to the standard view).
+// saved reading settings, the theme) and handles what it asks for (open an image or tag, go to
+// the previous or next note, go back to the standard view, add, rename or remove a mark, copy a
+// path for an AI app).
 import * as Clipboard from 'expo-clipboard';
 import { File } from 'expo-file-system';
 import { router } from 'expo-router';
@@ -9,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
+import { MarkMenu, type MarkRef } from '@/components/notes/mark-menu';
 import { openImageSource } from '@/components/notes/note-images';
 import { SelectionEditSheet } from '@/components/notes/selection-edit';
 import TextbookReader from '@/components/textbook/textbook-reader';
@@ -31,13 +33,16 @@ import { getNoteBookmarks, getTextbookPrefs, setNoteBookmarks, setTextbookPrefs 
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
 import { toast } from '@/lib/dialogs';
 import type { Handwriting } from '@/lib/ink';
+import { toggleMarkAtSelection } from '@/lib/marks';
 import { bodyWithoutTitle, convertNote } from '@/lib/notes';
 import type { QuizQuestion } from '@/lib/quiz';
+import type { NoteLink } from '@/lib/rich-text';
 import { cardFromSelection, questionFromSelection, selectionWords, toggleSelectionHighlight, type ReaderSelection } from '@/lib/selection';
 import { newQuestionId } from '@/lib/tab-quiz';
 import { isAnchorPage } from '@/lib/ink-anchors';
 import { tabTextbookBody, type NoteTab } from '@/lib/note-tabs';
 import { tagColor } from '@/lib/tags';
+import { buildTextbook, parseChapterTitle } from '@/lib/textbook';
 import { useQuestionJob } from '@/services/question-writer';
 
 /** Images bigger than this aren't copied into the reader on a phone (they show as "can't load"). */
@@ -62,6 +67,24 @@ const readerTheme = (prefs: TextbookPrefs, app: string | undefined): TextbookThe
 const MENU_ITEMS = SELECTION_ACTIONS.map(({ action, label }) => ({ key: action, label }));
 // A tab has no handwriting pages of its own, so no Write by hand.
 const TAB_MENU_ITEMS = MENU_ITEMS.filter((item) => item.key !== 'write');
+// A Quiz tab is changed in its own editor, never as text: nothing to mark.
+const QUIZ_MENU_ITEMS = TAB_MENU_ITEMS.filter((item) => item.key !== 'mark');
+
+/**
+ * The note with sections bookmarked in the reader before marks (kept on this device only, by
+ * section id) marked in its text instead, so they show in the list of marks on every device.
+ */
+export function withBookmarksAsMarks(shown: Note, ids: string[]): Note {
+  const book = buildTextbook(textbookBody(shown), { chapter: parseChapterTitle(shown.title).number });
+  let out = shown;
+  for (const id of ids) {
+    const entry = book.toc.find((e) => e.id === id && !e.question);
+    if (!entry) continue;
+    const done = toggleMarkAtSelection(out, { text: entry.title, position: null, section: entry.title }, { mode: 'add', heading: true });
+    if (done) out = done.note;
+  }
+  return out;
+}
 
 const NO_HANDWRITING: Handwriting[] = [];
 
@@ -143,6 +166,9 @@ export function TextbookNote({
   onMakeQuestion,
   onAskAi,
   onDeleteImage,
+  onCopyPath,
+  onOpenNote,
+  jumpTo = null,
 }: {
   note: Note;
   path: FolderCrumb[];
@@ -180,12 +206,20 @@ export function TextbookNote({
   onAskAi?: (selection: ReaderSelection) => void;
   /** Delete in the full-screen viewer, by attachment id; true once the image is gone. */
   onDeleteImage?: (id: string) => Promise<boolean>;
+  /** "Copy path for AI" on selected words (their section) or a mark: the app copies its path (lib/note-path.ts). */
+  onCopyPath?: (place: { section: string | null; mark: string | null }) => void;
+  /** A link to a note in the text ("[[1990 history]]", lib/rich-text.ts) was tapped. */
+  onOpenNote?: (link: NoteLink) => void;
+  /** A place to go to once the reader is drawn (a path's section or mark, or a section a link names). */
+  jumpTo?: TextbookReaderData['jumpTo'];
 }) {
   const db = useSQLiteContext();
   const colors = useColors();
   const shown = useMemo(() => readerNote(note, tab), [note, tab]);
-  // The reader's own id: bookmarks and the page it opened are kept apart for each tab.
+  // The reader's own id: old bookmarks and the page it opened are kept apart for each tab.
   const readerId = tab ? `${note.id}/${tab.id}` : note.id;
+  // A Quiz tab can't be changed as text (no highlights or marks).
+  const fixed = tab?.kind === 'quiz';
   const { theme } = useUniwind();
   const readingSize = useReadingSize();
   const readerImages = useReaderImages(images);
@@ -235,8 +269,20 @@ export function TextbookNote({
     [readerId, shown, path, tags],
   );
 
+  // Sections bookmarked before marks: marked in the note's text, once, and the old list cleared.
+  const converted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!saved || converted.current === readerId) return;
+    converted.current = readerId;
+    if (saved.bookmarks.length === 0) return;
+    if (!fixed) {
+      const next = withBookmarksAsMarks(shown, saved.bookmarks);
+      if (next !== shown) onHighlight(next);
+    }
+    void setNoteBookmarks(db, readerId, []);
+  }, [saved, readerId, fixed, shown, onHighlight, db]);
+
   const onPrefsChange = useCallback((prefs: TextbookPrefs) => void setTextbookPrefs(db, prefs), [db]);
-  const onBookmarksChange = useCallback((ids: string[]) => void setNoteBookmarks(db, readerId, ids), [db, readerId]);
   const onOpenTag = useCallback((id: string) => router.push({ pathname: '/tag/[id]', params: { id } }), []);
   const onOpenImage = useCallback(
     (ref: string) => {
@@ -271,17 +317,36 @@ export function TextbookNote({
         else toast('Pick text under a heading or question to write about it by hand');
       } else if (action === 'ai') {
         onAskAi?.(picked);
+      } else if (action === 'path') {
+        onCopyPath?.({ section: picked.section, mark: null });
       } else if (action === 'edit') {
         setEditing(picked);
       } else if (action === 'question') {
         onMakeQuestion?.(questionFromSelection(picked, shown, newQuestionId()));
+      } else if (action === 'mark') {
+        if (fixed) {
+          toast("A Quiz tab can't have marks");
+          return;
+        }
+        // Picked again, a mark is taken off. A section's comes from the contents or the toolbar.
+        const done = toggleMarkAtSelection(shown, picked, { heading: picked.heading === true });
+        if (!done) {
+          toast(picked.heading ? "That section can't be marked" : "That part can't be marked");
+          return;
+        }
+        if (done.note !== shown) onHighlight(done.note);
+        toast(done.marked ? 'Marked' : 'Mark removed');
       } else {
         const card = cardFromSelection(picked, shown);
         router.push({ pathname: '/note-cards', params: { noteId: note.id, front: card.front, back: card.back } });
       }
     },
-    [note.id, shown, onHighlight, onOpenPage, onMakeQuestion, onAskAi],
+    [note.id, shown, fixed, onHighlight, onOpenPage, onMakeQuestion, onAskAi, onCopyPath],
   );
+
+  // A mark's ⋯ in the reader's list of marks (or its bookmark in the text): rename or remove it.
+  const [markMenu, setMarkMenu] = useState<MarkRef | null>(null);
+  const onMarkMenu = useCallback((index: number, label: string) => setMarkMenu({ index, label }), []);
   const onCustomMenuSelection = useCallback(
     (event: { nativeEvent: { key: string; selectedText: string } }) => {
       const { key, selectedText } = event.nativeEvent;
@@ -309,7 +374,6 @@ export function TextbookNote({
             extraImages: extraImageIds,
             appTheme: theme === 'dark' ? 'dark' : 'light',
             prefs: saved.prefs,
-            bookmarks: saved.bookmarks,
             previous: previous ? { title: previous.title } : null,
             next: next ? { title: next.title } : null,
             writtenPages,
@@ -321,6 +385,7 @@ export function TextbookNote({
             openSettings,
             addQuestions,
             questionsStatus,
+            jumpTo,
           }
         : null,
     [
@@ -339,6 +404,7 @@ export function TextbookNote({
       openSettings,
       addQuestions,
       questionsStatus,
+      jumpTo,
     ],
   );
   // In the Android web view the data goes as one encoded string (see encodeReaderData).
@@ -367,7 +433,6 @@ export function TextbookNote({
         key={readerId}
         {...readerInput}
         onPrefsChange={onPrefsChange}
-        onBookmarksChange={onBookmarksChange}
         onNavigate={onNavigate}
         onOpenImage={onOpenImage}
         onOpenLink={openImageSource}
@@ -379,11 +444,13 @@ export function TextbookNote({
         onSelectionAction={onSelectionAction}
         onOpenAi={onOpenAi}
         onAddQuestions={onAddQuestions}
+        onMarkMenu={onMarkMenu}
+        onOpenNote={onOpenNote}
         dom={{
           // react-native-webview, not Expo's own web view: only it can put the reader's actions
           // in the system's selection menu (in place of Copy / Select all / Web search).
           useExpoDOMWebView: false,
-          menuItems: tab ? TAB_MENU_ITEMS : MENU_ITEMS,
+          menuItems: fixed ? QUIZ_MENU_ITEMS : tab ? TAB_MENU_ITEMS : MENU_ITEMS,
           onCustomMenuSelection,
           ...(Platform.OS === 'android' && startScript?.id === readerId
             ? { injectedJavaScriptBeforeContentLoaded: startScript.script }
@@ -394,6 +461,13 @@ export function TextbookNote({
         }}
       />
       <SelectionEditSheet note={shown} selection={editing} onClose={() => setEditing(null)} onChange={onHighlight} />
+      <MarkMenu
+        note={shown}
+        mark={fixed ? null : markMenu}
+        onClose={() => setMarkMenu(null)}
+        onChange={onHighlight}
+        onCopyPath={onCopyPath && ((mark) => onCopyPath({ section: null, mark: mark.label }))}
+      />
       <ImageViewer
         images={viewable.map((v) => ({ key: v.id, uri: v.uri, name: v.name, caption: v.caption, altText: v.altText }))}
         index={viewing}

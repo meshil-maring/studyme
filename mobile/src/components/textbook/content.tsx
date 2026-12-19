@@ -22,7 +22,6 @@ export type ContentContextValue = {
   onOpenLink: (url: string) => void;
   /** A diagram was tapped (shown full screen inside the reader). */
   onZoom: (src: string, alt: string) => void;
-  bookmarks: ReadonlySet<string>;
 };
 
 export const ContentContext = createContext<ContentContextValue>({
@@ -30,7 +29,6 @@ export const ContentContext = createContext<ContentContextValue>({
   onOpenImage: () => {},
   onOpenLink: () => {},
   onZoom: () => {},
-  bookmarks: new Set(),
 });
 
 /** Academic blocks draw their content with this (passed in, so the two files don't import each other). */
@@ -101,7 +99,7 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
     case 'box':
       return (
         <aside className={`tb-box tb-box-${node.box}`}>
-          {plain(node.title) ? (
+          {plain(node.title) || node.title.some((s) => s.mark) ? (
             <p className="tb-label">
               <Spans spans={node.title} />
             </p>
@@ -114,7 +112,7 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
   }
 });
 
-const BOOKMARK_ICON = (
+const MARK_ICON = (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" />
   </svg>
@@ -283,14 +281,15 @@ function TextBlock({
 
 /** "2.1  Important properties", numbered as in a book. It has its own handwriting page. */
 function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading' }> }) {
-  const { bookmarks } = useContext(ContentContext);
   const title = headingTitle(node);
   const Tag = node.level === 1 ? 'h2' : node.level === 2 ? 'h3' : node.level === 3 ? 'h4' : 'h5';
+  // A marked heading (lib/marks.ts) shows it in the margin; the mark's place is in the heading.
+  const marked = node.spans.some((s) => s.mark);
   return (
     <div className="tb-h-wrap">
-      {bookmarks.has(node.id) ? (
-        <span className="tb-h-mark" title="Bookmarked">
-          {BOOKMARK_ICON}
+      {marked ? (
+        <span className="tb-h-mark" title="Marked">
+          {MARK_ICON}
         </span>
       ) : null}
       <Tag
@@ -301,7 +300,7 @@ function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading
         data-page-title={node.page ? title : undefined}
       >
         {node.number ? <span className="tb-num">{node.number}</span> : null}
-        <Spans spans={node.spans} />
+        <Spans spans={node.spans} markIcons={false} />
         <PageMarker page={node.page} title={title} />
       </Tag>
     </div>

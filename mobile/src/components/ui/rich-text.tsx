@@ -1,9 +1,12 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { createContext, Fragment, useContext, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
 
 import { Diagram } from '@/components/ui/diagram';
 import { BlockFormula, InlineFormula } from '@/components/ui/formula';
 import { fontSizeOf } from '@/components/ui/math-text';
+import { useNoteLinks } from '@/components/ui/note-links';
+import { useNoteMarks } from '@/components/ui/note-marks';
 import { type Colors, Icon, type IconName, useColors } from '@/components/ui';
 import { typesetPlainMathCached } from '@/lib/plain-math';
 import { parseRichText, tableColumnSizes, type Block, type BoxKind, type Span, type TableRow } from '@/lib/rich-text';
@@ -112,6 +115,15 @@ export function RichText({ text, tone = 'default', center = false, size, plainMa
 /** The colour of text in a tone: white on the blue answer side of a flashcard, else ink. */
 const inkColor = (tone: 'default' | 'onDark', colors: Colors) => (tone === 'onDark' ? colors.white : colors.ink);
 
+/** The numbers of a block's own marks (in its line or table cells; those in a box's or env's blocks are theirs). */
+function blockMarkNumbers(block: Block): number[] {
+  const out: number[] = [];
+  for (const list of [block.spans, ...[...(block.header ? [block.header] : []), ...(block.rows ?? [])].flat()]) {
+    for (const s of list) if (s.mark) out.push(s.mark.index);
+  }
+  return out;
+}
+
 /** Whether any of these pieces is a formula. */
 const hasFormula = (spans: Span[]) => spans.some((span) => span.math !== undefined);
 
@@ -159,13 +171,22 @@ function Blocks({
   boxKind?: BoxKind;
 }) {
   const [width, setWidth] = useState(0);
+  const marks = useNoteMarks();
   const hasList = blocks.some((b) => b.type === 'bullet' || b.type === 'number');
   // Lists read badly when centred, so left-align the whole answer if it has one.
   const align = center && !hasList ? 'text-center' : 'text-left';
   const ink = tone === 'onDark' ? 'text-white' : 'text-ink';
-  const one = (block: Block, key: number) => (
-    <BlockView key={key} block={block} align={align} ink={ink} size={size} tone={tone} boxKind={boxKind} />
-  );
+  const one = (block: Block, key: number) => {
+    const view = <BlockView key={key} block={block} align={align} ink={ink} size={size} tone={tone} boxKind={boxKind} />;
+    // In a note's own view, a block with marks says where it is drawn, for the mark rail to go to.
+    const own = marks ? blockMarkNumbers(block) : [];
+    if (!marks || own.length === 0) return view;
+    return (
+      <View key={key} collapsable={false} ref={(v) => marks.places.place(own.map((n) => marks.offset + n), v)}>
+        {view}
+      </View>
+    );
+  };
 
   return (
     <View className="w-full gap-1" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
@@ -215,7 +236,7 @@ function BoxView({ block, size, tone }: { block: Block; size: RichTextSize; tone
       className="my-1 gap-1.5 rounded-2xl border-2 p-3"
       style={{ borderColor: style.border, backgroundColor: style.background }}
     >
-      {title ? (
+      {title || block.spans.some((s) => s.mark) ? (
         <View className="flex-row">
           <Text
             accessibilityRole="header"
@@ -243,7 +264,12 @@ function EnvView({ block, size, tone }: { block: Block; size: RichTextSize; tone
       <Text accessibilityRole="header" className={`${scaledText('text-lg', size)} font-bold`} style={[{ color: colors.notePurple }, font]}>
         {ENV_LABELS[block.env ?? 'remark']}
         {title ? ': ' : ''}
-        {title ? <Spans spans={block.spans} tone="default" textClass={scaledText('text-lg', size)} ink={colors.notePurple} /> : null}
+        <Spans
+          spans={title ? block.spans : block.spans.filter((s) => s.mark)}
+          tone="default"
+          textClass={scaledText('text-lg', size)}
+          ink={colors.notePurple}
+        />
       </Text>
       <Blocks blocks={block.children ?? []} tone={tone} size={size} />
     </View>
@@ -506,7 +532,26 @@ function TableView({
  */
 function Spans({ spans, tone, textClass, ink }: { spans: Span[]; tone: 'default' | 'onDark'; textClass: string; ink: string }) {
   const colors = useColors();
+  const marks = useNoteMarks();
+  const links = useNoteLinks();
   return spans.map((span, i) => {
+    // A mark: in a note's own view a small bookmark (tapped, its menu); elsewhere nothing.
+    if (span.mark) {
+      if (!marks) return null;
+      const { index, label } = span.mark;
+      return (
+        <Text
+          key={i}
+          onPress={() => marks.places.open(marks.offset + index, label)}
+          suppressHighlighting
+          accessibilityRole="button"
+          accessibilityLabel={`Mark: ${label}`}
+        >
+          <Ionicons name="bookmark" size={Math.round(fontSizeOf(textClass) * 0.8)} color={colors.primary} />
+          {'\u2009'}
+        </Text>
+      );
+    }
     if (span.math !== undefined) {
       const color = span.highlight && tone === 'onDark' ? colors.highlightInk : ink;
       const formula = <InlineFormula latex={span.math} display={span.display} fontSize={fontSizeOf(textClass)} color={color} />;
@@ -532,6 +577,25 @@ function Spans({ spans, tone, textClass, ink }: { spans: Span[]; tone: 'default'
       : span.highlight && tone === 'onDark'
         ? { color: colors.highlightInk }
         : undefined;
+    // A link to another note (or a section): a note's icon, then its words, underlined. Tapped, it opens.
+    const link = span.link;
+    if (link) {
+      const color = span.highlight && tone === 'onDark' ? colors.highlightInk : tone === 'onDark' ? colors.white : colors.primary;
+      return (
+        <Text
+          key={i}
+          className={classes}
+          style={{ color, textDecorationLine: 'underline' }}
+          onPress={() => links.open(link)}
+          accessibilityRole="link"
+          accessibilityLabel={link.note ? `Open note: ${span.text}` : `Go to section: ${span.text}`}
+        >
+          <Ionicons name="document-text-outline" size={Math.round(fontSizeOf(textClass) * 0.85)} color={color} />
+          {'\u2009'}
+          {span.text}
+        </Text>
+      );
+    }
     return (
       <Text key={i} className={classes} style={style}>
         {span.text}

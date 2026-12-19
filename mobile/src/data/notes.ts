@@ -515,3 +515,54 @@ export async function getLastReadNote(db: SQLiteDatabase): Promise<LastReadNote 
   const path = await getFolderPath(db, note.folderId);
   return { note, readAt: last.at, folder: path.map((p) => p.name).join(' / ') };
 }
+
+/** A note's title and folder, without its text. */
+export type NoteTitle = { id: string; title: string; folderId: string | null };
+
+/** Every note's title and folder, most recently changed first (to link to one, or find the one a link names). */
+export async function listNoteTitles(db: SQLiteDatabase): Promise<NoteTitle[]> {
+  const rows = await db.getAllAsync<{ id: string; title: string; folder_id: string | null }>(
+    'SELECT id, title, folder_id FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC',
+  );
+  return rows.map((row) => ({ id: row.id, title: row.title, folderId: row.folder_id }));
+}
+
+/** A note a note link ("[[1990 history]]", lib/rich-text.ts) names, and the section in it it goes to. */
+export type LinkedNote = { note: Note; section: string | null };
+
+/** A title as links compare them: any case, spacing or brackets ("[", "]" and "|" can't be in a link). */
+const linkTitle = (title: string) =>
+  title
+    .normalize('NFKC')
+    .replace(/[[\]|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+/**
+ * The note a link names. `target` is what the link holds before any "|": a title, maybe with "#"
+ * and a section after it. A title with "#" in it ("C# basics") is tried whole first, then split at
+ * each "#". With several notes of that title, the one in the folder of `from` (the note the link is
+ * in) is picked, else the one changed last. No title ("[[#Causes]]") is `from` itself.
+ */
+export async function findLinkedNote(db: SQLiteDatabase, target: string, from: string | null): Promise<LinkedNote | null> {
+  const fromNote = from ? await getNote(db, from) : null;
+  const tries: { title: string; section: string | null }[] = [{ title: target, section: null }];
+  for (let at = target.indexOf('#'); at !== -1; at = target.indexOf('#', at + 1)) {
+    tries.push({ title: target.slice(0, at), section: target.slice(at + 1).trim() || null });
+  }
+  const rows = await listNoteTitles(db);
+  for (const { title, section } of tries) {
+    if (!linkTitle(title)) {
+      if (fromNote && section) return { note: fromNote, section };
+      continue;
+    }
+    const named = rows.filter((row) => linkTitle(row.title) === linkTitle(title));
+    if (named.length === 0) continue;
+    const others = named.filter((row) => row.id !== fromNote?.id);
+    const pick = others.find((row) => fromNote && row.folderId === fromNote.folderId) ?? others[0] ?? named[0];
+    const note = await getNote(db, pick.id);
+    if (note) return { note, section };
+  }
+  return null;
+}
