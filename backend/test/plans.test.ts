@@ -18,8 +18,20 @@ import { createTestServer } from './helpers.ts';
  */
 const PRICE_LIST = [
   { id: 'free', name: 'Free', monthlyPaise: 0, annualPaise: null, dailyCredits: 3, mcpWritesPerDay: 10, storageMb: 100, rolloverCap: 0, ads: true, maxUsers: 1, features: [] },
-  // ₹79 a month, ₹490 a year
-  { id: 'starter', name: 'Starter', monthlyPaise: 7_900, annualPaise: 49_000, dailyCredits: 10, mcpWritesPerDay: 50, storageMb: 200, rolloverCap: 0, ads: false, maxUsers: 1, features: [] },
+  // ₹79 a month, ₹490 a year; themes, study music and background sounds from here up (0026)
+  {
+    id: 'starter',
+    name: 'Starter',
+    monthlyPaise: 7_900,
+    annualPaise: 49_000,
+    dailyCredits: 10,
+    mcpWritesPerDay: 50,
+    storageMb: 200,
+    rolloverCap: 0,
+    ads: false,
+    maxUsers: 1,
+    features: ['themes', 'study_music', 'background_sounds'],
+  },
   // ₹159, ₹1,590
   {
     id: 'plus',
@@ -32,7 +44,7 @@ const PRICE_LIST = [
     rolloverCap: 0,
     ads: false,
     maxUsers: 1,
-    features: ['learning_paths', 'memories', 'advanced_reminders'],
+    features: ['learning_paths', 'memories', 'advanced_reminders', 'themes', 'study_music', 'background_sounds'],
   },
   // ₹499, ₹4,990; 1 GB; 3 people
   {
@@ -46,7 +58,7 @@ const PRICE_LIST = [
     rolloverCap: 0,
     ads: false,
     maxUsers: 3,
-    features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'],
+    features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai', 'themes', 'study_music', 'background_sounds'],
   },
   // ₹1,999, ₹19,990; 10 GB; up to 5,000 credits carry over; 5 people
   {
@@ -60,7 +72,7 @@ const PRICE_LIST = [
     rolloverCap: 5_000,
     ads: false,
     maxUsers: 5,
-    features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'],
+    features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai', 'themes', 'study_music', 'background_sounds'],
   },
 ];
 

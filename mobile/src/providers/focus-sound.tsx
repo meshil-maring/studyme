@@ -4,8 +4,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState } from 'react-native';
 
 import { getSetting, setSetting, SETTINGS } from '@/data/settings';
-import { DEFAULT_FOCUS_VOLUME, FOCUS_SOUNDS, findFocusSound, parseFocusPrefs, type FocusSound } from '@/lib/focus-sounds';
+import { DEFAULT_FOCUS_VOLUME, FOCUS_SOUNDS, findFocusSound, parseFocusPrefs, soundFeature, type FocusSound } from '@/lib/focus-sounds';
 import { downloadedSoundIds, downloadSound, removeSoundDownload, soundSource } from '@/lib/sound-downloads';
+import { isLocked, lockedText } from '@/services/feature-locks';
 
 type FocusSoundState = {
   /** The sound picked (playing or not); the last one used is remembered. */
@@ -37,6 +38,9 @@ const FocusSoundContext = createContext<FocusSoundState | null>(null);
  * Background sound while studying (rain, noise or calm music), from the music button on the
  * study and note screens. One player for the whole app, so the sound carries on from one
  * screen to the next until you stop it. It never starts by itself when the app opens.
+ * Music needs a plan with study music, the rest one with background sounds (Starter and up:
+ * lib/focus-sounds.ts soundFeature): a sound the plan doesn't have neither plays nor downloads.
+ * One already playing when the plan changes plays on until it's stopped.
  */
 export function FocusSoundProvider({ children }: { children: ReactNode }) {
   const db = useSQLiteContext();
@@ -96,6 +100,10 @@ export function FocusSoundProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       const sound = findFocusSound(id);
       if (!sound) return;
+      if (isLocked(soundFeature(sound))) {
+        setError(lockedText(soundFeature(sound)));
+        return;
+      }
       setError(null);
       // The saved copy when there is one, else streamed from the website.
       const source = soundSource(sound, downloaded.has(sound.id));
@@ -145,6 +153,10 @@ export function FocusSoundProvider({ children }: { children: ReactNode }) {
   const download = useCallback(async (id: string) => {
     const sound = findFocusSound(id);
     if (!sound) return;
+    if (isLocked(soundFeature(sound))) {
+      setError(lockedText(soundFeature(sound)));
+      return;
+    }
     setError(null);
     setDownloading((prev) => new Set(prev).add(id));
     try {

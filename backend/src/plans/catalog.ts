@@ -1,7 +1,8 @@
 // The plans StudyMe sells, as they launch: the one place their terms are written in code.
 //
 // The database keeps every version of every plan (plan_versions). Migration 0013 put these in as
-// version 1, and 0024 gave every version its maxUsers. A later change adds the plan's next version there
+// version 1, 0024 gave every version its maxUsers, and 0026 gave every version of Starter and up themes,
+// study music and background sounds. A later change adds the plan's next version there
 // (publishPlanVersion in service.ts), never an edit of this file, so a subscription keeps the terms of
 // the version it has.
 // test/plans.test.ts checks the database, this file and GET /api/plans against the price list.
@@ -13,10 +14,12 @@ export type PlanId = (typeof PLAN_IDS)[number];
 export const isPlanId = (value: unknown): value is PlanId => PLAN_IDS.includes(value as PlanId);
 
 /**
- * What some plans add on top of their limits. Listed so the app can show them. Nothing checks them
- * yet: "advanced reminders" and "advanced AI" still need defining before anything can.
+ * What some plans add on top of their limits, listed so the app can show them (src/plans/features.ts).
+ * The server checks a new learning path and Memories. The app checks study music and background sounds
+ * (its study sounds, which are files on the website). Nothing checks themes for notes and flashcards
+ * yet (not built), or "advanced reminders" and "advanced AI", which still need defining.
  */
-export const FEATURES = ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'] as const;
+export const FEATURES = ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai', 'themes', 'study_music', 'background_sounds'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** Prices are in Indian rupees, kept in paise (₹1 = 100) so they stay whole numbers. */
@@ -67,7 +70,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     storageMb: 200,
     rolloverCap: 0,
     ads: false,
-    features: [],
+    features: ['themes', 'study_music', 'background_sounds'],
     maxUsers: 1,
   },
   plus: {
@@ -79,7 +82,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     storageMb: 300,
     rolloverCap: 0,
     ads: false,
-    features: ['learning_paths', 'memories', 'advanced_reminders'],
+    features: ['learning_paths', 'memories', 'advanced_reminders', 'themes', 'study_music', 'background_sounds'],
     maxUsers: 1,
   },
   pro: {
@@ -91,7 +94,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     storageMb: 1_024,
     rolloverCap: 0,
     ads: false,
-    features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'],
+    features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai', 'themes', 'study_music', 'background_sounds'],
     maxUsers: 3,
   },
   pro_max: {
@@ -103,7 +106,7 @@ export const LAUNCH_PLANS: Record<PlanId, PlanTerms> = {
     storageMb: 10_240,
     rolloverCap: 5_000,
     ads: false,
-    features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai'],
+    features: ['learning_paths', 'memories', 'advanced_reminders', 'advanced_ai', 'themes', 'study_music', 'background_sounds'],
     maxUsers: 5,
   },
 };

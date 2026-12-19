@@ -2,16 +2,21 @@ import type { Db } from '../db/client.ts';
 import type { Feature } from './catalog.ts';
 import { currentPlans, planOf, type Plan } from './service.ts';
 
-// The plan features that are checked (README.md "Plans", "Feature locks"): a new learning path and
+// The plan features that are checked (README.md "Plans", "Feature locks"): here, a new learning path and
 // putting questions in Memories. What a student already has keeps working on every plan: paths they
-// made go on, and questions already in Memories keep coming back. "Advanced reminders" and "advanced
-// AI" are in the plans' terms but nothing checks them yet (they aren't defined).
+// made go on, and questions already in Memories keep coming back. The app checks study music and
+// background sounds itself: its study sounds are files on the website, which go through no server
+// check. Themes for notes and flashcards (not built yet), "advanced reminders" and "advanced AI" are in
+// the plans' terms but nothing checks them yet.
 
 export const FEATURE_NAMES: Record<Feature, string> = {
   learning_paths: 'Learning paths',
   memories: 'Memories',
   advanced_reminders: 'Advanced reminders',
   advanced_ai: 'Advanced AI',
+  themes: 'Themes for notes and flashcards',
+  study_music: 'Study music',
+  background_sounds: 'Background sounds',
 };
 
 /** The AI actions (POST /api/ai/<name>) a feature is needed for: planning a new path's roadmap. */

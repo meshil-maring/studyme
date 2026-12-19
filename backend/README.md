@@ -315,8 +315,8 @@ What each plan gives, in one place (`src/plans`). Prices are in rupees, kept in 
 | Plan | Monthly | Yearly | AI credits a day | MCP changes a day | Storage | Also |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | Free | ₹0 | – | 3 | 10 | 100 MB | ads (see "Ads") |
-| Starter | ₹79 | ₹490 | 10 | 50 | 200 MB | |
-| Plus | ₹159 | ₹1,590 | 15 | unlimited | 300 MB | learning paths, Memories, advanced reminders |
+| Starter | ₹79 | ₹490 | 10 | 50 | 200 MB | study music, background sounds, themes |
+| Plus | ₹159 | ₹1,590 | 15 | unlimited | 300 MB | Starter's, and learning paths, Memories, advanced reminders |
 | Pro | ₹499 | ₹4,990 | 100 | unlimited | 1 GB | Plus's, and advanced AI; up to 3 users |
 | Pro Max | ₹1,999 | ₹19,990 | 500 | unlimited | 10 GB | Pro's; up to 5,000 unused credits carry over; up to 5 users |
 
@@ -373,7 +373,12 @@ All plans: unlimited notes and flashcards. "Unlimited" MCP changes means no dail
     and a quiz already in Memories stays in, edited or not, until they take it out.
   - The message names the cheapest plan that has it ("needs Plus or higher; this account is on Starter") and what
     still works. The app checks the same (mobile README, "Plans and AI credits").
-  - Advanced reminders and advanced AI are in the plans but checked nowhere: they aren't defined yet.
+  - **Study music and background sounds** (Starter and up, the free trial included; migration
+    `0026_themes_and_sounds`) are checked by the app alone: its study sounds are files on the website, which no
+    server check stands in front of. Free sees them locked (mobile README, "Plans and AI credits").
+  - **Themes** for notes and flashcards (Starter and up) aren't built yet; the feature is there so they can be
+    locked from the start. Advanced reminders and advanced AI are in the plans but checked nowhere: they aren't
+    defined yet.
 - **Buying a plan** (`src/billing`, [docs/billing-design.md](docs/billing-design.md)): the server's side of Google
   Play billing is built and **off** (`BILLING_PLAY`), and the app has no Buy button. It waits for the Play Console
   account.
@@ -1235,6 +1240,9 @@ Only the server brings the tables up to date: every script in `scripts/` opens t
   while nobody has added a user.
 - `0025_offers`: the `offers` and `offer_claims` tables (see "Offers" under "Plans"). New tables only, so it is safe
   while the old version still runs. The file says how to undo it: only while no offer has been taken.
+- `0026_themes_and_sounds`: themes, study music and background sounds on every version of Starter, Plus, Pro and
+  Pro Max (see "Feature locks"). Rows only, and the old version leaves features it doesn't know out, so it is safe
+  while the old version still runs. The file says how to undo it (an `UPDATE`).
 
 `test/upgrade.test.ts` applies this release's migrations (`0012` onward) the way the deploy will: on a database
 brought up to date by `main`'s migrations (to `0011_account`) and holding rows written in `main`'s columns, then
@@ -1317,6 +1325,9 @@ the same, a first purchase, and an offer that would give nothing), the new offer
 plan, the place, and three at once for the last place), codes and their limit, only the main account taking one for
 everyone on its plan, Google Play offers (shown only while plans can be bought, a place taken once by a purchase made
 with one), an offer link's page, and the admin page that makes and ends them.
+`test/themes-and-sounds.test.ts` checks migration 0026 on a database with plans: every version of Starter and up
+gets the three features (one published before it too), Free none, a second run changes nothing, and its undo takes
+them out again.
 `test/trial.test.ts` checks the free trial:
 - 7 days of Starter from sign-up, once per account, ever;
 - a sign-up whose trial can't start still works, and the sweep starts it later;

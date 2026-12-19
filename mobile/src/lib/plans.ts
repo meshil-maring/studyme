@@ -95,9 +95,16 @@ export function planLines(plan: Plan): { icon: IconName; text: string }[] {
   // Users on one plan (services/members-api.ts): the main account included.
   if ((plan.maxUsers ?? 1) > 1) lines.push({ icon: 'people-outline', text: `Up to ${plan.maxUsers} users, each with their own notes and decks` });
   if (plan.rolloverCap > 0) lines.push({ icon: 'repeat-outline', text: `Unused AI credits carry over, up to ${plan.rolloverCap.toLocaleString()}` });
-  // The features the app checks (lib/features.ts); the others aren't defined yet, so they aren't shown.
+  // The features the app checks (lib/features.ts). Themes aren't built yet, and advanced reminders and AI
+  // aren't defined, so they aren't shown.
   if (plan.features.includes('learning_paths')) lines.push({ icon: 'map-outline', text: 'New learning paths' });
   if (plan.features.includes('memories')) lines.push({ icon: 'repeat-outline', text: 'Memories: questions that come back in time' });
+  // The study sounds (lib/focus-sounds.ts): music, and rain, waves or noise.
+  const music = plan.features.includes('study_music');
+  const noise = plan.features.includes('background_sounds');
+  if (music || noise) {
+    lines.push({ icon: 'musical-notes-outline', text: music && noise ? 'Study music and background sounds' : music ? 'Study music' : 'Background sounds' });
+  }
   if (plan.ads) lines.push({ icon: 'megaphone-outline', text: 'A few ads, never while you study' });
   else if (plan.monthlyPaise > 0) lines.push({ icon: 'checkmark-circle-outline', text: 'No ads' });
   return lines;

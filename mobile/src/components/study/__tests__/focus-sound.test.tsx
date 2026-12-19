@@ -1,15 +1,20 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { createAudioPlayer } from 'expo-audio';
+import { router } from 'expo-router';
+import { Pressable, Text } from 'react-native';
 
 import { FocusSoundButton } from '@/components/study/focus-sound';
 import { getSetting, setSetting } from '@/data/settings';
 import { parseFocusPrefs } from '@/lib/focus-sounds';
 import { downloadSound, removeSoundDownload } from '@/lib/sound-downloads';
-import { FocusSoundProvider } from '@/providers/focus-sound';
+import { FocusSoundProvider, useFocusSound } from '@/providers/focus-sound';
 import { PomodoroProvider } from '@/providers/pomodoro';
+import { setKnownFeatures } from '@/services/feature-locks';
+import type { Plan } from '@/services/plans-api';
 
 const mockDb = {};
 jest.mock('expo-sqlite', () => ({ useSQLiteContext: () => mockDb }));
+jest.mock('expo-router', () => jest.requireActual('@/test-utils/mock-router').mockRouter);
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -152,5 +157,104 @@ describe('Study sounds', () => {
     await act(async () => onStatus({ error: 'network' }));
     expect(screen.getByText(/Couldn't play this sound/)).toBeOnTheScreen();
     expect(screen.getByText('Play Rain')).toBeOnTheScreen();
+  });
+});
+
+describe('Study sounds by plan (Starter and up)', () => {
+  const SOUNDS = ['themes', 'study_music', 'background_sounds'];
+  const plan = (id: string, name: string, features: string[]) => ({ id, name, features }) as unknown as Plan;
+  /** The plans, cheapest first, as the server lists them: study music and background sounds from Starter up. */
+  const PLANS = [plan('free', 'Free', []), plan('starter', 'Starter', SOUNDS), plan('plus', 'Plus', ['learning_paths', ...SOUNDS])];
+  const onPlan = (features: string[], plans: Plan[] = PLANS) => act(() => setKnownFeatures({ features, plans }));
+
+  // While the screen is still there, so the change is wrapped like any other.
+  afterEach(() => act(() => setKnownFeatures(null)));
+
+  it('shows them locked on Free, with what they need and the way to the plans; the timer still works', async () => {
+    await onPlan([]);
+    await openSheet();
+
+    expect(screen.getByText('Study music and background sounds need Starter or higher.')).toBeOnTheScreen();
+    const rain = screen.getByRole('button', { name: 'Rain, Steady rainfall, locked' });
+    expect(rain).toBeDisabled();
+    // A locked tile doesn't answer a tap at all (the player would refuse it anyway, and say so).
+    await fireEvent.press(rain);
+    expect(mockedCreate).not.toHaveBeenCalled();
+    expect(screen.queryByText('Background sounds need Starter or higher.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Calm pads, Slow, warm chords, locked' })).toBeDisabled();
+    // Nothing to play or download.
+    expect(screen.queryByText('Play Calm pads')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download Rain for offline' })).toBeNull();
+    expect(screen.queryByText('Download all')).toBeNull();
+    expect(screen.getByText('Pomodoro timer')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'See plans' }));
+    expect(router.push).toHaveBeenCalledWith('/plans');
+  });
+
+  it('plays them on Starter as before', async () => {
+    await onPlan(SOUNDS);
+    await openSheet();
+    expect(screen.queryByText(/need Starter/)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: /^Rain/ }));
+    expect(mockedCreate).toHaveBeenLastCalledWith('https://studymeai.com/sounds/rain.wav');
+    expect(screen.getByRole('button', { name: 'Download Calm pads for offline' })).toBeOnTheScreen();
+  });
+
+  it('locks only what the plan lacks, each with what it needs', async () => {
+    const split = [
+      plan('free', 'Free', ['background_sounds']),
+      plan('starter', 'Starter', ['background_sounds']),
+      plan('plus', 'Plus', ['study_music', 'background_sounds']),
+      plan('pro_max', 'Pro Max', ['study_music', 'background_sounds']),
+    ];
+    await onPlan(['background_sounds'], split);
+    await openSheet();
+    expect(screen.getByText('Study music needs Plus or higher.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Calm pads, Slow, warm chords, locked' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: /^Rain/ }));
+    expect(mockedCreate).toHaveBeenLastCalledWith('https://studymeai.com/sounds/rain.wav');
+    // "Download all" is for the sounds the plan has.
+    expect(screen.getByRole('button', { name: 'Download all the sounds you can play' })).toBeOnTheScreen();
+  });
+
+  it("lets a sound that is playing when the plan changes play on until it's stopped, then not again", async () => {
+    await onPlan(SOUNDS);
+    await openSheet();
+    await fireEvent.press(screen.getByRole('button', { name: /^Rain/ }));
+    const player = lastPlayer();
+
+    // The free trial ends.
+    await onPlan([]);
+    expect(player.pause).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Rain, Steady rainfall, locked, playing' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Stop'));
+    expect(player.pause).toHaveBeenCalled();
+    expect(screen.queryByText('Play Rain')).toBeNull();
+  });
+
+  it("doesn't play or download a sound the plan doesn't have, whoever asks", async () => {
+    function Asker() {
+      const { play, download, error } = useFocusSound();
+      return (
+        <>
+          <Pressable accessibilityRole="button" accessibilityLabel="Play rain" onPress={() => play('rain')} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Download calm pads" onPress={() => void download('calm-pads')} />
+          <Text>{error ?? ''}</Text>
+        </>
+      );
+    }
+    await onPlan([]);
+    await render(
+      <FocusSoundProvider>
+        <Asker />
+      </FocusSoundProvider>,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Play rain' }));
+    expect(mockedCreate).not.toHaveBeenCalled();
+    expect(screen.getByText('Background sounds need Starter or higher.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Download calm pads' }));
+    expect(downloadSound).not.toHaveBeenCalled();
+    expect(screen.getByText('Study music needs Starter or higher.')).toBeOnTheScreen();
   });
 });

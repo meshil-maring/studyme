@@ -12,6 +12,7 @@
 import { Platform } from 'react-native';
 
 import type { IconName } from '@/components/ui';
+import type { Feature } from '@/lib/features';
 
 export type FocusSound = {
   id: string;
@@ -145,6 +146,12 @@ export const FOCUS_SOUNDS: FocusSound[] = [
     file: 'brown-noise.wav',
   },
 ];
+
+/**
+ * The plan feature a sound needs (lib/features.ts): study music for music, background sounds for the
+ * rest. Starter and up have both (the free trial too); Free has neither.
+ */
+export const soundFeature = (sound: FocusSound): Feature => (sound.kind === 'music' ? 'study_music' : 'background_sounds');
 
 export function findFocusSound(id: string | null | undefined): FocusSound | undefined {
   return FOCUS_SOUNDS.find((s) => s.id === id);

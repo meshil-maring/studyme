@@ -707,6 +707,9 @@ Changes ChatGPT or Claude make in StudyMeAI (a new deck, a note, a reminder) cou
 ## Learning paths and Memories
 Making a new learning path and putting questions in Memories come with some plans (**Plans** shows which). On a plan without them, what you already have keeps working: your learning paths go on, and the questions already in Memories keep coming back.
 
+## Study music and background sounds
+The music button on the study and note screens plays study music (lo-fi, piano and more) and background sounds (rain, waves, noise) while you study. They come with Starter and the plans above it, and with the free trial. On Free they show with a lock, and the focus timer still works.
+
 ## Ads on Free
 The Free plan has a few ads, kept away from your studying. They never show while you study, take a quiz or review, or in your first minutes in the app.
 - **Break ads:** at most one every 2 hours, only as you leave a study session, a quiz or a review.
