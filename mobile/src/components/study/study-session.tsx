@@ -1,7 +1,7 @@
 import { router, Stack, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
+import { AppState, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View, type TextStyle } from 'react-native';
 
 import type { AttachmentItem } from '@/components/cards/attachments';
 import { WhenSheet } from '@/components/calendar/when-sheet';
@@ -357,6 +357,8 @@ export function StudySession({
       <Stack.Screen
         options={{
           title,
+          // A long deck name ends in "…" before the sound and timer buttons, never under them.
+          headerTitle: () => <HeaderTitle title={title} />,
           headerRight: () => (
             <View className="flex-row items-center gap-1">
               <FocusSoundButton />
@@ -859,6 +861,18 @@ function useDeckStudyTime(
     if (!deckId) flush();
   }, [deckId, flush]);
   useEffect(() => flush, [flush]);
+}
+
+/** Room on the header's right for the sound button and the timer, and on its left for Back. */
+const HEADER_SIDES = 250;
+
+function HeaderTitle({ title }: { title: string }) {
+  const { width } = useWindowDimensions();
+  return (
+    <Text numberOfLines={1} className="text-lg font-bold text-ink" style={{ maxWidth: Math.max(120, width - HEADER_SIDES) }}>
+      {title}
+    </Text>
+  );
 }
 
 /**
