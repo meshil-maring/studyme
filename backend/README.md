@@ -1098,6 +1098,26 @@ nothing and open the `upload_url`; then `attach_image_to_note` with a note id fr
 - An attachment's row syncs like the others, but its file goes to file storage (below). `remote_key` in the row
   says where; the device's own `uri` never leaves the device.
 
+### Sync limits
+
+`src/sync/limits.ts`, per account:
+
+- **Syncs a minute**: `SYNC_PER_MINUTE` (default 120). The app syncs every 20 s and when it comes to the front, and
+  a first sync on a new device sends up to 100 requests back to back. Past the limit: `429 { error, code:
+  'sync_too_often', retryAfterSeconds }` with `Retry-After`. Nothing is lost: the next sync carries on from the
+  same cursor.
+- **Synced data**: `SYNC_MAX_MB` (default 200), a safety cap no real student should reach. An account's size is
+  each synced row's stored size (`pg_column_size(data)`) plus 100 bytes a row. It is measured in the database
+  and kept in memory, with what was synced since added on, for 10 minutes; only near the cap does a sync wait
+  for a fresh measurement. At the cap, a sync that makes the data bigger (new rows, rows that grow) is refused:
+  `413 { error, code: 'sync_full', usedBytes, limitBytes }`. One that doesn't still goes through: an unchanged
+  or smaller row adds nothing, and a row being deleted may grow by 64 bytes. The device keeps a refused change
+  and sends it again with its next sync.
+- Nothing synced is ever removed from the server (deleting or emptying the recycle bin only marks the row), so
+  deleting doesn't bring an account back under the cap.
+- `0` turns either limit off. AI apps' changes (MCP) don't pass through `/api/sync` and aren't checked here:
+  they have `MCP_WRITES_PER_MINUTE`, and on Free and Starter a daily limit ("Plans").
+
 ## File storage
 
 Images, PDFs and audio attached to cards and notes are kept in **Cloudflare R2**. The server never handles file
