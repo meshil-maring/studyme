@@ -25,6 +25,19 @@ import {
   eraseAt,
   eraseFromStroke,
   straightened,
+  itemsBounds,
+  moveTexts,
+  textAt,
+  textBounds,
+  textPlacement,
+  textsInLasso,
+  textWrapWidth,
+  TEXT_LINE_HEIGHT,
+  TEXT_PAD,
+  TEXT_SIZES,
+  withTexts,
+  xmlText,
+  type InkText,
 } from '@/lib/ink';
 
 const page = (strokes: Ink['strokes'], extra: Partial<Ink> = {}): Ink => ({ ...emptyInk(), strokes, ...extra });
@@ -274,5 +287,109 @@ describe('straightened', () => {
   it('leaves curves and short marks', () => {
     expect(straightened([0, 0, 50, 60, 100, 0])).toBeNull();
     expect(straightened([0, 0, 10, 0])).toBeNull();
+  });
+});
+
+describe('typed text', () => {
+  const typed = (extra: Partial<InkText> = {}): InkText => ({
+    x: 120,
+    y: 74,
+    w: 300,
+    s: 42,
+    c: '#1f3f8f',
+    t: 'Photosynthesis makes glucose',
+    l: ['Photosynthesis makes', 'glucose'],
+    ...extra,
+  });
+
+  it('is read back as it was saved, and left out of pages without any', () => {
+    const ink: Ink = { ...page([{ c: '#000000', w: 5, p: [1, 2, 3, 4] }]), texts: [typed()] };
+    expect(parseInk(serializeInk(ink))).toEqual(ink);
+    expect(serializeInk(emptyInk())).not.toContain('texts');
+    expect(parseInk(serializeInk(emptyInk()))).not.toHaveProperty('texts');
+    expect(parseSheets(serializeSheets([ink, emptyInk()]))[0].texts).toEqual([typed()]);
+  });
+
+  it('drops broken or empty texts and fixes bad values', () => {
+    const ink = parseInk(
+      JSON.stringify({
+        strokes: [],
+        texts: [
+          { x: 10, y: 20, t: '   ' },
+          { x: 'left', y: 20, t: 'no place' },
+          { x: 10, y: 20, t: 42 },
+          'nonsense',
+          { x: -50, y: 99999, w: -1, s: 9000, c: 'red', t: 'Kept\nTwo lines' },
+        ],
+      }),
+    );
+    expect(ink.texts).toHaveLength(1);
+    const [text] = ink.texts!;
+    expect(text).toMatchObject({ x: 0, y: PAGE_HEIGHT, s: 42, c: '#1f2933', t: 'Kept\nTwo lines', l: ['Kept', 'Two lines'] });
+    expect(text.w).toBeGreaterThan(0);
+  });
+
+  it('counts as something on the page, and as its lowest point', () => {
+    const ink: Ink = { ...emptyInk(), texts: [typed({ y: 500, s: 42, l: ['one', 'two'] })] };
+    expect(isBlankInk(serializeInk(ink))).toBe(false);
+    expect(lowestPoint(ink)).toBe(500 + 2 * 42 * TEXT_LINE_HEIGHT);
+    expect(inkPreviews([ink])).toHaveLength(1);
+  });
+
+  it('is drawn in the picture, a line at a time, safely', () => {
+    const svg = inkToSvg({ ...emptyInk(), texts: [typed({ l: ['Tom & Jerry <3', 'He said "hi"\u0007'] })] });
+    expect(svg).toContain('<text x="120" y="116">Tom &amp; Jerry &lt;3</text>');
+    expect(svg).toContain(`y="${Math.round((74 + 42 + 42 * TEXT_LINE_HEIGHT) * 10) / 10}">He said &quot;hi&quot;</text>`);
+    expect(svg).toContain('fill="#1f3f8f"');
+    expect(svg).not.toContain('\u0007');
+  });
+
+  it('keeps emoji but leaves out characters a picture cannot have', () => {
+    expect(xmlText('ok 👍')).toBe('ok 👍');
+    expect(xmlText('a\ud800b\udc00c\u0000d')).toBe('abcd');
+  });
+
+  it('is found under a tap, and inside a loop drawn round it', () => {
+    const ink: Ink = { ...emptyInk(), texts: [typed(), typed({ x: 600, y: 900 })] };
+    expect(textAt(ink, 130, 80, 0)).toBe(0);
+    expect(textAt(ink, 650, 910, 0)).toBe(1);
+    expect(textAt(ink, 900, 300, 10)).toBe(-1);
+    expect(textsInLasso(ink, [50, 50, 500, 50, 500, 300, 50, 300])).toEqual([0]);
+  });
+
+  it('moves with the selection, and makes the selection box bigger', () => {
+    const ink: Ink = { ...emptyInk(), texts: [typed(), typed({ x: 600 })] };
+    expect(moveTexts(ink, [1], 10, -4).texts![1]).toMatchObject({ x: 610, y: 70 });
+    expect(moveTexts(ink, [1], 10, -4).texts![0]).toBe(ink.texts![0]);
+    const box = itemsBounds([{ c: '#000000', w: 5, p: [0, 600, 40, 650] }], [typed()]);
+    expect(box).toEqual({ left: 0, top: 74, right: 420, bottom: 650 });
+    expect(textBounds(typed())).toEqual({ left: 120, top: 74, right: 420, bottom: 74 + 2 * 42 * TEXT_LINE_HEIGHT });
+  });
+
+  it('starts where the page was tapped, on lined paper sitting on a line', () => {
+    // Lined paper's lines are at 112, 168, 224…: a tap between two goes on the lower one.
+    // Lined paper: just right of the margin line, wherever the tap was, in the middle of the row tapped.
+    expect(textPlacement(emptyInk('lined'), 600, 150, 42)).toEqual({ x: 96 + 12, y: 112 });
+    expect(textPlacement(emptyInk('lined'), 20, 170, 42)).toEqual({ x: 96 + 12, y: 168 });
+    // Above the first ruled line: the first row.
+    expect(textPlacement(emptyInk('lined'), 200, 10, 42)).toEqual({ x: 96 + 12, y: 112 });
+    // Bigger text is centred on the row, reaching past its lines.
+    expect(textPlacement(emptyInk('lined'), 200, 250, 76).y).toBe(Math.round(224 + (56 - 76 * TEXT_LINE_HEIGHT) / 2));
+    expect(textPlacement(emptyInk('plain'), 200, 300, 42)).toEqual({ x: 200, y: 272 });
+    // Never against the edges.
+    expect(textPlacement(emptyInk('plain'), 0, 300, 42).x).toBe(TEXT_PAD);
+    expect(textPlacement(emptyInk('plain'), 990, 300, 42).x).toBe(1000 - TEXT_PAD - 160);
+    expect(textPlacement(emptyInk('plain'), 200, 99999, 42).y).toBe(Math.round(PAGE_HEIGHT - 42 * TEXT_LINE_HEIGHT));
+    expect(textWrapWidth(200)).toBe(1000 - TEXT_PAD - 200);
+  });
+
+  it('medium text lines up with lined paper', () => {
+    expect(TEXT_SIZES[1] * TEXT_LINE_HEIGHT).toBe(56);
+  });
+
+  it('is left out of the page when the last one goes', () => {
+    const ink: Ink = { ...emptyInk(), texts: [typed()] };
+    expect(withTexts(ink, [])).not.toHaveProperty('texts');
+    expect(withTexts(emptyInk(), [typed()]).texts).toEqual([typed()]);
   });
 });

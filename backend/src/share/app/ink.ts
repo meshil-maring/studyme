@@ -42,12 +42,86 @@ export type Stroke = {
   f?: number[];
 };
 
-export type Ink = { v: 1; paper: Paper; height: number; strokes: Stroke[] };
+/**
+ * Typed text on a page: a box whose top-left corner is at (x, y), in page units. Its lines are
+ * kept as they were shown when it was typed (`l`), so it wraps the same way wherever the page is
+ * drawn; `t` is the text as typed, for changing it.
+ */
+export type InkText = {
+  x: number;
+  y: number;
+  /** How wide its longest line is. */
+  w: number;
+  /** Font size. */
+  s: number;
+  /** Colour, e.g. "#1f2933". */
+  c: string;
+  /** The text as typed: a line break where Enter was pressed. */
+  t: string;
+  /** The lines as shown. */
+  l: string[];
+};
+
+/** `texts` is left out when a page has none, so pages without typed text are saved as before. */
+export type Ink = { v: 1; paper: Paper; height: number; strokes: Stroke[]; texts?: InkText[] };
 
 export const emptyInk = (paper: Paper = 'lined'): Ink => ({ v: 1, paper, height: PAGE_HEIGHT, strokes: [] });
 
 const PAPERS: Paper[] = ['lined', 'grid', 'dotted', 'plain'];
 const HEX = /^#[0-9a-f]{6}$/i;
+
+/** Small, medium (its lines fall on lined paper's lines), large and heading, in page units. */
+export const TEXT_SIZES = [32, 42, 56, 76];
+/** A line of text is this many times as tall as its font size. */
+export const TEXT_LINE_HEIGHT = 4 / 3;
+/** How far a line's baseline is below the line's top, as a part of the font size. */
+export const TEXT_BASELINE = 1;
+/** Room kept between typed text and the page's right edge. */
+export const TEXT_PAD = 24;
+/** The narrowest a box being typed in is, so a box near the right edge still has room. */
+export const TEXT_MIN_WIDTH = 160;
+/** The most one box holds, and how many a page has. */
+export const MAX_TEXT_LENGTH = 5000;
+export const MAX_TEXTS = 200;
+const MAX_TEXT_LINES = 400;
+/** Typed text, in pictures of the page: the phone's own font where there is one, else one like it. */
+export const TEXT_FONT = "Roboto, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
+
+export const textLineHeight = (size: number) => size * TEXT_LINE_HEIGHT;
+export const textHeight = (text: InkText) => Math.max(1, text.l.length) * textLineHeight(text.s);
+export const textsOf = (ink: Ink): InkText[] => ink.texts ?? [];
+
+/** The page with these texts: `texts` is left out when there are none. */
+export function withTexts(ink: Ink, texts: InkText[]): Ink {
+  const { texts: _old, ...rest } = ink;
+  return texts.length > 0 ? { ...rest, texts } : rest;
+}
+
+const isNumber = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+function textFrom(value: unknown, height: number): InkText | null {
+  if (!value || typeof value !== 'object') return null;
+  const { x, y, w, s, c, t, l } = value as Record<string, unknown>;
+  if (typeof t !== 'string' || !isNumber(x) || !isNumber(y)) return null;
+  const typed = t.slice(0, MAX_TEXT_LENGTH);
+  if (!typed.trim()) return null;
+  const size = isNumber(s) && s >= 8 && s <= 200 ? s : TEXT_SIZES[1];
+  const shown =
+    Array.isArray(l) && l.length > 0 && l.every((line) => typeof line === 'string')
+      ? (l as string[]).slice(0, MAX_TEXT_LINES).map((line) => line.slice(0, MAX_TEXT_LENGTH))
+      : typed.split('\n').slice(0, MAX_TEXT_LINES);
+  // A rough width for text saved without one: about half the font size for each letter.
+  const width = isNumber(w) && w > 0 ? w : Math.max(...shown.map((line) => line.length)) * size * 0.55;
+  return {
+    x: Math.min(PAGE_WIDTH, Math.max(0, x)),
+    y: Math.min(height, Math.max(0, y)),
+    w: Math.min(PAGE_WIDTH, width),
+    s: size,
+    c: typeof c === 'string' && HEX.test(c) ? c : '#1f2933',
+    t: typed,
+    l: shown,
+  };
+}
 
 /** Reads one page of a handwritten note's body. Anything that isn't a drawing gives an empty page. */
 export function parseInk(body: string): Ink {
@@ -85,7 +159,7 @@ export const sheetsHaveInk = (sheets: Ink[]) => sheets.some(hasInk);
 
 function inkFrom(value: unknown): Ink {
   if (!value || typeof value !== 'object') return emptyInk();
-  const raw = value as { paper?: unknown; height?: unknown; strokes?: unknown };
+  const raw = value as { paper?: unknown; height?: unknown; strokes?: unknown; texts?: unknown };
   const paper = PAPERS.includes(raw.paper as Paper) ? (raw.paper as Paper) : 'lined';
   const height =
     typeof raw.height === 'number' && raw.height > 0 ? Math.min(MAX_PAGE_HEIGHT, Math.max(PAGE_HEIGHT, raw.height)) : PAGE_HEIGHT;
@@ -108,26 +182,33 @@ function inkFrom(value: unknown): Ink {
       ...(pressures ? { f: pressures } : {}),
     });
   }
-  return { v: 1, paper, height, strokes };
+  const texts: InkText[] = [];
+  for (const t of Array.isArray(raw.texts) ? raw.texts.slice(0, MAX_TEXTS) : []) {
+    const text = textFrom(t, height);
+    if (text) texts.push(text);
+  }
+  return withTexts({ v: 1, paper, height, strokes }, texts);
 }
 
 export function serializeInk(ink: Ink): string {
   return JSON.stringify(ink);
 }
 
-export const hasInk = (ink: Ink) => ink.strokes.length > 0;
+/** Something is on the page: writing or typed text. */
+export const hasInk = (ink: Ink) => ink.strokes.length > 0 || textsOf(ink).length > 0;
 
 /** A handwritten note's body has nothing drawn on any page. */
 export function isBlankInk(body: string): boolean {
   return !sheetsHaveInk(parseSheets(body));
 }
 
-/** How far down anything is drawn, so a page isn't made shorter than its writing. */
+/** How far down anything is drawn or typed, so a page isn't made shorter than its writing. */
 export function lowestPoint(ink: Ink): number {
   let lowest = 0;
   for (const s of ink.strokes) {
     for (let i = 1; i < s.p.length; i += 2) lowest = Math.max(lowest, s.p[i] + s.w / 2);
   }
+  for (const t of textsOf(ink)) lowest = Math.max(lowest, t.y + textHeight(t));
   return lowest;
 }
 
@@ -330,29 +411,80 @@ export const LINE_GAP = 56;
 export const GRID_GAP = 40;
 export const MARGIN_X = 96;
 
-function paperLines(paper: Paper, height: number): string {
-  if (paper === 'plain') return '';
+/** One set of the paper's lines: a path, drawn with a line of this colour and width. */
+export type PaperPath = { d: string; color: string; width: number; round?: boolean };
+
+/** The paper's lines, squares or dots, for a page `height` tall. */
+export function paperPaths(paper: Paper, height: number): PaperPath[] {
+  if (paper === 'plain') return [];
   const lines: string[] = [];
   if (paper === 'lined') {
     for (let y = LINE_GAP * 2; y < height; y += LINE_GAP) lines.push(`M0 ${y}H${PAGE_WIDTH}`);
-    return (
-      `<path d="${lines.join('')}" stroke="${PAPER_COLORS.rule}" stroke-width="2" fill="none"/>` +
-      `<path d="M${MARGIN_X} 0V${height}" stroke="${PAPER_COLORS.margin}" stroke-width="2" fill="none"/>`
-    );
+    return [
+      { d: lines.join(''), color: PAPER_COLORS.rule, width: 2 },
+      { d: `M${MARGIN_X} 0V${height}`, color: PAPER_COLORS.margin, width: 2 },
+    ];
   }
   if (paper === 'dotted') {
     // A zero-length line with round ends is a dot.
     for (let y = GRID_GAP; y < height; y += GRID_GAP) {
       for (let x = GRID_GAP; x < PAGE_WIDTH; x += GRID_GAP) lines.push(`M${x} ${y}h0`);
     }
-    return `<path d="${lines.join('')}" stroke="${PAPER_COLORS.dot}" stroke-width="5" stroke-linecap="round" fill="none"/>`;
+    return [{ d: lines.join(''), color: PAPER_COLORS.dot, width: 5, round: true }];
   }
   for (let y = GRID_GAP; y < height; y += GRID_GAP) lines.push(`M0 ${y}H${PAGE_WIDTH}`);
   for (let x = GRID_GAP; x < PAGE_WIDTH; x += GRID_GAP) lines.push(`M${x} 0V${height}`);
-  return `<path d="${lines.join('')}" stroke="${PAPER_COLORS.rule}" stroke-width="1.5" fill="none"/>`;
+  return [{ d: lines.join(''), color: PAPER_COLORS.rule, width: 1.5 }];
 }
 
-/** The page as an SVG picture: paper, then highlighter, then ink. */
+function paperLines(paper: Paper, height: number): string {
+  return paperPaths(paper, height)
+    .map(
+      (p) =>
+        `<path d="${p.d}" stroke="${p.color}" stroke-width="${p.width}"${p.round ? ' stroke-linecap="round"' : ''} fill="none"/>`,
+    )
+    .join('');
+}
+
+/**
+ * Text that can go in an SVG picture: <, & and quotes escaped, and characters XML doesn't allow
+ * (which would stop the whole picture from showing) left out.
+ */
+export function xmlText(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      // Half of a pair (an emoji, say): kept only with its other half.
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) out += text[i] + text[++i];
+      continue;
+    }
+    if ((code >= 0xdc00 && code <= 0xdfff) || code === 0xfffe || code === 0xffff) continue;
+    if (code < 0x20 && code !== 0x09) continue;
+    const ch = text[i];
+    out += ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : ch;
+  }
+  return out;
+}
+
+/** Typed text as SVG: each line where its baseline goes. */
+function textsSvg(texts: InkText[]): string {
+  if (texts.length === 0) return '';
+  const boxes = texts
+    .map((t) => {
+      const lines = t.l
+        .map((line, i) =>
+          line ? `<text x="${round(t.x)}" y="${round(t.y + t.s * TEXT_BASELINE + i * textLineHeight(t.s))}">${xmlText(line)}</text>` : '',
+        )
+        .join('');
+      return `<g fill="${t.c}" font-size="${round(t.s)}">${lines}</g>`;
+    })
+    .join('');
+  return `<g font-family="${TEXT_FONT}" xml:space="preserve">${boxes}</g>`;
+}
+
+/** The page as an SVG picture: paper, then highlighter, then ink, then typed text. */
 export function inkToSvg(ink: Ink, { paper = true }: { paper?: boolean } = {}): string {
   const highlights = ink.strokes
     .filter((s) => s.h)
@@ -365,7 +497,7 @@ export function inkToSvg(ink: Ink, { paper = true }: { paper?: boolean } = {}): 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PAGE_WIDTH} ${ink.height}" width="${PAGE_WIDTH}" height="${ink.height}">` +
     (paper ? `<rect width="${PAGE_WIDTH}" height="${ink.height}" fill="${PAPER_COLORS.sheet}"/>${paperLines(ink.paper, ink.height)}` : '') +
-    `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${highlights}</g>${lines}</svg>`
+    `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${highlights}</g>${lines}${textsSvg(textsOf(ink))}</svg>`
   );
 }
 
@@ -509,3 +641,78 @@ export function moveStrokes(ink: Ink, indices: number[], dx: number, dy: number)
     ),
   };
 }
+
+// --- Typed text -------------------------------------------------------------------------
+
+/** The box a text takes up. */
+export function textBounds(text: InkText): Bounds {
+  return { left: text.x, top: text.y, right: text.x + text.w, bottom: text.y + textHeight(text) };
+}
+
+/** The box round some lines and texts, or null for none. */
+export function itemsBounds(strokes: Stroke[], texts: InkText[]): Bounds | null {
+  const boxes = texts.map(textBounds);
+  const lines = strokesBounds(strokes);
+  if (lines) boxes.push(lines);
+  if (boxes.length === 0) return null;
+  return {
+    left: Math.min(...boxes.map((b) => b.left)),
+    top: Math.min(...boxes.map((b) => b.top)),
+    right: Math.max(...boxes.map((b) => b.right)),
+    bottom: Math.max(...boxes.map((b) => b.bottom)),
+  };
+}
+
+/** The text under (x, y), within `reach`: the newest first (it is drawn on top). -1 if none. */
+export function textAt(ink: Ink, x: number, y: number, reach: number): number {
+  const texts = textsOf(ink);
+  for (let i = texts.length - 1; i >= 0; i--) {
+    const b = textBounds(texts[i]);
+    if (x >= b.left - reach && x <= b.right + reach && y >= b.top - reach && y <= b.bottom + reach) return i;
+  }
+  return -1;
+}
+
+/** The texts whose middle is inside a loop drawn round them. */
+export function textsInLasso(ink: Ink, lasso: number[]): number[] {
+  if (lasso.length < 6) return [];
+  const picked: number[] = [];
+  textsOf(ink).forEach((t, i) => {
+    const b = textBounds(t);
+    if (pointInPolygon((b.left + b.right) / 2, (b.top + b.bottom) / 2, lasso)) picked.push(i);
+  });
+  return picked;
+}
+
+/** The page with some texts moved by (dx, dy). */
+export function moveTexts(ink: Ink, indices: number[], dx: number, dy: number): Ink {
+  if (indices.length === 0) return ink;
+  const chosen = new Set(indices);
+  return withTexts(
+    ink,
+    textsOf(ink).map((t, i) => (chosen.has(i) ? { ...t, x: Math.round(t.x + dx), y: Math.round(t.y + dy) } : t)),
+  );
+}
+
+/** How far typed text on lined paper starts to the right of the margin line. */
+export const TEXT_AFTER_MARGIN = 12;
+
+/**
+ * Where a new text goes when the page is tapped at (x, y): its first line starts there. On lined
+ * paper it starts just right of the margin line, wherever the tap was, and its first line sits in
+ * the middle of the row tapped, between two ruled lines (a tap above the first line uses the first row).
+ */
+export function textPlacement(ink: Ink, x: number, y: number, size: number): { x: number; y: number } {
+  const lowest = Math.max(0, ink.height - textLineHeight(size));
+  if (ink.paper === 'lined') {
+    const first = LINE_GAP * 2;
+    const rowTop = first + Math.max(0, Math.floor((y - first) / LINE_GAP)) * LINE_GAP;
+    const top = rowTop + (LINE_GAP - textLineHeight(size)) / 2;
+    return { x: MARGIN_X + TEXT_AFTER_MARGIN, y: Math.round(Math.min(lowest, Math.max(0, top))) };
+  }
+  const left = Math.round(Math.min(PAGE_WIDTH - TEXT_PAD - TEXT_MIN_WIDTH, Math.max(TEXT_PAD, x)));
+  return { x: left, y: Math.round(Math.min(lowest, Math.max(0, y - textLineHeight(size) / 2))) };
+}
+
+/** How wide a text starting at `x` can be before it reaches the page's right edge. */
+export const textWrapWidth = (x: number) => Math.max(TEXT_MIN_WIDTH, PAGE_WIDTH - TEXT_PAD - x);

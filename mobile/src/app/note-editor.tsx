@@ -397,6 +397,8 @@ export default function NoteEditorScreen() {
           ref={scrollRef}
           onScroll={onScroll}
           scrollEventThrottle={16}
+          // Taps on buttons (the box being typed in, the toolbar) work while the keyboard is up.
+          keyboardShouldPersistTaps="handled"
           className="flex-1"
           contentContainerClassName="w-full gap-2 px-2 pb-6"
           scrollEnabled={inkEditor.fingersScroll}

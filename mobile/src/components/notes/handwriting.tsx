@@ -9,11 +9,23 @@
 // On the web (an iPad in Safari, say) the page reads pointer events itself, so it knows a pen
 // from a finger: once a pen has been used, only the pen writes, a palm resting on the page is
 // ignored, and fingers scroll, pinch to zoom, and tap with two fingers to undo (three to redo).
+//
+// Android builds with Skia draw the page with it instead (skia-ink-canvas.android.tsx), which
+// does the same for a pen there, and lets text be typed on the page.
 
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentRef,
+  type ComponentType,
+} from 'react';
 import {
   BackHandler,
   Platform,
@@ -27,7 +39,10 @@ import {
 } from 'react-native';
 
 import { ColorPickerModal, useRecentColors } from '@/components/notes/color-picker';
+import { AFTER_PEN, FINGER_SLOP, HOLD_TO_STRAIGHTEN, MIN_STEP, PINCH_SLOP, TAP_TIME } from '@/components/notes/ink-input';
 import { clampZoom, MAX_ZOOM, MIN_ZOOM, scrollableNode, ZOOM_STEP, type PageScroll } from '@/components/notes/ink-zoom';
+import { PageButton } from '@/components/notes/page-button';
+import { SKIA_INK } from '@/components/notes/skia-ink';
 import { useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
 import { getSetting, setSetting, SETTINGS } from '@/data/settings';
@@ -39,12 +54,15 @@ import {
   hasInk,
   HIGHLIGHTER_OPACITY,
   inkDataUri,
+  itemsBounds,
   livePenPath,
   lowestPoint,
   moveStrokes,
+  moveTexts,
   MAX_INK_LENGTH,
   MAX_PAGE_HEIGHT,
   MAX_SHEETS,
+  MAX_TEXTS,
   MORE_SPACE,
   PAGE_HEIGHT,
   PAGE_WIDTH,
@@ -55,16 +73,26 @@ import {
   strokePath,
   strokesBounds,
   strokesInLasso,
+  TEXT_SIZES,
+  textPlacement,
+  textsOf,
+  withTexts,
   type Ink,
+  type InkText,
   type Paper,
   type Stroke,
 } from '@/lib/ink';
 
 type McIcon = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
-export type InkTool = 'pen' | 'highlighter' | 'eraser' | 'select' | 'hand';
+export type InkTool = 'pen' | 'highlighter' | 'eraser' | 'select' | 'text' | 'hand';
 
 const WEB = Platform.OS === 'web';
+/**
+ * Where "only the pen writes" can be set: the web reads which pointer is a pen, and so does
+ * Android's Skia page (skia-ink-canvas.android.tsx).
+ */
+const PEN_ONLY = WEB || SKIA_INK;
 
 export const PEN_COLORS = [
   { color: '#1f2933', name: 'Black' },
@@ -79,8 +107,8 @@ export const HIGHLIGHTER_COLORS = [
   { color: '#ff7eb6', name: 'Pink' },
   { color: '#6fb8ff', name: 'Blue' },
 ];
-type SizedTool = Exclude<InkTool, 'hand' | 'select'>;
-const hasSizes = (tool: InkTool): tool is SizedTool => tool !== 'hand' && tool !== 'select';
+type SizedTool = Exclude<InkTool, 'hand' | 'select' | 'text'>;
+const hasSizes = (tool: InkTool): tool is SizedTool => tool !== 'hand' && tool !== 'select' && tool !== 'text';
 /** Extra fine to thick — in page units (the page is 1000 wide). */
 const SIZES: Record<SizedTool, number[]> = {
   pen: [2, 3.5, 5, 8],
@@ -88,18 +116,11 @@ const SIZES: Record<SizedTool, number[]> = {
   eraser: [8, 16, 28, 44],
 };
 const SIZE_NAMES = ['Extra fine', 'Thin', 'Medium', 'Thick'];
-/** Points closer together than this (page units) are skipped, which keeps notes small. */
-const MIN_STEP = 1.5;
+/** The sizes of typed text (see TEXT_SIZES in lib/ink.ts). */
+const TEXT_SIZE_NAMES = ['Small', 'Medium', 'Large', 'Heading'];
 const HISTORY = 100;
 /** How far a copy is put from what it copies, so both can be seen. */
 const DUPLICATE_SHIFT = 50;
-/**
- * A second finger soon after the first (it has moved less than this, on screen) starts a
- * pinch; later it is more likely a palm, and only ends the line.
- */
-const PINCH_SLOP = 24;
-/** Holding the pen still this long (ms) at the end of a nearly straight line straightens it. */
-const HOLD_TO_STRAIGHTEN = 550;
 
 /**
  * Whether only a digital pen writes (fingers then scroll and zoom). Saved on the device. Until
@@ -156,21 +177,41 @@ function usePenOnly() {
   return { on, set, sawPen, justTurnedOn };
 }
 
+/** The text box being typed in: its place in the page's texts, and the page as it was before. */
+type Typing = { index: number; before: Ink; isNew: boolean; baseLength: number };
+
+/** A text whose lines don't add up to what it says (they were worked out for an older version) is shown as typed. */
+function withMatchingLines(text: InkText): InkText {
+  return text.l.join('') === text.t.replace(/\n/g, '') ? text : { ...text, l: text.t.split('\n') };
+}
+
 /** Everything the handwriting editor keeps: the page, undo / redo and the chosen tool. */
 export function useInkEditor() {
-  const [ink, setInk] = useState<Ink>(() => emptyInk());
+  const [ink, setInkState] = useState<Ink>(() => emptyInk());
+  // The page as it is now, also before it has redrawn: on Android a second line can arrive in
+  // between, and must be added to the page with the first one.
+  const latestInk = useRef(ink);
+  const setInk = useCallback((next: Ink) => {
+    latestInk.current = next;
+    setInkState(next);
+  }, []);
   const [past, setPast] = useState<Ink[]>([]);
   const [future, setFuture] = useState<Ink[]>([]);
   const [tool, setToolState] = useState<InkTool>('pen');
   /** The selected lines (their places in `ink.strokes`), when the select tool is in use. */
   const [selection, setSelection] = useState<number[]>([]);
+  /** The selected typed texts (their places in the page's texts). */
+  const [textSelection, setTextSelection] = useState<number[]>([]);
   const [penColor, setPenColor] = useState(PEN_COLORS[0].color);
   const [highlighterColor, setHighlighterColor] = useState(HIGHLIGHTER_COLORS[0].color);
+  const [textColor, setTextColorState] = useState(PEN_COLORS[0].color);
   const [sizeIndex, setSizeIndex] = useState<Record<SizedTool, number>>({
     pen: 2,
     highlighter: 1,
     eraser: 1,
   });
+  const [textSizeIndex, setTextSizeIndex] = useState(1);
+  const [typing, setTyping] = useState<Typing | null>(null);
   /** The eraser rubs out whole lines, rather than only the part under it. */
   const [eraseWhole, setEraseWhole] = useState(false);
   const penOnly = usePenOnly();
@@ -183,60 +224,189 @@ export function useInkEditor() {
   );
 
   /** Starts with a saved page, with nothing to undo. */
-  const load = useCallback((next: Ink) => {
-    setInk(next);
-    setPast([]);
-    setFuture([]);
-    setSelection([]);
-  }, []);
+  const load = useCallback(
+    (next: Ink) => {
+      setInk(next);
+      setPast([]);
+      setFuture([]);
+      setSelection([]);
+      setTextSelection([]);
+      setTyping(null);
+    },
+    [setInk],
+  );
 
   /**
    * A change that can be undone. `before` is the page as it was (default: as it is now). The
-   * selection goes, unless `keep` gives the lines to stay selected.
+   * selection goes, unless `keep` and `keepTexts` give the lines and texts to stay selected.
    */
-  function commit(next: Ink, before: Ink = ink, keep: number[] = []) {
+  function commit(next: Ink, before: Ink = ink, keep: number[] = [], keepTexts: number[] = []) {
     setPast((p) => [...p.slice(-(HISTORY - 1)), before]);
     setFuture([]);
     setInk(next);
     setSelection(keep);
+    setTextSelection(keepTexts);
   }
 
+  /** `page` with typing over: the text typed in keeps its lines right, and an empty one goes. */
+  function settle(page: Ink, now: Typing): Ink {
+    const texts = textsOf(page);
+    const box = texts[now.index];
+    if (box?.t.trim()) {
+      const fixed = withMatchingLines(box);
+      return fixed === box ? page : withTexts(page, texts.map((t, i) => (i === now.index ? fixed : t)));
+    }
+    // An empty new box leaves the page as it was; an old one emptied is deleted.
+    if (now.isNew || !box) return now.before;
+    return withTexts(page, texts.filter((_, i) => i !== now.index));
+  }
+
+  /**
+   * Stops typing: what was typed becomes one step to undo. `last` is the text as it was finally
+   * typed, when the page may not have caught up with it yet. Gives the page as it is then.
+   */
+  function finishTyping(last?: Partial<InkText>): Ink {
+    if (!typing) return ink;
+    // From the newest page: the text's lines can have changed since it last redrew.
+    const now = latestInk.current;
+    let page = now;
+    const texts = textsOf(now);
+    if (last && texts[typing.index]) {
+      page = withTexts(now, texts.map((t, i) => (i === typing.index ? { ...t, ...last } : t)));
+    }
+    page = settle(page, typing);
+    setTyping(null);
+    if (page !== now) setInk(page);
+    if (page !== typing.before) {
+      setPast((p) => [...p.slice(-(HISTORY - 1)), typing.before]);
+      setFuture([]);
+    }
+    return page;
+  }
+
+  /** The page as it is, once any typing is finished. */
+  const current = () => finishTyping();
+
   function setTool(next: InkTool) {
+    finishTyping();
     setToolState(next);
-    if (next !== 'select') setSelection([]);
+    if (next !== 'select') {
+      setSelection([]);
+      setTextSelection([]);
+    }
   }
 
   function addStroke(stroke: Stroke) {
-    const next = { ...ink, strokes: [...ink.strokes, stroke] };
+    const page = latestInk.current;
+    const next = { ...page, strokes: [...page.strokes, stroke] };
     if (serializeInk(next).length > MAX_INK_LENGTH) {
       setFull(true);
       return;
     }
     setFull(false);
-    commit(next);
+    commit(next, page);
   }
 
   function undo() {
+    let now = ink;
+    if (typing) {
+      now = settle(ink, typing);
+      setTyping(null);
+      if (now !== typing.before) {
+        // Undo while typing takes back all of the typing at once.
+        setFuture((f) => [now, ...f]);
+        setInk(typing.before);
+        setSelection([]);
+        setTextSelection([]);
+        setFull(false);
+        return;
+      }
+    }
     const previous = past[past.length - 1];
-    if (!previous) return;
+    if (!previous) {
+      if (now !== ink) setInk(now);
+      return;
+    }
     setPast(past.slice(0, -1));
-    setFuture((f) => [ink, ...f]);
+    setFuture((f) => [now, ...f]);
     setInk(previous);
     setSelection([]);
+    setTextSelection([]);
     setFull(false);
   }
 
   function redo() {
+    if (typing) return;
     const [next, ...rest] = future;
     if (!next) return;
     setFuture(rest);
     setPast((p) => [...p, ink]);
     setInk(next);
     setSelection([]);
+    setTextSelection([]);
+  }
+
+  /**
+   * Starts typing: in the text at `at` (its place in the page's texts), or in a new one where the
+   * page was tapped. While typing, a tap only finishes it.
+   */
+  function beginText(at: number | { x: number; y: number }) {
+    if (typing) {
+      finishTyping();
+      return;
+    }
+    const texts = textsOf(ink);
+    const baseLength = serializeInk(ink).length;
+    setSelection([]);
+    setTextSelection([]);
+    if (typeof at === 'number') {
+      if (texts[at]) setTyping({ index: at, before: ink, isNew: false, baseLength });
+      return;
+    }
+    // Room for at least a few words.
+    if (texts.length >= MAX_TEXTS || baseLength > MAX_INK_LENGTH - 500) {
+      setFull(true);
+      return;
+    }
+    const s = TEXT_SIZES[textSizeIndex];
+    const box: InkText = { ...textPlacement(ink, at.x, at.y, s), w: 0, s, c: textColor, t: '', l: [''] };
+    setTyping({ index: texts.length, before: ink, isNew: true, baseLength });
+    setInk(withTexts(ink, [...texts, box]));
+  }
+
+  /** Changes the text being typed in: what it says, how its lines fall, its colour or its size. */
+  function editText(change: Partial<InkText>) {
+    const now = typing;
+    const box = now ? textsOf(ink)[now.index] : undefined;
+    if (!now || !box) return;
+    // Only this text changes while typing, so the rest of the page needn't be counted again.
+    if (now.baseLength + JSON.stringify({ ...box, ...change }).length + 12 > MAX_INK_LENGTH) {
+      setFull(true);
+      return;
+    }
+    // From the newest page: the text and its lines can change in the same moment.
+    const page = latestInk.current;
+    const texts = textsOf(page);
+    if (texts[now.index]) setInk(withTexts(page, texts.map((t, i) => (i === now.index ? { ...t, ...change } : t))));
+  }
+
+  /** Deletes the text being typed in (one step to undo). */
+  function deleteText() {
+    if (!typing) return;
+    const now = latestInk.current;
+    const page = typing.isNew ? typing.before : withTexts(now, textsOf(now).filter((_, i) => i !== typing.index));
+    setTyping(null);
+    setInk(page);
+    if (page !== typing.before) {
+      setPast((p) => [...p.slice(-(HISTORY - 1)), typing.before]);
+      setFuture([]);
+    }
   }
 
   const size = hasSizes(tool) ? SIZES[tool][sizeIndex[tool]] : 0;
   const chosen = new Set(selection);
+  const chosenTexts = new Set(textSelection);
+  const selected = selection.length + textSelection.length;
 
   return {
     ink,
@@ -257,70 +427,128 @@ export function useInkEditor() {
     setEraseWhole,
     penOnly,
     /**
-     * Fingers scroll the screen rather than write: with the hand tool, or on the web once only
-     * the pen writes. The screen's ScrollView should scroll then.
+     * Fingers scroll the screen rather than write: with the hand and text tools, or on the web once
+     * only the pen writes. The screen's ScrollView should scroll then.
      */
-    fingersScroll: tool === 'hand' || (WEB && penOnly.on),
+    fingersScroll: tool === 'hand' || tool === 'text' || (WEB && penOnly.on),
+    /** Text can be typed on the page (Android's Skia page, see skia-ink-canvas.android.tsx). */
+    canType: SKIA_INK,
+    textColor,
+    /** The colour of new text, and of the text being typed in. */
+    setTextColor: (color: string) => {
+      setTextColorState(color);
+      editText({ c: color });
+    },
+    textSizeIndex,
+    setTextSize: (index: number) => {
+      setTextSizeIndex(index);
+      editText({ s: TEXT_SIZES[index] });
+    },
+    /** The place of the text being typed in among the page's texts, or -1. */
+    typingIndex: typing ? typing.index : -1,
+    beginText,
+    editText,
+    finishTyping,
+    deleteText,
     selection,
-    select: setSelection,
-    deselect: () => setSelection([]),
-    /** Moves the selected lines by (dx, dy) page units; they stay selected. */
+    textSelection,
+    /** Selects some lines and texts (their places in the page). */
+    select: (strokes: number[], texts: number[] = []) => {
+      setSelection(strokes);
+      setTextSelection(texts);
+    },
+    deselect: () => {
+      setSelection([]);
+      setTextSelection([]);
+    },
+    /** Moves the selection by (dx, dy) page units; it stays selected. */
     moveSelection: (dx: number, dy: number) => {
-      if (selection.length > 0 && (dx !== 0 || dy !== 0)) commit(moveStrokes(ink, selection, dx, dy), ink, selection);
+      if (selected === 0 || (dx === 0 && dy === 0)) return;
+      commit(moveTexts(moveStrokes(ink, selection, dx, dy), textSelection, dx, dy), ink, selection, textSelection);
     },
     deleteSelection: () => {
-      if (selection.length > 0) commit({ ...ink, strokes: ink.strokes.filter((_, i) => !chosen.has(i)) });
+      if (selected === 0) return;
+      commit(
+        withTexts(
+          { ...ink, strokes: ink.strokes.filter((_, i) => !chosen.has(i)) },
+          textsOf(ink).filter((_, i) => !chosenTexts.has(i)),
+        ),
+      );
     },
-    /** Copies the selected lines a little down and right; the copies become the selection. */
+    /** Copies the selection a little down and right; the copies become the selection. */
     duplicateSelection: () => {
       const copies = ink.strokes.filter((_, i) => chosen.has(i));
-      const bounds = strokesBounds(copies);
+      const texts = textsOf(ink);
+      const textCopies = texts.filter((_, i) => chosenTexts.has(i));
+      const bounds = itemsBounds(copies, textCopies);
       if (!bounds) return;
       const [dx, dy] = clampMove(bounds, DUPLICATE_SHIFT, DUPLICATE_SHIFT, ink.height);
       const moved = moveStrokes({ ...ink, strokes: copies }, copies.map((_, i) => i), dx, dy).strokes;
-      const next = { ...ink, strokes: [...ink.strokes, ...moved] };
-      if (serializeInk(next).length > MAX_INK_LENGTH) {
+      const movedTexts = textCopies.map((t) => ({ ...t, x: Math.round(t.x + dx), y: Math.round(t.y + dy) }));
+      const next = withTexts({ ...ink, strokes: [...ink.strokes, ...moved] }, [...texts, ...movedTexts]);
+      if (texts.length + movedTexts.length > MAX_TEXTS || serializeInk(next).length > MAX_INK_LENGTH) {
         setFull(true);
         return;
       }
       setFull(false);
-      commit(next, ink, moved.map((_, i) => ink.strokes.length + i));
+      commit(
+        next,
+        ink,
+        moved.map((_, i) => ink.strokes.length + i),
+        movedTexts.map((_, i) => texts.length + i),
+      );
     },
-    /** Gives the selected lines a new colour. */
+    /** Gives the selection a new colour. */
     recolorSelection: (color: string) => {
-      if (selection.length === 0) return;
-      commit({ ...ink, strokes: ink.strokes.map((s, i) => (chosen.has(i) ? { ...s, c: color } : s)) }, ink, selection);
+      if (selected === 0) return;
+      commit(
+        withTexts(
+          { ...ink, strokes: ink.strokes.map((s, i) => (chosen.has(i) ? { ...s, c: color } : s)) },
+          textsOf(ink).map((t, i) => (chosenTexts.has(i) ? { ...t, c: color } : t)),
+        ),
+        ink,
+        selection,
+        textSelection,
+      );
     },
     /** Width of the pen or highlighter, or the eraser's radius, in page units. */
     size,
     full,
-    canUndo: past.length > 0,
-    canRedo: future.length > 0,
+    canUndo: past.length > 0 || (typing !== null && ink !== typing.before),
+    canRedo: future.length > 0 && !typing,
     undo,
     redo,
     addStroke,
     /** Shows a change straight away (while erasing); `remember` adds it to undo afterwards. */
     preview: setInk,
+    /** The page as it is now, even before it has redrawn. */
+    page: () => latestInk.current,
     remember: (before: Ink) => {
       setPast((p) => [...p.slice(-(HISTORY - 1)), before]);
       setFuture([]);
       setFull(false);
     },
     setPaper: (paper: Paper) => {
-      if (paper !== ink.paper) commit({ ...ink, paper }, ink, selection);
+      const page = current();
+      if (paper !== page.paper) commit({ ...page, paper }, page, selection, textSelection);
     },
     canAddSpace: ink.height + MORE_SPACE <= MAX_PAGE_HEIGHT,
-    addSpace: () => commit({ ...ink, height: Math.min(MAX_PAGE_HEIGHT, ink.height + MORE_SPACE) }),
+    addSpace: () => {
+      const page = current();
+      commit({ ...page, height: Math.min(MAX_PAGE_HEIGHT, page.height + MORE_SPACE) }, page);
+    },
     /** Takes off empty space at the bottom (never below the writing or a page's normal size). */
     canTrim: ink.height > Math.max(PAGE_HEIGHT, lowestPoint(ink) + 40),
     trim: () => {
-      const height = Math.max(PAGE_HEIGHT, Math.ceil((lowestPoint(ink) + 40) / 100) * 100);
-      if (height < ink.height) commit({ ...ink, height });
+      const page = current();
+      const height = Math.max(PAGE_HEIGHT, Math.ceil((lowestPoint(page) + 40) / 100) * 100);
+      if (height < page.height) commit({ ...page, height }, page);
     },
     clear: async () => {
-      if (!hasInk(ink)) return;
+      const page = current();
+      if (!hasInk(page)) return;
       if (await confirm('Clear the page?', 'Everything written on this page will be removed. You can undo this.', 'Clear')) {
-        commit({ ...ink, strokes: [] });
+        commit(withTexts({ ...page, strokes: [] }, []), page);
       }
     },
   };
@@ -524,6 +752,7 @@ const TOOLS: { tool: InkTool; icon: McIcon; label: string }[] = [
   { tool: 'highlighter', icon: 'marker', label: 'Highlighter' },
   { tool: 'eraser', icon: 'eraser', label: 'Eraser' },
   { tool: 'select', icon: 'lasso', label: 'Select' },
+  { tool: 'text', icon: 'format-text', label: 'Text' },
   { tool: 'hand', icon: 'hand-back-right-outline', label: 'Scroll the page' },
 ];
 
@@ -538,9 +767,10 @@ const PAPER_CHOICES: { paper: Paper; icon: McIcon; label: string }[] = [
 const ONE_ROW = 760;
 
 /**
- * Pen, highlighter, eraser, select and scroll; colours and sizes for the chosen tool (or what
- * to do with the selection); undo and redo; page options (paper, clearing it, the pen-only
- * setting); zoom; and, when `sheets` is given, the page controls (Page 1 of 2, Add page).
+ * Pen, highlighter, eraser, select, text (where it can be typed) and scroll; colours and sizes
+ * for the chosen tool (or what to do with the selection); undo and redo; page options (paper,
+ * clearing it, the pen-only setting); zoom; and, when `sheets` is given, the page controls
+ * (Page 1 of 2, Add page).
  */
 export function InkToolbar({
   editor,
@@ -559,13 +789,21 @@ export function InkToolbar({
 
   const tools = (
     <View className="flex-row items-center">
-      {TOOLS.map((t) => (
+      {TOOLS.filter((t) => t.tool !== 'text' || editor.canType).map((t) => (
         <ToolChoice
           key={t.tool}
           icon={t.icon}
           label={t.label}
           selected={tool === t.tool}
-          color={t.tool === 'pen' ? editor.penColor : t.tool === 'highlighter' ? editor.highlighterColor : undefined}
+          color={
+            t.tool === 'pen'
+              ? editor.penColor
+              : t.tool === 'highlighter'
+                ? editor.highlighterColor
+                : t.tool === 'text'
+                  ? editor.textColor
+                  : undefined
+          }
           onPress={() => editor.setTool(t.tool)}
         />
       ))}
@@ -575,7 +813,7 @@ export function InkToolbar({
     <View className="flex-row items-center">
       <ToolButton icon="undo-variant" label="Undo" disabled={!editor.canUndo} onPress={editor.undo} />
       <ToolButton icon="redo-variant" label="Redo" disabled={!editor.canRedo} onPress={editor.redo} />
-      {WEB ? (
+      {PEN_ONLY ? (
         <ToolButton
           icon="hand-back-right-off-outline"
           label={penOnly.on ? 'Pen only is on: fingers scroll and zoom. Turn off' : 'Pen only: let fingers scroll, not write'}
@@ -635,19 +873,38 @@ export function InkToolbar({
 function ToolOptions({ editor }: { editor: InkEditor }) {
   const colors = useColors();
   const { tool } = editor;
-  const picked = editor.selection.map((i) => editor.ink.strokes[i]).filter((s): s is Stroke => !!s);
+  const texts = textsOf(editor.ink);
+  // The colours of what is selected: lines and texts.
+  const picked = [
+    ...editor.selection.map((i) => editor.ink.strokes[i]?.c),
+    ...editor.textSelection.map((i) => texts[i]?.c),
+  ].filter((c): c is string => !!c);
   const selecting = tool === 'select';
+  const typing = tool === 'text' ? texts[editor.typingIndex] : undefined;
   const swatches =
-    tool === 'pen' || (selecting && picked.length > 0) ? PEN_COLORS : tool === 'highlighter' ? HIGHLIGHTER_COLORS : [];
+    tool === 'pen' || tool === 'text' || (selecting && picked.length > 0)
+      ? PEN_COLORS
+      : tool === 'highlighter'
+        ? HIGHLIGHTER_COLORS
+        : [];
   // With a selection: its colour, if all of it is one colour.
   const chosen = selecting
-    ? picked.length > 0 && picked.every((s) => s.c === picked[0].c)
-      ? picked[0].c
+    ? picked.length > 0 && picked.every((c) => c === picked[0])
+      ? picked[0]
       : ''
     : tool === 'pen'
       ? editor.penColor
-      : editor.highlighterColor;
-  const pick = selecting ? editor.recolorSelection : tool === 'pen' ? editor.setPenColor : editor.setHighlighterColor;
+      : tool === 'text'
+        ? (typing?.c ?? editor.textColor)
+        : editor.highlighterColor;
+  const pick = selecting
+    ? editor.recolorSelection
+    : tool === 'pen'
+      ? editor.setPenColor
+      : tool === 'text'
+        ? editor.setTextColor
+        : editor.setHighlighterColor;
+  const textSize = typing ? TEXT_SIZES.indexOf(typing.s) : editor.textSizeIndex;
   const recentColors = useRecentColors();
   const [picking, setPicking] = useState(false);
   // A colour picked with the custom picker that isn't one of the ready-made ones.
@@ -663,7 +920,11 @@ function ToolOptions({ editor }: { editor: InkEditor }) {
   }
   if (selecting && picked.length === 0) {
     return (
-      <Text className="px-2 py-2 text-xs text-muted">Draw a loop round your writing to select it, or tap a line.</Text>
+      <Text className="px-2 py-2 text-xs text-muted">
+        {editor.canType
+          ? 'Draw a loop round your writing to select it, or tap a line or some text.'
+          : 'Draw a loop round your writing to select it, or tap a line.'}
+      </Text>
     );
   }
 
@@ -698,6 +959,32 @@ function ToolOptions({ editor }: { editor: InkEditor }) {
             <ToolButton icon="content-copy" label="Duplicate the selection" onPress={editor.duplicateSelection} />
             <ToolButton icon="delete-outline" label="Delete the selection" onPress={editor.deleteSelection} />
             <ToolButton icon="selection-off" label="Select nothing" onPress={editor.deselect} />
+          </>
+        ) : tool === 'text' ? (
+          <>
+            {TEXT_SIZE_NAMES.map((name, index) => {
+              const selected = textSize === index;
+              return (
+                <Pressable
+                  key={name}
+                  onPress={() => editor.setTextSize(index)}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${name} text`}
+                  accessibilityState={{ checked: selected }}
+                  className={`h-11 w-10 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
+                >
+                  <Text
+                    allowFontScaling={false}
+                    style={{ fontSize: 13 + index * 4, fontWeight: '700', color: selected ? colors.primary : colors.ink }}
+                  >
+                    A
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {typing ? null : (
+              <Text className="px-2 text-xs text-muted">Tap the page to type, or tap text to change it.</Text>
+            )}
           </>
         ) : (
           SIZE_NAMES.map((name, index) => {
@@ -768,7 +1055,15 @@ function ToolOptions({ editor }: { editor: InkEditor }) {
       </View>
       <ColorPickerModal
         visible={picking}
-        title={selecting ? 'Colour of the selection' : tool === 'highlighter' ? 'Highlighter colour' : 'Pen colour'}
+        title={
+          selecting
+            ? 'Colour of the selection'
+            : tool === 'highlighter'
+              ? 'Highlighter colour'
+              : tool === 'text'
+                ? 'Text colour'
+                : 'Pen colour'
+        }
         initial={chosen || PEN_COLORS[0].color}
         recent={recentColors.recent}
         onCancel={() => setPicking(false)}
@@ -782,7 +1077,7 @@ function ToolOptions({ editor }: { editor: InkEditor }) {
   );
 }
 
-/** Paper, clearing the page, and (on the web) whether only a pen writes. */
+/** Paper, clearing the page, and (where a pen can be told from a finger) whether only a pen writes. */
 function PageOptions({ editor }: { editor: InkEditor }) {
   const colors = useColors();
   const { penOnly } = editor;
@@ -818,7 +1113,7 @@ function PageOptions({ editor }: { editor: InkEditor }) {
           Tip: hold the pen still at the end of a line to make it straight, then move it to place the end.
         </Text>
       </View>
-      {WEB ? (
+      {PEN_ONLY ? (
         <Pressable
           onPress={() => penOnly.set(!penOnly.on)}
           accessibilityRole="switch"
@@ -997,15 +1292,28 @@ const WEB_HAND_STYLE = (WEB ? { cursor: 'grab' } : {}) as unknown as ViewStyle;
 
 /** A touch this big (CSS pixels across) is a palm or the side of a hand, not a fingertip. */
 const PALM_SIZE = 45;
-/** Touches that land this soon (ms) after the pen lifts are taken for the hand that held it. */
-const AFTER_PEN = 300;
-/** A finger has to move this far (CSS pixels) before it scrolls, so a resting hand doesn't. */
-const FINGER_SLOP = 10;
-/** A tap with two or three fingers is quicker than this (ms). */
-const TAP_TIME = 300;
 
 /** A finger on the page that scrolls and zooms (web). */
 type WebFinger = { x: number; y: number; startX: number; startY: number };
+
+export type InkCanvasProps = { editor: InkEditor; pageScroll?: PageScroll };
+
+// Android's page drawn with Skia (skia-ink-canvas.android.tsx), in builds that have Skia; null
+// elsewhere. Loaded only then: an update can reach an older build without Skia, where loading it
+// would fail.
+const SkiaPage: ComponentType<InkCanvasProps> | null = SKIA_INK
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('./skia-ink-canvas') as typeof import('./skia-ink-canvas')).SkiaInkCanvas
+  : null;
+
+/**
+ * The paper page to write on. In Android builds with Skia it is drawn with Skia: the line follows
+ * the pen as it moves, the pen's pressure shapes it, a palm resting on the page doesn't write, and
+ * text can be typed on it. Elsewhere it is the picture page below.
+ */
+export function InkCanvas(props: InkCanvasProps) {
+  return SkiaPage ? <SkiaPage {...props} /> : <PictureInkCanvas {...props} />;
+}
 
 /**
  * The paper page. Write with a finger, a digital pen or a mouse. When the hand tool is
@@ -1013,7 +1321,7 @@ type WebFinger = { x: number; y: number; startX: number; startY: number };
  * tap on a line) selects it; drag inside the box to move it. Pinch with two fingers to zoom
  * (Ctrl + scroll with a mouse) and move around.
  */
-export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScroll?: PageScroll }) {
+function PictureInkCanvas({ editor, pageScroll }: InkCanvasProps) {
   const colors = useColors();
   const { ink, tool, selection, zoom, setZoom } = editor;
   const [width, setWidth] = useState(0);
@@ -1798,21 +2106,6 @@ export function InkCanvas({ editor, pageScroll }: { editor: InkEditor; pageScrol
         {editor.canTrim ? <PageButton icon="arrow-collapse-up" label="Trim empty space" onPress={editor.trim} /> : null}
       </View>
     </View>
-  );
-}
-
-function PageButton({ icon, label, onPress }: { icon: McIcon; label: string; onPress: () => void }) {
-  const colors = useColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      className="flex-row items-center gap-1.5 rounded-full border border-dashed border-primary px-4 py-2 active:bg-primary-soft"
-    >
-      <MaterialCommunityIcons name={icon} size={18} color={colors.primary} />
-      <Text className="text-sm font-semibold text-primary">{label}</Text>
-    </Pressable>
   );
 }
 
