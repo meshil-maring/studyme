@@ -1,7 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { eq } from 'drizzle-orm';
+
+import { files } from '../src/db/schema.ts';
 import { readEnv } from '../src/env.ts';
 import { LINK_SECONDS, r2Storage } from '../src/files/storage.ts';
+import { removeExpiredUploads } from '../src/files/uploads.ts';
 import { LAUNCH_PLANS } from '../src/plans/catalog.ts';
 import { publishPlanVersion } from '../src/plans/service.ts';
 import { createTestServer } from './helpers.ts';
@@ -97,7 +101,8 @@ describe('files', () => {
     const { cookie } = await server.signUp('liar@example.com');
     const res = await post(cookie, '/api/files/uploads', { id: 'big', size: 10, mimeType: 'application/pdf' });
     const { url, key } = (await res.json()) as { url: string; key: string };
-    // The dev server's own limit stops it at once; R2 would take it, so "complete" checks too.
+    // The dev server's own limit stops it at once; R2 may take it (its docs don't say it checks the
+    // signed length), so "complete" checks too.
     const put = await server.request(pathOf(url), { method: 'PUT', body: new Uint8Array(MB + 1) });
     expect(put.status).toBe(413);
     expect((await post(cookie, '/api/files/uploads/complete', { id: 'big' })).status).toBe(409);
@@ -113,6 +118,96 @@ describe('files', () => {
     expect(await res.json()).toMatchObject({ code: 'storage_full', usedBytes: 2 * MB - 10, limitBytes: 2 * MB });
     // Uploading the same attachment again replaces it instead of counting twice.
     expect((await upload(cookie, 'a', new Uint8Array(MB))).complete.status).toBe(200);
+  });
+
+  it('takes only a file of the type and size the upload link was made for', async () => {
+    const { cookie } = await server.signUp('signed-link@example.com');
+    const res = await post(cookie, '/api/files/uploads', { id: 'att-1', size: 3, mimeType: 'image/png' });
+    const { url } = (await res.json()) as { url: string };
+    const put = (body: Uint8Array<ArrayBuffer>, type: string) =>
+      server.request(pathOf(url), { method: 'PUT', body, headers: { 'Content-Type': type } });
+
+    expect((await put(new Uint8Array(3), 'image/jpeg')).status).toBe(403);
+    expect((await put(new Uint8Array(4), 'image/png')).status).toBe(403);
+    expect((await put(new Uint8Array(2), 'image/png')).status).toBe(403);
+    // The size in the link can't be changed either.
+    const bigger = new URL(url);
+    bigger.searchParams.set('size', '4');
+    expect((await server.request(pathOf(bigger.toString()), { method: 'PUT', body: new Uint8Array(4), headers: { 'Content-Type': 'image/png' } })).status).toBe(403);
+
+    expect((await put(new Uint8Array(3), 'image/png')).status).toBe(200);
+  });
+
+  it('removes an upload that is never completed, an hour after its link', async () => {
+    const { cookie, user } = await server.signUp('unfinished@example.com');
+    const res = await post(cookie, '/api/files/uploads', { id: 'left', size: 2, mimeType: 'image/png' });
+    const { url, key } = (await res.json()) as { url: string; key: string };
+    await server.request(pathOf(url), { method: 'PUT', body: new Uint8Array(2), headers: { 'Content-Type': 'image/png' } });
+    const done = await upload(cookie, 'done', new Uint8Array([1, 2]));
+    expect(done.complete.status).toBe(200);
+
+    await removeExpiredUploads(server.db, server.storage, new Date(Date.now() + 59 * 60_000));
+    expect(await server.storage.size(key)).toBe(2);
+
+    await removeExpiredUploads(server.db, server.storage, new Date(Date.now() + 61 * 60_000));
+    expect(await server.storage.size(key)).toBeNull();
+    expect(await server.db.select().from(files).where(eq(files.key, key))).toEqual([]);
+    // A completed upload has no expiry, so it stays.
+    expect(await server.storage.size(done.key)).toBe(2);
+    expect(await server.db.select({ userId: files.userId }).from(files).where(eq(files.key, done.key))).toEqual([{ userId: user.id }]);
+  });
+
+  it('also removes never-completed uploads from before they had an expiry', async () => {
+    const { user } = await server.signUp('old-pending@example.com');
+    const key = `u/${user.id}/old`;
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600_000).toISOString();
+    await server.db.insert(files).values({ key, userId: user.id, size: 1, mimeType: 'image/png', createdAt: twoHoursAgo });
+    await server.storage.put(key, new Uint8Array(5000), 'image/png');
+
+    await removeExpiredUploads(server.db, server.storage);
+    expect(await server.storage.size(key)).toBeNull();
+    expect(await server.db.select().from(files).where(eq(files.key, key))).toEqual([]);
+  });
+
+  it('gives an upload asked for again a fresh hour', async () => {
+    const { cookie, user } = await server.signUp('retried@example.com');
+    const key = `u/${user.id}/again`;
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600_000).toISOString();
+    await server.db.insert(files).values({ key, userId: user.id, size: 2, mimeType: 'image/png', createdAt: twoHoursAgo });
+
+    const res = await post(cookie, '/api/files/uploads', { id: 'again', size: 2, mimeType: 'image/png' });
+    const { url } = (await res.json()) as { url: string };
+    await server.request(pathOf(url), { method: 'PUT', body: new Uint8Array(2), headers: { 'Content-Type': 'image/png' } });
+    await removeExpiredUploads(server.db, server.storage);
+    expect(await server.storage.size(key)).toBe(2);
+    expect((await post(cookie, '/api/files/uploads/complete', { id: 'again' })).status).toBe(200);
+  });
+
+  it('lets an attachment keep a never-completed upload only if it is no bigger than the link asked for', async () => {
+    const { cookie } = await server.signUp('pointed-at@example.com');
+    const ask = async (id: string, size: number) =>
+      ((await (await post(cookie, '/api/files/uploads', { id, size, mimeType: 'image/png' })).json()) as { key: string }).key;
+    const honest = await ask('honest', 3);
+    const liar = await ask('liar', 1);
+    const empty = await ask('empty', 1);
+    await server.storage.put(honest, new Uint8Array(3), 'image/png');
+    // As if the storage had taken a body bigger than the link was signed for.
+    await server.storage.put(liar, new Uint8Array(5000), 'image/png');
+    // Synced attachment rows pointing at all three, so they count as in use.
+    const changes = ['honest', 'liar', 'empty'].map((id, i) => ({
+      table: 'attachments',
+      id,
+      data: { id, card_id: 'c1', kind: 'image', name: `${id}.png`, remote_key: [honest, liar, empty][i], deleted_at: null },
+      modifiedAt: '2026-12-21T10:00:00.000Z',
+    }));
+    expect((await post(cookie, '/api/sync', { cursor: 0, changes })).status).toBe(200);
+
+    await removeExpiredUploads(server.db, server.storage, new Date(Date.now() + 61 * 60_000));
+    expect(Object.keys(await downloadUrls(cookie, [honest, liar, empty]))).toEqual([honest]);
+    expect(await server.storage.size(honest)).toBe(3);
+    expect(await server.storage.size(liar)).toBeNull();
+    expect(await server.db.select().from(files).where(eq(files.key, liar))).toEqual([]);
+    expect(await server.db.select().from(files).where(eq(files.key, empty))).toEqual([]);
   });
 
   it('removes the stored file once its attachment is deleted', async () => {
@@ -135,6 +230,32 @@ describe('files', () => {
   });
 });
 
+describe('upload links per hour', () => {
+  let limited: Awaited<ReturnType<typeof createTestServer>>;
+  beforeAll(async () => {
+    limited = await createTestServer({ FILE_UPLOADS_PER_HOUR: '2' });
+  });
+  afterAll(() => limited.close());
+
+  it('gives one account at most FILE_UPLOADS_PER_HOUR links an hour', async () => {
+    const one = await limited.signUp('busy@example.com');
+    const other = await limited.signUp('calm@example.com');
+    const ask = (cookie: string, id: string) =>
+      limited.request('/api/files/uploads', { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify({ id, size: 1, mimeType: 'image/png' }) });
+
+    expect((await ask(one.cookie, 'a')).status).toBe(200);
+    // A refused request (here: a type that isn't allowed) doesn't use one up.
+    expect((await limited.request('/api/files/uploads', { method: 'POST', headers: { Cookie: one.cookie }, body: JSON.stringify({ id: 'x', size: 1, mimeType: 'text/html' }) })).status).toBe(415);
+    expect((await ask(one.cookie, 'b')).status).toBe(200);
+    const third = await ask(one.cookie, 'c');
+    expect(third.status).toBe(429);
+    expect(Number(third.headers.get('retry-after'))).toBeGreaterThan(3000);
+    expect(((await third.json()) as { error: string }).error).toMatch(/at most 2/);
+    // Another account has its own.
+    expect((await ask(other.cookie, 'a')).status).toBe(200);
+  });
+});
+
 describe('file storage settings', () => {
   it('needs all four R2 settings or none', () => {
     expect(() => readEnv({ NODE_ENV: 'test', R2_BUCKET: 'notes' })).toThrow(/R2_ACCOUNT_ID/);
@@ -150,12 +271,28 @@ describe('file storage settings', () => {
 describe('R2 links', () => {
   const r2 = r2Storage({ accountId: 'acct', accessKeyId: 'AKID', secretAccessKey: 'secret', bucket: 'studyme' });
 
-  it('signs upload links for the bucket', async () => {
-    const url = new URL(await r2.uploadUrl('u/user-1/att-1', 'image/png'));
+  it('signs upload links for the bucket, with the type and size as signed headers', async () => {
+    const url = new URL(await r2.uploadUrl('u/user-1/att-1', { mimeType: 'image/png', size: 1234 }));
     expect(url.origin).toBe('https://acct.r2.cloudflarestorage.com');
     expect(url.pathname).toBe('/studyme/u/user-1/att-1');
     expect(url.searchParams.get('X-Amz-Expires')).toBe(String(LINK_SECONDS));
+    expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host');
     expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('signs another type or size differently', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-21T10:00:00Z'));
+      const signature = async (mimeType: string, size: number) =>
+        new URL(await r2.uploadUrl('u/user-1/att-1', { mimeType, size })).searchParams.get('X-Amz-Signature');
+      const png = await signature('image/png', 1234);
+      expect(await signature('image/png', 1234)).toBe(png);
+      expect(await signature('image/jpeg', 1234)).not.toBe(png);
+      expect(await signature('image/png', 1235)).not.toBe(png);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('makes downloads come back with the stored type', async () => {

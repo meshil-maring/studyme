@@ -13,8 +13,11 @@ export const LINK_SECONDS = 15 * 60;
  * short-lived link from the server and uploads to (or downloads from) the storage directly.
  */
 export type FileStorage = {
-  /** A link the app can PUT the file to. */
-  uploadUrl(key: string, mimeType: string): Promise<string>;
+  /**
+   * A link the app can PUT the file to. The type and size are signed into it: the PUT must send that
+   * Content-Type and exactly that many bytes, or the storage refuses it.
+   */
+  uploadUrl(key: string, upload: UploadSpec): Promise<string>;
   /** A link the app can GET the file from; the response has the given Content-Type. */
   downloadUrl(key: string, mimeType: string): Promise<string>;
   /** Stores bytes the server already has (images AI apps send through MCP). */
@@ -29,6 +32,9 @@ export type FileStorage = {
   /** Removes a file. A missing file is fine. */
   remove(key: string): Promise<void>;
 };
+
+/** What an upload link lets through: one file of this Content-Type and exactly this many bytes. */
+export type UploadSpec = { mimeType: string; size: number };
 
 /** Keys look like `u/<user id>/<attachment id>`: no dots, so never `..`. */
 const KEY_PATTERN = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/;
@@ -49,16 +55,26 @@ export function r2Storage(config: R2Config): FileStorage {
   });
   const objectUrl = (key: string) => `https://${config.accountId}.r2.cloudflarestorage.com/${config.bucket}/${key}`;
 
-  async function presign(method: 'GET' | 'PUT', key: string, query: Record<string, string> = {}): Promise<string> {
+  async function presign(
+    method: 'GET' | 'PUT',
+    key: string,
+    query: Record<string, string> = {},
+    headers?: Record<string, string>,
+  ): Promise<string> {
     const url = new URL(objectUrl(key));
     url.searchParams.set('X-Amz-Expires', String(LINK_SECONDS));
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
-    const signed = await client.sign(url.toString(), { method, aws: { signQuery: true } });
+    // allHeaders: aws4fetch leaves content-type and content-length out of the signature otherwise.
+    const signed = await client.sign(url.toString(), { method, headers, aws: { signQuery: true, allHeaders: Boolean(headers) } });
     return signed.url;
   }
 
   return {
-    uploadUrl: (key) => presign('PUT', key),
+    // Signed headers must come with the PUT unchanged. R2 documents refusing another Content-Type
+    // (403 SignatureDoesNotMatch); the length is signed the same way, and /uploads/complete still
+    // measures what arrived, since R2's docs don't say it checks Content-Length.
+    uploadUrl: (key, { mimeType, size }) =>
+      presign('PUT', key, {}, { 'content-type': mimeType, 'content-length': String(size) }),
     downloadUrl: (key, mimeType) => presign('GET', key, { 'response-content-type': mimeType }),
     async put(key, bytes, mimeType) {
       if (!isValidKey(key)) throw new Error('Bad file key.');
@@ -95,8 +111,11 @@ export function r2Storage(config: R2Config): FileStorage {
 export const LOCAL_FILES_PATH = '/api/local-files';
 
 export type DiskStorage = FileStorage & {
-  /** Checks a link's signature; true if it is valid and not expired. */
-  verify(method: 'GET' | 'PUT', key: string, expires: string, signature: string): boolean;
+  /**
+   * Checks a link's signature; true if it is valid and not expired. An upload link is valid only for
+   * the type and size it was made for (`upload`, read back from the link).
+   */
+  verify(method: 'GET' | 'PUT', key: string, expires: string, signature: string, upload?: UploadSpec): boolean;
   write(key: string, bytes: Uint8Array): Promise<void>;
 };
 
@@ -110,20 +129,23 @@ export function diskStorage(folder: string, baseURL: string, secret: string): Di
     if (!isValidKey(key)) throw new Error('Bad file key.');
     return join(root, ...key.split('/'));
   };
-  const sign = (method: string, key: string, expires: string) =>
-    createHmac('sha256', secret).update(`${method}\n${key}\n${expires}`).digest('hex');
+  const sign = (method: string, key: string, expires: string, upload?: UploadSpec) =>
+    createHmac('sha256', secret)
+      .update(`${method}\n${key}\n${expires}` + (upload ? `\n${upload.mimeType}\n${upload.size}` : ''))
+      .digest('hex');
 
-  function link(method: 'GET' | 'PUT', key: string, query: Record<string, string> = {}): string {
+  function link(method: 'GET' | 'PUT', key: string, query: Record<string, string> = {}, upload?: UploadSpec): string {
     const expires = String(Math.floor(Date.now() / 1000) + LINK_SECONDS);
     const url = new URL(`${baseURL}${LOCAL_FILES_PATH}/${key}`);
     url.searchParams.set('expires', expires);
-    url.searchParams.set('signature', sign(method, key, expires));
+    url.searchParams.set('signature', sign(method, key, expires, upload));
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
     return url.toString();
   }
 
   return {
-    uploadUrl: async (key) => link('PUT', key),
+    // Like R2's signed headers: the type and size go in the link, and the PUT must match them.
+    uploadUrl: async (key, upload) => link('PUT', key, { type: upload.mimeType, size: String(upload.size) }, upload),
     downloadUrl: async (key, mimeType) => link('GET', key, { type: mimeType }),
     async put(key, bytes) {
       const path = pathOf(key);
@@ -140,9 +162,9 @@ export function diskStorage(folder: string, baseURL: string, secret: string): Di
     async remove(key) {
       await rm(pathOf(key), { force: true });
     },
-    verify(method, key, expires, signature) {
+    verify(method, key, expires, signature, upload) {
       if (!isValidKey(key) || !/^\d+$/.test(expires) || Number(expires) < Date.now() / 1000) return false;
-      const expected = Buffer.from(sign(method, key, expires));
+      const expected = Buffer.from(sign(method, key, expires, upload));
       const given = Buffer.from(signature);
       return expected.length === given.length && timingSafeEqual(expected, given);
     },
