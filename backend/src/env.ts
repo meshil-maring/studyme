@@ -31,6 +31,8 @@ export type FilesConfig = {
   maxImageBytes: number;
   /** Most images one user's AI apps may upload in an hour. */
   imageUploadsPerHour: number;
+  /** Most upload links one account's app may ask for in an hour (POST /api/files/uploads). */
+  uploadsPerHour: number;
   /**
    * Months that files over Free's storage are kept once a paid plan has ended (STORAGE_KEEP_MONTHS,
    * src/files/retention.ts); 0 = for good.
@@ -524,6 +526,7 @@ function readFiles(source: NodeJS.ProcessEnv, isDev: boolean): FilesConfig {
     maxFileBytes: Number(source.MAX_FILE_MB || 25) * MB,
     maxImageBytes: Number(source.MAX_IMAGE_MB || 10) * MB,
     imageUploadsPerHour: Number(source.IMAGE_UPLOADS_PER_HOUR || 60),
+    uploadsPerHour: Number(source.FILE_UPLOADS_PER_HOUR || 300),
     keepMonths: readKeepMonths(source.STORAGE_KEEP_MONTHS),
   };
 }

@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
-import { and, eq, gt, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import type { Db } from '../db/client.ts';
 import { files } from '../db/schema.ts';
@@ -179,18 +179,52 @@ export async function removeFileIfUnused(db: Db, storage: FileStorage, userId: s
   return removed;
 }
 
-/** Removes uploads (and unused upload links) that were never attached in time. Returns how many. */
+/**
+ * Removes uploads (and unused upload links) that were never attached in time, and app uploads that
+ * were never completed (routes.ts PENDING_UPLOAD_MINUTES). Returns how many.
+ */
 export async function removeExpiredUploads(db: Db, storage: FileStorage, now = new Date()): Promise<number> {
+  const hourAgo = new Date(now.getTime() - 3600_000).toISOString();
   const expired = await db
-    .select({ key: files.key, userId: files.userId })
+    .select({ key: files.key, userId: files.userId, size: files.size, uploadedAt: files.uploadedAt })
     .from(files)
-    .where(lt(files.expiresAt, now.toISOString()))
+    .where(
+      or(
+        lt(files.expiresAt, now.toISOString()),
+        // Never completed, from before pending uploads had an expiry.
+        and(isNull(files.expiresAt), isNull(files.uploadedAt), lt(files.createdAt, hourAgo)),
+      ),
+    )
     .limit(500);
   let removed = 0;
   for (const file of expired) {
     if (await removeFileIfUnused(db, storage, file.userId, file.key)) removed += 1;
     // In use after all (attached as it expired): keep it for good.
-    else await db.update(files).set({ expiresAt: null }).where(eq(files.key, file.key));
+    else if (file.uploadedAt) await db.update(files).set({ expiresAt: null }).where(eq(files.key, file.key));
+    else if (await settleUnchecked(db, storage, file, now)) removed += 1;
   }
   return removed;
+}
+
+/**
+ * An attachment uses a file whose upload was never completed, so its size was never checked. Keeps
+ * what arrived if it is no bigger than the size the upload link was asked for (which passed the
+ * storage check then); removes it if bigger, and drops the record if nothing arrived. Returns
+ * whether something was removed.
+ */
+async function settleUnchecked(
+  db: Db,
+  storage: FileStorage,
+  file: { key: string; userId: string; size: number },
+  now: Date,
+): Promise<boolean> {
+  const where = and(eq(files.key, file.key), eq(files.userId, file.userId), isNull(files.uploadedAt));
+  const size = await storage.size(file.key);
+  if (size !== null && size <= file.size) {
+    await db.update(files).set({ size, uploadedAt: now.toISOString(), expiresAt: null }).where(where);
+    return false;
+  }
+  const [gone] = await db.delete(files).where(where).returning({ key: files.key });
+  if (gone && size !== null) await storage.remove(file.key).catch((error: unknown) => console.error('Could not remove a stored file:', error));
+  return Boolean(gone);
 }

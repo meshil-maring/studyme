@@ -316,7 +316,8 @@ export async function addFile(
     // The same file id in another import (handwriting_import_files_user_file_idx).
     throw new ImportError('This file is already in use. Add it again.', 409);
   }
-  return { file: fileView(row), upload: { key, url: await storage.uploadUrl(key, type) } };
+  // Signed with the type as the app sent it (`type` is cleaned up), since the PUT sends that one.
+  return { file: fileView(row), upload: { key, url: await storage.uploadUrl(key, { mimeType: input.mimeType, size: input.size }) } };
 }
 
 async function ownedFile(db: Db, userId: string, importId: string, fileId: string): Promise<ImportFileRow> {

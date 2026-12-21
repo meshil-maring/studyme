@@ -141,7 +141,7 @@ describe('storage on a small plan', () => {
     const asked = await post(server, user.cookie, '/api/files/uploads', { id: 'late', size: 1_500 * KB, mimeType: 'application/pdf' });
     expect(asked.status).toBe(200);
     const { key, url } = (await asked.json()) as { key: string; url: string };
-    expect((await server.request(pathOf(url), { method: 'PUT', body: new Uint8Array(1_500 * KB) })).status).toBe(200);
+    expect((await server.request(pathOf(url), { method: 'PUT', body: new Uint8Array(1_500 * KB), headers: { 'Content-Type': 'application/pdf' } })).status).toBe(200);
 
     await server.db.update(subscriptions).set({ revokedAt: new Date().toISOString() }).where(eq(subscriptions.id, grant.id));
     const done = await post(server, user.cookie, '/api/files/uploads/complete', { id: 'late' });
@@ -189,7 +189,7 @@ describe('storage on a small plan', () => {
     const added = await post(server, user.cookie, `/api/handwriting/imports/${importId}/files`, { id: fileId, name: 'page.jpg', size: 1_500 * KB, mimeType: 'image/jpeg' });
     expect(added.status).toBe(200);
     const { upload: link } = (await added.json()) as { upload: { key: string; url: string } };
-    expect((await server.request(pathOf(link.url), { method: 'PUT', body: new Uint8Array(1_500 * KB) })).status).toBe(200);
+    expect((await server.request(pathOf(link.url), { method: 'PUT', body: new Uint8Array(1_500 * KB), headers: { 'Content-Type': 'image/jpeg' } })).status).toBe(200);
     await server.db.update(subscriptions).set({ revokedAt: new Date().toISOString() }).where(eq(subscriptions.id, grant.id));
     const done = await post(server, user.cookie, `/api/handwriting/imports/${importId}/files/${fileId}/complete`);
     expect(done.status).toBe(413);

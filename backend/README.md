@@ -241,7 +241,7 @@ in-app API also needs `PATCH` and `DELETE` through CORS (already allowed).
 | `POST /api/app-errors` | An error report from the app, no sign-in → 204, once it is a line in the log (see "App error reports"). `400` when it isn't one, `413` over 16 KB, `429` over 30 a minute from all apps together |
 | `/api/auth/*` | Better Auth: `sign-up/email`, `sign-in/email`, `sign-in/social`, `get-session`, `sign-out`, … |
 | `POST /api/sync` | Signed-in only. Body `{ cursor, changes[] }` → `{ cursor, changes[], more }` |
-| `POST /api/files/uploads` | Signed-in only. `{ id, size, mimeType }` → `{ key, url }`: PUT the file to `url`. `413 { error, code: 'storage_full', usedBytes, limitBytes }` when it doesn't fit in the plan's storage |
+| `POST /api/files/uploads` | Signed-in only. `{ id, size, mimeType }` → `{ key, url }`: PUT the file to `url` with that `Content-Type` and exactly `size` bytes. `413 { error, code: 'storage_full', usedBytes, limitBytes }` when it doesn't fit in the plan's storage, `429` over `FILE_UPLOADS_PER_HOUR` links an hour |
 | `POST /api/files/uploads/complete` | Signed-in only. `{ id }` → `{ key }`, once the server has checked the uploaded file |
 | `POST /api/files/download-urls` | Signed-in only. `{ keys[] }` → `{ urls: { key: url } }`, for the user's own files |
 | `GET /api/ai` | Signed-in only. `{ enabled, actions[], prices, usage: { used, limit, left, rollover, resetsAt } }`, in AI credits: `prices` gives each action's price on each model it can use, `{ smart?, fast? }` (see "AI credits") |
@@ -1105,10 +1105,16 @@ bytes: it checks the user and their plan's storage, then hands the app a link va
 (or download from) R2 directly.
 
 1. The app asks `POST /api/files/uploads` for a link. The key is `u/<user id>/<attachment id>`, so retrying an upload
-   replaces the earlier try instead of storing it twice.
+   replaces the earlier try instead of storing it twice. The link is signed for the file's type and size
+   (`Content-Type` and `Content-Length`, as signed headers), so the PUT must send exactly those. One account may ask
+   for `FILE_UPLOADS_PER_HOUR` links an hour (default 300); past that it gets `429`, and the app's sync tries the
+   rest again later.
 2. The app PUTs the file to the link, then calls `POST /api/files/uploads/complete`. The server looks at the stored
-   file's real size (a link can't limit it) and deletes it if it is over `MAX_FILE_MB` or doesn't fit in the user's
-   plan storage (checked again, in case the plan got smaller meanwhile).
+   file's real size (R2 documents refusing another `Content-Type`, but not another length) and deletes it if it is
+   over `MAX_FILE_MB` or doesn't fit in the user's plan storage (checked again, in case the plan got smaller
+   meanwhile). An upload that is never completed is removed by the hourly clean-up an hour after the link was
+   asked for. If an attachment already points at it, it is kept only when it is no bigger than the size the link
+   was asked for.
 3. The app sets the attachment's `remote_key` and syncs. Other devices ask `POST /api/files/download-urls` and keep
    a copy, so attachments still open offline. An attachment shows up once its file has arrived.
 4. When a deleted attachment syncs (deleting its card, note, deck or folder deletes it too), the server removes the
