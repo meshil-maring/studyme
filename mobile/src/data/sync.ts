@@ -399,41 +399,20 @@ export async function runSync(
 }
 
 /**
- * Removes the account's data from this device (on sign-out), so the next person
- * to use the app starts fresh. Synced data stays safe in the account.
- * Returns the uris of the attachment files on this device, for the caller to delete.
+ * Removes the account's data from this device (on sign-out, switching user, or another account's data
+ * found here), so the next person to use the app starts fresh. Synced data stays safe in the account.
+ * Every synced table goes, so a table added to SYNCED_TABLES is cleared too; device preferences
+ * (settings) stay. Returns the uris of the attachment files on this device, for the caller to delete.
  */
 export async function clearAccountData(db: SQLiteDatabase): Promise<string[]> {
   const kept = await db.getAllAsync<{ uri: string }>(
     "SELECT uri FROM attachments WHERE uri != '' UNION SELECT uri FROM note_attachments WHERE uri != ''",
   );
+  // Children before their parents (SYNCED_TABLES lists parents first), for the foreign keys. All in one call:
+  // withTransactionAsync doesn't keep other queries out, so separate calls could let one run in between.
+  const deletes = [...SYNCED_TABLES].reverse().map((table) => `DELETE FROM ${table};`);
   await db.withTransactionAsync(async () => {
-    await db.execAsync(`
-      DELETE FROM note_tags;
-      DELETE FROM note_tabs;
-      DELETE FROM note_pages;
-      DELETE FROM note_attachments;
-      DELETE FROM attachments;
-      DELETE FROM notes;
-      DELETE FROM folders;
-      DELETE FROM tags;
-      DELETE FROM cards;
-      DELETE FROM card_groups;
-      DELETE FROM decks;
-      DELETE FROM study_days;
-      DELETE FROM study_events;
-      DELETE FROM ai_chats;
-      DELETE FROM quiz_attempts;
-      DELETE FROM quizzes;
-      DELETE FROM path_decisions;
-      DELETE FROM exercise_attempts;
-      DELETE FROM path_exercises;
-      DELETE FROM path_sessions;
-      DELETE FROM path_nodes;
-      DELETE FROM learning_paths;
-      DELETE FROM sync_outbox;
-      DELETE FROM sync_state;
-    `);
+    await db.execAsync([...deletes, 'DELETE FROM sync_outbox;', 'DELETE FROM sync_state;'].join('\n'));
   });
   return kept.map((r) => r.uri);
 }

@@ -16,7 +16,8 @@ npx jest --watch    # re-run tests when files change
 | Study activity | `src/data/__tests__/activity.test.ts` | cards reviewed per local day |
 | Sync | `src/data/__tests__/sync.test.ts` | outbox triggers, guest data moves into the account, only changes are sent, newest edit wins, soft deletes, clear on sign-out, failed request keeps the outbox |
 | Activity grid | `src/components/study/__tests__/activity-heatmap.test.ts` | shade level per number of cards |
-| Account screen | `src/__tests__/screens/account.test.tsx` | sign in, server errors, sign-up checks, Google only when available, sync on sign-in, sync errors, sign out clears the device, warns about unsent changes |
+| Account screen | `src/__tests__/screens/account.test.tsx` | sign in, server errors, sign-up checks, Google only when available, sync on sign-in, sync errors, sign out clears the device (Calendar reminders and their notifications too, and a reminder banner on the screen closes), warns about unsent changes |
+| Clearing an account off the device | `src/data/__tests__/clear-account-data.test.ts` | every synced table emptied (a row made in each from its own columns), reminders and exams too, this device's settings kept, every table that sends changes to the account is one that gets cleared |
 | Home screen | `src/__tests__/screens/home.test.tsx` | continue studying, subjects, empty state, coming-soon links |
 | Flashcards screen | `src/__tests__/screens/flashcards.test.tsx` | empty state, deck list, create deck, name required, open form from + menu |
 | Study screen | `src/__tests__/screens/study.test.tsx` | flip, next/previous, finish, study again, shuffle |
@@ -75,6 +76,8 @@ Before every commit: `npx tsc --noEmit && npx expo lint && npm test`
 - [ ] Pro: "Users on this plan" with only you, then Manage users → add "Alex": Alex shows on both screens; a second name, then a third is refused with "Pro is for up to 3 people…"
 - [ ] Make a deck, tap Alex, Switch: Home is empty, then Alex's (empty) notes; Account says "On <you>'s plan" and shows only Profile under Account settings
 - [ ] As Alex, make a deck; switch back to you: your deck is there and Alex's isn't; switch to Alex again: only Alex's deck
+- [ ] Add an exam to the Calendar with a notification a few minutes ahead, then switch to Alex (or sign out): Alex's Calendar is empty and the exam's notification never goes off
+- [ ] While a Calendar reminder's banner is on the screen, sign out: the banner closes at once
 - [ ] Offline, make a change, then switch: "Some changes are not saved"; Cancel keeps you as you with the change
 - [ ] As Alex, AI credits and storage on Your plan are the same as yours, and go down for both when Alex uses AI
 - [ ] As Alex, sign out: the device is signed out; signing in again as you works and shows your notes only

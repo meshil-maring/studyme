@@ -1,4 +1,4 @@
-import { useSQLiteContext } from 'expo-sqlite';
+import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -6,10 +6,13 @@ import { AppState, Platform } from 'react-native';
 import { accountOnDevice, clearAccountData, countPendingChanges, getLastSyncedAt, runSync } from '@/data/sync';
 
 import { removeFile } from '@/lib/attachment-files';
+import { recallsChanged } from '@/lib/recall-events';
+import { remindersChanged } from '@/lib/reminder-events';
 
 import { authClient } from '@/services/auth-client';
 import { filesApi } from '@/services/files-api';
 import { switchSession } from '@/services/members-api';
+import { refreshStudyAlerts } from '@/services/notifications';
 import { queryKeys } from '@/services/queries';
 import { postSync } from '@/services/sync-api';
 
@@ -20,6 +23,18 @@ const SYNC_EVERY_MS = 20 * 1000;
 
 export type { AccountUser, SyncStatus } from './account-context';
 
+/**
+ * Takes an account's data off this device: its rows (clearAccountData), its files, and the reminders planned
+ * from them (Calendar reminders, "Recall me" cards, streak and review alerts). The phone's notifications are
+ * planned again from what is left now, not the next time the app goes to the background, and a reminder banner
+ * already on the screen looks again and goes, so none of them reaches the next person to use the app.
+ */
+async function forgetAccount(db: SQLiteDatabase): Promise<void> {
+  for (const uri of await clearAccountData(db)) removeFile(uri);
+  void refreshStudyAlerts(db).catch((error: unknown) => console.warn('Could not plan notifications:', error));
+  remindersChanged();
+  recallsChanged();
+}
 
 export function AccountProvider({ children }: { children: ReactNode }) {
   const db = useSQLiteContext();
@@ -51,7 +66,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       // account as a guest's does.
       const left = await accountOnDevice(db);
       if (left !== null && left !== id) {
-        for (const uri of await clearAccountData(db)) removeFile(uri);
+        await forgetAccount(db);
         setVersion((v) => v + 1);
       }
       return runSync(db, id, postSync, filesApi, () => setVersion((v) => v + 1));
@@ -116,8 +131,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         if (unsynced > 0 && !force) return { unsynced };
       }
       await authClient.signOut();
-      const files = await clearAccountData(db);
-      for (const uri of files) removeFile(uri);
+      await forgetAccount(db);
       // Nothing from this account may be shown to whoever uses the app next.
       queryClient.removeQueries({ queryKey: queryKeys.sync.all });
       resetSync();
@@ -136,8 +150,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       switchingTo.current = targetId;
       try {
         await running.current; // a sync the timer started meanwhile
-        const files = await clearAccountData(db);
-        for (const uri of files) removeFile(uri);
+        await forgetAccount(db);
         // Nothing from this user may be shown to the next.
         queryClient.removeQueries();
         resetSync();

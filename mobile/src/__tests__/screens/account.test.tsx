@@ -2,12 +2,18 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import AccountScreen from '@/app/account';
+import { addCalendarReminder, listCalendarReminders } from '@/data/calendar-reminders';
+import { createCard, listRecallCards, setRecall } from '@/data/cards';
 import { createDeck, listDecks } from '@/data/decks';
 import { accountOnDevice, countPendingChanges } from '@/data/sync';
 import { tell, toast } from '@/lib/dialogs';
+import type { ReminderDraft } from '@/lib/calendar-reminders';
+import { onRecallsChanged } from '@/lib/recall-events';
+import { onRemindersChanged } from '@/lib/reminder-events';
 import { AccountProvider } from '@/providers/account';
 import { authClient } from '@/services/auth-client';
 import { confirm } from '@/lib/confirm';
+import { refreshStudyAlerts } from '@/services/notifications';
 import { fetchServerConfig, postSync } from '@/services/sync-api';
 import { mockRouter } from '@/test-utils/mock-router';
 import { createTestQueryClient, TestQueryProvider } from '@/test-utils/query';
@@ -37,6 +43,48 @@ jest.mock('@/services/sync-api', () => ({
 }));
 jest.mock('@/lib/confirm', () => ({ confirm: jest.fn(async () => true) }));
 jest.mock('@/lib/dialogs', () => ({ ...jest.requireActual('@/lib/dialogs'), tell: jest.fn(), toast: jest.fn() }));
+jest.mock('@/services/notifications', () => ({ refreshStudyAlerts: jest.fn(async () => 'ok') }));
+
+/** An exam on the Calendar, with a notification an hour before. */
+const exam: ReminderDraft = {
+  kind: 'exam',
+  title: 'Chemistry final',
+  details: '',
+  day: '2027-01-10',
+  minute: 9 * 60,
+  endMinute: null,
+  repeat: 'none',
+  repeatDays: [],
+  untilDay: null,
+  alertMinutes: 60,
+  link: null,
+};
+
+/** What was on the Calendar each time the phone's notifications were planned again. */
+function remindersWhenPlanned(): Promise<string[]>[] {
+  const seen: Promise<string[]>[] = [];
+  jest.mocked(refreshStudyAlerts).mockImplementation(async () => {
+    seen.push(listCalendarReminders(mockDb).then((list) => list.map((r) => r.title)));
+    return 'ok';
+  });
+  return seen;
+}
+
+/** Ways to stop listening for the app's change events, called after each test. */
+const listening: (() => void)[] = [];
+
+/**
+ * Each time the reminder banners were told to look again: what they then found, on the Calendar and among
+ * the cards to recall ("Recall me").
+ */
+function bannersWhenTold(): { reminders: Promise<string[]>[]; recalls: Promise<string[]>[] } {
+  const seen = { reminders: [] as Promise<string[]>[], recalls: [] as Promise<string[]>[] };
+  listening.push(
+    onRemindersChanged(() => seen.reminders.push(listCalendarReminders(mockDb).then((list) => list.map((r) => r.title)))),
+    onRecallsChanged(() => seen.recalls.push(listRecallCards(mockDb).then((list) => list.map((c) => c.front)))),
+  );
+  return seen;
+}
 
 function renderAccount(client = createTestQueryClient()) {
   return render(
@@ -52,8 +100,13 @@ beforeEach(async () => {
   jest.clearAllMocks();
   // A test that makes syncs fail doesn't make the next one's fail.
   jest.mocked(postSync).mockImplementation(async () => ({ cursor: 1, changes: [], more: false }));
+  jest.mocked(refreshStudyAlerts).mockImplementation(async () => 'ok');
   mockDb = await createTestDb();
   mockSession = null;
+});
+
+afterEach(() => {
+  for (const stop of listening.splice(0)) stop();
 });
 
 describe('Account screen, signed out', () => {
@@ -204,6 +257,27 @@ describe('Account screen, signed in', () => {
     expect(mockRouter.router.back).toHaveBeenCalled();
   });
 
+  it("signs out without leaving the Calendar's exams, or their notifications, for the next person", async () => {
+    await addCalendarReminder(mockDb, exam);
+    const deck = await createDeck(mockDb, { name: 'Chemistry' });
+    const card = await createCard(mockDb, deck, { front: 'Avogadro constant', back: '6.022 × 10²³ per mole' });
+    await setRecall(mockDb, card, '2027-01-09T09:00:00.000Z');
+    const planned = remindersWhenPlanned();
+    await renderAccount();
+    await screen.findByText('Synced just now');
+
+    const told = bannersWhenTold();
+    await fireEvent.press(screen.getByText('Sign out'));
+    await waitFor(() => expect(refreshStudyAlerts).toHaveBeenCalledWith(mockDb));
+    expect(await listCalendarReminders(mockDb)).toEqual([]);
+    expect(await listRecallCards(mockDb)).toEqual([]);
+    // Planned again once the exam was gone, so its notification is taken off the phone.
+    expect(await Promise.all(planned)).toEqual([[]]);
+    // A reminder banner already on the screen looks again once it is all gone, finds nothing, and closes.
+    expect(await Promise.all(told.reminders)).toEqual([[]]);
+    expect(await Promise.all(told.recalls)).toEqual([[]]);
+  });
+
   it('warns before losing changes that could not be sent', async () => {
     await renderAccount();
     await screen.findByText('Synced just now');
@@ -222,11 +296,15 @@ describe('Account screen, signed in', () => {
     // Someone else's session here ended elsewhere (signed out from another device, or removed from a plan).
     await mockDb.runAsync("INSERT INTO sync_state (key, value) VALUES ('user_id', 'someone-else')");
     await createDeck(mockDb, { name: 'Not Asha’s' });
+    await addCalendarReminder(mockDb, exam);
+    const planned = remindersWhenPlanned();
     await renderAccount();
 
     expect(await screen.findByText('Synced just now')).toBeOnTheScreen();
     expect(jest.mocked(postSync).mock.calls[0][0].changes).toEqual([]);
     expect(await listDecks(mockDb)).toEqual([]);
+    expect(await listCalendarReminders(mockDb)).toEqual([]);
+    expect(await Promise.all(planned)).toEqual([[]]);
     expect(await accountOnDevice(mockDb)).toBe('user-1');
   });
 });
@@ -308,25 +386,35 @@ describe('Account screen, users on the plan', () => {
   it("switches user: this user's data leaves the device first, then the session changes, and it goes home", async () => {
     serve(profile, users());
     await createDeck(mockDb, { name: 'Physics' });
+    await addCalendarReminder(mockDb, exam);
     const client = createTestQueryClient();
     await renderAccount(client);
     await screen.findByText('Synced just now');
     expect(client.getQueryCache().getAll().length).toBeGreaterThan(0);
     const syncsBefore = jest.mocked(postSync).mock.calls.length;
+    const planned = remindersWhenPlanned();
     // What is on the device at the moment the session changes: nothing of Asha's, on it or in what the app
     // has kept from the server (her profile, plan and users) to show the next user.
     let atSwitch: unknown[] | null = null;
+    let remindersAtSwitch: unknown[] | null = null;
     let cachedAtSwitch: unknown[] | null = null;
     jest.mocked(authClient.$fetch).mockImplementationOnce((async () => {
       cachedAtSwitch = client.getQueryCache().getAll().map((q) => q.queryKey);
       atSwitch = await listDecks(mockDb);
+      remindersAtSwitch = await listCalendarReminders(mockDb);
       return { data: { user: { id: 'alex', name: 'Alex' } }, error: null };
     }) as never);
 
     await fireEvent.press(await screen.findByLabelText('Switch to Alex'));
     await waitFor(() => expect(mockRouter.router.dismissTo).toHaveBeenCalledWith('/'));
     expect(atSwitch).toEqual([]);
+    expect(remindersAtSwitch).toEqual([]);
     expect(cachedAtSwitch).toEqual([]);
+    // Asha's exam notification was taken off the phone before Alex's session began.
+    expect(await Promise.all(planned)).toEqual([[]]);
+    const fetches = jest.mocked(authClient.$fetch).mock;
+    const switchedAt = fetches.invocationCallOrder[fetches.calls.findIndex(([path]) => path === '/members/switch')];
+    expect(jest.mocked(refreshStudyAlerts).mock.invocationCallOrder[0]).toBeLessThan(switchedAt);
     expect(jest.mocked(confirm).mock.calls[0][0]).toBe('Switch to Alex?');
     expect(authClient.$fetch).toHaveBeenCalledWith('/members/switch', { method: 'POST', body: { userId: 'alex' } });
     expect(authClient.$store.notify).toHaveBeenCalledWith('$sessionSignal');
