@@ -175,7 +175,7 @@ export function createApp({
   // OAuth discovery: /.well-known/oauth-authorization-server/api/auth and
   // /.well-known/oauth-protected-resource/mcp, served by the Better Auth plugins.
   app.get('/.well-known/*', (c) => auth.handler(c.req.raw));
-  app.route('/api/sync', syncRoutes(db, auth, files.storage));
+  app.route('/api/sync', syncRoutes(db, auth, files.storage, env.sync));
   if (files.disk) app.route(LOCAL_FILES_PATH, localFileRoutes(files.disk, env.files));
   app.route('/api/files', fileRoutes(db, auth, files.storage, env.files));
   app.route('/api/ai', aiRoutes(db, auth, env.ai, aiModel, ceiling));

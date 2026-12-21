@@ -4,8 +4,12 @@ import { API_URL } from '@/services/api';
 import { authFetchOptions } from '@/services/auth-client';
 
 export class SyncHttpError extends Error {
-  constructor(readonly status: number) {
-    super(status === 401 ? 'Your session ended. Please sign in again.' : `The server said ${status}.`);
+  /** `serverMessage`: the server's own words, when it sent some (a sync limit, for example). */
+  constructor(
+    readonly status: number,
+    serverMessage?: string | null,
+  ) {
+    super(status === 401 ? 'Your session ended. Please sign in again.' : serverMessage || `The server said ${status}.`);
   }
 }
 
@@ -18,7 +22,10 @@ export async function postSync(request: SyncRequest): Promise<SyncResponse> {
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
   });
-  if (!res.ok) throw new SyncHttpError(res.status);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    throw new SyncHttpError(res.status, typeof body?.error === 'string' ? body.error : null);
+  }
   return (await res.json()) as SyncResponse;
 }
 

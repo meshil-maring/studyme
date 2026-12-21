@@ -136,6 +136,11 @@ export type Env = {
   admin: { emails: string[] };
   ai: AiConfig;
   mcp: McpConfig;
+  /**
+   * POST /api/sync per account (src/sync/limits.ts): syncs a minute (SYNC_PER_MINUTE, default 120) and bytes
+   * of synced data (SYNC_MAX_MB, default 200); 0 = no limit.
+   */
+  sync: { perMinute: number; maxBytes: number };
   handwriting: HandwritingConfig;
   account: AccountConfig;
   isDev: boolean;
@@ -299,6 +304,13 @@ export type McpConfig = {
   /** Hours an unsaved roadmap draft is kept (MCP_DRAFT_HOURS). */
   draftHours: number;
 };
+
+/** A whole number 0 or more from a setting; unset or not a number gives `fallback`. */
+function readCount(value: string | undefined, fallback: number): number {
+  if (value === undefined || value.trim() === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
 
 function readMcp(source: NodeJS.ProcessEnv, corsOrigins: string[]): McpConfig {
   const count = (value: string | undefined, fallback: number) => {
@@ -569,6 +581,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
     admin: { emails: readAdminEmails(source.ADMIN_EMAILS) },
     ai,
     mcp: readMcp(source, corsOrigins),
+    sync: { perMinute: readCount(source.SYNC_PER_MINUTE, 120), maxBytes: readCount(source.SYNC_MAX_MB, 200) * MB },
     handwriting: readHandwriting(source),
     account: readAccount(source, ai, isDev),
     isDev,
