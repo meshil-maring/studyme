@@ -140,6 +140,8 @@ export default function NotePageScreen() {
           ref={scrollRef}
           onScroll={onScroll}
           scrollEventThrottle={16}
+          // Taps on buttons (the box being typed in, the toolbar) work while the keyboard is up.
+          keyboardShouldPersistTaps="handled"
           className="flex-1"
           contentContainerClassName={full ? 'w-full gap-2 px-2 pb-6' : 'w-full max-w-3xl self-center gap-3 px-4 pb-8 pt-1'}
           // While writing, touches on the page draw instead of scrolling; the hand tool scrolls.

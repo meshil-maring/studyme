@@ -83,28 +83,28 @@ type Props = {
   noteId?: string | null;
 };
 
+/** The text as it will look when the note is read. */
+export function RichTextPreview({ value }: { value: string }) {
+  return value.trim() ? (
+    <NoteLinksProvider links={PREVIEW_LINKS}>
+      <RichText text={value} />
+    </NoteLinksProvider>
+  ) : (
+    <Text className="text-base text-muted">Nothing to preview yet</Text>
+  );
+}
+
+type EditorOptions = Pick<Props, 'value' | 'onChangeText' | 'label' | 'voice' | 'marks' | 'noteId'>;
+
 /**
- * A text box with a formatting toolbar (headings, bold, underline, highlight, lists, tables), voice
- * typing and a preview.
+ * What a rich text box needs, apart from how it looks: the toolbar's tools, voice typing, links to
+ * notes, and the props for its TextInput. RichTextInput uses it; so does the note page on Android,
+ * whose toolbar sits on the keyboard instead of over the box.
  */
-export function RichTextInput({
-  value,
-  onChangeText,
-  placeholder,
-  accent,
-  label = 'Answer',
-  compact = false,
-  voice = 'text',
-  marks = false,
-  noteId = null,
-}: Props) {
-  const colors = useColors();
-  const minHeight = compact ? 'min-h-20' : 'min-h-32';
+export function useRichTextEditor({ value, onChangeText, label = 'Answer', voice = 'text', marks = false, noteId = null }: EditorOptions) {
   const selection = useRef<Selection>({ start: value.length, end: value.length });
   // Set only right after a toolbar edit, to put the cursor in the right place; then let the user move it.
   const [forcedSelection, setForcedSelection] = useState<Selection | undefined>(undefined);
-  const [focused, setFocused] = useState(false);
-  const [preview, setPreview] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   // "Link to a note": the picker is open, for the words selected then (null: none).
   const [linking, setLinking] = useState<{ words: string | null } | null>(null);
@@ -141,6 +141,76 @@ export function RichTextInput({
     applyEdit(insertSpoken(value, placed.current ? selection.current : null, spoken, voice || 'text'));
   }
 
+  const startVoice =
+    voice && canOfferVoice()
+      ? () => {
+          Keyboard.dismiss();
+          setSpeaking(true);
+        }
+      : null;
+
+  return {
+    tools: marks ? NOTE_TOOLS : TOOLS,
+    applyTool,
+    /** Opens voice typing; null when it can't be offered here. */
+    startVoice,
+    /** For the TextInput: its text, and where the cursor is. */
+    inputProps: {
+      value,
+      onChangeText,
+      selection: forcedSelection,
+      onSelectionChange: (e: { nativeEvent: { selection: Selection } }) => {
+        selection.current = e.nativeEvent.selection;
+        if (forcedSelection) setForcedSelection(undefined);
+      },
+      onFocus: () => {
+        placed.current = true;
+      },
+    },
+    /** The voice typing sheet and the note picker, to render with the box. */
+    sheets: (
+      <>
+        {voice ? (
+          <VoiceSheet visible={speaking} label={label} field={voice} onClose={() => setSpeaking(false)} onAdd={addSpoken} />
+        ) : null}
+        {marks ? (
+          <NoteLinkPicker
+            visible={linking !== null}
+            exclude={noteId}
+            words={linking?.words ?? null}
+            onClose={() => setLinking(null)}
+            onPick={linkTo}
+          />
+        ) : null}
+      </>
+    ),
+  };
+}
+
+export type RichTextEditor = ReturnType<typeof useRichTextEditor>;
+export type { Tool as RichTextTool };
+
+/**
+ * A text box with a formatting toolbar (headings, bold, underline, highlight, lists, tables), voice
+ * typing and a preview.
+ */
+export function RichTextInput({
+  value,
+  onChangeText,
+  placeholder,
+  accent,
+  label = 'Answer',
+  compact = false,
+  voice = 'text',
+  marks = false,
+  noteId = null,
+}: Props) {
+  const colors = useColors();
+  const minHeight = compact ? 'min-h-20' : 'min-h-32';
+  const editor = useRichTextEditor({ value, onChangeText, label, voice, marks, noteId });
+  const [focused, setFocused] = useState(false);
+  const [preview, setPreview] = useState(false);
+
   return (
     <View
       className="overflow-hidden rounded-xl"
@@ -148,10 +218,10 @@ export function RichTextInput({
     >
       <View className="flex-row items-center border-b border-line bg-surface">
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="px-1" keyboardShouldPersistTaps="always">
-          {(marks ? NOTE_TOOLS : TOOLS).map((tool) => (
+          {editor.tools.map((tool) => (
             <Pressable
               key={tool.label}
-              onPress={() => applyTool(tool)}
+              onPress={() => editor.applyTool(tool)}
               disabled={preview}
               accessibilityRole="button"
               accessibilityLabel={tool.label}
@@ -161,12 +231,9 @@ export function RichTextInput({
             </Pressable>
           ))}
         </ScrollView>
-        {voice && canOfferVoice() ? (
+        {editor.startVoice ? (
           <Pressable
-            onPress={() => {
-              Keyboard.dismiss();
-              setSpeaking(true);
-            }}
+            onPress={editor.startVoice}
             accessibilityRole="button"
             accessibilityLabel={`Voice typing: ${label}`}
             className="h-11 w-10 items-center justify-center rounded-lg active:bg-line"
@@ -188,29 +255,17 @@ export function RichTextInput({
 
       {preview ? (
         <View className={`${minHeight} bg-card px-4 py-3`}>
-          {value.trim() ? (
-            <NoteLinksProvider links={PREVIEW_LINKS}>
-              <RichText text={value} />
-            </NoteLinksProvider>
-          ) : (
-            <Text className="text-base text-muted">Nothing to preview yet</Text>
-          )}
+          <RichTextPreview value={value} />
         </View>
       ) : (
         <TextInput
-          value={value}
-          onChangeText={onChangeText}
+          {...editor.inputProps}
           placeholder={placeholder}
           placeholderTextColor={colors.faint}
           multiline
           textAlignVertical="top"
-          selection={forcedSelection}
-          onSelectionChange={(e) => {
-            selection.current = e.nativeEvent.selection;
-            if (forcedSelection) setForcedSelection(undefined);
-          }}
           onFocus={() => {
-            placed.current = true;
+            editor.inputProps.onFocus();
             setFocused(true);
           }}
           onBlur={() => setFocused(false)}
@@ -219,18 +274,7 @@ export function RichTextInput({
           className={`${minHeight} bg-card px-4 py-3 text-base text-ink`}
         />
       )}
-      {voice ? (
-        <VoiceSheet visible={speaking} label={label} field={voice} onClose={() => setSpeaking(false)} onAdd={addSpoken} />
-      ) : null}
-      {marks ? (
-        <NoteLinkPicker
-          visible={linking !== null}
-          exclude={noteId}
-          words={linking?.words ?? null}
-          onClose={() => setLinking(null)}
-          onPick={linkTo}
-        />
-      ) : null}
+      {editor.sheets}
     </View>
   );
 }

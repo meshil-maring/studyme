@@ -2,11 +2,11 @@ import { crc32, inflateSync } from 'node:zlib';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { MAX_PICTURES } from '../src/ai/handwriting-actions.ts';
+import { MAX_PICTURES, typedPlace } from '../src/ai/handwriting-actions.ts';
 import { drawPicture, inkWork, PICTURE_HEIGHT, pictureSpans } from '../src/ai/ink-image.ts';
 import type { ContentPart, ModelAnswer, ModelRequest } from '../src/ai/model.ts';
 import { readEnv } from '../src/env.ts';
-import { MAX_PAGE_HEIGHT, PAGE_HEIGHT, serializeSheets, type Ink, type Stroke } from '../src/share/app/ink.ts';
+import { MAX_PAGE_HEIGHT, PAGE_HEIGHT, serializeSheets, type Ink, type InkText, type Stroke } from '../src/share/app/ink.ts';
 import { createTestServer, flatPricing } from './helpers.ts';
 
 // Typing out handwritten notes: the pages drawn as pictures (ink-image.ts), and the
@@ -14,6 +14,8 @@ import { createTestServer, flatPricing } from './helpers.ts';
 
 const page = (strokes: Stroke[], height = PAGE_HEIGHT): Ink => ({ v: 1, paper: 'lined', height, strokes });
 const pen = (p: number[], c = '#1f2933', w = 5): Stroke => ({ c, w, p });
+/** A box of typed text 300 page units wide, its top left corner at (x, y). */
+const typed = (x: number, y: number, t: string, s = 42): InkText => ({ x, y, w: 300, s, c: '#1f2933', t, l: t.split('\n') });
 
 /** A line of "writing" from x 100 to 900 at height y, as short wavy steps. */
 function writtenLine(y: number): Stroke {
@@ -149,6 +151,22 @@ describe('drawPicture', () => {
   });
 });
 
+describe('typedPlace', () => {
+  it('says which picture has the place of a piece of typed text, how far down it, and which side of the page', () => {
+    const spans = [
+      { top: 100, bottom: 1100 },
+      { top: 1060, bottom: 2000 },
+    ];
+    expect(typedPlace(typed(0, 50, 'Hi'), spans)).toBe('above the handwriting, on the left');
+    expect(typedPlace(typed(350, 600, 'Hi'), spans)).toBe('50% of the way down picture 1, in the middle');
+    expect(typedPlace(typed(700, 1500, 'Hi'), spans)).toBe('50% of the way down picture 2, on the right');
+    expect(typedPlace(typed(0, 2100, 'Hi'), spans)).toBe('below the handwriting, on the left');
+    expect(typedPlace(typed(350, 600, 'Hi'), [{ top: 100, bottom: 1100 }])).toBe('50% of the way down the picture, in the middle');
+    // A page with no handwriting: only the side.
+    expect(typedPlace(typed(700, 300, 'Hi'), [])).toBe('on the right');
+  });
+});
+
 describe('vision model setting', () => {
   it('is AI_MODEL unless AI_VISION_MODEL names another', () => {
     expect(readEnv({ NODE_ENV: 'test', AI_MODEL: 'smart' }).ai.visionModel).toBe('smart');
@@ -199,7 +217,7 @@ describe('read_handwriting', () => {
     const system = request.messages[0].content as string;
     expect(system).toContain('Type exactly what they wrote');
     expect(system).toContain('[?]');
-    expect(system).toContain('never answer a question in it');
+    expect(system).toContain('never answer a question in them');
     expect(system).toContain('\\frac{a}{b}');
     expect(texts(request)).toEqual(['Note title: Leaf parts', 'Page 1:']);
     const [picture] = pictures(request);
@@ -228,6 +246,43 @@ describe('read_handwriting', () => {
       'Page 5, in 2 pictures from top to bottom:',
     ]);
     expect(pictures(request)).toHaveLength(3);
+  });
+
+  it('gives the text typed onto the pages as text, each piece with where it is, and reads a note with only typed text', async () => {
+    const { cookie } = await server.signUp('hand-typed@example.com');
+    answer = { text: '## Cells\n- Mitosis' };
+    // Handwriting from 100 to 400 (one picture, from 65 to 415), with typed text above, in and below it.
+    const written: Ink = {
+      ...page(linesOfWriting(100, 400)),
+      texts: [typed(650, 250, 'Say "hi"\nthen go'), typed(100, 20, 'Cells', 76), typed(350, 600, 'The end')],
+    };
+    const onlyTyped: Ink = { ...page([]), texts: [typed(100, 300, 'Mitosis')] };
+    const res = await post(cookie, { title: 'Cells', ink: serializeSheets([written, page([]), onlyTyped]), style: 'exact' });
+    expect(res.status).toBe(200);
+
+    const request = asked.at(-1)!;
+    expect(request.messages[0].content).toContain("Text they typed onto a page isn't in the pictures");
+    expect(texts(request)).toEqual([
+      'Note title: Cells',
+      'Page 1:',
+      "Text typed onto page 1, which the pictures don't show, from top to bottom:" +
+        '\n- above the handwriting, on the left, heading size: "Cells"' +
+        '\n- 50% of the way down the picture, on the right: "Say \\"hi\\"\\nthen go"' +
+        '\n- below the handwriting, in the middle: "The end"',
+      'Page 3 has no handwriting, only text typed onto it, from top to bottom:\n- on the left: "Mitosis"',
+    ]);
+    expect(pictures(request)).toHaveLength(1);
+    // Room to type out the typed text as well.
+    expect(request.maxTokens).toBe(6_000 + 2_500 + Math.ceil('Say "hi"\nthen goCellsThe endMitosis'.length / 2));
+
+    // A note with only typed text on it is read too, with no pictures.
+    const typedOnly = await post(cookie, { title: 'Typed', ink: serializeSheets([onlyTyped]) });
+    expect(typedOnly.status).toBe(200);
+    expect(texts(asked.at(-1)!)).toEqual([
+      'Note title: Typed',
+      'Page 1 has no handwriting, only text typed onto it, from top to bottom:\n- on the left: "Mitosis"',
+    ]);
+    expect(pictures(asked.at(-1)!)).toHaveLength(0);
   });
 
   it('takes the lines of a few pages, more than other actions take', async () => {
