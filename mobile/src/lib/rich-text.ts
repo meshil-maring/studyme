@@ -3,6 +3,8 @@
 //
 //   # Heading        ## Subheading      ### Heading 3      #### Heading 4
 //   - bullet         1. numbered
+//   - [ ] to do      - [x] done        a checklist: in a note the student ticks an item by tapping
+//                                      its box (an AI app can write one, or tick an item, too)
 //   **bold**   *italic*   __underline__   ==highlight==   `code`
 //   | Name | Meaning |      a table: lines starting with "|";
 //   |---|---|               a |---| line under the first row makes it the header
@@ -210,7 +212,18 @@ export type Block = {
   env?: EnvKind;
   /** Exercises only, when the title says. */
   difficulty?: Difficulty;
+  /** Checklist items only ("- [ ] …", "- [x] …", a bullet with a box). */
+  check?: BlockCheck;
 };
+
+/**
+ * A checklist item: whether it is ticked, which of the text's items it is in reading order (from 0,
+ * set by parseRichText), and the line of the text it is on (to tick it there, see toggleCheckLine).
+ */
+export type BlockCheck = { done: boolean; index: number; line: number };
+
+/** A checklist item as written: "- [ ] words" or "- [x] words" ("[X]" and "• [ ]" too). */
+const CHECK_LINE = /^[-•] \[([ xX])\](?: (.*))?$/;
 
 const ENV_KINDS: Record<string, EnvKind> = {
   definition: 'definition',
@@ -381,7 +394,7 @@ function parseMarks(text: string, style: SpanStyle, formulas: Formula[], line: n
   return spans;
 }
 
-const BLOCK_PREFIX = /^(#{1,4} |- |• |\d+\. )/;
+const BLOCK_PREFIX = /^(#{1,4} |[-•] \[[ xX]\] |- |• |\d+\. )/;
 
 const isTableLine = (line: string) => line.trim().startsWith('|');
 
@@ -437,7 +450,46 @@ function parseTable(lines: string[], base: number): Block {
 export function parseRichText(text: string): Block[] {
   const blocks = parseLines(mendLatex(text).split('\n'), 0);
   numberMarks(blocks);
+  numberChecks(blocks);
   return blocks;
+}
+
+/** Numbers the checklist items in reading order (inside boxes too). */
+function numberChecks(blocks: Block[]): void {
+  let index = 0;
+  const visit = (list: Block[]) => {
+    for (const block of list) {
+      if (block.check) block.check.index = index++;
+      visit(block.children ?? []);
+    }
+  };
+  visit(blocks);
+}
+
+/** A text's checklist items, in reading order: ticked or not, the line each is on, and its words. */
+export function textChecks(text: string): (BlockCheck & { label: string })[] {
+  const out: (BlockCheck & { label: string })[] = [];
+  const visit = (list: Block[]) => {
+    for (const block of list) {
+      if (block.check) out.push({ ...block.check, label: block.spans.map((s) => s.text).join('').trim() });
+      visit(block.children ?? []);
+    }
+  };
+  visit(parseRichText(text));
+  return out;
+}
+
+/**
+ * The text with the checklist item on line `line` ticked (or unticked, or set to `done`); null when
+ * that line isn't a checklist item.
+ */
+export function toggleCheckLine(text: string, line: number, done?: boolean): string | null {
+  const lines = text.split('\n');
+  const found = lines[line] === undefined ? null : CHECK_LINE.exec(lines[line]);
+  if (!found) return null;
+  const next = done ?? found[1] === ' ';
+  lines[line] = `${lines[line].slice(0, 2)}[${next ? 'x' : ' '}]${lines[line].slice(5)}`;
+  return lines.join('\n');
 }
 
 /** About six words, for a mark named after the text around it. */
@@ -655,6 +707,8 @@ function parseLine(line: string, at: number): Block {
   if (line.startsWith('### ')) return { type: 'h3', spans: inline(line.slice(4)) };
   if (line.startsWith('## ')) return { type: 'h2', spans: inline(line.slice(3)) };
   if (line.startsWith('# ')) return { type: 'h1', spans: inline(line.slice(2)) };
+  const check = CHECK_LINE.exec(line);
+  if (check) return { type: 'bullet', check: { done: check[1] !== ' ', index: -1, line: at }, spans: inline(check[2] ?? '') };
   if (line.startsWith('- ') || line.startsWith('• ')) return { type: 'bullet', spans: inline(line.slice(2)) };
   const numbered = /^(\d+)\. (.*)$/.exec(line);
   if (numbered) return { type: 'number', number: Number(numbered[1]), spans: inline(numbered[2]) };
@@ -694,6 +748,7 @@ function blocksToPlainText(blocks: Block[]): string {
       if (block.type === 'box' || block.type === 'env') {
         return [line, blocksToPlainText(block.children ?? [])].filter(Boolean).join('\n');
       }
+      if (block.check) return `${block.check.done ? '☑' : '☐'} ${line}`;
       if (block.type === 'bullet') return `• ${line}`;
       if (block.type === 'number') return `${block.number}. ${line}`;
       if (block.type === 'table') {
@@ -733,18 +788,32 @@ export function wrapSelection(text: string, selection: Selection, mark: string):
   };
 }
 
+/** What the editor's Checklist button puts in front of a line. */
+export const CHECK_PREFIX = '- [ ] ';
+
 /**
- * Turns the selected lines into headings or list items ("# " … "#### ", "- ", "1. ").
- * If every selected line already has that kind of prefix, it is removed instead.
+ * Turns the selected lines into headings or list items ("# " … "#### ", "- ", "1. ", or "- [ ] " for a
+ * checklist). If every selected line already has that kind of prefix, it is removed instead.
  */
-export function toggleLinePrefix(text: string, selection: Selection, prefix: '# ' | '## ' | '### ' | '#### ' | '- ' | '1. '): Edit {
+export function toggleLinePrefix(
+  text: string,
+  selection: Selection,
+  prefix: '# ' | '## ' | '### ' | '#### ' | '- ' | '1. ' | typeof CHECK_PREFIX,
+): Edit {
   const lineStart = text.lastIndexOf('\n', selection.start - 1) + 1;
   const nextBreak = text.indexOf('\n', selection.end);
   const lineEnd = nextBreak === -1 ? text.length : nextBreak;
   const lines = text.slice(lineStart, lineEnd).split('\n');
 
+  const isCheck = (line: string) => /^[-•] \[[ xX]\] /.test(line);
   const hasPrefix = (line: string) =>
-    prefix === '1. ' ? /^\d+\. /.test(line) : line.startsWith(prefix);
+    prefix === '1. '
+      ? /^\d+\. /.test(line)
+      : prefix === CHECK_PREFIX
+        ? isCheck(line)
+        : prefix === '- '
+          ? line.startsWith(prefix) && !isCheck(line)
+          : line.startsWith(prefix);
   const removing = lines.every(hasPrefix);
 
   const changed = lines

@@ -62,7 +62,8 @@ const KEEP_PARTS =
   'belongs to. Keep existing diagrams unless asked to change them. Keep every "[?]" where it is: it marks a word ' +
   'the student still has to read from their handwritten page, so never guess what it says. Keep every "{#…}" ' +
   'mark (a place the student marked to come back to) just before the words it is in front of, and every "[[…]]" ' +
-  'link to another note as it is written (its words may move with the sentence they are in).';
+  'link to another note as it is written (its words may move with the sentence they are in). Keep every checklist ' +
+  'item ("- [ ] …" or "- [x] …") with its tick as it is.';
 
 /** Extra wishes the student typed, if any. */
 export const wishes = (text: string | undefined) => (text ? `\n\nThe student also asked: ${text}` : '');

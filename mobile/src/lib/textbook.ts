@@ -27,7 +27,15 @@ export type StepRole = 'question' | 'step' | 'solution' | 'answer';
 export type TextbookNode =
   | { kind: 'heading'; level: HeadingLevel; number: string | null; id: string; spans: Span[]; text: string; page: string | null }
   | { kind: 'paragraph'; spans: Span[]; page?: string | null }
-  | { kind: 'list'; ordered: boolean; start: number; items: Span[][]; pages?: (string | null)[] }
+  | {
+      kind: 'list';
+      ordered: boolean;
+      start: number;
+      items: Span[][];
+      pages?: (string | null)[];
+      /** Each item's checklist box ("- [ ] …"): ticked or not, and which of the text's items it is; null for a plain item. */
+      checks?: ({ done: boolean; index: number } | null)[];
+    }
   | { kind: 'math'; latex: string; number: string | null }
   | { kind: 'code'; code: string; lang: string | null }
   | { kind: 'table'; header: TableRow | null; rows: TableRow[] }
@@ -181,19 +189,28 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
           const ordered = block.type === 'number';
           const items: Span[][] = [];
           const itemPages: (string | null)[] = [];
+          const itemChecks: ({ done: boolean; index: number } | null)[] = [];
           const start = block.number ?? 1;
           let k = i;
           for (; k < list.length; k++) {
             const item = list[k];
             if (item.type === (ordered ? 'number' : 'bullet')) {
               items.push(item.spans);
+              itemChecks.push(item.check ? { done: item.check.done, index: item.check.index } : null);
               itemPages.push(isQuestion(spansText(item.spans)) ? pages.next('q', spansText(item.spans)) : null);
               if (k > i) words += spansText(item.spans).split(/\s+/).filter(Boolean).length;
             } else if (!(item.type === 'blank' && list[k + 1]?.type === (ordered ? 'number' : 'bullet'))) {
               break;
             }
           }
-          nodes.push({ kind: 'list', ordered, start, items, ...(itemPages.some(Boolean) ? { pages: itemPages } : {}) });
+          nodes.push({
+            kind: 'list',
+            ordered,
+            start,
+            items,
+            ...(itemPages.some(Boolean) ? { pages: itemPages } : {}),
+            ...(itemChecks.some(Boolean) ? { checks: itemChecks } : {}),
+          });
           i = k - 1;
           break;
         }

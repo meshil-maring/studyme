@@ -305,6 +305,9 @@ export function createMcpServer(db: Db, caller: McpCaller, images: McpOptions): 
         'the app opens it when tapped. To connect notes on related topics (e.g. a note "India history" and a note ' +
         '"1990 history"), find them with list_notes and add links where the text mentions the topic, with ' +
         'edit_note_part or update_note. ' +
+        'CHECKLISTS: "- [ ] …" lines in a note are things to do, "- [x] …" ones are done, and the student ticks them ' +
+        'in the app. When the student asks for a to-do list or a revision plan in a note, write it as a checklist; ' +
+        'when they say they did something on it, tick it ("[ ]" to "[x]") with edit_note_part or update_note. ' +
         'PLANS: making a new learning path and putting questions in Memories need a plan that has them; a tool refused ' +
         'for that says which plan, and what the student keeps: tell them. Every tool that changes something takes an ' +
         'optional idempotency_key: use a new random one for each change, and the same one only to retry that change.',

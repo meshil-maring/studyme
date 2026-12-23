@@ -105,6 +105,16 @@ export const TEXTBOOK_CSS = `
 /* Lists numbered with real text (so the numbers can be selected), set where the marker would be. */
 .tb-article ol.tb-ol{list-style:none}
 .tb-article ol.tb-ol>li{position:relative}
+/* Checklist items ("- [ ] …"): a box where the bullet would be; tapped, the app ticks it. */
+.tb-article li.tb-check{list-style:none;position:relative}
+.tb-check-box{position:absolute;right:calc(100% + .35em);top:.32em;box-sizing:border-box;width:1.05em;height:1.05em;margin:0;padding:0;
+  border:2px solid var(--tb-secondary);border-radius:.22em;background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent}
+/* A bigger place to tap than the box itself. */
+button.tb-check-box::before{content:'';position:absolute;inset:-.6em}
+.tb-check-done>.tb-check-box{background:var(--tb-link);border-color:var(--tb-link)}
+.tb-check-done>.tb-check-box::after{content:'';position:absolute;left:.3em;top:.08em;width:.25em;height:.5em;border:solid var(--tb-page);
+  border-width:0 .14em .14em 0;transform:rotate(45deg)}
+.tb-article li.tb-check-done{color:var(--tb-secondary);text-decoration:line-through}
 .tb-li-num{position:absolute;right:calc(100% + .2em);top:0;white-space:nowrap;font-family:${FONTS.heading};font-size:.85em;font-weight:600;
   line-height:calc(1.7em / .85);color:var(--tb-secondary)}
 

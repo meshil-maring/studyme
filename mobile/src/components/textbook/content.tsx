@@ -22,6 +22,8 @@ export type ContentContextValue = {
   onOpenLink: (url: string) => void;
   /** A diagram was tapped (shown full screen inside the reader). */
   onZoom: (src: string, alt: string) => void;
+  /** A checklist item's box was tapped: item `index` of the chapter's text (ticked by the app). Null: boxes only show. */
+  onToggleCheck?: ((index: number) => void) | null;
 };
 
 export const ContentContext = createContext<ContentContextValue>({
@@ -71,6 +73,8 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
     case 'list': {
       // Numbers are text, not list markers, so they can be selected and copied with the item.
       const items = node.items.map((item, i) => {
+        const check = node.checks?.[i];
+        if (check) return <CheckItem key={i} spans={item} done={check.done} index={check.index} />;
         const number = node.ordered ? <ListNumber n={node.start + i} /> : null;
         return node.pages?.[i] ? (
           <Question key={i} page={node.pages[i]} spans={item} Tag="li" number={number} />
@@ -121,6 +125,28 @@ const MARK_ICON = (
 /** An ordered list item's number, set in the margin where a list marker would be. */
 function ListNumber({ n }: { n: number }) {
   return <span className="tb-li-num">{n}. </span>;
+}
+
+/** A checklist item ("- [ ] …"): its box where the bullet would be (tapped, the app ticks it), a ticked one's words struck through. */
+function CheckItem({ spans, done, index }: { spans: Span[]; done: boolean; index: number }) {
+  const { onToggleCheck } = useContext(ContentContext);
+  const label = plain(spans) || 'Checklist item';
+  const box = onToggleCheck ? (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={done}
+      aria-label={label}
+      className="tb-check-box"
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggleCheck(index);
+      }}
+    />
+  ) : (
+    <span role="checkbox" aria-checked={done} aria-label={label} className="tb-check-box" />
+  );
+  return <TextBlock spans={spans} Tag="li" className={done ? 'tb-check tb-check-done' : 'tb-check'} before={box} />;
 }
 
 /** A question ("Q1. …") with its own handwriting page (select it and pick "Write by hand"). */

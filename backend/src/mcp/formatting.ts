@@ -60,6 +60,10 @@ export const NOTE_EXTRAS =
   'MARKS: "{#Name}" written just before some words (or "{#}" at the end of a heading\'s line, for the whole ' +
   'section) is a place the student marked to come back to; the app lists the marks at the side of the note and ' +
   'jumps to them. Keep every mark where it is when you change a note, and add one only when the user asks. ' +
+  'CHECKLISTS: "- [ ] Revise chapter 3" is a checklist item to do and "- [x] Read the summary" one that is done, ' +
+  'one item a line; the student ticks an item by tapping its box. Use a checklist for things to do (a revision ' +
+  'plan, steps to finish, topics still to learn), not for facts. To tick an item, change "[ ]" to "[x]" (or back), ' +
+  'and keep the student\'s ticks as they are when you change a note. ' +
   'LINKS TO NOTES: "[[Note title]]" in the text links to the student\'s note with that exact title (any case), ' +
   '"[[Note title#Section]]" to a section in it (a heading\'s words), "[[Note title|words]]" shows other words, ' +
   'and "[[#Section]]" goes to a section of the same note. Tapped, the app opens that note there, e.g. "In ' +

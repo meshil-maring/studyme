@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { createContext, Fragment, useContext, useState, type ReactNode } from 'react';
-import { Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View, type TextStyle } from 'react-native';
 
 import { Diagram } from '@/components/ui/diagram';
 import { BlockFormula, InlineFormula } from '@/components/ui/formula';
 import { fontSizeOf } from '@/components/ui/math-text';
 import { useNoteLinks } from '@/components/ui/note-links';
+import { TextChecks, useTextChecks } from '@/components/ui/note-checks';
 import { useNoteMarks } from '@/components/ui/note-marks';
 import { type Colors, Icon, type IconName, useColors } from '@/components/ui';
 import { typesetPlainMathCached } from '@/lib/plain-math';
@@ -109,7 +110,11 @@ const SIDE_BY_SIDE_WIDTH = 520;
 /** Shows text written with the formatting toolbar (headings, bold, lists…), boxes and diagrams. */
 export function RichText({ text, tone = 'default', center = false, size, plainMath = false }: Props) {
   const readingSize = useReadingSize();
-  return <Blocks blocks={parseRichText(plainMath ? typesetPlainMathCached(text) : text)} tone={tone} center={center} size={size ?? readingSize} />;
+  return (
+    <TextChecks text={text}>
+      <Blocks blocks={parseRichText(plainMath ? typesetPlainMathCached(text) : text)} tone={tone} center={center} size={size ?? readingSize} />
+    </TextChecks>
+  );
 }
 
 /** The colour of text in a tone: white on the blue answer side of a flashcard, else ink. */
@@ -294,6 +299,7 @@ function BlockView({
   const colors = useColors();
   const { cornell, article } = useContext(NoteLookContext);
   const font = useNoteFont();
+  const tick = useTextChecks();
   if (block.type === 'blank') return <View className="h-2" />;
 
   const body = fitLines(BODY_TEXT[size], block.spans);
@@ -401,6 +407,47 @@ function BlockView({
   if (block.type === 'table') {
     return <TableView block={block} body={body} size={size} tone={tone} />;
   }
+  if (block.check) {
+    // A checklist item: its box (tapped in a note's own view, ticked), and a ticked item's words
+    // struck through and greyed.
+    const { done, index } = block.check;
+    const label = block.spans.map((s) => s.text).join('').trim() || 'Checklist item';
+    const icon = (
+      <Icon
+        name={done ? 'checkbox' : 'square-outline'}
+        size={CHECK_BOX_SIZE[size]}
+        color={tone === 'onDark' ? colors.white : done ? colors.primary : colors.faint}
+      />
+    );
+    return (
+      <View className="flex-row gap-2 pl-0.5">
+        {tick ? (
+          <Pressable
+            onPress={() => tick(index)}
+            hitSlop={10}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: done }}
+            accessibilityLabel={label}
+            accessibilityHint={done ? 'Unticks this item' : 'Ticks this item'}
+            className="active:opacity-60"
+            testID="check-box"
+          >
+            {icon}
+          </Pressable>
+        ) : (
+          <View accessible accessibilityRole="checkbox" accessibilityState={{ checked: done }} accessibilityLabel={label}>
+            {icon}
+          </View>
+        )}
+        <Text
+          className={`${ink} ${body} flex-1 ${done ? 'line-through' : ''}`}
+          style={[done && tone === 'default' ? { color: colors.muted } : undefined, font]}
+        >
+          {done && tone === 'default' ? spansAs(body, colors.muted) : spans}
+        </Text>
+      </View>
+    );
+  }
   if (block.type === 'bullet' || block.type === 'number') {
     const box = boxKind ? boxStyle(colors, boxKind) : undefined;
     // Purple bullets in the Cornell look and in purple boxes (not on the blue side of a flashcard).
@@ -428,6 +475,9 @@ function BlockView({
     </Text>
   );
 }
+
+/** A checklist item's box at each text size, about as tall as a line. */
+const CHECK_BOX_SIZE: Record<RichTextSize, number> = { sm: 18, base: 22, lg: 26, xl: 30 };
 
 /** Paragraph and list text at each size. */
 const BODY_TEXT: Record<RichTextSize, string> = {

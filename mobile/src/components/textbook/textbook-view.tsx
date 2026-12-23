@@ -670,8 +670,9 @@ export function TextbookView(props: TextbookReaderProps) {
       onOpenImage: (ref: string) => call(props.onOpenImage, ref),
       onOpenLink: (url: string) => call(props.onOpenLink, url),
       onZoom: (src: string, alt: string) => setZoom({ src, alt }),
+      onToggleCheck: props.onToggleCheck ? (index: number) => call(props.onToggleCheck, index) : null,
     }),
-    [images, props.onOpenImage, props.onOpenLink],
+    [images, props.onOpenImage, props.onOpenLink, props.onToggleCheck],
   );
 
   // Handwriting pages: which have writing, and opening one (in the app, outside the reader).

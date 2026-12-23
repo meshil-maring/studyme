@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/rich-text';
 import { TagChip } from '@/components/tags/tag-chip';
 import { Button, EmptyState, Icon, IconButton, scaled, useColors } from '@/components/ui';
+import { NoteChecksProvider } from '@/components/ui/note-checks';
 import { NoteLinksProvider, openNoteLink } from '@/components/ui/note-links';
 import { NoteMarksProvider } from '@/components/ui/note-marks';
 import { countCardsFromNote } from '@/data/cards';
@@ -76,6 +77,7 @@ import { pickName } from '@/lib/note-path';
 import { MAX_TABS_PER_NOTE, tabBodyFromTextbook, type NoteTab } from '@/lib/note-tabs';
 import type { QuizQuestion } from '@/lib/quiz';
 import { useOptionalAccount } from '@/providers/account-context';
+import { toggleCheckInText, toggleNoteCheck } from '@/lib/checklist';
 import { bodyWithoutTitle, isGoodToKnow, noteSections, suggestCards } from '@/lib/notes';
 import type { NoteLink } from '@/lib/rich-text';
 import { looksLikeTextbook } from '@/lib/textbook';
@@ -428,9 +430,26 @@ export default function NoteScreen() {
   // A highlight or edit made in a tab shown in the textbook reader: saved to the tab.
   async function saveTab(tab: NoteTab, next: Note, by: 'student' | 'ai' = 'student') {
     const body = tabBodyFromTextbook(tab, next.body);
-    if (body === null || body === tab.body) return;
+    if (body === null) return;
+    await saveTabBody(tab, body, by);
+  }
+
+  async function saveTabBody(tab: NoteTab, body: string, by: 'student' | 'ai' = 'student') {
+    if (body === tab.body) return;
     setTabs((all) => all.map((t) => (t.id === tab.id ? { ...t, body } : t)));
     await changeWithUndo(db, { noteId: current.id, tabId: tab.id }, by, () => updateNoteTab(db, tab.id, { body }));
+  }
+
+  /** A checklist item's box tapped in the note's text (standard view or focus mode): ticked, and saved. */
+  function tickCheck(index: number, within: string) {
+    const next = toggleNoteCheck(current, index, within);
+    if (next) void saveText(next);
+  }
+
+  /** A checklist item's box tapped in a tab shown on its own: ticked in the tab's text, and saved. */
+  function tickTabCheck(tab: NoteTab, index: number, within: string) {
+    const body = toggleCheckInText(tab.body, index, within);
+    if (body !== null) void saveTabBody(tab, body);
   }
 
   // Ask AI about selected text. The tab it is in may have been deleted while the AI worked.
@@ -741,6 +760,7 @@ export default function NoteScreen() {
         {tabBar}
         {aiBar}
         <NoteLinksProvider links={links}>
+        <NoteChecksProvider toggle={(index, within) => tickTabCheck(shownTab, index, within)}>
           <NoteTabView
             tab={shownTab}
             bottomInset={insets.bottom}
@@ -749,6 +769,7 @@ export default function NoteScreen() {
             onOpenQuestions={() => addQuestions(shownTab, 'ai')}
             onAddQuestion={() => addQuizQuestion(shownTab)}
           />
+        </NoteChecksProvider>
         </NoteLinksProvider>
         {menu}
       </View>
@@ -826,6 +847,7 @@ export default function NoteScreen() {
         <NoteLookProvider look={look}>
           <NoteImagesProvider images={images} sync={imageSync} onDelete={deleteImage}>
           <NoteLinksProvider links={links}>
+          <NoteChecksProvider toggle={tickCheck}>
             <FocusReader
               note={current}
               onExit={exitFocus}
@@ -838,6 +860,7 @@ export default function NoteScreen() {
                 </>
               }
             />
+          </NoteChecksProvider>
           </NoteLinksProvider>
           </NoteImagesProvider>
         </NoteLookProvider>
@@ -855,6 +878,7 @@ export default function NoteScreen() {
       <NoteImagesProvider images={images} sync={imageSync} onDelete={deleteImage}>
       <NoteMarksProvider places={markRail.places}>
       <NoteLinksProvider links={links}>
+      <NoteChecksProvider toggle={tickCheck}>
       <View className="flex-1">
       <ScrollView
         ref={scroll}
@@ -952,6 +976,7 @@ export default function NoteScreen() {
         <GoToMark jumpTo={jumpTo} marks={viewMarks} body={cornell ? null : plainBody} goTo={markRail.goTo} />
       )}
       </View>
+      </NoteChecksProvider>
       </NoteLinksProvider>
       </NoteMarksProvider>
       </NoteImagesProvider>

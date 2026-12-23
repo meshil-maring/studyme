@@ -229,7 +229,10 @@ function blocksHtml(blocks: Block[], ctx: Context, boxKind?: string): string {
     while (i < blocks.length && blocks[i].type === type) items.push(blocks[i++]);
     if (type === 'bullet') {
       const marks = boxKind === 'good' ? ' class="sm-ticks"' : boxKind === 'bad' ? ' class="sm-crosses"' : '';
-      out += `<ul${marks}>${items.map((item) => `<li>${spansHtml(item.spans)}</li>`).join('')}</ul>`;
+      // A checklist item ("- [ ] …") shows its box, ticked or not.
+      const li = (item: Block) =>
+        item.check ? `<li class="sm-check${item.check.done ? ' sm-check-done' : ''}">${spansHtml(item.spans)}</li>` : `<li>${spansHtml(item.spans)}</li>`;
+      out += `<ul${marks}>${items.map(li).join('')}</ul>`;
     } else {
       // Numbered as written ("1.", "2.", "5."), not counted again.
       out += `<ol>${items.map((item) => `<li value="${item.number ?? 1}">${spansHtml(item.spans)}</li>`).join('')}</ol>`;
@@ -551,6 +554,10 @@ export const NOTE_CSS = `
 .sm-ticks li::before, .sm-crosses li::before { position: absolute; left: 0; font-weight: 800; }
 .sm-ticks li::before { content: '✓'; color: #16a34a; }
 .sm-crosses li::before { content: '✗'; color: #dc2626; }
+li.sm-check { list-style: none; position: relative; }
+li.sm-check::before { content: '☐'; position: absolute; left: -1.35em; color: var(--muted); font-weight: 400; }
+li.sm-check-done::before { content: '☑'; color: #2f6bd8; }
+li.sm-check-done { color: var(--muted); text-decoration: line-through; }
 .sm-figure { margin: 12px 0 16px; text-align: center; }
 .sm-figure img { max-width: 100%; height: auto; border-radius: 10px; }
 .sm-figure img[src^="data:image/svg"] { width: 100%; max-width: 560px; }

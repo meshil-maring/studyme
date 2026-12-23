@@ -28,7 +28,8 @@ export type HighlightLine = {
 
 // The same marks, in the same order, as rich-text.ts reads them.
 const INLINE = /\*\*(.+?)\*\*|__(.+?)__|==(.+?)==|\*([^*\s][^*]*?)\*/;
-const PREFIX = /^(#{1,4} |- |• |(\d+)\. )/;
+/** A line's heading, list or checklist ("- [ ] ") prefix; the box's mark, or the number, in its groups. */
+const PREFIX = /^(#{1,4} |[-•] \[([ xX])\] |- |• |(\d+)\. )/;
 /** A formula is hidden as this while marks are read, so its signs aren't taken for marks. */
 const HIDDEN = '\u0001';
 /** A place mark ("{#…}") is hidden as this: it is no word, and a word next to it starts or ends there. */
@@ -186,8 +187,9 @@ export function highlightLines(text: string): HighlightLine[] {
     } else {
       const prefix = PREFIX.exec(line);
       const skip = prefix?.[0].length ?? 0;
-      const kind = !prefix ? 'text' : prefix[0].startsWith('#') ? 'heading' : prefix[2] ? 'number' : 'bullet';
-      const marker = kind === 'number' ? `${prefix?.[2]}.` : kind === 'bullet' ? '•' : undefined;
+      const kind = !prefix ? 'text' : prefix[0].startsWith('#') ? 'heading' : prefix[3] ? 'number' : 'bullet';
+      const box = prefix?.[2];
+      const marker = kind === 'number' ? `${prefix?.[3]}.` : kind === 'bullet' ? (box ? (box === ' ' ? '☐' : '☑') : '•') : undefined;
       out.push({ kind, marker, words: lineWords(line.slice(skip), start + skip, nextRun), marks: marksAt(line, start) });
     }
   }

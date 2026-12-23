@@ -95,6 +95,11 @@ export type TextbookReaderProps = {
   /** A link to a note ("[[1990 history]]", lib/rich-text.ts) was tapped: the app opens that note. */
   onOpenNote?: (link: NoteLink) => void | Promise<void>;
   /**
+   * A checklist item's box ("- [ ] …", lib/rich-text.ts) was tapped: the app ticks (or unticks) it.
+   * `index` is its number in reading order in the chapter's text.
+   */
+  onToggleCheck?: (index: number) => void | Promise<void>;
+  /**
    * Go to a place once the page is drawn: a section (a heading's words, or a question's) or a
    * mark (its name), as a path names them (lib/note-path.ts). A new `key` goes again.
    */
@@ -136,6 +141,7 @@ const READER_ACTIONS: { [K in keyof Required<TextbookReaderActions>]: true } = {
   onAddQuestions: true,
   onMarkMenu: true,
   onOpenNote: true,
+  onToggleCheck: true,
 };
 
 /**

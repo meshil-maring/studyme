@@ -262,3 +262,28 @@ describe('links to notes (lib/rich-text.ts)', () => {
     expect(scrolledTo).toEqual([host.querySelector('#mark-0')]);
   });
 });
+
+describe('checklists in the reader', () => {
+  const CHECKS = '## Plan\n- [ ] Revise\n- Plain point\n- [x] Read';
+  const renderChecks = (overrides: Partial<TextbookReaderProps> = {}) =>
+    render({ chapter: { id: 'n-3', title: 'Plan', body: CHECKS, path: [], tags: [], createdBy: null }, ...overrides });
+  const boxes = () => [...host.querySelectorAll<HTMLElement>('.tb-check-box')];
+
+  it('shows a box for each item, ticked or not, and hands a tap on one to the app', () => {
+    const onToggleCheck = jest.fn();
+    renderChecks({ onToggleCheck });
+    expect(boxes().map((b) => [b.tagName, b.getAttribute('aria-label'), b.getAttribute('aria-checked')])).toEqual([
+      ['BUTTON', 'Revise', 'false'],
+      ['BUTTON', 'Read', 'true'],
+    ]);
+    expect(host.querySelector('li.tb-check-done')?.textContent).toBe('Read');
+    expect(host.textContent).not.toContain('[ ]');
+    click(boxes()[1]);
+    expect(onToggleCheck).toHaveBeenCalledWith(1);
+  });
+
+  it('only shows the boxes when the app can’t tick them', () => {
+    renderChecks();
+    expect(boxes().map((b) => b.tagName)).toEqual(['SPAN', 'SPAN']);
+  });
+});

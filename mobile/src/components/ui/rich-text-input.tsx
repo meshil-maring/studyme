@@ -12,6 +12,7 @@ import { toast } from '@/lib/dialogs';
 import { insertSpoken, type VoiceField } from '@/lib/dictation';
 import { markAtCursor } from '@/lib/marks';
 import {
+  CHECK_PREFIX,
   insertBox,
   insertNoteLink,
   insertTable,
@@ -48,12 +49,19 @@ const TOOLS: Tool[] = [
 /** Opens a list of the student's notes; the one picked is linked to (see linkTo below). */
 const LINK_TOOL: Tool = { icon: 'link-variant', label: 'Link to a note', apply: (text, selection) => ({ text, selection }) };
 
+/** A checklist ("- [ ] to do"): its items are ticked by tapping their boxes where the note is read. */
+const CHECKLIST_TOOL: Tool = { icon: 'checkbox-marked-outline', label: 'Checklist', apply: (t, s) => toggleLinePrefix(t, s, CHECK_PREFIX) };
+
 /**
  * A note's text also gets places to come back to (lib/marks.ts) and links to other notes
- * ("[[1990 history]]", lib/rich-text.ts), after Highlight.
+ * ("[[1990 history]]", lib/rich-text.ts), after Highlight, and checklists after the lists.
  */
 const NOTE_TOOLS: Tool[] = TOOLS.flatMap((tool) =>
-  tool.label === 'Highlight' ? [tool, { icon: 'bookmark-outline', label: 'Mark this place', apply: markAtCursor }, LINK_TOOL] : [tool],
+  tool.label === 'Highlight'
+    ? [tool, { icon: 'bookmark-outline', label: 'Mark this place', apply: markAtCursor }, LINK_TOOL]
+    : tool.label === 'Numbered list'
+      ? [tool, CHECKLIST_TOOL]
+      : [tool],
 );
 
 // In the preview a link only shows where it goes: it opens when the note is read.

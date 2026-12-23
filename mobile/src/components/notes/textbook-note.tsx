@@ -31,6 +31,7 @@ import { ImageViewer } from '@/components/ui/image-viewer';
 import { useReadingSize } from '@/components/ui/rich-text';
 import { getNoteBookmarks, getTextbookPrefs, setNoteBookmarks, setTextbookPrefs } from '@/data/settings';
 import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
+import { toggleNoteCheck } from '@/lib/checklist';
 import { toast } from '@/lib/dialogs';
 import type { Handwriting } from '@/lib/ink';
 import { toggleMarkAtSelection } from '@/lib/marks';
@@ -343,6 +344,15 @@ export function TextbookNote({
     },
     [note.id, shown, fixed, onHighlight, onOpenPage, onMakeQuestion, onAskAi, onCopyPath],
   );
+  // A checklist item's box tapped: ticked in the text the reader shows (a tab's too), and saved like a highlight.
+  const onToggleCheck = useCallback(
+    (index: number) => {
+      if (fixed) return;
+      const next = toggleNoteCheck(shown, index);
+      if (next) onHighlight(next);
+    },
+    [shown, fixed, onHighlight],
+  );
 
   // A mark's ⋯ in the reader's list of marks (or its bookmark in the text): rename or remove it.
   const [markMenu, setMarkMenu] = useState<MarkRef | null>(null);
@@ -446,6 +456,7 @@ export function TextbookNote({
         onAddQuestions={onAddQuestions}
         onMarkMenu={onMarkMenu}
         onOpenNote={onOpenNote}
+        onToggleCheck={onToggleCheck}
         dom={{
           // react-native-webview, not Expo's own web view: only it can put the reader's actions
           // in the system's selection menu (in place of Copy / Select all / Web search).
