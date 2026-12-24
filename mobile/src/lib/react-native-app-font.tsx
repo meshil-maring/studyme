@@ -3,7 +3,9 @@ import { Platform, Text as RNText, TextInput as RNTextInput } from 'react-native
 
 /*
  * The app's own files get `react-native` from here (metro.config.js), so Text and TextInput use
- * the font from Settings → App font. Everything else is react-native as usual.
+ * the font from Settings → App font. Everything else is react-native as usual, and so are the
+ * other files in this folder (src/lib/): Metro looks a module up once for each folder, so this
+ * file can only be told apart from its neighbours by its folder.
  *
  * The font goes under the component's own style, so a font set on the text itself still wins:
  * icons, the reading font of notes and flashcards, handwriting, code. A text inside another text

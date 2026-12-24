@@ -27,12 +27,22 @@ const uniwindConfig = withUniwindConfig(config, {
 });
 
 // Settings → App font: the app's own files (src/) get react-native through
-// src/lib/react-native-app-font.tsx, whose Text and TextInput use the chosen font. That file and
-// libraries get react-native as usual (through Uniwind, which the call below goes on to).
+// src/lib/react-native-app-font.tsx, whose Text and TextInput use the chosen font. The files in
+// that file's own folder, src/lib/, and libraries get react-native as usual (through Uniwind,
+// which the call below goes on to).
+//
+// The rule goes by folder, not by file, because Metro remembers one answer for each folder and
+// module name (resolveDependency in metro/src/node-haste/DependencyGraph.js) and forgets them all
+// when any file changes. When only the font file itself was excepted, the first file of src/lib/
+// to be looked up decided for the whole folder. If it wasn't the font file, the font file got
+// itself as react-native, Platform was undefined and every screen failed ("Cannot read property
+// 'select' of undefined", 2026-12-25). None of the other files in src/lib/ draws text, so they
+// lose nothing. A component that draws text belongs in src/components/.
 const path = require('path');
 const sameCase = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 const srcDir = sameCase(path.resolve(__dirname, 'src') + path.sep);
 const appFontModule = path.resolve(__dirname, 'src/lib/react-native-app-font.tsx');
+const appFontDir = sameCase(path.dirname(appFontModule));
 // The textbook reader (an Expo DOM component) on Android: the entry Expo generates for a DOM
 // component's page gets Expo's DOM runtime through src/lib/dom-runtime.ts, which first makes sure
 // the page can start even when react-native-webview's start script comes late (src/lib/dom-start.ts).
@@ -45,7 +55,7 @@ uniwindConfig.resolver.resolveRequest = (context, moduleName, platform) => {
   }
   if (moduleName === 'react-native') {
     const origin = sameCase(context.originModulePath);
-    if (origin.startsWith(srcDir) && origin !== sameCase(appFontModule)) {
+    if (origin.startsWith(srcDir) && path.dirname(origin) !== appFontDir) {
       return { type: 'sourceFile', filePath: appFontModule };
     }
   }
