@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -11,6 +12,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type TextInputInstance,
   type TextStyle,
@@ -20,13 +22,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AttachmentList, type AttachmentItem } from '@/components/cards/attachments';
 import { AudioRecorderModal } from '@/components/cards/audio-recorder';
 import { FolderPath } from '@/components/notes/folder-browser';
-import { ADD_MENU_TOOLS, NoteKeyboardBar } from '@/components/notes/note-keyboard-bar';
+import { CommandMenu } from '@/components/notes/editor/command-menu';
+import { CommandToolbar } from '@/components/notes/editor/command-toolbar';
+import { EditorHeader } from '@/components/notes/editor/editor-header';
+import { useLiveMarkdown } from '@/components/notes/editor/live-markdown-text';
+import { useEditorLook } from '@/components/notes/editor/look';
+import { useRecentCommands } from '@/components/notes/editor/use-recent-commands';
+import { NoteKeyboardBar, useKeyboardShown } from '@/components/notes/note-keyboard-bar';
 import { InkCanvas, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
 import { InkToolbar, InkTray, type InkAttachments } from '@/components/notes/ink-toolbar';
 import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
-import { RichTextInput, RichTextPreview, useRichTextEditor } from '@/components/ui/rich-text-input';
+import { RichTextInput, useRichTextEditor } from '@/components/ui/rich-text-input';
 import { VoiceButton } from '@/components/ui/voice-input';
 import { TagPicker, type TagChoice } from '@/components/tags/tag-picker';
 import { Icon, IconButton, type IconName, useColors } from '@/components/ui';
@@ -42,14 +50,19 @@ import {
 import { createTag, findTagByName, listTags, listTagsForNotes, setNoteTags } from '@/data/tags';
 import type { FolderCrumb, NoteStyle, Tag } from '@/data/types';
 import {
+  CameraBlockedError,
   keepFile,
+  pickAnyFile,
   pickAudioFile,
   pickImage,
   pickPdf,
   removeFile,
+  takePhoto,
+  UnsupportedFileError,
   type PickedFile,
 } from '@/lib/attachment-files';
-import { openDialog, tell } from '@/lib/dialogs';
+import { openDialog, tell, toast } from '@/lib/dialogs';
+import type { EditorCommand, MenuKey } from '@/lib/editor-commands';
 import { appendSpoken } from '@/lib/dictation';
 import { parseSheets, serializeSheets } from '@/lib/ink';
 import { convertNote, GOOD_TO_KNOW_TITLE } from '@/lib/notes';
@@ -69,16 +82,6 @@ const emptyRow = (): RowDraft => ({ key: newKey(), cue: '', notes: '' });
 /** On Android the note is a plain page (see AndroidNotePage below), saved on the way out. */
 const ANDROID = Platform.OS === 'android';
 const UNTITLED = 'Untitled';
-
-/** "+" on Android: what each block tool is called in that list, with its icon. */
-const ADD_TOOL_ICONS: Record<string, IconName> = {
-  Table: 'grid-outline',
-  'Advantages box': 'checkmark-circle-outline',
-  'Limitations box': 'close-circle-outline',
-  'Key points box': 'reader-outline',
-  'Link to a note': 'link-outline',
-  'Mark this place': 'bookmark-outline',
-};
 
 const STYLES: { style: NoteStyle; label: string; icon: IconName; hint: string }[] = [
   { style: 'plain', label: 'Plain', icon: 'document-text-outline', hint: 'One page of notes' },
@@ -121,7 +124,24 @@ export default function NoteEditorScreen() {
   // Android's page: the text's toolbar sits on the keyboard, so the editor is kept here.
   const bodyEditor = useRichTextEditor({ value: body, onChangeText: setBody, label: 'Note', voice: 'note', marks: true, noteId: noteId ?? null });
   const bodyRef = useRef<TextInputInstance>(null);
-  const [bodyPreview, setBodyPreview] = useState(false);
+  // Android's keyboard toolbar: it shows while the note's text has the cursor and the keyboard is up.
+  const look = useEditorLook();
+  const keyboardShown = useKeyboardShown();
+  const [bodyFocused, setBodyFocused] = useState(false);
+  // The toolbar's menu that is open, where each of its keys is, and the room above the toolbar.
+  const [commandMenu, setCommandMenu] = useState<MenuKey | null>(null);
+  const [keyCenters, setKeyCenters] = useState<Partial<Record<MenuKey, number>>>({});
+  const [pageHeight, setPageHeight] = useState(0);
+  // A "/" just typed at the start of a word opened the formatting menu; a command picked from it
+  // takes the "/" away. Its place in the text, or null.
+  const slashAt = useRef<number | null>(null);
+  function closeCommandMenu() {
+    setCommandMenu(null);
+    slashAt.current = null;
+  }
+  const recentCommands = useRecentCommands();
+  const liveBody = useLiveMarkdown(body, look);
+  const { width: screenWidth } = useWindowDimensions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
@@ -294,6 +314,11 @@ export default function NoteEditorScreen() {
   /** Android's back (the arrow, the back key or gesture): keeps what was written, like a paper notebook. */
   function leave() {
     if (saving) return;
+    // The back key closes an open toolbar menu first.
+    if (commandMenu) {
+      closeCommandMenu();
+      return;
+    }
     if (changed()) save('back');
     else router.back();
   }
@@ -331,6 +356,105 @@ export default function NoteEditorScreen() {
     });
     return () => sub.remove();
   }, []);
+
+  // The toolbar's menus close with the keyboard (the back key, or tapping away from the text).
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      setCommandMenu(null);
+      slashAt.current = null;
+    });
+    return () => sub.remove();
+  }, []);
+
+  /**
+   * Typing in the note's text. A "/" typed at the start of a line or after a space opens the
+   * formatting menu, as in other notes apps; typing on closes it again.
+   */
+  function typeInBody(text: string) {
+    const before = body;
+    bodyEditor.inputProps.onChangeText(text);
+    // Where one character was put in, if that is all that changed.
+    let at = 0;
+    while (at < before.length && before[at] === text[at]) at++;
+    const oneTyped = text.length === before.length + 1 && text.slice(at + 1) === before.slice(at);
+    if (oneTyped && text[at] === '/' && (at === 0 || /\s/.test(text[at - 1]))) {
+      slashAt.current = at;
+      setCommandMenu('format');
+    } else if (slashAt.current !== null) {
+      closeCommandMenu();
+    }
+  }
+
+  async function attachPhoto() {
+    try {
+      const file = await takePhoto();
+      if (file) setDrafts((prev) => [...prev, { ...file, key: newKey() }]);
+    } catch (error) {
+      if (error instanceof CameraBlockedError) tell('Camera not allowed', error.message);
+      else tell('Could not take the photo', 'Please try again.');
+    }
+  }
+
+  async function attachFile() {
+    try {
+      const file = await pickAnyFile();
+      if (file) setDrafts((prev) => [...prev, { ...file, key: newKey() }]);
+    } catch (error) {
+      if (error instanceof UnsupportedFileError) tell('This file can’t be attached', error.message);
+      else tell('Could not attach file', 'Please try again.');
+    }
+  }
+
+  /** A command from the keyboard toolbar's menus: it changes the text, or opens what it adds. */
+  function runCommand(command: EditorCommand) {
+    if (command.soon) {
+      toast(`${command.label} is coming soon`);
+      return;
+    }
+    const slash = slashAt.current;
+    closeCommandMenu();
+    recentCommands.used(command.id);
+    const edit = command.edit;
+    if (edit) {
+      bodyEditor.run((text, selection) => {
+        // The "/" that opened the menu goes; the command then works where it was.
+        if (slash === null || text[slash] !== '/') return edit(text, selection);
+        const shift = (n: number) => (n > slash ? n - 1 : n);
+        return edit(text.slice(0, slash) + text.slice(slash + 1), { start: shift(selection.start), end: shift(selection.end) });
+      });
+      return;
+    }
+    switch (command.action) {
+      case 'link':
+        bodyEditor.startLink();
+        break;
+      case 'photos':
+        void attach(pickImage);
+        break;
+      case 'camera':
+        void attachPhoto();
+        break;
+      case 'file':
+        void attachFile();
+        break;
+      case 'doodle':
+        if (styleChoices.some((s) => s.style === 'handwritten')) {
+          Keyboard.dismiss();
+          switchStyle('handwritten');
+        } else {
+          toast('A “Good to know” note is kept typed');
+        }
+        break;
+      case 'record':
+        Keyboard.dismiss();
+        setRecording(true);
+        break;
+      case 'voice':
+        if (bodyEditor.startVoice) bodyEditor.startVoice();
+        else toast('Voice typing isn’t available on this phone');
+        break;
+    }
+  }
 
   // Cornell: a cue beside each part of the notes, and a summary.
   const cornellRows = (
@@ -582,36 +706,23 @@ export default function NoteEditorScreen() {
 
   if (ANDROID) {
     const folderTrail = ['Notes', ...path.map((crumb) => crumb.name)].join(' › ');
+    const plain = style === 'plain';
     const canHandwrite = styleChoices.some((s) => s.style === 'handwritten');
+    // Cornell's "+" (a plain note's attachments are in the keyboard toolbar's + menu).
     const addActions: SheetAction[] = [
       { icon: 'image-outline', label: 'Image', tint: 'primary', onPress: () => attach(pickImage) },
       { icon: 'document-text-outline', label: 'PDF', tint: 'primary', onPress: () => attach(pickPdf) },
       { icon: 'mic-outline', label: 'Record audio', tint: 'primary', onPress: () => setRecording(true) },
       { icon: 'musical-notes-outline', label: 'Audio file', tint: 'primary', onPress: () => attach(pickAudioFile) },
-      // Blocks and links go into the text, so only a plain note (one text) has them here.
-      ...(style === 'plain'
-        ? bodyEditor.tools
-            .filter((tool) => ADD_MENU_TOOLS.has(tool.label))
-            .map(
-              (tool, i): SheetAction => ({
-                icon: ADD_TOOL_ICONS[tool.label] ?? 'add',
-                label: tool.label,
-                tint: 'calm',
-                heading: i === 0 ? 'In the text' : undefined,
-                onPress: () => {
-                  setBodyPreview(false);
-                  bodyEditor.applyTool(tool);
-                },
-              }),
-            )
-        : []),
     ];
     const menuActions: SheetAction[] = [
+      { icon: 'checkmark-done-outline', label: 'Save and open', onPress: done },
       ...styleChoices.map(
         (option, i): SheetAction => ({
           icon: option.icon,
           label: option.label,
           heading: i === 0 ? 'Kind of note' : undefined,
+          divider: i === 0,
           selected: style === option.style,
           onPress: () => switchStyle(option.style),
         }),
@@ -625,22 +736,39 @@ export default function NoteEditorScreen() {
       },
       { icon: 'trash-outline', label: editing ? 'Discard changes' : 'Discard note', tone: 'danger', onPress: discard },
     ];
+    // The keyboard toolbar: while the text of a plain note has the cursor and the keyboard is up.
+    const toolbarShown = plain && !loading && bodyFocused && keyboardShown;
+    const openMenu = toolbarShown ? commandMenu : null;
+    // With live styling the text is drawn inside the box (in place of `value`), as the same characters.
+    const { value: bodyValue, ...bodyProps } = bodyEditor.inputProps;
 
     return (
       // The page measures the keyboard itself: edge to edge, Android may not make room for it.
-      <KeyboardAvoidingView behavior="padding" className="flex-1 bg-page" style={{ paddingTop: insets.top }}>
+      <KeyboardAvoidingView
+        behavior="padding"
+        className="flex-1"
+        style={{ paddingTop: insets.top, backgroundColor: look.page }}
+      >
         <Stack.Screen options={{ headerShown: false }} />
 
-        <View className="flex-row items-center px-1">
-          <IconButton icon="arrow-back" label="Back (keeps the note)" onPress={leave} />
-          <View className="flex-1" />
-          <IconButton icon={saving ? 'hourglass-outline' : 'checkmark'} label="Done" onPress={done} />
-          <IconButton icon="ellipsis-horizontal" label="More" onPress={() => setMenuOpen(true)} />
-        </View>
+        <EditorHeader
+          look={look}
+          title={title}
+          onChangeTitle={setTitle}
+          placeholder={UNTITLED}
+          onBack={leave}
+          onSettings={() => {
+            Keyboard.dismiss();
+            setMenuOpen(true);
+          }}
+          history={plain ? bodyEditor : null}
+          saving={saving}
+        />
 
         {loading ? null : (
-          // The page's area: while handwriting, the pens' tray sits over its bottom.
-          <View className="flex-1">
+          // The page's area: while handwriting, the pens' tray sits over its bottom; while typing, the
+          // toolbar's menus float over it, above the toolbar.
+          <View className="flex-1" onLayout={(e) => setPageHeight(e.nativeEvent.layout.height)}>
             <ScrollView
               ref={scrollRef}
               onScroll={onScroll}
@@ -652,43 +780,8 @@ export default function NoteEditorScreen() {
               // The handwriting tools stay at the top while scrolling down a long page.
               stickyHeaderIndices={handwritten ? [1] : undefined}
             >
-              {/* Index 0: the title, its buttons, tags and attachments. */}
-              <View className="gap-3 pt-3">
-                <TextInput
-                  value={title}
-                  onChangeText={(text) => setTitle(text.replace(/\n/g, ' '))}
-                  placeholder={UNTITLED}
-                  placeholderTextColor={colors.faint}
-                  accessibilityLabel="Title"
-                  multiline
-                  submitBehavior="submit"
-                  returnKeyType="next"
-                  onSubmitEditing={() => bodyRef.current?.focus()}
-                  className="p-0 text-3xl font-bold text-ink"
-                />
-
-                {/* Handwriting has these in its tools' + menu. */}
-                {handwritten ? null : (
-                  <View className="flex-row flex-wrap gap-2">
-                    {(
-                      [
-                        { label: 'Upload PDF', icon: 'document-attach-outline', onPress: () => attach(pickPdf) },
-                        { label: 'Record', icon: 'mic-outline', onPress: () => setRecording(true) },
-                      ] as { label: string; icon: IconName; onPress: () => void }[]
-                    ).map((button) => (
-                      <Pressable
-                        key={button.label}
-                        onPress={button.onPress}
-                        accessibilityRole="button"
-                        className="flex-row items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 active:bg-surface"
-                      >
-                        <Icon name={button.icon} size={18} color={colors.muted} />
-                        <Text className="text-base text-muted">{button.label}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
-
+              {/* Index 0: the tags and attachments. */}
+              <View className="gap-3 pt-1">
                 {tags.length > 0 ? (
                   <Pressable
                     onPress={() => setTagsOpen(true)}
@@ -697,8 +790,10 @@ export default function NoteEditorScreen() {
                     className="flex-row flex-wrap gap-1.5"
                   >
                     {tags.map((tag) => (
-                      <View key={tag.name} className="rounded-full bg-surface px-2.5 py-1">
-                        <Text className="text-xs font-semibold text-muted">#{tag.name}</Text>
+                      <View key={tag.name} className="rounded-full px-2.5 py-1" style={{ backgroundColor: look.border }}>
+                        <Text className="text-xs font-semibold" style={{ color: look.secondary }}>
+                          #{tag.name}
+                        </Text>
                       </View>
                     ))}
                   </Pressable>
@@ -718,46 +813,85 @@ export default function NoteEditorScreen() {
                 <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
               ) : style === 'cornell' ? (
                 cornellRows
-              ) : bodyPreview ? (
-                <Pressable onPress={() => setBodyPreview(false)} accessibilityLabel="Back to writing" style={{ minHeight: 320 }}>
-                  <RichTextPreview value={body} />
-                </Pressable>
               ) : (
                 <TextInput
                   ref={bodyRef}
-                  {...bodyEditor.inputProps}
+                  {...bodyProps}
+                  {...(liveBody ? {} : { value: bodyValue })}
+                  onChangeText={typeInBody}
+                  onFocus={() => {
+                    bodyProps.onFocus();
+                    setBodyFocused(true);
+                  }}
+                  onBlur={() => {
+                    setBodyFocused(false);
+                    closeCommandMenu();
+                  }}
                   placeholder="Start writing…"
-                  placeholderTextColor={colors.faint}
+                  placeholderTextColor={look.secondary}
                   multiline
                   scrollEnabled={false}
                   textAlignVertical="top"
                   accessibilityLabel="Note"
-                  className="p-0 text-lg leading-7 text-ink"
                   // Room to tap anywhere below the text and keep writing.
-                  style={{ minHeight: 320 }}
-                />
+                  style={[NO_WEB_FOCUS_RING, { minHeight: 320, padding: 0, color: look.text, fontSize: 18, ...(liveBody ? {} : { lineHeight: 28 }) }]}
+                >
+                  {liveBody}
+                </TextInput>
               )}
             </ScrollView>
             {handwritten ? <InkTray editor={inkEditor} bottom={Math.max(insets.bottom, 8) + 8} /> : null}
+
+            {openMenu ? (
+              <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 6 }} pointerEvents="box-none">
+                {/* Tapping away closes the menu, leaving the cursor where it was. */}
+                <Pressable
+                  style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+                  onPress={closeCommandMenu}
+                  accessibilityLabel="Close the menu"
+                />
+                <CommandMenu
+                  menu={openMenu}
+                  look={look}
+                  recent={recentCommands.recent}
+                  anchorX={keyCenters[openMenu] ?? screenWidth / 2}
+                  screenWidth={screenWidth}
+                  maxHeight={pageHeight - 12}
+                  onRun={runCommand}
+                />
+              </View>
+            ) : null}
           </View>
         )}
 
-        {!loading && !handwritten ? (
+        {toolbarShown ? (
+          <CommandToolbar
+            look={look}
+            open={openMenu}
+            onToggle={(key) => {
+              slashAt.current = null;
+              setCommandMenu((open) => (open === key ? null : key));
+            }}
+            onKeyCenter={(key, x) => setKeyCenters((prev) => (prev[key] === x ? prev : { ...prev, [key]: x }))}
+            canUndo={bodyEditor.canUndo}
+            canRedo={bodyEditor.canRedo}
+            onUndo={bodyEditor.undo}
+            onRedo={bodyEditor.redo}
+          />
+        ) : null}
+
+        {/* With the keyboard down, a plain note keeps clear of the gesture bar (Cornell's bar does this itself). */}
+        {plain && !keyboardShown ? <View style={{ height: insets.bottom }} /> : null}
+
+        {!loading && style === 'cornell' ? (
           <NoteKeyboardBar
-            editor={style === 'plain' ? bodyEditor : null}
-            preview={bodyPreview}
-            onTogglePreview={() => setBodyPreview((p) => !p)}
+            editor={null}
+            preview={false}
+            onTogglePreview={() => {}}
             onAdd={() => setAddOpen(true)}
             onImage={() => attach(pickImage)}
             onHandwrite={canHandwrite ? () => switchStyle('handwritten') : null}
-            onShowKeyboard={
-              style === 'plain'
-                ? () => {
-                    setBodyPreview(false);
-                    setTimeout(() => bodyRef.current?.focus(), 0);
-                  }
-                : null
-            }
+            onShowKeyboard={null}
           />
         ) : null}
 

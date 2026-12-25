@@ -10,6 +10,7 @@ import { canOfferVoice, VoiceSheet } from '@/components/ui/voice-input';
 import { scaled, useColors } from '@/components/ui';
 import { toast } from '@/lib/dialogs';
 import { insertSpoken, type VoiceField } from '@/lib/dictation';
+import { emptyHistory, recordChange, redoStep, undoStep, type History, type Snapshot } from '@/lib/editor-history';
 import { markAtCursor } from '@/lib/marks';
 import {
   CHECK_PREFIX,
@@ -119,22 +120,63 @@ export function useRichTextEditor({ value, onChangeText, label = 'Answer', voice
   // Whether the cursor has been in the box. Until then its text may have loaded after `selection`
   // was set, so spoken words go at the end.
   const placed = useRef(false);
+  // Undo and redo. The ref is the history now; the state shows whether there is anything to undo.
+  const history = useRef<History>(emptyHistory());
+  const [steps, setSteps] = useState({ undo: false, redo: false });
+
+  function keepHistory(next: History) {
+    history.current = next;
+    const now = { undo: next.past.length > 0, redo: next.future.length > 0 };
+    if (now.undo !== steps.undo || now.redo !== steps.redo) setSteps(now);
+  }
+
+  /** The text changed to `text`, by typing or by a command: kept in the history, then passed on. */
+  function changeText(text: string, kind: 'type' | 'command') {
+    keepHistory(recordChange(history.current, { text: value, selection: selection.current }, text, kind, Date.now()));
+    onChangeText(text);
+  }
+
+  /** Shows an earlier (or undone) state, with its cursor. */
+  function show(state: Snapshot) {
+    selection.current = state.selection;
+    onChangeText(state.text);
+    setForcedSelection(state.selection);
+  }
 
   function applyEdit(edit: Edit) {
+    changeText(edit.text, 'command');
     selection.current = edit.selection;
-    onChangeText(edit.text);
     setForcedSelection(edit.selection);
+  }
+
+  /** "Link to a note": opens the note picker, for the words selected now (if any). */
+  function startLink() {
+    const { start, end } = selection.current;
+    const picked = value.slice(Math.min(start, end), Math.max(start, end));
+    Keyboard.dismiss();
+    setLinking({ words: picked.trim() && !picked.includes('\n') ? toPlainText(withoutMarks(picked)).trim() || null : null });
   }
 
   function applyTool(tool: Tool) {
     if (tool === LINK_TOOL) {
-      const { start, end } = selection.current;
-      const picked = value.slice(Math.min(start, end), Math.max(start, end));
-      Keyboard.dismiss();
-      setLinking({ words: picked.trim() && !picked.includes('\n') ? toPlainText(withoutMarks(picked)).trim() || null : null });
+      startLink();
       return;
     }
     applyEdit(tool.apply(value, selection.current));
+  }
+
+  function undo() {
+    const step = undoStep(history.current, { text: value, selection: selection.current });
+    if (!step) return;
+    keepHistory(step.history);
+    show(step.show);
+  }
+
+  function redo() {
+    const step = redoStep(history.current, { text: value, selection: selection.current });
+    if (!step) return;
+    keepHistory(step.history);
+    show(step.show);
   }
 
   /** The note picked for a link: made of the selected words, or put at the cursor. */
@@ -160,12 +202,21 @@ export function useRichTextEditor({ value, onChangeText, label = 'Answer', voice
   return {
     tools: marks ? NOTE_TOOLS : TOOLS,
     applyTool,
+    /** Changes the text and the cursor as a command does (one step to undo). */
+    run: (edit: (text: string, selection: Selection) => Edit) => applyEdit(edit(value, selection.current)),
+    startLink,
+    /** Where the cursor (or selection) is now. */
+    selection: () => selection.current,
+    undo,
+    redo,
+    canUndo: steps.undo,
+    canRedo: steps.redo,
     /** Opens voice typing; null when it can't be offered here. */
     startVoice,
     /** For the TextInput: its text, and where the cursor is. */
     inputProps: {
       value,
-      onChangeText,
+      onChangeText: (text: string) => changeText(text, 'type'),
       selection: forcedSelection,
       onSelectionChange: (e: { nativeEvent: { selection: Selection } }) => {
         selection.current = e.nativeEvent.selection;

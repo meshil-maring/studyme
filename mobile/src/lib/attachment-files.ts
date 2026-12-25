@@ -74,6 +74,32 @@ export async function pickAudioFile(): Promise<PickedFile | null> {
   return pickDocument('audio', 'audio/*');
 }
 
+/** A file that can't be attached: only images, PDFs and audio can (as the server takes). */
+export class UnsupportedFileError extends Error {}
+
+/** What kind of attachment a file is, by its type or else its name; null for one that can't be attached. */
+export function attachmentKindOf(file: { name: string; mimeType: string | null }): AttachmentKind | null {
+  const type = (file.mimeType ?? '').toLowerCase();
+  if (type === 'application/pdf') return 'pdf';
+  if (type.startsWith('image/')) return 'image';
+  if (type.startsWith('audio/')) return 'audio';
+  const extension = /\.([a-z0-9]{1,5})$/i.exec(file.name)?.[1]?.toLowerCase() ?? '';
+  if (extension === 'pdf') return 'pdf';
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'].includes(extension)) return 'image';
+  if (['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'webm', 'flac'].includes(extension)) return 'audio';
+  return null;
+}
+
+/** Any file that can be attached (an image, a PDF or audio) from the phone's files; null when cancelled. */
+export async function pickAnyFile(): Promise<PickedFile | null> {
+  const result = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'application/pdf', 'audio/*'], copyToCacheDirectory: true });
+  if (result.canceled || result.assets.length === 0) return null;
+  const asset = result.assets[0];
+  const kind = attachmentKindOf({ name: asset.name, mimeType: asset.mimeType ?? null });
+  if (!kind) throw new UnsupportedFileError('Only images, PDFs and audio files can be attached to a note.');
+  return { kind, uri: asset.uri, name: asset.name, mimeType: asset.mimeType ?? null };
+}
+
 async function pickDocument(kind: AttachmentKind, type: string): Promise<PickedFile | null> {
   const result = await DocumentPicker.getDocumentAsync({ type, copyToCacheDirectory: true });
   if (result.canceled || result.assets.length === 0) return null;

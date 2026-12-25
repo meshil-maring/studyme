@@ -71,6 +71,7 @@ export function Spans({ spans, markIcons = true }: { spans: Span[]; markIcons?: 
     if (span.mark) return <Mark key={i} mark={span.mark} icon={markIcons} />;
     let node: ReactNode = span.math !== undefined ? <MathInline latex={span.math} display={span.display} /> : span.text;
     if (span.highlight) node = <mark>{node}</mark>;
+    if (span.strike) node = <s>{node}</s>;
     if (span.underline) node = <u>{node}</u>;
     if (span.italic) node = <em>{node}</em>;
     if (span.bold) node = <strong>{node}</strong>;

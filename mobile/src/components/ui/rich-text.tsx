@@ -10,7 +10,7 @@ import { TextChecks, useTextChecks } from '@/components/ui/note-checks';
 import { useNoteMarks } from '@/components/ui/note-marks';
 import { type Colors, Icon, type IconName, useColors } from '@/components/ui';
 import { typesetPlainMathCached } from '@/lib/plain-math';
-import { parseRichText, tableColumnSizes, type Block, type BoxKind, type Span, type TableRow } from '@/lib/rich-text';
+import { listMarker, parseRichText, tableColumnSizes, type Block, type BoxKind, type Span, type TableRow } from '@/lib/rich-text';
 import { ENV_LABELS } from '@/lib/textbook';
 
 type Props = {
@@ -182,7 +182,15 @@ function Blocks({
   const align = center && !hasList ? 'text-center' : 'text-left';
   const ink = tone === 'onDark' ? 'text-white' : 'text-ink';
   const one = (block: Block, key: number) => {
-    const view = <BlockView key={key} block={block} align={align} ink={ink} size={size} tone={tone} boxKind={boxKind} />;
+    const placed = <BlockView key={key} block={block} align={align} ink={ink} size={size} tone={tone} boxKind={boxKind} />;
+    // An indented line ("  - point") steps in from the left.
+    const view = block.indent ? (
+      <View key={key} style={{ marginLeft: block.indent * INDENT_WIDTH[size] }}>
+        {placed}
+      </View>
+    ) : (
+      placed
+    );
     // In a note's own view, a block with marks says where it is drawn, for the mark rail to go to.
     const own = marks ? blockMarkNumbers(block) : [];
     if (!marks || own.length === 0) return view;
@@ -283,7 +291,7 @@ function EnvView({ block, size, tone }: { block: Block; size: RichTextSize; tone
 
 function BlockView({
   block,
-  align,
+  align: blocksAlign,
   ink,
   size,
   tone,
@@ -301,6 +309,11 @@ function BlockView({
   const font = useNoteFont();
   const tick = useTextChecks();
   if (block.type === 'blank') return <View className="h-2" />;
+  if (block.type === 'rule') {
+    return <View className="my-3 h-px w-full" style={{ backgroundColor: tone === 'onDark' ? 'rgba(255,255,255,0.35)' : colors.line }} testID="divider" />;
+  }
+  // Lines in a ":::center" or ":::right" block have their own place.
+  const align = block.align ? ALIGN_CLASS[block.align] : blocksAlign;
 
   const body = fitLines(BODY_TEXT[size], block.spans);
   const heading = (medium: string) => scaledText(medium, size);
@@ -359,7 +372,7 @@ function BlockView({
         <View className="w-1 rounded-full" style={{ backgroundColor: h1 ? colors.headingBlue : colors.headingBar }} />
         <Text
           accessibilityRole="header"
-          className={`flex-1 ${h1 ? `${heading('text-2xl')} font-extrabold` : `${heading('text-xl')} font-bold`}`}
+          className={`flex-1 ${block.align ? align : ''} ${h1 ? `${heading('text-2xl')} font-extrabold` : `${heading('text-xl')} font-bold`}`}
           style={[{ color: h1 ? colors.headingInk : colors.headingNavy }, font]}
         >
           {spansAs(heading(h1 ? 'text-2xl' : 'text-xl'), h1 ? colors.headingInk : colors.headingNavy)}
@@ -460,7 +473,7 @@ function BlockView({
           </View>
         ) : (
           <Text className={`${ink} ${body} font-semibold`} style={[purple ? { color: colors.notePurple } : undefined, font]}>
-            {block.type === 'bullet' ? '•' : `${block.number}.`}
+            {block.type === 'bullet' ? '•' : `${listMarker(block)}.`}
           </Text>
         )}
         <Text className={`${ink} ${body} flex-1`} style={font}>
@@ -475,6 +488,12 @@ function BlockView({
     </Text>
   );
 }
+
+/** Lines' place across the page, as text classes (written out whole, for the style scanner). */
+const ALIGN_CLASS: Record<NonNullable<Block['align']>, string> = { left: 'text-left', center: 'text-center', right: 'text-right' };
+
+/** One step of indent at each text size (about two characters wider than a bullet). */
+const INDENT_WIDTH: Record<RichTextSize, number> = { sm: 16, base: 20, lg: 24, xl: 28 };
 
 /** A checklist item's box at each text size, about as tall as a line. */
 const CHECK_BOX_SIZE: Record<RichTextSize, number> = { sm: 18, base: 22, lg: 26, xl: 30 };
@@ -617,16 +636,18 @@ function Spans({ spans, tone, textClass, ink }: { spans: Span[]; tone: 'default'
     const classes = [
       span.bold ? 'font-extrabold' : '',
       span.italic ? 'italic' : '',
-      span.underline ? 'underline' : '',
+      span.underline && !span.strike ? 'underline' : '',
+      span.strike && !span.underline ? 'line-through' : '',
       // Highlighter yellow.
       span.highlight ? 'bg-warning/60' : '',
     ].join(' ');
     // Dark text on the highlight on the blue answer side, so it stays readable in both themes.
+    const both: TextStyle | undefined = span.underline && span.strike ? { textDecorationLine: 'underline line-through' } : undefined;
     const style = span.code
       ? { fontFamily: CODE_FONT, backgroundColor: tone === 'onDark' ? 'rgba(255,255,255,0.18)' : colors.surface }
       : span.highlight && tone === 'onDark'
-        ? { color: colors.highlightInk }
-        : undefined;
+        ? { color: colors.highlightInk, ...both }
+        : both;
     // A link to another note (or a section): a note's icon, then its words, underlined. Tapped, it opens.
     const link = span.link;
     if (link) {

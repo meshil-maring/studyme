@@ -118,6 +118,12 @@ button.tb-check-box::before{content:'';position:absolute;inset:-.6em}
 .tb-li-num{position:absolute;right:calc(100% + .2em);top:0;white-space:nowrap;font-family:${FONTS.heading};font-size:.85em;font-weight:600;
   line-height:calc(1.7em / .85);color:var(--tb-secondary)}
 
+/* Indented lines ("  words"), lines placed by ":::center" / ":::right", and dividing lines ("---"). */
+.tb-article .tb-indent-1{margin-left:1.5em}.tb-article .tb-indent-2{margin-left:3em}.tb-article .tb-indent-3{margin-left:4.5em}
+.tb-article .tb-indent-4{margin-left:6em}.tb-article .tb-indent-5{margin-left:7.5em}.tb-article .tb-indent-6{margin-left:9em}
+.tb-article .tb-center{text-align:center}.tb-article .tb-right{text-align:right}
+.tb-article hr.tb-rule{border:none;border-top:1px solid var(--tb-border);margin:1.6em 0}
+
 /* Chapter heading. */
 .tb-chapter{padding:40px 0 28px;margin-bottom:28px;border-bottom:1px solid var(--tb-border)}
 .tb-eyebrow{font:600 12px/1.4 ${FONTS.heading};letter-spacing:.14em;text-transform:uppercase;color:var(--tb-example);margin:0 0 14px}

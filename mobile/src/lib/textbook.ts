@@ -24,14 +24,30 @@ export type StepRole = 'question' | 'step' | 'solution' | 'answer';
  * Headings, questions ("Q1. …") and exercises each have their own handwriting page. `page` is
  * its key within the note (see pageKey); null for anything that doesn't have one.
  */
+/** A lettered list item's case ("A." or "a."); undefined for anything else. */
+const lettersOf = (block: Block): 'A' | 'a' | undefined =>
+  block.letter ? (block.letter === block.letter.toUpperCase() ? 'A' : 'a') : undefined;
+
 export type TextbookNode =
   | { kind: 'heading'; level: HeadingLevel; number: string | null; id: string; spans: Span[]; text: string; page: string | null }
-  | { kind: 'paragraph'; spans: Span[]; page?: string | null }
+  | {
+      kind: 'paragraph';
+      spans: Span[];
+      page?: string | null;
+      /** Indent steps ("  words") and place across the page (":::center"), when it has them. */
+      indent?: number;
+      align?: 'center' | 'right';
+    }
+  | { kind: 'rule' }
   | {
       kind: 'list';
       ordered: boolean;
       start: number;
       items: Span[][];
+      /** A lettered list ("A. …"): capital or small letters in place of numbers. */
+      letters?: 'A' | 'a';
+      /** Each item's indent steps, when any item has some. */
+      indents?: number[];
       pages?: (string | null)[];
       /** Each item's checklist box ("- [ ] …"): ticked or not, and which of the text's items it is; null for a plain item. */
       checks?: ({ done: boolean; index: number } | null)[];
@@ -184,22 +200,30 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
           if (inside === null && level <= 2) toc.push({ id, level: level as 1 | 2, number, title: text });
           break;
         }
+        case 'rule':
+          nodes.push({ kind: 'rule' });
+          break;
         case 'bullet':
         case 'number': {
           const ordered = block.type === 'number';
+          const letters = lettersOf(block);
+          // Items of the same list: bullets, numbers, or letters of the same case.
+          const sameList = (item: Block | undefined) => item?.type === block.type && lettersOf(item) === letters;
           const items: Span[][] = [];
+          const indents: number[] = [];
           const itemPages: (string | null)[] = [];
           const itemChecks: ({ done: boolean; index: number } | null)[] = [];
           const start = block.number ?? 1;
           let k = i;
           for (; k < list.length; k++) {
             const item = list[k];
-            if (item.type === (ordered ? 'number' : 'bullet')) {
+            if (sameList(item)) {
               items.push(item.spans);
+              indents.push(item.indent ?? 0);
               itemChecks.push(item.check ? { done: item.check.done, index: item.check.index } : null);
               itemPages.push(isQuestion(spansText(item.spans)) ? pages.next('q', spansText(item.spans)) : null);
               if (k > i) words += spansText(item.spans).split(/\s+/).filter(Boolean).length;
-            } else if (!(item.type === 'blank' && list[k + 1]?.type === (ordered ? 'number' : 'bullet'))) {
+            } else if (!(item.type === 'blank' && sameList(list[k + 1]))) {
               break;
             }
           }
@@ -208,6 +232,8 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
             ordered,
             start,
             items,
+            ...(letters ? { letters } : {}),
+            ...(indents.some(Boolean) ? { indents } : {}),
             ...(itemPages.some(Boolean) ? { pages: itemPages } : {}),
             ...(itemChecks.some(Boolean) ? { checks: itemChecks } : {}),
           });
@@ -275,7 +301,13 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
         }
         default: {
           const text = spansText(block.spans);
-          nodes.push({ kind: 'paragraph', spans: block.spans, ...(isQuestion(text) ? { page: pages.next('q', text) } : {}) });
+          nodes.push({
+            kind: 'paragraph',
+            spans: block.spans,
+            ...(isQuestion(text) ? { page: pages.next('q', text) } : {}),
+            ...(block.indent ? { indent: block.indent } : {}),
+            ...(block.align === 'center' || block.align === 'right' ? { align: block.align } : {}),
+          });
         }
       }
     }

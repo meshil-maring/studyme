@@ -52,6 +52,8 @@ export const SETTINGS = {
   reminderRingsSeen: 'reminder_rings_seen',
   /** Voice typing: the language spoken and what StudyMe AI makes of it, as JSON (lib/dictation.ts). */
   voiceTyping: 'voice_typing',
+  /** The note editor's commands used last, newest first, as a JSON list of ids (lib/editor-commands.ts). */
+  editorRecent: 'editor_recent_commands',
 } as const;
 
 // Screen tips are saved one key each, e.g. 'tip:study' (see components/ui/screen-tip.tsx).

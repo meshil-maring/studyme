@@ -64,22 +64,28 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
   switch (node.kind) {
     case 'heading':
       return <SectionHeading node={node} />;
-    case 'paragraph':
+    case 'paragraph': {
+      const place = placeClass(node.indent, node.align);
       return node.page ? (
         <Question page={node.page} spans={node.spans} Tag="p" />
       ) : (
-        <TextBlock spans={node.spans} Tag="p" className={lead ? 'tb-lead' : undefined} />
+        <TextBlock spans={node.spans} Tag="p" className={[lead ? 'tb-lead' : '', place].filter(Boolean).join(' ') || undefined} />
       );
+    }
+    case 'rule':
+      return <hr className="tb-rule" />;
     case 'list': {
       // Numbers are text, not list markers, so they can be selected and copied with the item.
       const items = node.items.map((item, i) => {
         const check = node.checks?.[i];
+        const indent = placeClass(node.indents?.[i]);
         if (check) return <CheckItem key={i} spans={item} done={check.done} index={check.index} />;
-        const number = node.ordered ? <ListNumber n={node.start + i} /> : null;
+        const n = node.start + i;
+        const number = node.ordered ? <ListNumber label={node.letters ? listLetter(node.letters, n) : String(n)} /> : null;
         return node.pages?.[i] ? (
           <Question key={i} page={node.pages[i]} spans={item} Tag="li" number={number} />
         ) : (
-          <TextBlock key={i} spans={item} Tag="li" before={number} />
+          <TextBlock key={i} spans={item} Tag="li" before={number} className={indent} />
         );
       });
       return node.ordered ? (
@@ -123,9 +129,25 @@ const MARK_ICON = (
 );
 
 /** An ordered list item's number, set in the margin where a list marker would be. */
-function ListNumber({ n }: { n: number }) {
-  return <span className="tb-li-num">{n}. </span>;
+function ListNumber({ label }: { label: string }) {
+  return <span className="tb-li-num">{label}. </span>;
 }
+
+/** The nth letter (1 = A) in this case; past Z, the number. */
+function listLetter(letters: 'A' | 'a', n: number): string {
+  if (n < 1 || n > 26) return String(n);
+  const upper = String.fromCharCode(64 + n);
+  return letters === 'a' ? upper.toLowerCase() : upper;
+}
+
+/** Classes for a line's indent steps and place across the page (undefined for neither). */
+function placeClass(indent?: number, align?: 'center' | 'right'): string | undefined {
+  const parts = [indent ? INDENT_CLASSES[Math.min(indent, INDENT_CLASSES.length) - 1] : '', align === 'center' ? 'tb-center' : align === 'right' ? 'tb-right' : ''];
+  return parts.filter(Boolean).join(' ') || undefined;
+}
+
+/** Written out whole, as the styles name them. */
+const INDENT_CLASSES = ['tb-indent-1', 'tb-indent-2', 'tb-indent-3', 'tb-indent-4', 'tb-indent-5', 'tb-indent-6'];
 
 /** A checklist item ("- [ ] …"): its box where the bullet would be (tapped, the app ticks it), a ticked one's words struck through. */
 function CheckItem({ spans, done, index }: { spans: Span[]; done: boolean; index: number }) {

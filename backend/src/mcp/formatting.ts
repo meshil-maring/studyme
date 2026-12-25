@@ -2,7 +2,7 @@
 // AI actions (src/ai) can use it without importing the MCP tools.
 
 export const FORMATTING =
-  'Text can use light formatting: "# Heading", "## Subheading", "### Heading 3", "#### Heading 4", "- bullet", "1. numbered", tables ("| A | B |" rows, with a "|---|---|" line under the header row), **bold**, *italic*, __underline__, ==highlight==.';
+  'Text can use light formatting: "# Heading", "## Subheading", "### Heading 3", "#### Heading 4", "- bullet", "1. numbered", tables ("| A | B |" rows, with a "|---|---|" line under the header row), **bold**, *italic*, __underline__, ~~strikethrough~~, ==highlight==.';
 
 /**
  * Maths as LaTeX, so the app typesets it (stacked fractions, symbols, subscripts). For notes, and
@@ -64,6 +64,10 @@ export const NOTE_EXTRAS =
   'one item a line; the student ticks an item by tapping its box. Use a checklist for things to do (a revision ' +
   'plan, steps to finish, topics still to learn), not for facts. To tick an item, change "[ ]" to "[x]" (or back), ' +
   'and keep the student\'s ticks as they are when you change a note. ' +
+  'LAYOUT: "A. ", "B. " (or "a. ") lines are a lettered list; two spaces in front of a line indent it one step ' +
+  '(for points under a point); "---" on its own line is a dividing line; lines between ":::center" (or ":::right") ' +
+  'and a line with only ":::" sit in the middle (or at the right) of the page. Keep the student\'s indents, ' +
+  'dividers and centred lines when you change a note. ' +
   'LINKS TO NOTES: "[[Note title]]" in the text links to the student\'s note with that exact title (any case), ' +
   '"[[Note title#Section]]" to a section in it (a heading\'s words), "[[Note title|words]]" shows other words, ' +
   'and "[[#Section]]" goes to a section of the same note. Tapped, the app opens that note there, e.g. "In ' +

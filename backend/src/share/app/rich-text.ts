@@ -4,10 +4,12 @@
 // (a small part of Markdown, so it stays readable and the AI can write it too):
 //
 //   # Heading        ## Subheading      ### Heading 3      #### Heading 4
-//   - bullet         1. numbered
+//   - bullet         1. numbered       A. lettered (a. too)
 //   - [ ] to do      - [x] done        a checklist: in a note the student ticks an item by tapping
 //                                      its box (an AI app can write one, or tick an item, too)
-//   **bold**   *italic*   __underline__   ==highlight==   `code`
+//     - indented     two spaces in front of a line indent it one step (up to six)
+//   ---              a dividing line, on a line of its own ("***" and "___" too)
+//   **bold**   *italic*   __underline__   ~~struck through~~   ==highlight==   `code`
 //   | Name | Meaning |      a table: lines starting with "|";
 //   |---|---|               a |---| line under the first row makes it the header
 //   | cell | cell |
@@ -15,6 +17,10 @@
 //   :::good Advantages      a box: "good" (green ✓ list), "bad" (red ✗ list) or "note" (purple).
 //   - point                 Its bullets show as ✓ or ✗. Boxes next to each other sit side by side
 //   :::                     on wide screens.
+//
+//   :::center               lines in the middle of the page (":::right": at the right). The
+//   # Title                 closing ::: ends them. ":::left" inside one puts lines back at the left.
+//   :::
 //
 //   :::diagram Caption      a diagram drawn as SVG (usually written by an AI app).
 //   <svg viewBox="0 0 600 400">…</svg>       A bare <svg>…</svg> or a ```svg fence works too.
@@ -45,7 +51,7 @@
 
 import { latexToText, mendLatex, nextInlineMath, splitInlineMath } from './math-text.ts';
 
-export type SpanStyle = { bold?: boolean; italic?: boolean; underline?: boolean; highlight?: boolean; code?: boolean };
+export type SpanStyle = { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; highlight?: boolean; code?: boolean };
 
 /**
  * A mark ("{#name}") in the text. `index` counts the marks in reading order from 0 (set by
@@ -163,6 +169,7 @@ export type BlockType =
   | 'number'
   | 'paragraph'
   | 'blank'
+  | 'rule'
   | 'table'
   | 'box'
   | 'diagram'
@@ -216,7 +223,21 @@ export type Block = {
   difficulty?: Difficulty;
   /** Checklist items only ("- [ ] …", "- [x] …", a bullet with a box). */
   check?: BlockCheck;
+  /** Lettered list items only ("A. …", "b. …"): the letter, as written. `number` counts from it (A = 1). */
+  letter?: string;
+  /** How many steps in the line is indented (two spaces each, up to INDENT_MAX); absent = none. */
+  indent?: number;
+  /** Lines in a ":::center" or ":::right" block; absent = at the left. */
+  align?: Align;
 };
+
+/** Where lines sit across the page. 'left' only marks lines a ":::left" block puts back at the left. */
+export type Align = 'left' | 'center' | 'right';
+
+/** The most steps a line can be indented. */
+export const INDENT_MAX = 6;
+/** One step of indent, as written: two spaces. */
+export const INDENT_STEP = '  ';
 
 /**
  * A checklist item: whether it is ticked, which of the text's items it is in reading order (from 0,
@@ -318,7 +339,7 @@ export function extractSvg(text: string): string | null {
 
 // Order matters: `code` first, so marks inside it stay as written; then a place mark ({#…}); ** before
 // *, so bold isn't read as two italics.
-const INLINE = /`([^`\n]+)`|\{#([^{}|\n]{0,80})\}|\[\[([^[\]\n]{1,300})\]\]|\*\*(.+?)\*\*|__(.+?)__|==(.+?)==|\*([^*\s][^*]*?)\*/;
+const INLINE = /`([^`\n]+)`|\{#([^{}|\n]{0,80})\}|\[\[([^[\]\n]{1,300})\]\]|\*\*(.+?)\*\*|__(.+?)__|==(.+?)==|~~(.+?)~~|\*([^*\s][^*]*?)\*/;
 
 // While marks are read, each formula stands in as \u0001<n>\u0002, so a "*" or "_" inside the
 // maths can't be taken for a mark.
@@ -380,7 +401,7 @@ function parseMarks(text: string, style: SpanStyle, formulas: Formula[], line: n
       break;
     }
     if (match.index > 0) plain(rest.slice(0, match.index));
-    const [, code, mark, link, bold, underline, highlight, italic] = match;
+    const [, code, mark, link, bold, underline, highlight, strike, italic] = match;
     if (code !== undefined) spans.push({ ...style, text: code, code: true });
     else if (mark !== undefined) {
       const label = unmask(mark, formulas).replace(/\s+/g, ' ').trim();
@@ -390,13 +411,14 @@ function parseMarks(text: string, style: SpanStyle, formulas: Formula[], line: n
     } else if (bold !== undefined) spans.push(...parseMarks(bold, { ...style, bold: true }, formulas, line));
     else if (underline !== undefined) spans.push(...parseMarks(underline, { ...style, underline: true }, formulas, line));
     else if (highlight !== undefined) spans.push(...parseMarks(highlight, { ...style, highlight: true }, formulas, line));
+    else if (strike !== undefined) spans.push(...parseMarks(strike, { ...style, strike: true }, formulas, line));
     else spans.push(...parseMarks(italic, { ...style, italic: true }, formulas, line));
     rest = rest.slice(match.index + match[0].length);
   }
   return spans;
 }
 
-const BLOCK_PREFIX = /^(#{1,4} |[-•] \[[ xX]\] |- |• |\d+\. )/;
+const BLOCK_PREFIX = /^(#{1,4} |[-•] \[[ xX]\] |- |• |\d+\. |[A-Za-z]\. )/;
 
 const isTableLine = (line: string) => line.trim().startsWith('|');
 
@@ -487,10 +509,13 @@ export function textChecks(text: string): (BlockCheck & { label: string })[] {
  */
 export function toggleCheckLine(text: string, line: number, done?: boolean): string | null {
   const lines = text.split('\n');
-  const found = lines[line] === undefined ? null : CHECK_LINE.exec(lines[line]);
+  if (lines[line] === undefined) return null;
+  const { lead } = lineIndent(lines[line]);
+  const bare = lines[line].slice(lead.length);
+  const found = CHECK_LINE.exec(bare);
   if (!found) return null;
   const next = done ?? found[1] === ' ';
-  lines[line] = `${lines[line].slice(0, 2)}[${next ? 'x' : ' '}]${lines[line].slice(5)}`;
+  lines[line] = `${lead}${bare.slice(0, 2)}[${next ? 'x' : ' '}]${bare.slice(5)}`;
   return lines.join('\n');
 }
 
@@ -622,6 +647,16 @@ function parseLines(lines: string[], base: number): Block[] {
     // :::good / :::bad / :::note boxes, :::diagram, and textbook blocks (:::definition …).
     const fence = FENCE_OPEN.exec(trimmed);
     const kind = fence ? fence[1].toLowerCase() : '';
+
+    // :::center / :::right (and :::left inside one): its lines, placed across the page. Lines that a
+    // block inside it already placed keep their place. Words after ":::center" are its first line.
+    if (fence && isAlign(kind)) {
+      const end = fenceEnd(lines, i);
+      const inner = [...(fence[2].trim() ? [parseLine(fence[2].trim(), base + i)] : []), ...parseLines(lines.slice(i + 1, end), base + i + 1)];
+      for (const block of inner) blocks.push(block.align ? block : { ...block, align: kind });
+      i = end;
+      continue;
+    }
     if (fence && ENV_KINDS[kind]) {
       const end = fenceEnd(lines, i);
       const { difficulty, title } = splitDifficulty(fence[2].trim());
@@ -701,20 +736,66 @@ function parseLines(lines: string[], base: number): Block[] {
   return blocks;
 }
 
+const ALIGNS = new Set<string>(['left', 'center', 'right']);
+const isAlign = (kind: string): kind is Align => ALIGNS.has(kind);
+
+/** "---", "***" or "___" (three or more, spaces between allowed) on a line of its own. */
+const RULE_LINE = /^([-*_])(?: *\1){2,}$/;
+
+/** A lettered list item: one letter, ".", a space ("A. Causes", "b. effects"). */
+const LETTER_LINE = /^([A-Za-z])\. (.*)$/;
+
+/** The spaces and tabs in front of a line, and how many steps of indent they make (a tab is one). */
+export function lineIndent(line: string): { lead: string; steps: number } {
+  const lead = /^[ \t]*/.exec(line)![0];
+  let width = 0;
+  for (const ch of lead) width += ch === '\t' ? INDENT_STEP.length : 1;
+  return { lead, steps: Math.min(INDENT_MAX, Math.floor(width / INDENT_STEP.length)) };
+}
+
 /** One line of text (line `at` of the text). */
-function parseLine(line: string, at: number): Block {
+function parseLine(written: string, at: number): Block {
+  if (written.trim() === '') return { type: 'blank', spans: [] };
+  const { lead, steps } = lineIndent(written);
+  const block = parseBareLine(written.slice(lead.length).trimEnd() === '' ? written : written.slice(lead.length), at);
+  return steps > 0 ? { ...block, indent: steps } : block;
+}
+
+/** A line without the spaces in front of it. */
+function parseBareLine(line: string, at: number): Block {
   const inline = (text: string) => parseInline(text, {}, at);
-  if (line.trim() === '') return { type: 'blank', spans: [] };
   if (line.startsWith('#### ')) return { type: 'h4', spans: inline(line.slice(5)) };
   if (line.startsWith('### ')) return { type: 'h3', spans: inline(line.slice(4)) };
   if (line.startsWith('## ')) return { type: 'h2', spans: inline(line.slice(3)) };
   if (line.startsWith('# ')) return { type: 'h1', spans: inline(line.slice(2)) };
+  if (RULE_LINE.test(line.trim())) return { type: 'rule', spans: [] };
   const check = CHECK_LINE.exec(line);
   if (check) return { type: 'bullet', check: { done: check[1] !== ' ', index: -1, line: at }, spans: inline(check[2] ?? '') };
   if (line.startsWith('- ') || line.startsWith('• ')) return { type: 'bullet', spans: inline(line.slice(2)) };
   const numbered = /^(\d+)\. (.*)$/.exec(line);
   if (numbered) return { type: 'number', number: Number(numbered[1]), spans: inline(numbered[2]) };
+  const lettered = LETTER_LINE.exec(line);
+  if (lettered) return { type: 'number', number: letterNumber(lettered[1]), letter: lettered[1], spans: inline(lettered[2]) };
   return { type: 'paragraph', spans: inline(line) };
+}
+
+/** "A" or "a" → 1, "B" → 2… */
+const letterNumber = (letter: string) => letter.toUpperCase().charCodeAt(0) - 64;
+
+/** The marker in front of a list item, without its dot: "•", "3", or the letter ("C"). */
+export function listMarker(block: Pick<Block, 'type' | 'number' | 'letter'>): string {
+  return block.type === 'bullet' ? '•' : (block.letter ?? String(block.number ?? 1));
+}
+
+/**
+ * The marker of the item `offset` places after a lettered one: "A" → "B"; past "Z" it goes on in
+ * numbers, as a list of more than 26 can't be lettered.
+ */
+export function nextLetter(letter: string, offset: number): string {
+  const n = letterNumber(letter) + offset;
+  if (n > 26) return String(n);
+  const upper = String.fromCharCode(64 + n);
+  return letter === letter.toLowerCase() ? upper.toLowerCase() : upper;
 }
 
 /** The text without formatting marks, for short previews. */
@@ -750,9 +831,10 @@ function blocksToPlainText(blocks: Block[]): string {
       if (block.type === 'box' || block.type === 'env') {
         return [line, blocksToPlainText(block.children ?? [])].filter(Boolean).join('\n');
       }
+      if (block.type === 'rule') return '';
       if (block.check) return `${block.check.done ? '☑' : '☐'} ${line}`;
       if (block.type === 'bullet') return `• ${line}`;
-      if (block.type === 'number') return `${block.number}. ${line}`;
+      if (block.type === 'number') return `${listMarker(block)}. ${line}`;
       if (block.type === 'table') {
         const plain = (row: TableRow) => row.map((cell) => cell.map((s) => s.text).join('')).join(' · ');
         return [...(block.header ? [block.header] : []), ...(block.rows ?? [])].map(plain).join('\n');
@@ -793,42 +875,163 @@ export function wrapSelection(text: string, selection: Selection, mark: string):
 /** What the editor's Checklist button puts in front of a line. */
 export const CHECK_PREFIX = '- [ ] ';
 
-/**
- * Turns the selected lines into headings or list items ("# " … "#### ", "- ", "1. ", or "- [ ] " for a
- * checklist). If every selected line already has that kind of prefix, it is removed instead.
- */
-export function toggleLinePrefix(
-  text: string,
-  selection: Selection,
-  prefix: '# ' | '## ' | '### ' | '#### ' | '- ' | '1. ' | typeof CHECK_PREFIX,
-): Edit {
-  const lineStart = text.lastIndexOf('\n', selection.start - 1) + 1;
-  const nextBreak = text.indexOf('\n', selection.end);
+/** The lines a selection touches: where the first starts, where the last ends, and the lines. */
+function selectedLines(text: string, selection: Selection): { lineStart: number; lineEnd: number; lines: string[] } {
+  const start = Math.min(selection.start, selection.end);
+  const end = Math.max(selection.start, selection.end);
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const nextBreak = text.indexOf('\n', end);
   const lineEnd = nextBreak === -1 ? text.length : nextBreak;
-  const lines = text.slice(lineStart, lineEnd).split('\n');
+  return { lineStart, lineEnd, lines: text.slice(lineStart, lineEnd).split('\n') };
+}
+
+export type LinePrefix = '# ' | '## ' | '### ' | '#### ' | '- ' | '1. ' | 'A. ' | typeof CHECK_PREFIX;
+
+/**
+ * Turns the selected lines into headings or list items ("# " … "#### ", "- ", "1. ", "A. " for a
+ * lettered list, or "- [ ] " for a checklist), keeping their indent. If every selected line already
+ * has that kind of prefix, it is removed instead. Numbers and letters count up from the first line.
+ */
+export function toggleLinePrefix(text: string, selection: Selection, prefix: LinePrefix): Edit {
+  const { lineStart, lineEnd, lines } = selectedLines(text, selection);
 
   const isCheck = (line: string) => /^[-•] \[[ xX]\] /.test(line);
   const hasPrefix = (line: string) =>
     prefix === '1. '
       ? /^\d+\. /.test(line)
-      : prefix === CHECK_PREFIX
-        ? isCheck(line)
-        : prefix === '- '
-          ? line.startsWith(prefix) && !isCheck(line)
-          : line.startsWith(prefix);
-  const removing = lines.every(hasPrefix);
+      : prefix === 'A. '
+        ? /^[A-Za-z]\. /.test(line)
+        : prefix === CHECK_PREFIX
+          ? isCheck(line)
+          : prefix === '- '
+            ? line.startsWith(prefix) && !isCheck(line)
+            : line.startsWith(prefix);
+  const bareOf = (line: string) => line.slice(lineIndent(line).lead.length);
+  const removing = lines.every((line) => hasPrefix(bareOf(line)));
 
   const changed = lines
     .map((line, i) => {
-      const bare = line.replace(BLOCK_PREFIX, '');
-      if (removing) return bare;
-      return (prefix === '1. ' ? `${i + 1}. ` : prefix) + bare;
+      const { lead } = lineIndent(line);
+      const bare = bareOf(line).replace(BLOCK_PREFIX, '');
+      if (removing) return lead + bare;
+      const marker = prefix === '1. ' ? `${i + 1}. ` : prefix === 'A. ' ? `${nextLetter('A', i)}. ` : prefix;
+      return lead + marker + bare;
     })
     .join('\n');
 
   const newText = text.slice(0, lineStart) + changed + text.slice(lineEnd);
   const cursor = lineStart + changed.length;
   return { text: newText, selection: { start: cursor, end: cursor } };
+}
+
+/**
+ * Indents the selected lines one step more (two spaces in front), or one step less (`by` -1). Empty
+ * lines are left alone. The selection stays on the same words.
+ */
+export function indentLines(text: string, selection: Selection, by: 1 | -1): Edit {
+  const { lineStart, lineEnd, lines } = selectedLines(text, selection);
+  const start = Math.min(selection.start, selection.end);
+  const end = Math.max(selection.start, selection.end);
+  let firstShift = 0;
+  let shift = 0;
+  const changed = lines.map((line, i) => {
+    let next = line;
+    if (line.trim() !== '') {
+      const { lead, steps } = lineIndent(line);
+      if (by === 1 && steps < INDENT_MAX) next = INDENT_STEP + line;
+      // One step less: the last two spaces (or a tab) in front go.
+      else if (by === -1 && lead.length > 0) next = lead.endsWith('\t') ? line.slice(0, lead.length - 1) + line.slice(lead.length) : line.slice(0, Math.max(0, lead.length - INDENT_STEP.length)) + line.slice(lead.length);
+    }
+    const delta = next.length - line.length;
+    if (i === 0) firstShift = delta;
+    shift += delta;
+    return next;
+  });
+  const joined = changed.join('\n');
+  // The cursor moves with its line's words, but not back past the line's start.
+  const newStart = Math.max(lineStart, start + firstShift);
+  return {
+    text: text.slice(0, lineStart) + joined + text.slice(lineEnd),
+    selection: start === end ? { start: newStart, end: newStart } : { start: newStart, end: Math.max(newStart, end + shift) },
+  };
+}
+
+/** ":::center" / ":::right" / ":::left" on a line of its own. */
+const ALIGN_OPEN = /^\s*:::\s*(left|center|right)\s*$/i;
+
+/**
+ * Puts the selected lines in the middle or at the right of the page (in a ":::center" or ":::right"
+ * block), or back at the left (out of one). Lines of a block that aren't selected stay as they were,
+ * in a block of their own. The selection stays on the same words.
+ */
+export function setAlignment(text: string, selection: Selection, align: Align): Edit {
+  const all = text.split('\n');
+  const start = Math.min(selection.start, selection.end);
+  const end = Math.max(selection.start, selection.end);
+  const lineAt = (offset: number) => text.slice(0, offset).split('\n').length - 1;
+  let first = lineAt(start);
+  let last = lineAt(end);
+  // A selection on the block's own ":::" lines means the lines between them.
+  if (ALIGN_OPEN.test(all[first]) && first < last) first++;
+  if (isFenceClose(all[last]) && last > first) last--;
+
+  // The alignment block the lines are in, if any: the nearest fence above that isn't closed before them.
+  let open = -1;
+  for (let i = first - 1, depth = 0; i >= 0; i--) {
+    const line = all[i].trim();
+    if (isFenceClose(line)) depth++;
+    else if (FENCE_OPEN.test(line) && !imageRefOf(line)) {
+      if (depth === 0) {
+        open = i;
+        break;
+      }
+      depth--;
+    }
+  }
+  const close = open === -1 ? -1 : fenceEnd(all, open);
+  const inBlock = open !== -1 && ALIGN_OPEN.test(all[open]) && close > last && close < all.length;
+
+  const fenced = align !== 'left';
+  const selected = all.slice(first, last + 1);
+  const wrapped = fenced ? [`:::${align}`, ...selected, ':::'] : selected;
+  let from = first;
+  let to = last;
+  let replacement = wrapped;
+  // How many lines of the replacement come before the first selected line.
+  let lead = fenced ? 1 : 0;
+  if (inBlock) {
+    const keep = (part: string[]) => (part.length > 0 ? [all[open], ...part, ':::'] : []);
+    const before = keep(all.slice(open + 1, first));
+    replacement = [...before, ...wrapped, ...keep(all.slice(last + 1, close))];
+    lead += before.length;
+    from = open;
+    to = close;
+  } else if (!fenced) {
+    return { text, selection };
+  }
+  const lines = [...all.slice(0, from), ...replacement, ...all.slice(to + 1)];
+  // Where the first selected line now starts, to keep the selection on the same words.
+  const startOf = (list: string[], line: number) => (line === 0 ? 0 : list.slice(0, line).join('\n').length + 1);
+  const oldFirst = startOf(all, first);
+  const newFirst = startOf(lines, from + lead);
+  const shift = newFirst - oldFirst;
+  return { text: lines.join('\n'), selection: { start: start + shift, end: end + shift } };
+}
+
+/** A dividing line ("---") under the cursor's line (or in place of it, if it is empty), with the cursor on a new line after it. */
+export function insertDivider(text: string, selection: Selection): Edit {
+  const at = Math.max(selection.start, selection.end);
+  const lineStart = text.lastIndexOf('\n', at - 1) + 1;
+  const nextBreak = text.indexOf('\n', at);
+  const lineEnd = nextBreak === -1 ? text.length : nextBreak;
+  const empty = text.slice(lineStart, lineEnd).trim() === '';
+  const before = empty ? text.slice(0, lineStart) : text.slice(0, lineEnd) + '\n';
+  const after = text.slice(lineEnd).replace(/^\n/, '');
+  const inserted = '---\n';
+  const cursor = before.length + inserted.length;
+  // The cursor's new line stays empty: the text after goes on the line below it.
+  const rest = after === '' || after.startsWith('\n') ? after : `\n${after}`;
+  return { text: before + inserted + rest, selection: { start: cursor, end: cursor } };
 }
 
 const TABLE_TEMPLATE = '| Column 1 | Column 2 |\n|---|---|\n| | |\n| | |';

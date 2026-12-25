@@ -119,6 +119,7 @@ function spansHtml(spans: Span[]): string {
             ? `<code>${escapeHtml(span.text)}</code>`
             : escapeHtml(span.text);
       if (span.highlight) html = `<mark>${html}</mark>`;
+      if (span.strike) html = `<s>${html}</s>`;
       if (span.underline) html = `<u>${html}</u>`;
       if (span.italic) html = `<em>${html}</em>`;
       if (span.bold) html = `<strong>${html}</strong>`;
@@ -160,20 +161,32 @@ function figureHtml(src: string, alt: string, caption: string): string {
   );
 }
 
+/** A line's indent and place across the page (":::center"), as a style attribute ('' for neither). */
+function placeStyle(block: Pick<Block, 'indent' | 'align'>): string {
+  const rules = [
+    ...(block.indent ? [`margin-left:${block.indent * 1.5}em`] : []),
+    ...(block.align && block.align !== 'left' ? [`text-align:${block.align}`] : []),
+  ];
+  return rules.length > 0 ? ` style="${rules.join(';')}"` : '';
+}
+
 function blockHtml(block: Block, ctx: Context, boxKind?: string): string {
+  const place = placeStyle(block);
   switch (block.type) {
     case 'h1':
-      return `<h2>${spansHtml(block.spans)}</h2>`;
+      return `<h2${place}>${spansHtml(block.spans)}</h2>`;
     case 'h2':
-      return `<h3>${spansHtml(block.spans)}</h3>`;
+      return `<h3${place}>${spansHtml(block.spans)}</h3>`;
     case 'h3':
-      return `<h4>${spansHtml(block.spans)}</h4>`;
+      return `<h4${place}>${spansHtml(block.spans)}</h4>`;
     case 'h4':
-      return `<h5>${spansHtml(block.spans)}</h5>`;
+      return `<h5${place}>${spansHtml(block.spans)}</h5>`;
     case 'paragraph':
-      return `<p>${spansHtml(block.spans)}</p>`;
+      return `<p${place}>${spansHtml(block.spans)}</p>`;
     case 'blank':
       return '';
+    case 'rule':
+      return '<hr class="sm-rule">';
     case 'table':
       return (
         `<div class="sm-table"><table>` +
@@ -215,27 +228,38 @@ function blockHtml(block: Block, ctx: Context, boxKind?: string): string {
   }
 }
 
+/** Which list a line belongs to: bullets, numbers, or capital or small letters ('' for none). */
+function listKind(block: Block): '' | 'bullet' | 'number' | 'A' | 'a' {
+  if (block.type === 'bullet') return 'bullet';
+  if (block.type !== 'number') return '';
+  if (!block.letter) return 'number';
+  return block.letter === block.letter.toUpperCase() ? 'A' : 'a';
+}
+
 /** Blocks as HTML, with runs of bullets or numbered lines as lists. In a ✓/✗ box, bullets get the box's mark. */
 function blocksHtml(blocks: Block[], ctx: Context, boxKind?: string): string {
   let out = '';
   for (let i = 0; i < blocks.length; ) {
-    const type = blocks[i].type;
-    if (type !== 'bullet' && type !== 'number') {
+    const kind = listKind(blocks[i]);
+    if (kind === '') {
       out += blockHtml(blocks[i], ctx, boxKind);
       i++;
       continue;
     }
     const items: Block[] = [];
-    while (i < blocks.length && blocks[i].type === type) items.push(blocks[i++]);
-    if (type === 'bullet') {
+    while (i < blocks.length && listKind(blocks[i]) === kind) items.push(blocks[i++]);
+    if (kind === 'bullet') {
       const marks = boxKind === 'good' ? ' class="sm-ticks"' : boxKind === 'bad' ? ' class="sm-crosses"' : '';
       // A checklist item ("- [ ] …") shows its box, ticked or not.
       const li = (item: Block) =>
-        item.check ? `<li class="sm-check${item.check.done ? ' sm-check-done' : ''}">${spansHtml(item.spans)}</li>` : `<li>${spansHtml(item.spans)}</li>`;
+        item.check
+          ? `<li class="sm-check${item.check.done ? ' sm-check-done' : ''}"${placeStyle(item)}>${spansHtml(item.spans)}</li>`
+          : `<li${placeStyle(item)}>${spansHtml(item.spans)}</li>`;
       out += `<ul${marks}>${items.map(li).join('')}</ul>`;
     } else {
-      // Numbered as written ("1.", "2.", "5."), not counted again.
-      out += `<ol>${items.map((item) => `<li value="${item.number ?? 1}">${spansHtml(item.spans)}</li>`).join('')}</ol>`;
+      // Numbered (or lettered) as written ("1.", "2.", "5."), not counted again.
+      const type = kind === 'number' ? '' : ` type="${kind}"`;
+      out += `<ol${type}>${items.map((item) => `<li value="${item.number ?? 1}"${placeStyle(item)}>${spansHtml(item.spans)}</li>`).join('')}</ol>`;
     }
   }
   return out;
@@ -558,6 +582,7 @@ li.sm-check { list-style: none; position: relative; }
 li.sm-check::before { content: '☐'; position: absolute; left: -1.35em; color: var(--muted); font-weight: 400; }
 li.sm-check-done::before { content: '☑'; color: #2f6bd8; }
 li.sm-check-done { color: var(--muted); text-decoration: line-through; }
+hr.sm-rule { border: none; border-top: 1px solid var(--line); margin: 18px 0; }
 .sm-figure { margin: 12px 0 16px; text-align: center; }
 .sm-figure img { max-width: 100%; height: auto; border-radius: 10px; }
 .sm-figure img[src^="data:image/svg"] { width: 100%; max-width: 560px; }
