@@ -38,6 +38,10 @@ import {
   withTexts,
   xmlText,
   type InkText,
+  opacityField,
+  penKindField,
+  penPath,
+  strokeOpacity,
 } from '@/lib/ink';
 
 const page = (strokes: Ink['strokes'], extra: Partial<Ink> = {}): Ink => ({ ...emptyInk(), strokes, ...extra });
@@ -243,6 +247,54 @@ describe('pen pressure', () => {
     );
     expect(svg).toMatch(/<path d="M[^"]+Z" fill="#1f2933"\/>/);
     expect(svg).toContain('stroke="#f5d90a" stroke-width="20" stroke-opacity="0.35"');
+  });
+});
+
+describe('pens and how solid lines are', () => {
+  const body = (stroke: Record<string, unknown>) => JSON.stringify({ v: 1, strokes: [{ c: '#000000', w: 5, p: [0, 0, 10, 10], ...stroke }] });
+
+  it('keeps the ballpoint and pencil, and leaves the fountain pen (every older line) without a kind', () => {
+    expect(parseInk(body({ k: 'ball' })).strokes[0].k).toBe('ball');
+    expect(parseInk(body({ k: 'pencil' })).strokes[0].k).toBe('pencil');
+    expect(parseInk(body({ k: 'crayon' })).strokes[0]).not.toHaveProperty('k');
+    // The highlighter has no pen kind.
+    expect(parseInk(body({ k: 'ball', h: 1 })).strokes[0]).not.toHaveProperty('k');
+    expect(penKindField('fountain')).toEqual({});
+    expect(penKindField('pencil')).toEqual({ k: 'pencil' });
+  });
+
+  it('keeps how solid a line is, within limits, and leaves it out when fully solid', () => {
+    expect(parseInk(body({ o: 0.456 })).strokes[0].o).toBe(0.46);
+    expect(parseInk(body({ o: 0.01 })).strokes[0].o).toBe(0.1);
+    expect(parseInk(body({ o: 1 })).strokes[0]).not.toHaveProperty('o');
+    expect(parseInk(body({ o: 'half' })).strokes[0]).not.toHaveProperty('o');
+    expect(opacityField(1)).toEqual({});
+    expect(opacityField(0.5)).toEqual({ o: 0.5 });
+  });
+
+  it('draws the pencil and less solid lines see-through, the highlighter more so', () => {
+    expect(strokeOpacity({})).toBe(1);
+    expect(strokeOpacity({ k: 'pencil' })).toBeCloseTo(0.82);
+    expect(strokeOpacity({ o: 0.5 })).toBe(0.5);
+    expect(strokeOpacity({ h: 1, o: 0.5 })).toBeCloseTo(0.175);
+    const svg = inkToSvg(
+      page([
+        { c: '#1f2933', w: 5, p: [10, 10, 60, 60], k: 'pencil' },
+        { c: '#d64545', w: 5, p: [10, 10, 60, 60], o: 0.5 },
+        { c: '#f5d90a', w: 20, h: 1, p: [10, 100, 200, 100], o: 0.5 },
+      ]),
+    );
+    expect(svg).toMatch(/fill="#1f2933" fill-opacity="0.82"\/>/);
+    expect(svg).toMatch(/fill="#d64545" fill-opacity="0.5"\/>/);
+    expect(svg).toContain('stroke-opacity="0.175"');
+  });
+
+  it('gives each pen its own shape: a ballpoint keeps one width where a fountain pen thins', () => {
+    const p = [0, 0, 40, 5, 120, 10, 300, 15, 320, 18];
+    const fountain = penPath({ c: '#000000', w: 8, p });
+    const ball = penPath({ c: '#000000', w: 8, p, k: 'ball' });
+    expect(ball).not.toEqual(fountain);
+    expect(penPath({ c: '#000000', w: 8, p, k: 'pencil' })).not.toEqual(fountain);
   });
 });
 

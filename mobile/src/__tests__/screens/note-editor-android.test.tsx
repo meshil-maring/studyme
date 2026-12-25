@@ -111,7 +111,11 @@ describe('Note editor on Android', () => {
 
   it('Done saves the new note and opens it', async () => {
     await render(<NoteEditorScreen />);
-    await fireEvent.changeText(await screen.findByLabelText('Title'), 'Forces');
+    // A new note starts with a sheet for its title and kind.
+    // (The page's own title box is behind the sheet, so the sheet's is the last.)
+    await fireEvent.changeText((await screen.findAllByLabelText('Title')).at(-1)!, 'Forces');
+    await fireEvent.press(screen.getByLabelText('Start writing'));
+    expect(screen.getByLabelText('Title')).toHaveDisplayValue('Forces');
     await fireEvent.press(screen.getByLabelText('Done'));
     await waitFor(() => expect(mockRouter.router.replace).toHaveBeenCalledWith({ pathname: '/note/[id]', params: { id: 'n-new' } }));
   });
@@ -139,7 +143,8 @@ describe('Note editor on Android', () => {
 
   it('changes the kind of note from ⋯', async () => {
     await render(<NoteEditorScreen />);
-    await fireEvent.press(await screen.findByLabelText('More'));
+    await fireEvent.press(await screen.findByLabelText('Start writing'));
+    await fireEvent.press(screen.getByLabelText('More'));
     expect(screen.getByText('Adding to Notes › Physics')).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Cornell'));
     expect(screen.getByLabelText('Cue 1')).toBeOnTheScreen();

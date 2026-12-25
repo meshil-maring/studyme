@@ -1,7 +1,7 @@
 import { promisify } from 'node:util';
 import { deflate } from 'node:zlib';
 
-import { HIGHLIGHTER_OPACITY, PAGE_WIDTH, type Ink, type Stroke } from '../share/app/ink.ts';
+import { PAGE_WIDTH, strokeOpacity, type Ink, type Stroke } from '../share/app/ink.ts';
 
 // Handwriting as pictures a model can read (the read_handwriting action, handwriting-actions.ts).
 // A handwritten note is saved as its lines (share/app/ink.ts, the app's own code), and models read
@@ -275,8 +275,8 @@ export async function drawPicture(ink: Ink, span: PictureSpan): Promise<Uint8Arr
     cover: new Float32Array(width * height),
     touched: [],
   };
-  for (const stroke of ink.strokes) if (stroke.h) drawLine(canvas, stroke, span.top, HIGHLIGHTER_OPACITY);
-  for (const stroke of ink.strokes) if (!stroke.h) drawLine(canvas, stroke, span.top, 1);
+  for (const stroke of ink.strokes) if (stroke.h) drawLine(canvas, stroke, span.top, strokeOpacity(stroke));
+  for (const stroke of ink.strokes) if (!stroke.h) drawLine(canvas, stroke, span.top, strokeOpacity(stroke));
   return encodePng(width, height, canvas.rgb);
 }
 

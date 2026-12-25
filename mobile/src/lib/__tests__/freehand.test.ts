@@ -1,6 +1,7 @@
 import { getStroke } from 'perfect-freehand';
 
-import { freehandOutline, penOutline } from '@/lib/freehand';
+import { freehandOutline, freehandShape, penOutline } from '@/lib/freehand';
+import { penShape, type PenKind } from '@/lib/ink';
 
 // The copy must shape lines exactly as the library does: a line written on Android (shaped by the
 // copy) and the same line shown anywhere else (shaped by the library) must look the same.
@@ -39,14 +40,12 @@ const PEN_SIZES = [2, 3.5, 5, 8, 14, 42];
 const COUNTS = [1, 2, 3, 4, 5, 8, 13, 40, 150];
 
 /** lib/ink.ts's options for perfect-freehand. */
-function libraryOutline(p: number[], f: number[] | null, w: number, last: boolean) {
+function libraryOutline(p: number[], f: number[] | null, w: number, last: boolean, kind: PenKind = 'fountain') {
   const points: number[][] = [];
   for (let i = 0; i + 1 < p.length; i += 2) points.push([p[i], p[i + 1], f ? f[i / 2] / 100 : 0.5]);
   return getStroke(points, {
     size: w,
-    thinning: f ? 0.5 : 0.2,
-    smoothing: 0.6,
-    streamline: 0.4,
+    ...penShape(kind, !!f),
     simulatePressure: !f,
     last,
     start: { cap: true },
@@ -72,6 +71,19 @@ describe('penOutline', () => {
       }
     }
     expect(compared).toBe(COUNTS.length * PEN_SIZES.length * 6 * 4);
+  });
+
+  it('shapes the ballpoint and the pencil as lib/ink.ts does', () => {
+    const next = random(20261224);
+    for (const kind of ['fountain', 'ball', 'pencil'] as const) {
+      for (const pressured of [true, false]) expect(freehandShape(kind, pressured)).toEqual(penShape(kind, pressured));
+      for (const count of [1, 5, 40]) {
+        const { p, f } = line(next, count);
+        for (const pressure of [f, null]) {
+          expect(penOutline(p, pressure, 5, true, kind)).toEqual(libraryOutline(p, pressure, 5, true, kind));
+        }
+      }
+    }
   });
 
   it('draws a dot for a single point, and a short line for two', () => {

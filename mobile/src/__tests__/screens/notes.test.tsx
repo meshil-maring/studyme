@@ -24,6 +24,7 @@ import * as notes from '@/data/notes';
 import * as settings from '@/data/settings';
 import * as tags from '@/data/tags';
 import type { FolderWithCounts, Note, Tag } from '@/data/types';
+import * as attachmentFiles from '@/lib/attachment-files';
 import * as dialogs from '@/lib/dialogs';
 import type { NoteTab } from '@/lib/note-tabs';
 import type { QuizQuestion } from '@/lib/quiz';
@@ -1470,12 +1471,23 @@ describe('Handwritten notes', () => {
       await fireEvent(paper, 'responderRelease', touch(...points[points.length - 1]));
     };
     await line([[10, 10], [20, 15], [30, 30]]);
+    await fireEvent.press(screen.getByLabelText('Colour'));
     await fireEvent.press(screen.getByLabelText('Red'));
+    await fireEvent.press(screen.getByLabelText('Close colours'));
     await line([[100, 100], [120, 100]]);
     expect(screen.getByLabelText('Handwriting page. 2 lines written.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Undo'));
     expect(screen.getByLabelText('Handwriting page. 1 lines written.')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('Page options'));
+    // A pencil line, made less solid.
+    await fireEvent.press(screen.getByLabelText('Pencil'));
+    await fireEvent.press(screen.getByLabelText('Colour'));
+    const opacity = screen.getByLabelText('Opacity 100%');
+    for (let i = 0; i < 2; i++) {
+      await act(async () => opacity.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+    }
+    await fireEvent.press(screen.getByLabelText('Close colours'));
+    await line([[200, 200], [220, 200]]);
+    await fireEvent.press(screen.getByLabelText('Add'));
     await fireEvent.press(screen.getByLabelText('Squared paper'));
     await fireEvent.press(screen.getByLabelText('Save'));
 
@@ -1487,8 +1499,50 @@ describe('Handwritten notes', () => {
       v: 1,
       paper: 'grid',
       height: 1414,
-      strokes: [{ c: '#1f2933', w: 5, p: [20, 20, 40, 30, 60, 60] }],
+      strokes: [
+        { c: '#1f2933', w: 5, p: [20, 20, 40, 30, 60, 60] },
+        { c: '#d64545', w: 5, p: [400, 400, 440, 400], k: 'pencil', o: 0.9 },
+      ],
     });
+  });
+
+  it('keeps the tags in the handwriting tools’ ⋮ menu, not under the page', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ folderId: 'f-2' });
+    jest.mocked(tags.listTags).mockResolvedValue([]);
+
+    await render(<NoteEditorScreen />);
+    await fireEvent.changeText(await screen.findByLabelText('Title'), 'Leaf sketch');
+    expect(screen.getByLabelText('New tag')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Handwritten notes: Write with your finger or a pen'));
+    expect(screen.queryByLabelText('New tag')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('More'));
+    await fireEvent.press(screen.getByLabelText('Tags'));
+    expect(screen.getByLabelText('New tag')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Close tags')).toBeOnTheScreen();
+  });
+
+  it('keeps the attachments in the handwriting tools’ + menu, not under the page', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ folderId: 'f-2' });
+    jest.mocked(tags.listTags).mockResolvedValue([]);
+    const pick = jest
+      .spyOn(attachmentFiles, 'pickPdf')
+      .mockResolvedValue({ kind: 'pdf', uri: 'file:///notes.pdf', name: 'notes.pdf', mimeType: 'application/pdf' });
+
+    await render(<NoteEditorScreen />);
+    await fireEvent.changeText(await screen.findByLabelText('Title'), 'Leaf sketch');
+    expect(screen.getByText('Attachments')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Handwritten notes: Write with your finger or a pen'));
+    expect(screen.queryByText('Attachments')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Add'));
+    await fireEvent.press(screen.getByLabelText('Attach a PDF'));
+    expect(pick).toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Add'));
+    await fireEvent.press(await screen.findByLabelText('Attachments: 1'));
+    expect(screen.getByText('notes.pdf')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Close attachments')).toBeOnTheScreen();
+    pick.mockRestore();
   });
 
   it('selects writing with a loop or a tap, then moves, recolours, copies and deletes it', async () => {
@@ -1517,7 +1571,10 @@ describe('Handwritten notes', () => {
     expect(screen.getByText('1 selected')).toBeOnTheScreen();
     // Drag it 100 page units right.
     await line([[20, 20], [70, 20]]);
+    await fireEvent.press(screen.getByLabelText('Colour'));
+    expect(screen.getByLabelText('Colour of the selection')).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Red'));
+    await fireEvent.press(screen.getByLabelText('Close colours'));
     await fireEvent.press(screen.getByLabelText('Duplicate the selection'));
     // Tap the second line, then delete it.
     await line([[210, 200]]);
@@ -1600,8 +1657,12 @@ describe('Handwriting pages for headings and questions', () => {
     expect(await screen.findByText('Saved')).toBeOnTheScreen();
 
     // Another page for the same heading.
+    await fireEvent.press(screen.getByLabelText('Add'));
     expect(screen.getByText('Page 1 of 1')).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Add page'));
+    // + shows which page this is once there is more than one.
+    expect(screen.getByText('2')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Add'));
     expect(screen.getByText('Page 2 of 2')).toBeOnTheScreen();
     const second = screen.getByLabelText(/^Handwriting page/);
     expect(second).toHaveProp('accessibilityLabel', 'Handwriting page. Nothing written yet.');
@@ -1719,12 +1780,14 @@ describe('Zooming the handwriting page', () => {
     await fireEvent(paper, 'responderMove', touches(finger(90, 180)));
     await fireEvent(paper, 'responderRelease', touches(finger(90, 180)));
 
+    await fireEvent.press(screen.getByLabelText('More'));
     expect(screen.getByText('200%')).toBeOnTheScreen();
     expect(screen.getByLabelText('Handwriting page. Nothing written yet.')).toBeOnTheScreen();
   });
 
   it('zooms with the buttons, within limits, and fits the page again', async () => {
     await openPage();
+    await fireEvent.press(screen.getByLabelText('More'));
     expect(screen.getByLabelText('Zoom out')).toBeDisabled();
     await fireEvent.press(screen.getByLabelText('Zoom in'));
     expect(screen.getByText('125%')).toBeOnTheScreen();
@@ -1745,30 +1808,63 @@ describe('Full screen writing', () => {
     expect(await screen.findByText('Quadratic equations')).toBeOnTheScreen();
     expect(screen.getByLabelText('Next: Summary')).toBeOnTheScreen();
 
+    expect(screen.queryByLabelText('Back')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('More'));
     await fireEvent.press(screen.getByLabelText('Full screen'));
     expect(screen.queryByText('Quadratic equations')).toBeNull();
     expect(screen.queryByLabelText('Next: Summary')).toBeNull();
-    // The tools and the page stay.
+    // The tools and the page stay, with a back arrow in the bar (the header is hidden).
     expect(screen.getByLabelText('Pen')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Add page')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Add')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Fountain pen')).toBeOnTheScreen();
     expect(screen.getByLabelText(/^Handwriting page/)).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByLabelText('Exit full screen'));
+    await fireEvent.press(screen.getByLabelText('Back'));
     expect(screen.getByText('Quadratic equations')).toBeOnTheScreen();
     expect(screen.getByLabelText('Next: Summary')).toBeOnTheScreen();
   });
 
-  it('writes a handwritten note full screen', async () => {
+  it('starts a handwritten note full screen after its title and kind', async () => {
     mockRouter.useLocalSearchParams.mockReturnValue({});
     jest.mocked(tags.listTags).mockResolvedValue([]);
     await render(<NoteEditorScreen />);
-    await fireEvent.press(await screen.findByLabelText('Handwritten notes: Write with your finger or a pen'));
-    await fireEvent.press(screen.getByLabelText('Full screen'));
+    // The sheet a new note starts with: a title is needed before starting.
+    expect(await screen.findByText('New note')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Start writing')).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Title'), 'Leaf sketch');
+    await fireEvent.press(screen.getByLabelText('Handwritten notes: Write with your finger or a pen'));
+    await fireEvent.press(screen.getByLabelText('Start writing'));
+    // Full screen: only the tools and the page.
     expect(screen.queryByLabelText('Title')).toBeNull();
     expect(screen.queryByLabelText('Save')).toBeNull();
     expect(screen.getByLabelText(/^Handwriting page/)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('Exit full screen'));
-    expect(screen.getByLabelText('Title')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Back'));
+    // Out of full screen the note can be saved; its title and kind stay in the sheet.
+    expect(screen.getByLabelText('Save')).toBeEnabled();
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('More'));
+    await fireEvent.press(screen.getByLabelText('Full screen'));
+    expect(screen.queryByLabelText('Save')).toBeNull();
+  });
+
+  it('leaves without a note when the new-note sheet is cancelled', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({});
+    await render(<NoteEditorScreen />);
+    await fireEvent.press(await screen.findByLabelText('Cancel the new note'));
+    expect(mockRouter.router.back).toHaveBeenCalled();
+    expect(notes.createNote).not.toHaveBeenCalled();
+  });
+
+  it('opens a typed note after its title and kind, without them on the page', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({});
+    await render(<NoteEditorScreen />);
+    await fireEvent.changeText(await screen.findByLabelText('Title'), 'Forces');
+    await fireEvent.press(screen.getByLabelText('Cornell notes: Cues, notes and a summary'));
+    await fireEvent.press(screen.getByLabelText('Start writing'));
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(screen.queryByLabelText('Cornell notes: Cues, notes and a summary')).toBeNull();
+    expect(screen.getByLabelText('Cue 1')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Save')).toBeEnabled();
   });
 });
 

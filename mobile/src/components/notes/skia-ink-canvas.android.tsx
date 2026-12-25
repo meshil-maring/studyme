@@ -67,6 +67,7 @@ import {
   eraseAt,
   HIGHLIGHTER_OPACITY,
   itemsBounds,
+  PENCIL_OPACITY,
   MAX_TEXT_LENGTH,
   PAGE_WIDTH,
   PAPER_COLORS,
@@ -76,6 +77,7 @@ import {
   strokePath,
   strokesBounds,
   strokesInLasso,
+  strokeOpacity,
   TEXT_BASELINE,
   TEXT_LINE_HEIGHT,
   TEXT_SIZES,
@@ -123,7 +125,18 @@ const ERASER = 2;
 
 type Point = { x: number; y: number };
 /** The line being drawn: its number, how it looks, and whether a pen's pressure shapes it. */
-type Live = { seq: number; color: string; width: number; highlighter: boolean; pressured: boolean; straight: boolean };
+type Live = {
+  seq: number;
+  color: string;
+  width: number;
+  highlighter: boolean;
+  pressured: boolean;
+  straight: boolean;
+  /** The pen: 'fountain', 'ball' or 'pencil'. */
+  kind: string;
+  /** How solid the line is made (1: fully). */
+  opacity: number;
+};
 /** A finished line, drawn here until the page's picture has it. */
 type Fresh = { seq: number; stroke: Stroke };
 type Cursor = { x: number; y: number; kind: number };
@@ -208,6 +221,12 @@ type Outline = ReturnType<typeof penOutline>;
 function pressureOf(pressure: number): number {
   'worklet';
   return Math.min(100, Math.max(1, Math.round(pressure * 100)));
+}
+
+/** strokeOpacity in lib/ink.ts, for the UI thread. */
+function opacityOf(highlighter: boolean, kind: string | undefined, opacity: number | undefined): number {
+  'worklet';
+  return (highlighter ? HIGHLIGHTER_OPACITY : kind === 'pencil' ? PENCIL_OPACITY : 1) * (opacity ?? 1);
 }
 
 /** A filled path round a pen line's outline: the same shape lib/ink.ts draws (outlinePath). */
@@ -305,7 +324,7 @@ function drawHighlights(canvas: SkCanvas, strokes: Stroke[]) {
     const path = stroke.h ? skPathOf(stroke) : null;
     if (!path) continue;
     paint.setColor(Skia.Color(stroke.c));
-    paint.setAlphaf(HIGHLIGHTER_OPACITY);
+    paint.setAlphaf(strokeOpacity(stroke));
     paint.setStrokeWidth(stroke.w);
     canvas.drawPath(path, paint);
   }
@@ -318,6 +337,7 @@ function drawLines(canvas: SkCanvas, strokes: Stroke[]) {
     const path = stroke.h ? null : skPathOf(stroke);
     if (!path) continue;
     paint.setColor(Skia.Color(stroke.c));
+    paint.setAlphaf(strokeOpacity(stroke));
     canvas.drawPath(path, paint);
   }
 }
@@ -453,6 +473,9 @@ export function SkiaInkCanvas({ editor, pageScroll }: InkCanvasProps) {
   const sizeNow = useSynced(editor.size);
   const penColor = useSynced(editor.penColor);
   const highlighterColor = useSynced(editor.highlighterColor);
+  const penKind = useSynced(editor.penKind);
+  const penOpacity = useSynced(editor.penOpacity);
+  const highlighterOpacity = useSynced(editor.highlighterOpacity);
   const box = useSynced(layers.box);
   const bounds = useSynced(layers.bounds);
 
@@ -465,7 +488,16 @@ export function SkiaInkCanvas({ editor, pageScroll }: InkCanvasProps) {
   const travel = useSharedValue(0);
   const pressure = useSharedValue(0);
   // The line being drawn (points in page units, and pressures), and lines finished but not yet in the page's picture.
-  const live = useSharedValue<Live>({ seq: 0, color: '#000000', width: 1, highlighter: false, pressured: false, straight: false });
+  const live = useSharedValue<Live>({
+    seq: 0,
+    color: '#000000',
+    width: 1,
+    highlighter: false,
+    pressured: false,
+    straight: false,
+    kind: 'fountain',
+    opacity: 1,
+  });
   const liveP = useSharedValue<number[]>([]);
   const liveF = useSharedValue<number[]>([]);
   const seq = useSharedValue(0);
@@ -558,6 +590,8 @@ export function SkiaInkCanvas({ editor, pageScroll }: InkCanvasProps) {
       highlighter,
       pressured,
       straight: false,
+      kind: highlighter ? 'fountain' : penKind.get(),
+      opacity: highlighter ? highlighterOpacity.get() : penOpacity.get(),
     });
     liveP.set([x, y]);
     liveF.set(pressured ? [force] : []);
@@ -645,11 +679,17 @@ export function SkiaInkCanvas({ editor, pageScroll }: InkCanvasProps) {
     } else if (m === DRAW) {
       const line = live.get();
       const p = liveP.get().slice();
-      const stroke: Stroke = line.highlighter
+      const base: Stroke = line.highlighter
         ? { c: line.color, w: line.width, h: 1, p }
         : line.pressured
           ? { c: line.color, w: line.width, p, f: liveF.get().slice() }
           : { c: line.color, w: line.width, p };
+      // The same fields as penKindField and opacityField in lib/ink.ts give.
+      const stroke: Stroke = {
+        ...base,
+        ...(!line.highlighter && (line.kind === 'ball' || line.kind === 'pencil') ? { k: line.kind } : {}),
+        ...(line.opacity < 1 ? { o: Math.round(line.opacity * 100) / 100 } : {}),
+      };
       fresh.modify((list) => {
         'worklet';
         list.push({ seq: line.seq, stroke });
@@ -911,7 +951,11 @@ export function SkiaInkCanvas({ editor, pageScroll }: InkCanvasProps) {
   const cursorY = useDerivedValue(() => cursor.get().y);
   const tipRadius = useDerivedValue(() => (cursor.get().kind === TIP ? Math.max(1.5, sizeNow.get() / 2) : 0));
   const tipColor = useDerivedValue(() => (toolNow.get() === 'highlighter' ? highlighterColor.get() : penColor.get()));
-  const tipOpacity = useDerivedValue(() => (toolNow.get() === 'highlighter' ? HIGHLIGHTER_OPACITY : 1));
+  const tipOpacity = useDerivedValue(() =>
+    toolNow.get() === 'highlighter'
+      ? opacityOf(true, undefined, highlighterOpacity.get())
+      : opacityOf(false, penKind.get(), penOpacity.get()),
+  );
   const eraserRadius = useDerivedValue(() => (cursor.get().kind === ERASER ? sizeNow.get() : 0));
 
   // Highlighter lines finished but not yet in the page's picture, and the one being drawn.
@@ -926,14 +970,14 @@ export function SkiaInkCanvas({ editor, pageScroll }: InkCanvasProps) {
     for (const item of fresh.get()) {
       if (!item.stroke.h) continue;
       paint.setColor(Skia.Color(item.stroke.c));
-      paint.setAlphaf(HIGHLIGHTER_OPACITY);
+      paint.setAlphaf(opacityOf(true, undefined, item.stroke.o));
       paint.setStrokeWidth(item.stroke.w);
       canvas.drawPath(centerSkPath(item.stroke.p), paint);
     }
     const line = live.get();
     if (line.seq > 0 && line.highlighter) {
       paint.setColor(Skia.Color(line.color));
-      paint.setAlphaf(HIGHLIGHTER_OPACITY);
+      paint.setAlphaf(opacityOf(true, undefined, line.opacity));
       paint.setStrokeWidth(line.width);
       canvas.drawPath(centerSkPath(liveP.get()), paint);
     }
@@ -950,13 +994,18 @@ export function SkiaInkCanvas({ editor, pageScroll }: InkCanvasProps) {
       const s = item.stroke;
       if (s.h) continue;
       paint.setColor(Skia.Color(s.c));
-      canvas.drawPath(outlineSkPath(penOutline(s.p, s.f, s.w, true)), paint);
+      paint.setAlphaf(opacityOf(false, s.k, s.o));
+      canvas.drawPath(outlineSkPath(penOutline(s.p, s.f, s.w, true, s.k ?? 'fountain')), paint);
     }
     const line = live.get();
     const p = liveP.get();
     if (line.seq > 0 && !line.highlighter && p.length >= 2) {
       paint.setColor(Skia.Color(line.color));
-      canvas.drawPath(outlineSkPath(penOutline(p, line.pressured ? liveF.get() : null, line.width, false)), paint);
+      paint.setAlphaf(opacityOf(false, line.kind, line.opacity));
+      canvas.drawPath(
+        outlineSkPath(penOutline(p, line.pressured ? liveF.get() : null, line.width, false, line.kind)),
+        paint,
+      );
     }
     return recorder.finishRecordingAsPicture();
   });

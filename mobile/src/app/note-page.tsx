@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { InkCanvas, InkToolbar, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
+import { InkCanvas, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
+import { InkToolbar, InkTray } from '@/components/notes/ink-toolbar';
 import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { textbookBody } from '@/components/notes/textbook-note';
@@ -136,38 +137,43 @@ export default function NotePageScreen() {
       />
       {full ? <StatusBar hidden /> : null}
       {loaded ? (
-        <ScrollView
-          ref={scrollRef}
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          // Taps on buttons (the box being typed in, the toolbar) work while the keyboard is up.
-          keyboardShouldPersistTaps="handled"
-          className="flex-1"
-          contentContainerClassName={full ? 'w-full gap-2 px-2 pb-6' : 'w-full max-w-3xl self-center gap-3 px-4 pb-8 pt-1'}
-          // While writing, touches on the page draw instead of scrolling; the hand tool scrolls.
-          scrollEnabled={editor.fingersScroll}
-          stickyHeaderIndices={[full ? 0 : 1]}
-        >
-          {full ? null : (
-            <View className="gap-0.5 px-1">
-              {note ? (
-                <Text className="text-xs font-bold uppercase tracking-wider text-muted" numberOfLines={1}>
-                  {note.title}
+        // The page's area: the pens' tray sits over its bottom.
+        <View className="flex-1">
+          <ScrollView
+            ref={scrollRef}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            // Taps on buttons (the box being typed in, the toolbar) work while the keyboard is up.
+            keyboardShouldPersistTaps="handled"
+            className="flex-1"
+            // Room under the page for the pens' tray.
+            contentContainerClassName={full ? 'w-full gap-2 px-2 pb-28' : 'w-full max-w-3xl self-center gap-3 px-4 pb-28 pt-1'}
+            // While writing, touches on the page draw instead of scrolling; the hand tool scrolls.
+            scrollEnabled={editor.fingersScroll}
+            stickyHeaderIndices={[full ? 0 : 1]}
+          >
+            {full ? null : (
+              <View className="gap-0.5 px-1">
+                {note ? (
+                  <Text className="text-xs font-bold uppercase tracking-wider text-muted" numberOfLines={1}>
+                    {note.title}
+                  </Text>
+                ) : null}
+                <Text accessibilityRole="header" className="text-xl font-extrabold text-ink" numberOfLines={3}>
+                  {heading}
                 </Text>
-              ) : null}
-              <Text accessibilityRole="header" className="text-xl font-extrabold text-ink" numberOfLines={3}>
-                {heading}
-              </Text>
+              </View>
+            )}
+            <View className="bg-page py-1">
+              <InkToolbar editor={editor} sheets={sheets} fullScreen={fullScreen} onBack={full ? fullScreen.exit : undefined} />
             </View>
-          )}
-          <View className="bg-page py-1">
-            <InkToolbar editor={editor} sheets={sheets} fullScreen={fullScreen} />
-          </View>
-          <InkCanvas editor={editor} pageScroll={pageScroll} />
-          <Text className="text-center text-xs text-muted" accessibilityLiveRegion="polite">
-            {saved ? 'Saved' : 'Saving…'}
-          </Text>
-        </ScrollView>
+            <InkCanvas editor={editor} pageScroll={pageScroll} />
+            <Text className="text-center text-xs text-muted" accessibilityLiveRegion="polite">
+              {saved ? 'Saved' : 'Saving…'}
+            </Text>
+          </ScrollView>
+          <InkTray editor={editor} bottom={full || !(previous || next) ? Math.max(insets.bottom, 8) + 8 : 12} />
+        </View>
       ) : null}
 
       {!full && (previous || next) ? (

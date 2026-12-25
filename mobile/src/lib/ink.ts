@@ -38,7 +38,46 @@ export type Stroke = {
    * with a pen that reports pressure have it; others get thicker and thinner with speed.
    */
   f?: number[];
+  /** Which pen drew it (not the highlighter): left out for the fountain pen, the first pen there was. */
+  k?: 'ball' | 'pencil';
+  /** How solid it is, from MIN_OPACITY to just under 1; left out when fully solid. */
+  o?: number;
 };
+
+/**
+ * The pens: a fountain pen gets thinner where it is pressed lightly or moved fast, a ballpoint
+ * keeps one width, and a pencil is soft and a little see-through.
+ */
+export type PenKind = 'fountain' | 'ball' | 'pencil';
+export const penKindOf = (stroke: { k?: Stroke['k'] }): PenKind => stroke.k ?? 'fountain';
+/** The stroke fields for a pen kind: none for the fountain pen. */
+export const penKindField = (kind: PenKind): Pick<Stroke, 'k'> => (kind === 'fountain' ? {} : { k: kind });
+
+/** The least solid a line can be made. */
+export const MIN_OPACITY = 0.1;
+/** How solid a pencil line is, before its own opacity. */
+export const PENCIL_OPACITY = 0.82;
+/** The stroke field for an opacity: none when fully solid. */
+export function opacityField(opacity: number): Pick<Stroke, 'o'> {
+  const o = Math.round(Math.min(1, Math.max(MIN_OPACITY, opacity)) * 100) / 100;
+  return o >= 1 ? {} : { o };
+}
+
+/** How see-through a line is drawn: the highlighter and pencil are, and so is a line made less solid. */
+export function strokeOpacity(stroke: Pick<Stroke, 'h' | 'k' | 'o'>): number {
+  const base = stroke.h ? HIGHLIGHTER_OPACITY : stroke.k === 'pencil' ? PENCIL_OPACITY : 1;
+  return base * (stroke.o ?? 1);
+}
+
+/**
+ * How each pen's outline is shaped (perfect-freehand's options). lib/freehand.ts has the same
+ * numbers for Android's page (a test checks they match).
+ */
+export function penShape(kind: PenKind, pressured: boolean): { thinning: number; smoothing: number; streamline: number } {
+  if (kind === 'ball') return { thinning: 0.05, smoothing: 0.5, streamline: 0.45 };
+  if (kind === 'pencil') return { thinning: pressured ? 0.35 : 0.1, smoothing: 0.35, streamline: 0.3 };
+  return { thinning: pressured ? 0.5 : 0.2, smoothing: 0.6, streamline: 0.4 };
+}
 
 /**
  * Typed text on a page: a box whose top-left corner is at (x, y), in page units. Its lines are
@@ -164,7 +203,7 @@ function inkFrom(value: unknown): Ink {
   const strokes: Stroke[] = [];
   for (const s of Array.isArray(raw.strokes) ? raw.strokes : []) {
     if (!s || typeof s !== 'object') continue;
-    const { c, w, h, p, f } = s as Record<string, unknown>;
+    const { c, w, h, p, f, k, o } = s as Record<string, unknown>;
     if (!Array.isArray(p) || p.length < 2) continue;
     const points = p.filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
     if (points.length < 2 || points.length % 2 !== 0) continue;
@@ -178,6 +217,8 @@ function inkFrom(value: unknown): Ink {
       ...(h === 1 ? { h: 1 as const } : {}),
       p: points,
       ...(pressures ? { f: pressures } : {}),
+      ...(h !== 1 && (k === 'ball' || k === 'pencil') ? { k } : {}),
+      ...(typeof o === 'number' && Number.isFinite(o) && o < 1 ? opacityField(o) : {}),
     });
   }
   const texts: InkText[] = [];
@@ -340,6 +381,7 @@ export function straightened(p: number[]): number[] | null {
 // --- Drawing -----------------------------------------------------------------------
 
 const round = (n: number) => Math.round(n * 10) / 10;
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** A smooth SVG path through the points (curves through the middle of each step). */
 export function strokePath(p: number[]): string {
@@ -358,14 +400,12 @@ export function strokePath(p: number[]): string {
  * How a pen line is shaped: a filled outline that gets thinner where the pen pressed lightly
  * (or, without pressure, moved fast), with its wobbles smoothed out.
  */
-function penOutline(p: number[], f: number[] | undefined, w: number, last: boolean): number[][] {
+function penOutline(p: number[], f: number[] | undefined, w: number, last: boolean, kind: PenKind): number[][] {
   const points: number[][] = [];
   for (let i = 0; i + 1 < p.length; i += 2) points.push([p[i], p[i + 1], f ? f[i / 2] / 100 : 0.5]);
   return getStroke(points, {
     size: w,
-    thinning: f ? 0.5 : 0.2,
-    smoothing: 0.6,
-    streamline: 0.4,
+    ...penShape(kind, !!f),
     simulatePressure: !f,
     last,
     start: { cap: true },
@@ -391,14 +431,15 @@ const outlines = new WeakMap<Stroke, string>();
 export function penPath(stroke: Stroke): string {
   let d = outlines.get(stroke);
   if (d === undefined) {
-    d = outlinePath(penOutline(stroke.p, stroke.f, stroke.w, true));
+    d = outlinePath(penOutline(stroke.p, stroke.f, stroke.w, true, penKindOf(stroke)));
     outlines.set(stroke, d);
   }
   return d;
 }
 
 /** The outline of the pen line being drawn right now. */
-export const livePenPath = (p: number[], f: number[] | undefined, w: number) => outlinePath(penOutline(p, f, w, false));
+export const livePenPath = (p: number[], f: number[] | undefined, w: number, kind: PenKind = 'fountain') =>
+  outlinePath(penOutline(p, f, w, false, kind));
 
 /** How see-through the highlighter is. */
 export const HIGHLIGHTER_OPACITY = 0.35;
@@ -486,11 +527,14 @@ function textsSvg(texts: InkText[]): string {
 export function inkToSvg(ink: Ink, { paper = true }: { paper?: boolean } = {}): string {
   const highlights = ink.strokes
     .filter((s) => s.h)
-    .map((s) => `<path d="${strokePath(s.p)}" stroke="${s.c}" stroke-width="${s.w}" stroke-opacity="${HIGHLIGHTER_OPACITY}"/>`)
+    .map((s) => `<path d="${strokePath(s.p)}" stroke="${s.c}" stroke-width="${s.w}" stroke-opacity="${round3(strokeOpacity(s))}"/>`)
     .join('');
   const lines = ink.strokes
     .filter((s) => !s.h)
-    .map((s) => `<path d="${penPath(s)}" fill="${s.c}"/>`)
+    .map((s) => {
+      const opacity = strokeOpacity(s);
+      return `<path d="${penPath(s)}" fill="${s.c}"${opacity < 1 ? ` fill-opacity="${round3(opacity)}"` : ''}/>`;
+    })
     .join('');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PAGE_WIDTH} ${ink.height}" width="${PAGE_WIDTH}" height="${ink.height}">` +

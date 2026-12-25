@@ -21,7 +21,8 @@ import { AttachmentList, type AttachmentItem } from '@/components/cards/attachme
 import { AudioRecorderModal } from '@/components/cards/audio-recorder';
 import { FolderPath } from '@/components/notes/folder-browser';
 import { ADD_MENU_TOOLS, NoteKeyboardBar } from '@/components/notes/note-keyboard-bar';
-import { InkCanvas, InkToolbar, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
+import { InkCanvas, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
+import { InkToolbar, InkTray, type InkAttachments } from '@/components/notes/ink-toolbar';
 import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
@@ -124,6 +125,10 @@ export default function NoteEditorScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  // A new note starts with a sheet asking for its title and kind; the page then opens to write on.
+  const [setupOpen, setSetupOpen] = useState(!noteId);
+  const [setUp, setSetUp] = useState(Boolean(noteId));
 
   useEffect(() => {
     let cancelled = false;
@@ -206,6 +211,21 @@ export default function NoteEditorScreen() {
   const styleChoices = STYLES.filter(
     (s) => s.style !== 'handwritten' || style === 'handwritten' || title.trim().toLowerCase() !== GOOD_TO_KNOW_TITLE.toLowerCase(),
   );
+
+  // Android saves a note with no title as "Untitled"; elsewhere a title is needed to save.
+  const canStart = ANDROID || title.trim().length > 0;
+  /** The new-note sheet's Start: the page opens, full screen for a handwritten note. */
+  function startWriting() {
+    if (!canStart) return;
+    setSetupOpen(false);
+    setSetUp(true);
+    if (style === 'handwritten') fullScreen.enter();
+  }
+  /** Closing the sheet before starting leaves without a note; afterwards it only closes the sheet. */
+  function closeSetup() {
+    if (setUp) setSetupOpen(false);
+    else router.back();
+  }
 
   /** Saves, then opens the new note (or goes back: always on Android's way out, and after an edit). */
   async function save(then: 'open' | 'back' = editing ? 'back' : 'open') {
@@ -387,6 +407,148 @@ export default function NoteEditorScreen() {
     </View>
   );
 
+  // The note's tags in a sheet: Android's ⋮ menu and the handwriting tools' ⋮ menu open it.
+  const inkTags = { count: tags.length, onOpen: () => setTagsOpen(true) };
+  // Handwriting keeps the attachments in its tools' + menu, out from under the pens' tray.
+  const inkAttachments: InkAttachments = {
+    count: drafts.length,
+    onAdd: (kind) => {
+      if (kind === 'record') setRecording(true);
+      else void attach(kind === 'image' ? pickImage : kind === 'pdf' ? pickPdf : pickAudioFile);
+    },
+    onOpen: () => setAttachmentsOpen(true),
+  };
+  const attachmentsSheet = (
+    <Modal visible={attachmentsOpen} transparent animationType="slide" onRequestClose={() => setAttachmentsOpen(false)}>
+      <View className="flex-1 justify-end">
+        <Pressable className="flex-1 bg-black/50" onPress={() => setAttachmentsOpen(false)} accessibilityLabel="Close attachments" />
+        <View className="gap-3 rounded-t-3xl border-t border-line bg-page px-4 pt-4" style={{ paddingBottom: insets.bottom + 12 }}>
+          <Text className="text-base font-bold text-ink">Attachments</Text>
+          <ScrollView style={{ maxHeight: 420 }}>
+            <AttachmentList items={drafts} onRemove={removeAttachment} />
+          </ScrollView>
+          <Pressable
+            onPress={() => setAttachmentsOpen(false)}
+            accessibilityRole="button"
+            className="items-center rounded-2xl bg-primary py-3.5 active:opacity-80"
+          >
+            <Text className="text-base font-semibold text-white">Done</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+  const tagsSheet = (
+    <Modal visible={tagsOpen} transparent animationType="slide" onRequestClose={() => setTagsOpen(false)}>
+      <KeyboardAvoidingView behavior="padding" className="flex-1 justify-end">
+        <Pressable className="flex-1 bg-black/50" onPress={() => setTagsOpen(false)} accessibilityLabel="Close tags" />
+        <View className="gap-3 rounded-t-3xl border-t border-line bg-page px-4 pt-4" style={{ paddingBottom: insets.bottom + 12 }}>
+          <TagPicker allTags={allTags} selected={tags} onChange={setTags} />
+          <Pressable
+            onPress={() => setTagsOpen(false)}
+            accessibilityRole="button"
+            className="items-center rounded-2xl bg-primary py-3.5 active:opacity-80"
+          >
+            <Text className="text-base font-semibold text-white">Done</Text>
+          </Pressable>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+
+  // A new note's first step: its title and kind. The editor's header reopens it (not on Android,
+  // whose page has the title at the top and the kind in its ⋮ menu).
+  const setupSheet = (
+    <Modal visible={setupOpen && !loading} transparent animationType="slide" onRequestClose={closeSetup}>
+      <KeyboardAvoidingView behavior="padding" className="flex-1 justify-end">
+        <Pressable className="flex-1 bg-black/50" onPress={closeSetup} accessibilityLabel="Close the new note sheet" />
+        <View className="rounded-t-3xl border-t border-line bg-page px-4 pt-5" style={{ paddingBottom: insets.bottom + 12 }}>
+          <View className="w-full max-w-2xl gap-4 self-center">
+            <View className="gap-1 px-1">
+              <Text className="text-xl font-bold text-ink" accessibilityRole="header">
+                {setUp ? 'Title and kind' : 'New note'}
+              </Text>
+              <FolderPath path={path} prefix={editing ? 'In Notes' : 'Adding to Notes'} />
+            </View>
+
+            <View className="flex-row items-center gap-1">
+              <TextInput
+                value={title}
+                onChangeText={(text) => setTitle(text.replace(/\n/g, ' '))}
+                placeholder="Title, e.g. Newton’s laws"
+                placeholderTextColor={colors.faint}
+                autoFocus={!setUp}
+                accessibilityLabel="Title"
+                returnKeyType="done"
+                onSubmitEditing={startWriting}
+                onFocus={() => setTitleFocused(true)}
+                onBlur={() => setTitleFocused(false)}
+                style={{ ...NO_WEB_FOCUS_RING, borderWidth: 1.5, borderColor: titleFocused ? colors.primary : colors.line }}
+                className="flex-1 rounded-xl bg-card px-4 py-3 text-xl font-bold text-ink"
+              />
+              <VoiceButton label="Title" field="line" onText={(spoken) => setTitle((t) => appendSpoken(t, spoken, 'line'))} />
+            </View>
+
+            <View className="gap-2" accessibilityRole="radiogroup">
+              {styleChoices.map((option) => {
+                const selected = style === option.style;
+                return (
+                  <Pressable
+                    key={option.style}
+                    onPress={() => switchStyle(option.style)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={`${option.label} notes: ${option.hint}`}
+                    className={`flex-row items-center gap-3 rounded-2xl border px-3.5 py-3 ${
+                      selected ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'
+                    }`}
+                  >
+                    <Icon name={option.icon} size={24} color={selected ? colors.primary : colors.muted} />
+                    <View className="flex-1">
+                      <Text className={`text-base font-bold ${selected ? 'text-primary' : 'text-ink'}`}>{option.label}</Text>
+                      <Text className="text-xs text-muted">{option.hint}</Text>
+                    </View>
+                    <Icon
+                      name={selected ? 'radio-button-on' : 'radio-button-off'}
+                      size={22}
+                      color={selected ? colors.primary : colors.faint}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {canStart ? null : <Text className="text-center text-xs text-muted">Add a title to start</Text>}
+            <View className="flex-row gap-3">
+              <Pressable
+                onPress={closeSetup}
+                accessibilityRole="button"
+                accessibilityLabel={setUp ? 'Close' : 'Cancel the new note'}
+                className="flex-1 items-center justify-center rounded-2xl border border-line bg-card py-3.5 active:bg-surface"
+              >
+                <Text className="text-base font-semibold text-ink">{setUp ? 'Close' : 'Cancel'}</Text>
+              </Pressable>
+              <Pressable
+                disabled={!canStart}
+                onPress={startWriting}
+                accessibilityRole="button"
+                accessibilityLabel={setUp ? 'Done' : 'Start writing'}
+                accessibilityState={{ disabled: !canStart }}
+                style={{ flex: 1.4 }}
+                className={`flex-row items-center justify-center gap-2 rounded-2xl py-3.5 ${
+                  canStart ? 'bg-cta active:bg-cta-dark' : 'bg-cta/40'
+                }`}
+              >
+                <Icon name={setUp ? 'checkmark' : 'create-outline'} size={22} color={colors.white} />
+                <Text className="text-base font-semibold text-white">{setUp ? 'Done' : 'Start writing'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+
   // Full screen: only the handwriting tools and the page. Leaving it brings back the rest.
   if (fullScreen.on && handwritten && !loading) {
     return (
@@ -400,15 +562,20 @@ export default function NoteEditorScreen() {
           // Taps on buttons (the box being typed in, the toolbar) work while the keyboard is up.
           keyboardShouldPersistTaps="handled"
           className="flex-1"
-          contentContainerClassName="w-full gap-2 px-2 pb-6"
+          // Room under the page for the pens' tray.
+          contentContainerClassName="w-full gap-2 px-2 pb-28"
           scrollEnabled={inkEditor.fingersScroll}
           stickyHeaderIndices={[0]}
         >
           <View className="bg-page py-1">
-            <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} />
+            <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} tags={inkTags} attachments={inkAttachments} onBack={fullScreen.exit} />
           </View>
           <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
         </ScrollView>
+        <InkTray editor={inkEditor} bottom={Math.max(insets.bottom, 8) + 8} />
+        {tagsSheet}
+        {attachmentsSheet}
+        {setupSheet}
       </View>
     );
   }
@@ -472,101 +639,107 @@ export default function NoteEditorScreen() {
         </View>
 
         {loading ? null : (
-          <ScrollView
-            ref={scrollRef}
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-            className="flex-1"
-            contentContainerClassName="gap-3 px-5 pb-10"
-            keyboardShouldPersistTaps="handled"
-            scrollEnabled={!handwritten || inkEditor.fingersScroll}
-            // The handwriting tools stay at the top while scrolling down a long page.
-            stickyHeaderIndices={handwritten ? [1] : undefined}
-          >
-            {/* Index 0: the title, its buttons, tags and attachments. */}
-            <View className="gap-3 pt-3">
-              <TextInput
-                value={title}
-                onChangeText={(text) => setTitle(text.replace(/\n/g, ' '))}
-                placeholder={UNTITLED}
-                placeholderTextColor={colors.faint}
-                autoFocus={!editing}
-                accessibilityLabel="Title"
-                multiline
-                submitBehavior="submit"
-                returnKeyType="next"
-                onSubmitEditing={() => bodyRef.current?.focus()}
-                className="p-0 text-3xl font-bold text-ink"
-              />
+          // The page's area: while handwriting, the pens' tray sits over its bottom.
+          <View className="flex-1">
+            <ScrollView
+              ref={scrollRef}
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+              className="flex-1"
+              contentContainerClassName={handwritten ? 'gap-3 px-5 pb-28' : 'gap-3 px-5 pb-10'}
+              keyboardShouldPersistTaps="handled"
+              scrollEnabled={!handwritten || inkEditor.fingersScroll}
+              // The handwriting tools stay at the top while scrolling down a long page.
+              stickyHeaderIndices={handwritten ? [1] : undefined}
+            >
+              {/* Index 0: the title, its buttons, tags and attachments. */}
+              <View className="gap-3 pt-3">
+                <TextInput
+                  value={title}
+                  onChangeText={(text) => setTitle(text.replace(/\n/g, ' '))}
+                  placeholder={UNTITLED}
+                  placeholderTextColor={colors.faint}
+                  accessibilityLabel="Title"
+                  multiline
+                  submitBehavior="submit"
+                  returnKeyType="next"
+                  onSubmitEditing={() => bodyRef.current?.focus()}
+                  className="p-0 text-3xl font-bold text-ink"
+                />
 
-              <View className="flex-row flex-wrap gap-2">
-                {(
-                  [
-                    { label: 'Upload PDF', icon: 'document-attach-outline', onPress: () => attach(pickPdf) },
-                    { label: 'Record', icon: 'mic-outline', onPress: () => setRecording(true) },
-                  ] as { label: string; icon: IconName; onPress: () => void }[]
-                ).map((button) => (
+                {/* Handwriting has these in its tools' + menu. */}
+                {handwritten ? null : (
+                  <View className="flex-row flex-wrap gap-2">
+                    {(
+                      [
+                        { label: 'Upload PDF', icon: 'document-attach-outline', onPress: () => attach(pickPdf) },
+                        { label: 'Record', icon: 'mic-outline', onPress: () => setRecording(true) },
+                      ] as { label: string; icon: IconName; onPress: () => void }[]
+                    ).map((button) => (
+                      <Pressable
+                        key={button.label}
+                        onPress={button.onPress}
+                        accessibilityRole="button"
+                        className="flex-row items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 active:bg-surface"
+                      >
+                        <Icon name={button.icon} size={18} color={colors.muted} />
+                        <Text className="text-base text-muted">{button.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+
+                {tags.length > 0 ? (
                   <Pressable
-                    key={button.label}
-                    onPress={button.onPress}
+                    onPress={() => setTagsOpen(true)}
                     accessibilityRole="button"
-                    className="flex-row items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 active:bg-surface"
+                    accessibilityLabel={`Tags: ${tags.map((t) => t.name).join(', ')}`}
+                    className="flex-row flex-wrap gap-1.5"
                   >
-                    <Icon name={button.icon} size={18} color={colors.muted} />
-                    <Text className="text-base text-muted">{button.label}</Text>
+                    {tags.map((tag) => (
+                      <View key={tag.name} className="rounded-full bg-surface px-2.5 py-1">
+                        <Text className="text-xs font-semibold text-muted">#{tag.name}</Text>
+                      </View>
+                    ))}
                   </Pressable>
-                ))}
+                ) : null}
+
+                {drafts.length > 0 && !handwritten ? <AttachmentList items={drafts} onRemove={removeAttachment} /> : null}
               </View>
 
-              {tags.length > 0 ? (
-                <Pressable
-                  onPress={() => setTagsOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Tags: ${tags.map((t) => t.name).join(', ')}`}
-                  className="flex-row flex-wrap gap-1.5"
-                >
-                  {tags.map((tag) => (
-                    <View key={tag.name} className="rounded-full bg-surface px-2.5 py-1">
-                      <Text className="text-xs font-semibold text-muted">#{tag.name}</Text>
-                    </View>
-                  ))}
-                </Pressable>
+              {/* Index 1 (sticky while handwriting): the tools. */}
+              {handwritten ? (
+                <View className="bg-page py-1">
+                  <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} tags={inkTags} attachments={inkAttachments} />
+                </View>
               ) : null}
 
-              {drafts.length > 0 ? <AttachmentList items={drafts} onRemove={removeAttachment} /> : null}
-            </View>
-
-            {/* Index 1 (sticky while handwriting): the tools. */}
-            {handwritten ? (
-              <View className="bg-page py-1">
-                <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} />
-              </View>
-            ) : null}
-
-            {handwritten ? (
-              <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
-            ) : style === 'cornell' ? (
-              cornellRows
-            ) : bodyPreview ? (
-              <Pressable onPress={() => setBodyPreview(false)} accessibilityLabel="Back to writing" style={{ minHeight: 320 }}>
-                <RichTextPreview value={body} />
-              </Pressable>
-            ) : (
-              <TextInput
-                ref={bodyRef}
-                {...bodyEditor.inputProps}
-                placeholder="Start writing…"
-                placeholderTextColor={colors.faint}
-                multiline
-                scrollEnabled={false}
-                textAlignVertical="top"
-                accessibilityLabel="Note"
-                className="p-0 text-lg leading-7 text-ink"
-                // Room to tap anywhere below the text and keep writing.
-                style={{ minHeight: 320 }}
-              />
-            )}
-          </ScrollView>
+              {handwritten ? (
+                <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
+              ) : style === 'cornell' ? (
+                cornellRows
+              ) : bodyPreview ? (
+                <Pressable onPress={() => setBodyPreview(false)} accessibilityLabel="Back to writing" style={{ minHeight: 320 }}>
+                  <RichTextPreview value={body} />
+                </Pressable>
+              ) : (
+                <TextInput
+                  ref={bodyRef}
+                  {...bodyEditor.inputProps}
+                  placeholder="Start writing…"
+                  placeholderTextColor={colors.faint}
+                  multiline
+                  scrollEnabled={false}
+                  textAlignVertical="top"
+                  accessibilityLabel="Note"
+                  className="p-0 text-lg leading-7 text-ink"
+                  // Room to tap anywhere below the text and keep writing.
+                  style={{ minHeight: 320 }}
+                />
+              )}
+            </ScrollView>
+            {handwritten ? <InkTray editor={inkEditor} bottom={Math.max(insets.bottom, 8) + 8} /> : null}
+          </View>
         )}
 
         {!loading && !handwritten ? (
@@ -597,21 +770,9 @@ export default function NoteEditorScreen() {
           actions={menuActions}
           onClose={() => setMenuOpen(false)}
         />
-        <Modal visible={tagsOpen} transparent animationType="slide" onRequestClose={() => setTagsOpen(false)}>
-          <KeyboardAvoidingView behavior="padding" className="flex-1 justify-end">
-            <Pressable className="flex-1 bg-black/50" onPress={() => setTagsOpen(false)} accessibilityLabel="Close tags" />
-            <View className="gap-3 rounded-t-3xl border-t border-line bg-page px-4 pt-4" style={{ paddingBottom: insets.bottom + 12 }}>
-              <TagPicker allTags={allTags} selected={tags} onChange={setTags} />
-              <Pressable
-                onPress={() => setTagsOpen(false)}
-                accessibilityRole="button"
-                className="items-center rounded-2xl bg-primary py-3.5 active:opacity-80"
-              >
-                <Text className="text-base font-semibold text-white">Done</Text>
-              </Pressable>
-            </View>
-          </KeyboardAvoidingView>
-        </Modal>
+        {tagsSheet}
+        {attachmentsSheet}
+        {setupSheet}
         <AudioRecorderModal
           visible={recording}
           onCancel={() => setRecording(false)}
@@ -626,120 +787,142 @@ export default function NoteEditorScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1 bg-page">
-      <Stack.Screen options={{ title: editing ? 'Edit note' : 'New note', headerShown: true }} />
+      <Stack.Screen
+        options={{
+          title: editing ? 'Edit note' : title.trim() || 'New note',
+          headerShown: true,
+          // A new note's title and kind were asked first; this brings that sheet back.
+          headerRight: editing
+            ? undefined
+            : () => <IconButton icon="create-outline" label="Title and kind" onPress={() => setSetupOpen(true)} />,
+        }}
+      />
 
       {loading ? null : (
         <>
-          <ScrollView
-            ref={scrollRef}
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-            className="flex-1"
-            contentContainerClassName="w-full max-w-2xl self-center gap-4 px-4 pb-8 pt-1"
-            keyboardShouldPersistTaps="handled"
-            // While writing, touches on the page draw instead of scrolling (unless fingers scroll: the hand tool, or pen-only on the web).
-            scrollEnabled={!handwritten || inkEditor.fingersScroll}
-            // The handwriting tools stay at the top while scrolling down a long page.
-            stickyHeaderIndices={handwritten ? [3] : undefined}
-          >
-            <View className="px-1">
-              <FolderPath path={path} prefix={editing ? 'In Notes' : 'Adding to Notes'} />
-            </View>
+          {/* The page's area: while handwriting, the pens' tray sits over its bottom. */}
+          <View className="flex-1">
+            <ScrollView
+              ref={scrollRef}
+              onScroll={onScroll}
+              scrollEventThrottle={16}
+              className="flex-1"
+              contentContainerClassName={`w-full max-w-2xl self-center gap-4 px-4 pt-1 ${handwritten ? 'pb-28' : 'pb-8'}`}
+              keyboardShouldPersistTaps="handled"
+              // While writing, touches on the page draw instead of scrolling (unless fingers scroll: the hand tool, or pen-only on the web).
+              scrollEnabled={!handwritten || inkEditor.fingersScroll}
+              // The handwriting tools stay at the top while scrolling down a long page.
+              stickyHeaderIndices={handwritten ? [editing ? 3 : 0] : undefined}
+            >
+              {/* A new note's folder, title and kind are in the sheet it starts with. */}
+              {editing ? (
+                <View className="px-1">
+                  <FolderPath path={path} prefix="In Notes" />
+                </View>
+              ) : null}
 
-            <View className="flex-row items-center gap-1">
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
-                placeholder="Title, e.g. Newton’s laws"
-                placeholderTextColor={colors.faint}
-                autoFocus={!editing}
-                accessibilityLabel="Title"
-                onFocus={() => setTitleFocused(true)}
-                onBlur={() => setTitleFocused(false)}
-                style={{ ...NO_WEB_FOCUS_RING, borderWidth: 1.5, borderColor: titleFocused ? colors.primary : colors.line }}
-                className="flex-1 rounded-xl bg-card px-4 py-3 text-xl font-bold text-ink"
-              />
-              <VoiceButton label="Title" field="line" onText={(spoken) => setTitle((t) => appendSpoken(t, spoken, 'line'))} />
-            </View>
+              {editing ? (
+                <View className="flex-row items-center gap-1">
+                  <TextInput
+                    value={title}
+                    onChangeText={setTitle}
+                    placeholder="Title, e.g. Newton’s laws"
+                    placeholderTextColor={colors.faint}
+                    accessibilityLabel="Title"
+                    onFocus={() => setTitleFocused(true)}
+                    onBlur={() => setTitleFocused(false)}
+                    style={{ ...NO_WEB_FOCUS_RING, borderWidth: 1.5, borderColor: titleFocused ? colors.primary : colors.line }}
+                    className="flex-1 rounded-xl bg-card px-4 py-3 text-xl font-bold text-ink"
+                  />
+                  <VoiceButton label="Title" field="line" onText={(spoken) => setTitle((t) => appendSpoken(t, spoken, 'line'))} />
+                </View>
+              ) : null}
 
-            {/* Plain, Cornell or Handwritten */}
-            <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
-              {styleChoices.map((option) => {
-                const selected = style === option.style;
-                return (
-                  <Pressable
-                    key={option.style}
-                    onPress={() => switchStyle(option.style)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: selected }}
-                    accessibilityLabel={`${option.label} notes: ${option.hint}`}
-                    style={{ minWidth: 150 }}
-                    className={`flex-1 flex-row items-center gap-2.5 rounded-2xl border p-3 ${
-                      selected ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'
-                    }`}
-                  >
-                    <Icon name={option.icon} size={24} color={selected ? colors.primary : colors.muted} />
-                    <View className="flex-1">
-                      <Text className={`text-base font-bold ${selected ? 'text-primary' : 'text-ink'}`}>{option.label}</Text>
-                      <Text className="text-xs text-muted">{option.hint}</Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
+              {/* Plain, Cornell or Handwritten */}
+              {editing ? (
+                <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
+                  {styleChoices.map((option) => {
+                    const selected = style === option.style;
+                    return (
+                      <Pressable
+                        key={option.style}
+                        onPress={() => switchStyle(option.style)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        accessibilityLabel={`${option.label} notes: ${option.hint}`}
+                        style={{ minWidth: 150 }}
+                        className={`flex-1 flex-row items-center gap-2.5 rounded-2xl border p-3 ${
+                          selected ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'
+                        }`}
+                      >
+                        <Icon name={option.icon} size={24} color={selected ? colors.primary : colors.muted} />
+                        <View className="flex-1">
+                          <Text className={`text-base font-bold ${selected ? 'text-primary' : 'text-ink'}`}>{option.label}</Text>
+                          <Text className="text-xs text-muted">{option.hint}</Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
 
-            {/* Index 3 (sticky while handwriting): the tools. */}
-            {handwritten ? (
-              <View className="bg-page py-1">
-                <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} />
-              </View>
-            ) : null}
+              {/* Index 3 when editing, else 0 (sticky while handwriting): the tools. */}
+              {handwritten ? (
+                <View className="bg-page py-1">
+                  <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} tags={inkTags} attachments={inkAttachments} />
+                </View>
+              ) : null}
 
-            {handwritten ? (
-              <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
-            ) : style === 'plain' ? (
-              <RichTextInput
-                value={body}
-                onChangeText={setBody}
-                label="Note"
-                voice="note"
-                marks
-                noteId={noteId ?? null}
-                placeholder={'Write your notes. Tip: lines like "Speed: distance ÷ time" and headings become flashcards.'}
-              />
-            ) : (
-              cornellRows
-            )}
+              {handwritten ? (
+                <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
+              ) : style === 'plain' ? (
+                <RichTextInput
+                  value={body}
+                  onChangeText={setBody}
+                  label="Note"
+                  voice="note"
+                  marks
+                  noteId={noteId ?? null}
+                  placeholder={'Write your notes. Tip: lines like "Speed: distance ÷ time" and headings become flashcards.'}
+                />
+              ) : (
+                cornellRows
+              )}
 
-            <TagPicker allTags={allTags} selected={tags} onChange={setTags} />
+              {/* Handwriting keeps the tags in its tools' ⋮ menu, out from under the pens' tray. */}
+              {handwritten ? null : <TagPicker allTags={allTags} selected={tags} onChange={setTags} />}
 
-            {/* Attachments */}
-            <View className="gap-3 rounded-3xl border border-line bg-card p-4">
-              <Text className="text-base font-bold text-ink">Attachments</Text>
-              <View className="flex-row flex-wrap gap-2">
-                {(
-                  [
-                    { label: 'Image', icon: 'image-outline', onPress: () => attach(pickImage) },
-                    { label: 'PDF', icon: 'document-text-outline', onPress: () => attach(pickPdf) },
-                    { label: 'Record', icon: 'mic-outline', onPress: () => setRecording(true) },
-                    { label: 'Audio file', icon: 'musical-notes-outline', onPress: () => attach(pickAudioFile) },
-                  ] as { label: string; icon: IconName; onPress: () => void }[]
-                ).map((button) => (
-                  <Pressable
-                    key={button.label}
-                    onPress={button.onPress}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Add ${button.label.toLowerCase()}`}
-                    className="flex-row items-center gap-1.5 rounded-full bg-primary-soft px-3.5 py-2 active:bg-primary/20"
-                  >
-                    <Icon name={button.icon} size={18} color={colors.primary} />
-                    <Text className="text-sm font-semibold text-ink">{button.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <AttachmentList items={drafts} onRemove={removeAttachment} />
-            </View>
-          </ScrollView>
+              {/* Attachments (handwriting has them in its tools' + menu) */}
+              {handwritten ? null : (
+                <View className="gap-3 rounded-3xl border border-line bg-card p-4">
+                  <Text className="text-base font-bold text-ink">Attachments</Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {(
+                      [
+                        { label: 'Image', icon: 'image-outline', onPress: () => attach(pickImage) },
+                        { label: 'PDF', icon: 'document-text-outline', onPress: () => attach(pickPdf) },
+                        { label: 'Record', icon: 'mic-outline', onPress: () => setRecording(true) },
+                        { label: 'Audio file', icon: 'musical-notes-outline', onPress: () => attach(pickAudioFile) },
+                      ] as { label: string; icon: IconName; onPress: () => void }[]
+                    ).map((button) => (
+                      <Pressable
+                        key={button.label}
+                        onPress={button.onPress}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add ${button.label.toLowerCase()}`}
+                        className="flex-row items-center gap-1.5 rounded-full bg-primary-soft px-3.5 py-2 active:bg-primary/20"
+                      >
+                        <Icon name={button.icon} size={18} color={colors.primary} />
+                        <Text className="text-sm font-semibold text-ink">{button.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <AttachmentList items={drafts} onRemove={removeAttachment} />
+                </View>
+              )}
+            </ScrollView>
+            {handwritten ? <InkTray editor={inkEditor} /> : null}
+          </View>
 
           <View className="border-t border-line bg-card px-4 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
             <View className="w-full max-w-2xl self-center">
@@ -772,6 +955,9 @@ export default function NoteEditorScreen() {
         </>
       )}
 
+      {tagsSheet}
+      {attachmentsSheet}
+      {setupSheet}
       <AudioRecorderModal
         visible={recording}
         onCancel={() => setRecording(false)}

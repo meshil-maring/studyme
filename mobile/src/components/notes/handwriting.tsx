@@ -1,5 +1,6 @@
-// Handwritten notes: a paper page to write on with a finger or a digital pen, the tools for
-// it (pen, highlighter, eraser, lasso, colours, undo, zoom), and the finished page shown in a note.
+// Handwritten notes: a paper page to write on with a finger or a digital pen, what the tools
+// change (pens, highlighter, eraser, lasso, colours, undo, zoom; the tools themselves are in
+// ink-toolbar.tsx), and the finished page shown in a note.
 //
 // The page is drawn as one SVG picture (see src/lib/ink.ts). The line being drawn right now is
 // drawn on top of it — on the web as an SVG path changed directly on every pen move (no
@@ -13,7 +14,6 @@
 // Android builds with Skia draw the page with it instead (skia-ink-canvas.android.tsx), which
 // does the same for a pen there, and lets text be typed on the page.
 
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
@@ -22,7 +22,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentProps,
   type ComponentRef,
   type ComponentType,
 } from 'react';
@@ -38,9 +37,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { ColorPickerModal, useRecentColors } from '@/components/notes/color-picker';
 import { AFTER_PEN, FINGER_SLOP, HOLD_TO_STRAIGHTEN, MIN_STEP, PINCH_SLOP, TAP_TIME } from '@/components/notes/ink-input';
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, scrollableNode, ZOOM_STEP, type PageScroll } from '@/components/notes/ink-zoom';
+import { clampZoom, MIN_ZOOM, scrollableNode, type PageScroll } from '@/components/notes/ink-zoom';
 import { PageButton } from '@/components/notes/page-button';
 import { SKIA_INK } from '@/components/notes/skia-ink';
 import { useColors } from '@/components/ui';
@@ -52,7 +50,6 @@ import {
   clampMove,
   eraseAt,
   hasInk,
-  HIGHLIGHTER_OPACITY,
   inkDataUri,
   itemsBounds,
   livePenPath,
@@ -63,7 +60,10 @@ import {
   MAX_PAGE_HEIGHT,
   MAX_SHEETS,
   MAX_TEXTS,
+  MIN_OPACITY,
   MORE_SPACE,
+  opacityField,
+  penKindField,
   PAGE_HEIGHT,
   PAGE_WIDTH,
   penPath,
@@ -73,6 +73,7 @@ import {
   strokePath,
   strokesBounds,
   strokesInLasso,
+  strokeOpacity,
   TEXT_SIZES,
   textPlacement,
   textsOf,
@@ -80,10 +81,9 @@ import {
   type Ink,
   type InkText,
   type Paper,
+  type PenKind,
   type Stroke,
 } from '@/lib/ink';
-
-type McIcon = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 export type InkTool = 'pen' | 'highlighter' | 'eraser' | 'select' | 'text' | 'hand';
 
@@ -92,7 +92,7 @@ const WEB = Platform.OS === 'web';
  * Where "only the pen writes" can be set: the web reads which pointer is a pen, and so does
  * Android's Skia page (skia-ink-canvas.android.tsx).
  */
-const PEN_ONLY = WEB || SKIA_INK;
+export const PEN_ONLY = WEB || SKIA_INK;
 
 export const PEN_COLORS = [
   { color: '#1f2933', name: 'Black' },
@@ -115,9 +115,6 @@ const SIZES: Record<SizedTool, number[]> = {
   highlighter: [14, 22, 30, 42],
   eraser: [8, 16, 28, 44],
 };
-const SIZE_NAMES = ['Extra fine', 'Thin', 'Medium', 'Thick'];
-/** The sizes of typed text (see TEXT_SIZES in lib/ink.ts). */
-const TEXT_SIZE_NAMES = ['Small', 'Medium', 'Large', 'Heading'];
 const HISTORY = 100;
 /** How far a copy is put from what it copies, so both can be seen. */
 const DUPLICATE_SHIFT = 50;
@@ -205,6 +202,10 @@ export function useInkEditor() {
   const [penColor, setPenColor] = useState(PEN_COLORS[0].color);
   const [highlighterColor, setHighlighterColor] = useState(HIGHLIGHTER_COLORS[0].color);
   const [textColor, setTextColorState] = useState(PEN_COLORS[0].color);
+  const [penKind, setPenKind] = useState<PenKind>('fountain');
+  /** How solid new pen and highlighter lines are (1: fully). */
+  const [penOpacity, setPenOpacity] = useState(1);
+  const [highlighterOpacity, setHighlighterOpacity] = useState(1);
   const [sizeIndex, setSizeIndex] = useState<Record<SizedTool, number>>({
     pen: 2,
     highlighter: 1,
@@ -419,6 +420,17 @@ export function useInkEditor() {
     setPenColor,
     highlighterColor,
     setHighlighterColor,
+    /** Which pen writes: fountain pen, ballpoint or pencil. */
+    penKind,
+    setPenKind,
+    penOpacity,
+    highlighterOpacity,
+    /** How solid new lines of the pen or highlighter are. */
+    setOpacity: (which: 'pen' | 'highlighter', opacity: number) =>
+      (which === 'highlighter' ? setHighlighterOpacity : setPenOpacity)(Math.min(1, Math.max(MIN_OPACITY, opacity))),
+    /** The fields a new line gets for the pen or highlighter as now set (see Stroke in lib/ink.ts). */
+    lineFields: (highlighter: boolean): Pick<Stroke, 'k' | 'o'> =>
+      highlighter ? opacityField(highlighterOpacity) : { ...penKindField(penKind), ...opacityField(penOpacity) },
     sizeIndex: hasSizes(tool) ? sizeIndex[tool] : -1,
     setSize: (index: number) => {
       if (hasSizes(tool)) setSizeIndex((s) => ({ ...s, [tool]: index }));
@@ -633,580 +645,10 @@ export function useFullScreen() {
     });
     return () => sub.remove();
   }, [on]);
-  return { on, toggle: () => setOn((v) => !v), exit: () => setOn(false) };
+  return { on, toggle: () => setOn((v) => !v), enter: () => setOn(true), exit: () => setOn(false) };
 }
 
 export type FullScreen = ReturnType<typeof useFullScreen>;
-
-// --- Toolbar ---------------------------------------------------------------------------
-
-function ToolButton({
-  icon,
-  label,
-  selected = false,
-  disabled = false,
-  onPress,
-}: {
-  icon: McIcon;
-  label: string;
-  selected?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const colors = useColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected, disabled }}
-      className={`h-11 w-10 items-center justify-center rounded-xl ${
-        selected ? 'bg-primary-soft' : 'active:bg-surface'
-      } ${disabled ? 'opacity-30' : ''}`}
-    >
-      <MaterialCommunityIcons name={icon} size={23} color={selected ? colors.primary : colors.ink} />
-    </Pressable>
-  );
-}
-
-/**
- * One of the writing tools. The pen and highlighter show their colour under the icon, as the
- * tip of a real pen would; the chosen tool sits on a soft background.
- */
-function ToolChoice({
-  icon,
-  label,
-  selected,
-  color,
-  onPress,
-}: {
-  icon: McIcon;
-  label: string;
-  selected: boolean;
-  color?: string;
-  onPress: () => void;
-}) {
-  const colors = useColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ selected }}
-      className={`h-12 w-11 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
-    >
-      <MaterialCommunityIcons name={icon} size={24} color={selected ? colors.primary : colors.ink} />
-      {color ? (
-        <View style={{ marginTop: 2, width: 18, height: 4, borderRadius: 2, backgroundColor: color }} />
-      ) : (
-        <View style={{ marginTop: 2, height: 4 }} />
-      )}
-    </Pressable>
-  );
-}
-
-function Swatch({ color, name, selected, onPress }: { color: string; name: string; selected: boolean; onPress: () => void }) {
-  const colors = useColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityLabel={name}
-      accessibilityState={{ checked: selected }}
-      className="h-11 w-9 items-center justify-center"
-    >
-      {/* Chosen: a ring in the same colour round it, with a gap, as in drawing apps. */}
-      <View
-        style={{
-          width: 30,
-          height: 30,
-          borderRadius: 15,
-          borderWidth: 2,
-          borderColor: selected ? color : 'transparent',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <View
-          style={{
-            width: 22,
-            height: 22,
-            borderRadius: 11,
-            backgroundColor: color,
-            borderWidth: 1,
-            borderColor: colors.line,
-          }}
-        />
-      </View>
-    </Pressable>
-  );
-}
-
-function Divider() {
-  return <View className="mx-1 h-7 w-px bg-line" />;
-}
-
-const TOOLS: { tool: InkTool; icon: McIcon; label: string }[] = [
-  { tool: 'pen', icon: 'fountain-pen-tip', label: 'Pen' },
-  { tool: 'highlighter', icon: 'marker', label: 'Highlighter' },
-  { tool: 'eraser', icon: 'eraser', label: 'Eraser' },
-  { tool: 'select', icon: 'lasso', label: 'Select' },
-  { tool: 'text', icon: 'format-text', label: 'Text' },
-  { tool: 'hand', icon: 'hand-back-right-outline', label: 'Scroll the page' },
-];
-
-const PAPER_CHOICES: { paper: Paper; icon: McIcon; label: string }[] = [
-  { paper: 'lined', icon: 'format-align-justify', label: 'Lined paper' },
-  { paper: 'grid', icon: 'grid', label: 'Squared paper' },
-  { paper: 'dotted', icon: 'dots-grid', label: 'Dotted paper' },
-  { paper: 'plain', icon: 'checkbox-blank-outline', label: 'Plain paper' },
-];
-
-/** A width can be wide enough for the tools and their options in one row (a tablet). */
-const ONE_ROW = 760;
-
-/**
- * Pen, highlighter, eraser, select, text (where it can be typed) and scroll; colours and sizes
- * for the chosen tool (or what to do with the selection); undo and redo; page options (paper,
- * clearing it, the pen-only setting); zoom; and, when `sheets` is given, the page controls
- * (Page 1 of 2, Add page).
- */
-export function InkToolbar({
-  editor,
-  sheets,
-  fullScreen,
-}: {
-  editor: InkEditor;
-  sheets?: InkSheets;
-  /** Shows the full-screen button. */
-  fullScreen?: FullScreen;
-}) {
-  const { tool, penOnly } = editor;
-  const [width, setWidth] = useState(0);
-  const [more, setMore] = useState(false);
-  const wide = width >= ONE_ROW;
-
-  const tools = (
-    <View className="flex-row items-center">
-      {TOOLS.filter((t) => t.tool !== 'text' || editor.canType).map((t) => (
-        <ToolChoice
-          key={t.tool}
-          icon={t.icon}
-          label={t.label}
-          selected={tool === t.tool}
-          color={
-            t.tool === 'pen'
-              ? editor.penColor
-              : t.tool === 'highlighter'
-                ? editor.highlighterColor
-                : t.tool === 'text'
-                  ? editor.textColor
-                  : undefined
-          }
-          onPress={() => editor.setTool(t.tool)}
-        />
-      ))}
-    </View>
-  );
-  const actions = (
-    <View className="flex-row items-center">
-      <ToolButton icon="undo-variant" label="Undo" disabled={!editor.canUndo} onPress={editor.undo} />
-      <ToolButton icon="redo-variant" label="Redo" disabled={!editor.canRedo} onPress={editor.redo} />
-      {PEN_ONLY ? (
-        <ToolButton
-          icon="hand-back-right-off-outline"
-          label={penOnly.on ? 'Pen only is on: fingers scroll and zoom. Turn off' : 'Pen only: let fingers scroll, not write'}
-          selected={penOnly.on}
-          onPress={() => penOnly.set(!penOnly.on)}
-        />
-      ) : null}
-      <ToolButton icon="dots-horizontal-circle-outline" label="Page options" selected={more} onPress={() => setMore((m) => !m)} />
-      {fullScreen ? (
-        <ToolButton
-          icon={fullScreen.on ? 'fullscreen-exit' : 'fullscreen'}
-          label={fullScreen.on ? 'Exit full screen' : 'Full screen'}
-          selected={fullScreen.on}
-          onPress={fullScreen.toggle}
-        />
-      ) : null}
-    </View>
-  );
-
-  return (
-    <View
-      className="gap-1 rounded-2xl border border-line bg-card px-1.5 py-1"
-      style={{ shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
-      onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
-    >
-      {wide ? (
-        <View className="flex-row items-center">
-          {tools}
-          <Divider />
-          <View className="flex-1">
-            <ToolOptions editor={editor} />
-          </View>
-          <Divider />
-          {actions}
-        </View>
-      ) : (
-        <>
-          <View className="flex-row flex-wrap items-center justify-between">
-            {tools}
-            {actions}
-          </View>
-          <ToolOptions editor={editor} />
-        </>
-      )}
-      {penOnly.justTurnedOn ? (
-        <Text className="px-2 pb-1 text-xs font-semibold text-primary" accessibilityLiveRegion="polite">
-          Pen found: now only the pen writes, so you can rest your hand on the page. Fingers scroll and pinch to zoom.
-        </Text>
-      ) : null}
-      {more ? <PageOptions editor={editor} /> : null}
-      <BottomBar editor={editor} sheets={sheets} />
-    </View>
-  );
-}
-
-/** Colours and sizes for the chosen tool, what to do with the selection, or a hint. */
-function ToolOptions({ editor }: { editor: InkEditor }) {
-  const colors = useColors();
-  const { tool } = editor;
-  const texts = textsOf(editor.ink);
-  // The colours of what is selected: lines and texts.
-  const picked = [
-    ...editor.selection.map((i) => editor.ink.strokes[i]?.c),
-    ...editor.textSelection.map((i) => texts[i]?.c),
-  ].filter((c): c is string => !!c);
-  const selecting = tool === 'select';
-  const typing = tool === 'text' ? texts[editor.typingIndex] : undefined;
-  const swatches =
-    tool === 'pen' || tool === 'text' || (selecting && picked.length > 0)
-      ? PEN_COLORS
-      : tool === 'highlighter'
-        ? HIGHLIGHTER_COLORS
-        : [];
-  // With a selection: its colour, if all of it is one colour.
-  const chosen = selecting
-    ? picked.length > 0 && picked.every((c) => c === picked[0])
-      ? picked[0]
-      : ''
-    : tool === 'pen'
-      ? editor.penColor
-      : tool === 'text'
-        ? (typing?.c ?? editor.textColor)
-        : editor.highlighterColor;
-  const pick = selecting
-    ? editor.recolorSelection
-    : tool === 'pen'
-      ? editor.setPenColor
-      : tool === 'text'
-        ? editor.setTextColor
-        : editor.setHighlighterColor;
-  const textSize = typing ? TEXT_SIZES.indexOf(typing.s) : editor.textSizeIndex;
-  const recentColors = useRecentColors();
-  const [picking, setPicking] = useState(false);
-  // A colour picked with the custom picker that isn't one of the ready-made ones.
-  const custom = swatches.length > 0 && chosen && !swatches.some((s) => s.color === chosen) ? chosen : null;
-  const lineColor = tool === 'highlighter' ? editor.highlighterColor : editor.penColor;
-
-  if (tool === 'hand') {
-    return (
-      <Text className="px-2 py-2 text-xs text-muted">
-        Drag to scroll and pinch to zoom. Pick the pen to write again.
-      </Text>
-    );
-  }
-  if (selecting && picked.length === 0) {
-    return (
-      <Text className="px-2 py-2 text-xs text-muted">
-        {editor.canType
-          ? 'Draw a loop round your writing to select it, or tap a line or some text.'
-          : 'Draw a loop round your writing to select it, or tap a line.'}
-      </Text>
-    );
-  }
-
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-      <View className="flex-row items-center" accessibilityRole="radiogroup">
-        {swatches.map((s) => (
-          <Swatch key={s.color} color={s.color} name={s.name} selected={chosen === s.color} onPress={() => pick(s.color)} />
-        ))}
-        {custom ? <Swatch color={custom} name={`Custom colour ${custom}`} selected onPress={() => setPicking(true)} /> : null}
-        {swatches.length > 0 ? (
-          <Pressable
-            onPress={() => setPicking(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Pick any colour"
-            className="h-11 w-9 items-center justify-center"
-          >
-            <View
-              className="items-center justify-center border border-dashed border-muted"
-              style={{ width: 26, height: 26, borderRadius: 13 }}
-            >
-              <MaterialCommunityIcons name="palette-outline" size={16} color={colors.ink} />
-            </View>
-          </Pressable>
-        ) : null}
-        {swatches.length > 0 ? <Divider /> : null}
-        {selecting ? (
-          <>
-            <Text className="px-1.5 text-sm font-semibold text-ink" accessibilityLiveRegion="polite">
-              {picked.length} selected
-            </Text>
-            <ToolButton icon="content-copy" label="Duplicate the selection" onPress={editor.duplicateSelection} />
-            <ToolButton icon="delete-outline" label="Delete the selection" onPress={editor.deleteSelection} />
-            <ToolButton icon="selection-off" label="Select nothing" onPress={editor.deselect} />
-          </>
-        ) : tool === 'text' ? (
-          <>
-            {TEXT_SIZE_NAMES.map((name, index) => {
-              const selected = textSize === index;
-              return (
-                <Pressable
-                  key={name}
-                  onPress={() => editor.setTextSize(index)}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${name} text`}
-                  accessibilityState={{ checked: selected }}
-                  className={`h-11 w-10 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
-                >
-                  <Text
-                    allowFontScaling={false}
-                    style={{ fontSize: 13 + index * 4, fontWeight: '700', color: selected ? colors.primary : colors.ink }}
-                  >
-                    A
-                  </Text>
-                </Pressable>
-              );
-            })}
-            {typing ? null : (
-              <Text className="px-2 text-xs text-muted">Tap the page to type, or tap text to change it.</Text>
-            )}
-          </>
-        ) : (
-          SIZE_NAMES.map((name, index) => {
-            const selected = editor.sizeIndex === index;
-            const eraser = tool === 'eraser';
-            // Pen and highlighter: a short stroke as thick as the line will be. Eraser: its circle.
-            const thickness = tool === 'pen' ? 2 + index * 2 : 4 + index * 3;
-            const dot = 8 + index * 5;
-            return (
-              <Pressable
-                key={name}
-                onPress={() => editor.setSize(index)}
-                accessibilityRole="radio"
-                accessibilityLabel={`${name} ${eraser ? 'eraser' : 'line'}`}
-                accessibilityState={{ checked: selected }}
-                className={`h-11 w-10 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
-              >
-                {eraser ? (
-                  <View
-                    style={{
-                      width: dot,
-                      height: dot,
-                      borderRadius: dot / 2,
-                      borderWidth: 1.5,
-                      borderColor: selected ? colors.primary : colors.muted,
-                    }}
-                  />
-                ) : (
-                  <View
-                    style={{
-                      width: 22,
-                      height: thickness,
-                      borderRadius: thickness / 2,
-                      backgroundColor: lineColor,
-                      opacity: tool === 'highlighter' ? 0.6 : 1,
-                    }}
-                  />
-                )}
-              </Pressable>
-            );
-          })
-        )}
-        {tool === 'eraser' ? (
-          <>
-            <Divider />
-            <View className="flex-row rounded-full bg-surface p-0.5" accessibilityRole="radiogroup">
-              {[
-                { whole: false, text: 'Partial', label: 'Erase only the part of a line under the eraser' },
-                { whole: true, text: 'Whole line', label: 'Erase whole lines' },
-              ].map((mode) => {
-                const selected = editor.eraseWhole === mode.whole;
-                return (
-                  <Pressable
-                    key={mode.text}
-                    onPress={() => editor.setEraseWhole(mode.whole)}
-                    accessibilityRole="radio"
-                    accessibilityLabel={mode.label}
-                    accessibilityState={{ checked: selected }}
-                    className={`h-9 justify-center rounded-full px-3 ${selected ? 'bg-card' : ''}`}
-                  >
-                    <Text className={`text-xs font-bold ${selected ? 'text-primary' : 'text-muted'}`}>{mode.text}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        ) : null}
-      </View>
-      <ColorPickerModal
-        visible={picking}
-        title={
-          selecting
-            ? 'Colour of the selection'
-            : tool === 'highlighter'
-              ? 'Highlighter colour'
-              : tool === 'text'
-                ? 'Text colour'
-                : 'Pen colour'
-        }
-        initial={chosen || PEN_COLORS[0].color}
-        recent={recentColors.recent}
-        onCancel={() => setPicking(false)}
-        onPick={(color) => {
-          pick(color);
-          recentColors.add(color);
-          setPicking(false);
-        }}
-      />
-    </ScrollView>
-  );
-}
-
-/** Paper, clearing the page, and (where a pen can be told from a finger) whether only a pen writes. */
-function PageOptions({ editor }: { editor: InkEditor }) {
-  const colors = useColors();
-  const { penOnly } = editor;
-  return (
-    <View className="gap-2 border-t border-line px-1 pb-1 pt-2">
-      <View className="flex-row flex-wrap items-center gap-1">
-        <Text className="px-1 text-xs font-bold uppercase tracking-wider text-muted">Paper</Text>
-        {PAPER_CHOICES.map((p) => (
-          <ToolButton
-            key={p.paper}
-            icon={p.icon}
-            label={p.label}
-            selected={editor.ink.paper === p.paper}
-            onPress={() => editor.setPaper(p.paper)}
-          />
-        ))}
-        <View className="flex-1" />
-        <Pressable
-          onPress={editor.clear}
-          disabled={!hasInk(editor.ink)}
-          accessibilityRole="button"
-          accessibilityLabel="Clear the page"
-          accessibilityState={{ disabled: !hasInk(editor.ink) }}
-          className={`h-10 flex-row items-center gap-1.5 rounded-full px-3 active:bg-surface ${hasInk(editor.ink) ? '' : 'opacity-30'}`}
-        >
-          <MaterialCommunityIcons name="delete-outline" size={20} color={colors.alert} />
-          <Text className="text-sm font-semibold text-alert">Clear page</Text>
-        </Pressable>
-      </View>
-      <View className="flex-row items-center gap-3 px-2">
-        <MaterialCommunityIcons name="vector-line" size={22} color={colors.muted} />
-        <Text className="flex-1 text-xs text-muted">
-          Tip: hold the pen still at the end of a line to make it straight, then move it to place the end.
-        </Text>
-      </View>
-      {PEN_ONLY ? (
-        <Pressable
-          onPress={() => penOnly.set(!penOnly.on)}
-          accessibilityRole="switch"
-          accessibilityLabel="Only the pen writes"
-          accessibilityState={{ checked: penOnly.on }}
-          className="flex-row items-center gap-3 rounded-xl px-2 py-2 active:bg-surface"
-        >
-          <MaterialCommunityIcons name="draw-pen" size={22} color={penOnly.on ? colors.primary : colors.muted} />
-          <View className="flex-1">
-            <Text className="text-sm font-semibold text-ink">Only the pen writes</Text>
-            <Text className="text-xs text-muted">
-              Rest your hand on the page while you write. Fingers scroll, pinch to zoom, two-finger tap undoes and
-              three-finger tap redoes.
-            </Text>
-          </View>
-          <View
-            className={`h-7 w-12 justify-center rounded-full px-0.5 ${penOnly.on ? 'bg-primary' : 'bg-line'}`}
-            style={{ alignItems: penOnly.on ? 'flex-end' : 'flex-start' }}
-          >
-            <View className="h-6 w-6 rounded-full bg-white" />
-          </View>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
-/** Zoom, and the page controls: "‹ Page 2 of 3 ›", Delete page, Add page. */
-function BottomBar({ editor, sheets }: { editor: InkEditor; sheets?: InkSheets }) {
-  const colors = useColors();
-  const { zoom, setZoom } = editor;
-  const percent = `${Math.round(zoom * 100)}%`;
-  return (
-    <View className="flex-row flex-wrap items-center border-t border-line pt-1">
-      <ToolButton icon="magnify-minus-outline" label="Zoom out" disabled={zoom <= MIN_ZOOM} onPress={() => setZoom(zoom / ZOOM_STEP)} />
-      <Pressable
-        onPress={() => setZoom(MIN_ZOOM)}
-        accessibilityRole="button"
-        accessibilityLabel={`Zoom ${percent}. Fit the page`}
-        className="h-10 min-w-14 items-center justify-center rounded-xl active:bg-surface"
-      >
-        <Text className="text-sm font-semibold text-ink" accessibilityLiveRegion="polite">
-          {percent}
-        </Text>
-      </Pressable>
-      <ToolButton icon="magnify-plus-outline" label="Zoom in" disabled={zoom >= MAX_ZOOM} onPress={() => setZoom(zoom * ZOOM_STEP)} />
-      <View className="flex-1" />
-      {sheets ? (
-        <View className="flex-row items-center gap-1">
-          <Pressable
-            onPress={() => sheets.go(sheets.index - 1)}
-            disabled={sheets.index === 0}
-            accessibilityRole="button"
-            accessibilityLabel="Previous page"
-            accessibilityState={{ disabled: sheets.index === 0 }}
-            className={`h-10 w-9 items-center justify-center rounded-full active:bg-surface ${sheets.index === 0 ? 'opacity-30' : ''}`}
-          >
-            <MaterialCommunityIcons name="chevron-left" size={24} color={colors.ink} />
-          </Pressable>
-          <Text className="min-w-20 text-center text-sm font-semibold text-ink" accessibilityLiveRegion="polite">
-            Page {sheets.index + 1} of {sheets.count}
-          </Text>
-          <Pressable
-            onPress={() => sheets.go(sheets.index + 1)}
-            disabled={sheets.index >= sheets.count - 1}
-            accessibilityRole="button"
-            accessibilityLabel="Next page"
-            accessibilityState={{ disabled: sheets.index >= sheets.count - 1 }}
-            className={`h-10 w-9 items-center justify-center rounded-full active:bg-surface ${
-              sheets.index >= sheets.count - 1 ? 'opacity-30' : ''
-            }`}
-          >
-            <MaterialCommunityIcons name="chevron-right" size={24} color={colors.ink} />
-          </Pressable>
-          {sheets.count > 1 ? (
-            <ToolButton icon="file-remove-outline" label="Delete page" onPress={() => void sheets.remove()} />
-          ) : null}
-          {sheets.canAdd ? (
-            <Pressable
-              onPress={sheets.add}
-              accessibilityRole="button"
-              accessibilityLabel="Add page"
-              className="h-10 flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 active:opacity-80"
-            >
-              <MaterialCommunityIcons name="file-plus-outline" size={20} color={colors.white} />
-              <Text className="text-sm font-bold text-white">Add page</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
-  );
-}
 
 // --- The page you write on -------------------------------------------------------------
 
@@ -1482,7 +924,7 @@ function PictureInkCanvas({ editor, pageScroll }: InkCanvasProps) {
       return;
     }
     const highlighter = tool === 'highlighter';
-    livePen.current?.setAttribute('d', line && !highlighter ? livePenPath(line.p, line.f ?? undefined, editor.size) : '');
+    livePen.current?.setAttribute('d', line && !highlighter ? livePenPath(line.p, line.f ?? undefined, editor.size, editor.penKind) : '');
     liveHighlight.current?.setAttribute('d', line && highlighter ? strokePath(line.p) : '');
   }
 
@@ -1609,6 +1051,7 @@ function PictureInkCanvas({ editor, pageScroll }: InkCanvasProps) {
       ...(highlighter ? { h: 1 as const } : {}),
       p: line.p,
       ...(line.f && !highlighter ? { f: line.f } : {}),
+      ...editor.lineFields(highlighter),
     });
   }
 
@@ -1709,7 +1152,8 @@ function PictureInkCanvas({ editor, pageScroll }: InkCanvasProps) {
     c.setAttribute('cy', String(at[1]));
     c.setAttribute('r', String(kind === 'eraser' ? editor.size : Math.max(1.5, editor.size / 2)));
     c.setAttribute('fill', kind === 'eraser' ? 'rgba(255,255,255,0.5)' : tool === 'highlighter' ? editor.highlighterColor : editor.penColor);
-    c.setAttribute('fill-opacity', kind === 'tip' && tool === 'highlighter' ? String(HIGHLIGHTER_OPACITY) : '1');
+    const tipOpacity = tool === 'highlighter' ? strokeOpacity({ h: 1, ...editor.lineFields(true) }) : strokeOpacity(editor.lineFields(false));
+    c.setAttribute('fill-opacity', kind === 'tip' ? String(tipOpacity) : '1');
     c.setAttribute('stroke', kind === 'eraser' ? colors.muted : 'none');
   }
 
@@ -1955,6 +1399,9 @@ function PictureInkCanvas({ editor, pageScroll }: InkCanvasProps) {
   }, [tool]);
 
   const liveColor = tool === 'highlighter' ? editor.highlighterColor : editor.penColor;
+  // How see-through the line being drawn is, as it will be once drawn.
+  const highlightOpacity = strokeOpacity({ h: 1, ...editor.lineFields(true) });
+  const penOpacity = strokeOpacity(editor.lineFields(false));
   // Lines saved but not in the picture yet (it is still loading).
   const waiting = selection.length === 0 && shown.plain ? base.strokes.slice(Math.min(shown.count, count)) : [];
   const total = ink.strokes.length;
@@ -2016,7 +1463,7 @@ function PictureInkCanvas({ editor, pageScroll }: InkCanvasProps) {
               ) : null}
               {!WEB
                 ? waiting.map((s, i) => (
-                    <View key={`w${i}`} style={{ position: 'absolute', inset: 0, opacity: s.h ? HIGHLIGHTER_OPACITY : 1 }}>
+                    <View key={`w${i}`} style={{ position: 'absolute', inset: 0, opacity: strokeOpacity(s) }}>
                       <ViewStroke points={s.p} width={s.w} color={s.c} scale={scale} />
                     </View>
                   ))
@@ -2067,24 +1514,24 @@ function PictureInkCanvas({ editor, pageScroll }: InkCanvasProps) {
                   preserveAspectRatio="none"
                   style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', overflow: 'visible' }}
                 >
-                  <g fill="none" strokeLinecap="round" strokeLinejoin="round" strokeOpacity={HIGHLIGHTER_OPACITY}>
+                  <g fill="none" strokeLinecap="round" strokeLinejoin="round">
                     {waiting
                       .filter((s) => s.h)
                       .map((s, i) => (
-                        <path key={`h${i}`} d={strokePath(s.p)} stroke={s.c} strokeWidth={s.w} />
+                        <path key={`h${i}`} d={strokePath(s.p)} stroke={s.c} strokeWidth={s.w} strokeOpacity={strokeOpacity(s)} />
                       ))}
-                    <path ref={liveHighlight} stroke={editor.highlighterColor} strokeWidth={editor.size} />
+                    <path ref={liveHighlight} stroke={editor.highlighterColor} strokeWidth={editor.size} strokeOpacity={highlightOpacity} />
                   </g>
                   {waiting
                     .filter((s) => !s.h)
                     .map((s, i) => (
-                      <path key={`p${i}`} d={penPath(s)} fill={s.c} />
+                      <path key={`p${i}`} d={penPath(s)} fill={s.c} fillOpacity={strokeOpacity(s)} />
                     ))}
-                  <path ref={livePen} fill={editor.penColor} />
+                  <path ref={livePen} fill={editor.penColor} fillOpacity={penOpacity} />
                   <circle ref={cursor} visibility="hidden" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
                 </svg>
               ) : live ? (
-                <View style={{ position: 'absolute', inset: 0, opacity: tool === 'highlighter' ? HIGHLIGHTER_OPACITY : 1 }}>
+                <View style={{ position: 'absolute', inset: 0, opacity: tool === 'highlighter' ? highlightOpacity : penOpacity }}>
                   <ViewStroke points={live} width={editor.size} color={liveColor} scale={scale} />
                 </View>
               ) : null}

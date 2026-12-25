@@ -277,15 +277,33 @@ export function freehandOutline(points: number[][], options: FreehandOptions): V
  * The outline of a pen line, as lib/ink.ts shapes it: `p` is x, y, x, y, …; `f` the pen's
  * pressure at each point (1–100), or null to thicken and thin with speed instead.
  */
-export function penOutline(p: number[], f: number[] | null | undefined, w: number, last: boolean): Vec[] {
+/**
+ * How each pen's outline is shaped: the same numbers as penShape in lib/ink.ts (a test checks).
+ * `kind` is 'fountain', 'ball' or 'pencil'.
+ */
+export function freehandShape(kind: string, pressured: boolean): { thinning: number; smoothing: number; streamline: number } {
+  'worklet';
+  if (kind === 'ball') return { thinning: 0.05, smoothing: 0.5, streamline: 0.45 };
+  if (kind === 'pencil') return { thinning: pressured ? 0.35 : 0.1, smoothing: 0.35, streamline: 0.3 };
+  return { thinning: pressured ? 0.5 : 0.2, smoothing: 0.6, streamline: 0.4 };
+}
+
+export function penOutline(
+  p: number[],
+  f: number[] | null | undefined,
+  w: number,
+  last: boolean,
+  kind: string = 'fountain',
+): Vec[] {
   'worklet';
   const points: number[][] = [];
   for (let i = 0; i + 1 < p.length; i += 2) points.push([p[i], p[i + 1], f ? f[i / 2] / 100 : 0.5]);
+  const shape = freehandShape(kind, !!f);
   return freehandOutline(points, {
     size: w,
-    thinning: f ? 0.5 : 0.2,
-    smoothing: 0.6,
-    streamline: 0.4,
+    thinning: shape.thinning,
+    smoothing: shape.smoothing,
+    streamline: shape.streamline,
     simulatePressure: !f,
     last,
   });

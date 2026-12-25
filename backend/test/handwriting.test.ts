@@ -136,6 +136,24 @@ describe('drawPicture', () => {
     expect(edge).toBeLessThan(255 - 50);
   });
 
+  it('draws a pencil or a less solid line lighter, as the app shows it', async () => {
+    const ink = page([
+      pen([100, 100, 400, 100], '#000000', 8),
+      { ...pen([100, 200, 400, 200], '#000000', 8), k: 'pencil' as const },
+      { ...pen([100, 300, 400, 300], '#000000', 8), o: 0.5 },
+    ]);
+    const [span] = pictureSpans(ink);
+    const { pixel } = readPng(await drawPicture(ink, span));
+    const [solid] = pixel(250, 100 - span.top);
+    const [pencil] = pixel(250, 200 - span.top);
+    const [half] = pixel(250, 300 - span.top);
+    expect(solid).toBe(0);
+    expect(pencil).toBeGreaterThan(30);
+    expect(pencil).toBeLessThan(70);
+    expect(half).toBeGreaterThan(110);
+    expect(half).toBeLessThan(145);
+  });
+
   it('darkens a pen colour too light to read, keeping its colour', async () => {
     const ink = page([pen([100, 100, 400, 100], '#ffee00', 8)]);
     const [span] = pictureSpans(ink);
