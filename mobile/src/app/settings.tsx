@@ -20,6 +20,8 @@ import { useAppTextSetting } from '@/providers/app-text';
 import { FONT_FAMILIES, useReadingSizeSetting } from '@/providers/reading-size';
 import { useThemePreference } from '@/providers/theme';
 
+import { inkCanvasAvailable } from '../../modules/ink-canvas';
+
 const THEMES: { value: ThemePreference; icon: IconName; title: string; subtitle: string }[] = [
   { value: 'system', icon: 'phone-portrait-outline', title: 'Same as phone', subtitle: "Follows your phone's light or dark mode" },
   { value: 'light', icon: 'sunny-outline', title: 'Light', subtitle: 'Dark text on a light background' },
@@ -68,6 +70,7 @@ export default function SettingsScreen() {
       <TextSizeSection />
       <FontSection />
       <NoteViewSection />
+      {inkCanvasAvailable ? <NativeInkTestSection /> : null}
     </ScrollView>
   );
 }
@@ -98,6 +101,34 @@ function AccountSection() {
           <Text className="text-sm text-muted">
             {signedIn ? 'Profile, security, privacy and account management' : 'Back up and sync your decks and notes'}
           </Text>
+        </View>
+        <Icon name="chevron-forward" size={18} color={colors.faint} />
+      </Pressable>
+    </View>
+  );
+}
+
+/**
+ * Only in builds that have the native handwriting page (the proof of concept in
+ * docs/handwriting): opens its test screen.
+ */
+function NativeInkTestSection() {
+  const colors = useColors();
+  return (
+    <View className="gap-2">
+      <SectionTitle>Testing</SectionTitle>
+      <Pressable
+        onPress={() => router.push('/dev/ink-poc')}
+        accessibilityRole="button"
+        accessibilityLabel="Native ink test"
+        className="flex-row items-center gap-4 rounded-3xl bg-surface p-4 active:bg-line"
+      >
+        <View className="h-11 w-11 items-center justify-center rounded-xl bg-card">
+          <Icon name="brush-outline" size={22} color={colors.primary} />
+        </View>
+        <View className="flex-1">
+          <Text className="text-base font-bold text-ink">Native ink test</Text>
+          <Text className="text-sm text-muted">The handwriting page drawn natively, to try out (nothing is saved)</Text>
         </View>
         <Icon name="chevron-forward" size={18} color={colors.faint} />
       </Pressable>

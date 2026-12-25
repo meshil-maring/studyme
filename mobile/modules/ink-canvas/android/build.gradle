@@ -1,0 +1,51 @@
+// Proof of concept: a native handwriting page on AndroidX Ink (see docs/handwriting/NATIVE_INK_ASSESSMENT.md).
+// AndroidX Ink is added here only, not to the app.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.inkcanvas'
+version = '0.1.0'
+
+// Production builds stay as they were: EAS Build names the profile in EAS_BUILD_PROFILE, and for
+// "production" this module is an empty one (src/off) without AndroidX Ink. Development and preview
+// builds, and local builds, get the page (src/ink).
+def inkEnabled = System.getenv('EAS_BUILD_PROFILE') != 'production'
+
+android {
+  namespace "expo.modules.inkcanvas"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lint {
+    abortOnError false
+  }
+  sourceSets {
+    main {
+      kotlin {
+        if (inkEnabled) {
+          srcDirs += 'src/ink'
+        } else {
+          srcDirs += 'src/off'
+        }
+      }
+    }
+  }
+}
+
+def inkVersion = '1.0.0'
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  if (inkEnabled) {
+    implementation "androidx.ink:ink-authoring:$inkVersion"
+    implementation "androidx.ink:ink-brush:$inkVersion"
+    implementation "androidx.ink:ink-geometry:$inkVersion"
+    implementation "androidx.ink:ink-rendering:$inkVersion"
+    implementation "androidx.ink:ink-strokes:$inkVersion"
+    implementation "androidx.ink:ink-storage:$inkVersion"
+    implementation 'androidx.input:input-motionprediction:1.0.1'
+  }
+}

@@ -7,6 +7,10 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "env": {
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a",
+        "SKIP_SKIA_ANDROID": "1"
+      },
       "channel": "development"
     },
     "preview": {

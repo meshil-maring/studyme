@@ -1,0 +1,251 @@
+import * as Clipboard from 'expo-clipboard';
+import { router, Stack } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { type InkEditor, useInkEditor } from '@/components/notes/handwriting';
+import { InkToolbar, InkTray } from '@/components/notes/ink-toolbar';
+import type { PenKind } from '@/lib/ink';
+
+import {
+  type InkCanvasBrush,
+  type InkCanvasHandle,
+  type InkCanvasTool,
+  type InkStatsEvent,
+  InkCanvasView,
+} from '../../../modules/ink-canvas';
+
+/**
+ * URL: /dev/ink-poc — the test screen of the native handwriting page (the proof of concept in
+ * docs/handwriting/NATIVE_INK_ASSESSMENT.md). Nothing written here is saved. Only Android
+ * development and preview builds have the page; elsewhere the screen says so.
+ */
+export default function InkPocScreen() {
+  return (
+    <>
+      <Stack.Screen options={{ title: 'Native ink test' }} />
+      {InkCanvasView ? <InkPoc Canvas={InkCanvasView} /> : <Missing />}
+    </>
+  );
+}
+
+function Missing() {
+  return (
+    <View className="flex-1 items-center justify-center gap-4 bg-page p-8">
+      <Text className="text-center text-base text-ink">
+        This build doesn’t have the native handwriting page. It comes with the Android development build made for the
+        proof of concept.
+      </Text>
+      <Pressable
+        onPress={() => router.back()}
+        accessibilityRole="button"
+        className="rounded-2xl bg-primary px-5 py-3 active:opacity-80"
+      >
+        <Text className="font-bold text-white">Back</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const PEN_BRUSH: Record<PenKind, InkCanvasBrush> = { fountain: 'fountain', ball: 'ballpoint', pencil: 'pencil' };
+
+/** The eraser's radius for the pen's own eraser (its end or button) while another tool is chosen. */
+const PEN_ERASER = 16;
+
+type Canvas = NonNullable<typeof InkCanvasView>;
+
+function InkPoc({ Canvas }: { Canvas: Canvas }) {
+  const insets = useSafeAreaInsets();
+  const editor = useInkEditor();
+  const page = useRef<InkCanvasHandle>(null);
+  const [lines, setLines] = useState(0);
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
+  const [stats, setStats] = useState<InkStatsEvent | null>(null);
+  const [results, setResults] = useState<string[]>([]);
+  const [panel, setPanel] = useState(true);
+  const [stock, setStock] = useState(false);
+  const [cache, setCache] = useState(true);
+  const [prediction, setPrediction] = useState(true);
+
+  // The app's toolbar and tray, working the native page: undo, redo and clear go to it.
+  const tools: InkEditor = {
+    ...editor,
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
+    undo: () => void page.current?.undo(),
+    redo: () => void page.current?.redo(),
+    clear: async () => {
+      await page.current?.clear();
+    },
+  };
+
+  const highlighter = editor.tool === 'highlighter';
+  const tool: InkCanvasTool =
+    editor.tool === 'eraser' ? 'erase' : editor.tool === 'pen' || highlighter ? 'draw' : 'pan';
+
+  const brush: InkCanvasBrush = highlighter ? 'highlighter' : PEN_BRUSH[editor.penKind];
+
+  // In development the page also reports to the dev server's terminal, so what the phone sees
+  // can be read there without copying it off the phone.
+  useEffect(() => {
+    if (__DEV__) console.log('[ink-poc] opened');
+  }, []);
+
+  function onStats(event: InkStatsEvent) {
+    if (event.kind === 'stats') {
+      setStats(event);
+      if (__DEV__) console.log(`[ink-poc] brush ${brush}, size ${editor.size}\n${describeStats(event).join('\n')}`);
+      return;
+    }
+    if (__DEV__) console.log(`[ink-poc] ${describe(event)}`);
+    setResults((list) => [describe(event), ...list].slice(0, 8));
+    void page.current?.requestStats();
+  }
+
+  const report = [`${lines} lines`, ...(stats ? describeStats(stats) : []), ...results];
+
+  return (
+    <View className="flex-1 bg-page">
+      <View className="bg-page px-2 py-1">
+        <InkToolbar editor={tools} />
+      </View>
+      <View className="flex-1">
+        <Canvas
+          ref={page}
+          style={{ flex: 1 }}
+          tool={tool}
+          brush={brush}
+          color={highlighter ? editor.highlighterColor : editor.penColor}
+          size={editor.tool === 'eraser' ? 3 : editor.size}
+          opacity={highlighter ? editor.highlighterOpacity : editor.penOpacity}
+          eraserSize={editor.tool === 'eraser' ? editor.size : PEN_ERASER}
+          paper={editor.ink.paper}
+          pageHeight={editor.ink.height}
+          penOnly={editor.penOnly.on}
+          stockBrushes={stock}
+          cache={cache}
+          prediction={prediction}
+          onStrokesChanged={(e) => {
+            setLines(e.nativeEvent.count);
+            // Fresh measurements after each line, for the panel and the dev server's terminal.
+            void page.current?.requestStats();
+          }}
+          onHistory={(e) => setHistory(e.nativeEvent)}
+          onStats={(e) => onStats(e.nativeEvent)}
+        />
+        {panel ? (
+          <View
+            className="absolute left-2 right-2 top-2 rounded-2xl border border-line bg-card p-3"
+            style={{ maxHeight: '48%', opacity: 0.96 }}
+          >
+            <View className="mb-2 flex-row items-center gap-2">
+              <Text className="flex-1 text-sm font-bold text-ink">Proof of concept · AndroidX Ink</Text>
+              <Chip label="Copy" onPress={() => void Clipboard.setStringAsync(report.join('\n'))} />
+              <Chip label="Hide" onPress={() => setPanel(false)} />
+            </View>
+            <View className="flex-row flex-wrap gap-2">
+              <Chip label="+2,000 lines" onPress={() => void page.current?.fill(2000)} />
+              <Chip label="+5,000 lines" onPress={() => void page.current?.fill(5000)} />
+              <Chip label="Save as v3" onPress={() => void page.current?.exportDraft()} />
+              <Chip label="Reopen v3" onPress={() => void page.current?.reloadDraft()} />
+              <Chip label="Measure" onPress={() => void page.current?.requestStats()} />
+              <Chip
+                label="Reset"
+                onPress={() => {
+                  void page.current?.resetStats();
+                  setResults([]);
+                  void page.current?.requestStats();
+                }}
+              />
+            </View>
+            <View className="mt-2 flex-row flex-wrap gap-2">
+              <Chip label={stock ? 'Stock pens' : 'Our pens'} selected={stock} onPress={() => setStock((s) => !s)} />
+              <Chip label="Recorded pictures" selected={cache} onPress={() => setCache((c) => !c)} />
+              <Chip label="Prediction" selected={prediction} onPress={() => setPrediction((p) => !p)} />
+            </View>
+            <ScrollView className="mt-2" contentContainerClassName="gap-1">
+              {report.map((line, i) => (
+                <Text key={i} className="text-xs text-ink" selectable>
+                  {line}
+                </Text>
+              ))}
+            </ScrollView>
+          </View>
+        ) : (
+          <View className="absolute right-2 top-2">
+            <Chip label="Test panel" onPress={() => setPanel(true)} />
+          </View>
+        )}
+        <InkTray editor={tools} bottom={Math.max(insets.bottom, 8) + 8} />
+      </View>
+    </View>
+  );
+}
+
+function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={selected === undefined ? undefined : { selected }}
+      className={`rounded-full px-3 py-1.5 active:opacity-70 ${selected ? 'bg-primary' : 'bg-line'}`}
+    >
+      <Text className={`text-xs font-bold ${selected ? 'text-white' : 'text-ink'}`}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const n = (v: unknown) => (typeof v === 'number' ? Math.round(v).toLocaleString('en') : String(v));
+const kb = (v: unknown) => (typeof v === 'number' ? `${(v / 1024).toFixed(1)} KB` : String(v));
+const ms = (v: unknown) => `${typeof v === 'number' ? v.toFixed(v < 10 ? 1 : 0) : String(v)} ms`;
+
+/** One line about a fill, a save, a reopen or a failure. */
+function describe(e: InkStatsEvent): string {
+  switch (e.kind) {
+    case 'fill':
+      return (
+        `Filled ${n(e.lines)} lines (${n(e.points)} points): made ${ms(e.makeMs)}, shapes ${ms(e.shapeMs)} ` +
+        `on ${n(e.threads)} threads, added ${ms(e.addMs)}, first frame ${ms(e.firstDrawMs)}, in all ${ms(e.totalMs)}`
+      );
+    case 'reload':
+      return (
+        `Reopened ${n(e.lines)} lines (${n(e.points)} points): read ${ms(e.parseMs)}, shapes ${ms(e.shapeMs)} ` +
+        `on ${n(e.threads)} threads, first frame ${ms(e.firstDrawMs)}, in all ${ms(e.totalMs)}`
+      );
+    case 'export':
+      return (
+        `Saved ${n(e.lines)} lines, ${n(e.points)} points as v3: ${kb(e.v3Chars)}` +
+        `${e.overPageLimit ? ' (over today’s 400,000-character page limit)' : ''}; ` +
+        `today’s format ${kb(e.v1Chars)}, AndroidX Ink’s own ${kb(e.inkBytes)} (${kb(e.inkBase64Chars)} as text). ` +
+        `Took ${ms(e.readMs)} to read, ${ms(e.encodeMs)} to write, ${ms(e.decodeMs)} to read back` +
+        `${e.roundTrip ? '' : ' — READ BACK DIFFERENT'}`
+      );
+    case 'error':
+      return `${String(e.action)} failed: ${String(e.message)}`;
+    default:
+      return JSON.stringify(e);
+  }
+}
+
+/** The measurements as short lines. */
+function describeStats(s: InkStatsEvent): string[] {
+  const saved = s.brushSavedBytes as Record<string, number> | undefined;
+  return [
+    `Pen: ${n(s.strokes)} lines written, ${n(s.cancelled)} cancelled; pen used: ${s.stylusSeen ? 'yes' : 'no'}`,
+    `Samples: ${n(s.samples)} from ${n(s.events)} touch events, ${n(s.kept)} kept ` +
+      `(last line ${n(s.lastSamples)} from ${n(s.lastEvents)}, ${n(s.lastKept)} kept)`,
+    `Frames writing: ${n(s.writingFrames)}, ${n(s.writingJanky)} late, worst ${ms(s.writingWorstMs)}`,
+    `Frames moving the page: ${n(s.movingFrames)}, ${n(s.movingJanky)} late, worst ${ms(s.movingWorstMs)}`,
+    `Frames otherwise: ${n(s.otherFrames)}, ${n(s.otherJanky)} late, worst ${ms(s.otherWorstMs)}`,
+    `Page drawing: ${n(s.draws)} frames, average ${ms(s.drawAvgMs)}, worst ${ms(s.drawWorstMs)}`,
+    `Recording: ${n(s.records)} chunks, average ${ms(s.recordAvgMs)}, worst ${ms(s.recordWorstMs)} ` +
+      `(${n(s.recordWorstLines)} lines); ${n(s.chunks)} chunks now; pictures ${s.cache ? 'on' : 'off'}`,
+    `Memory: native ${n(s.nativeHeapMb)} MB, Java ${n(s.javaHeapMb)} MB; ${n(s.lines)} lines, ${n(s.points)} points`,
+    `Page ${n(s.pageHeight)} high, zoom ${String(s.zoom)}; prediction ${s.prediction ? 'on' : 'off'}`,
+    `Brushes saved as data: ${saved ? Object.entries(saved).map(([k, v]) => `${k} ${v} B`).join(', ') : '?'}` +
+      `${s.brushError ? `; failed: ${String(s.brushError)}` : ''}`,
+    `${String(s.device)}, Android API ${String(s.sdk)}${s.frameStats ? '' : ' (no frame times)'}`,
+  ];
+}
