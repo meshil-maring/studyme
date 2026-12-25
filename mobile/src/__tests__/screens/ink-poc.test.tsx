@@ -31,6 +31,11 @@ jest.mock('expo', () => {
     reloadDraft = () => this.call('reloadDraft');
     requestStats = () => this.call('requestStats');
     resetStats = () => this.call('resetStats');
+    deleteSelection = () => this.call('deleteSelection');
+    duplicateSelection = () => this.call('duplicateSelection');
+    deselect = () => this.call('deselect');
+    beginTextEdit = (id: number) => this.call(`beginTextEdit ${id}`);
+    finishTextEdit = (id: number, text: { t: string }) => this.call(`finishTextEdit ${id} ${text.t}`);
     call(name: string) {
       page.calls.push(name);
       return Promise.resolve();
@@ -101,5 +106,64 @@ describe('the native ink test screen', () => {
     expect(screen.getByText(/Saved 2,000 lines, 120,000 points as v3: 500\.0 KB \(over today’s/)).toBeTruthy();
     // Each result is followed by fresh measurements.
     expect(page.calls).toContain('requestStats');
+  });
+
+  it('selects with the lasso: the tray counts what the page selected and works it', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Select'));
+    expect(page.props.tool).toBe('select');
+    expect(screen.getByText(/Draw a loop round your writing/)).toBeTruthy();
+
+    await send('onSelection', { count: 3 });
+    expect(screen.getByText('3 selected')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Duplicate the selection'));
+    await fireEvent.press(screen.getByLabelText('Delete the selection'));
+    await fireEvent.press(screen.getByLabelText('Select nothing'));
+    expect(page.calls).toEqual(expect.arrayContaining(['duplicateSelection', 'deleteSelection', 'deselect']));
+  });
+
+  it('types text in a box over the page and gives it back to the page', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Text'));
+    expect(page.props.tool).toBe('text');
+
+    const camera = { scale: 0.4, scrollX: 0, scrollY: 0, pageWidth: 1000, pageHeight: 1414 };
+    await send('onTextTap', { x: 300, y: 400, texts: 0, camera });
+    expect(page.calls).toContain('beginTextEdit 0');
+    await fireEvent.changeText(screen.getByLabelText('Text on the page'), 'Hello');
+    await fireEvent.press(screen.getByLabelText('Done typing'));
+    expect(page.calls).toContain('finishTextEdit 0 Hello');
+    expect(screen.queryByLabelText('Text on the page')).toBeNull();
+
+    // A text already there opens with what it says; the bin deletes it. (A tap just after typing
+    // stopped is the one that stopped it, so this one comes a moment later.)
+    const later = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+    await send('onTextTap', {
+      x: 120,
+      y: 130,
+      texts: 1,
+      camera,
+      text: { id: 7, x: 108, y: 120, w: 200, s: 42, c: '#1f2933', t: 'Hello', l: ['Hello'] },
+    });
+    expect(page.calls).toContain('beginTextEdit 7');
+    expect(screen.getByLabelText('Text on the page').props.value).toBe('Hello');
+    await fireEvent.press(screen.getByLabelText('Delete this text'));
+    expect(page.calls).toContain('finishTextEdit 7 ');
+    later.mockRestore();
+  });
+
+  it('draws shapes with the chosen pen until another tool is picked', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    expect(page.props).toMatchObject({ tool: 'shape', shape: 'rectangle' });
+
+    await fireEvent.press(screen.getByLabelText('Arrow'));
+    expect(page.props.shape).toBe('arrow');
+    // A pen keeps the shapes and draws them; the highlighter ends them.
+    await fireEvent.press(screen.getByLabelText('Pencil'));
+    expect(page.props).toMatchObject({ tool: 'shape', brush: 'pencil' });
+    await fireEvent.press(screen.getByLabelText('Highlighter'));
+    expect(page.props).toMatchObject({ tool: 'draw', brush: 'highlighter' });
+    expect(screen.queryByLabelText('Arrow')).toBeNull();
   });
 });

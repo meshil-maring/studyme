@@ -5,16 +5,25 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type InkEditor, useInkEditor } from '@/components/notes/handwriting';
-import { InkToolbar, InkTray } from '@/components/notes/ink-toolbar';
-import type { PenKind } from '@/lib/ink';
+import { InkToolbar, InkTray, type InkShapes, type ShapeKind } from '@/components/notes/ink-toolbar';
+import { TypingBox, type TypingEditor } from '@/components/notes/typing-box';
+import { MAX_TEXTS, TEXT_SIZES, textPlacement, withTexts, type InkText, type PenKind } from '@/lib/ink';
 
 import {
+  type InkCamera,
   type InkCanvasBrush,
   type InkCanvasHandle,
   type InkCanvasTool,
   type InkStatsEvent,
+  type InkTextTapEvent,
   InkCanvasView,
 } from '../../../modules/ink-canvas';
+
+/** The text being typed in: its id on the native page (0: a new one), the text, and where the page is. */
+type Typing = { id: number; text: InkText; camera: InkCamera };
+
+/** A tap this soon (ms) after typing stopped is the one that stopped it (as on the Skia page). */
+const AFTER_TYPING = 400;
 
 /**
  * URL: /dev/ink-poc — the test screen of the native handwriting page (the proof of concept in
@@ -67,22 +76,120 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
   const [stock, setStock] = useState(false);
   const [cache, setCache] = useState(true);
   const [prediction, setPrediction] = useState(true);
+  // How many lines the native lasso holds; the lines themselves stay on the native side.
+  const [selected, setSelected] = useState(0);
+  // The shape tool belongs to this page only: it draws with the pen chosen in the tray.
+  const [shapeOn, setShapeOn] = useState(false);
+  const [shapeKind, setShapeKind] = useState<ShapeKind>('rectangle');
+  // Typing: React Native's typing box over the page; the native page keeps and draws the texts.
+  const [typing, setTypingState] = useState<Typing | null>(null);
+  const typingRef = useRef<Typing | null>(null);
+  const typingDone = useRef(0);
+  const setTyping = (next: Typing | null) => {
+    typingRef.current = next;
+    setTypingState(next);
+  };
+  const typingEditor: TypingEditor = {
+    editText: (change) => {
+      const now = typingRef.current;
+      if (now) setTyping({ ...now, text: { ...now.text, ...change } });
+    },
+    finishTyping: (last) => finishTyping(last),
+    deleteText: () => finishTyping({ t: '' }),
+  };
+
+  /** Gives the text back to the page (empty: deleted, or never made). */
+  function finishTyping(last?: Partial<InkText>) {
+    const now = typingRef.current;
+    if (!now) return;
+    setTyping(null);
+    typingDone.current = Date.now();
+    void page.current?.finishTextEdit(now.id, { ...now.text, ...last });
+  }
+
+  function onTextTap(tap: InkTextTapEvent) {
+    // While typing, a tap only finishes it.
+    if (typingRef.current) return finishTyping();
+    if (Date.now() - typingDone.current < AFTER_TYPING) return;
+    if (tap.text) {
+      const { id, ...text } = tap.text;
+      setTyping({ id, text, camera: tap.camera });
+      void page.current?.beginTextEdit(id);
+      return;
+    }
+    if (tap.texts >= MAX_TEXTS) return;
+    const s = TEXT_SIZES[editor.textSizeIndex];
+    const at = textPlacement({ ...editor.ink, height: tap.camera.pageHeight }, tap.x, tap.y, s);
+    setTyping({ id: 0, text: { ...at, w: 0, s, c: editor.textColor, t: '', l: [''] }, camera: tap.camera });
+    void page.current?.beginTextEdit(0);
+  }
+
+  const shapes: InkShapes = {
+    on: shapeOn,
+    kind: shapeKind,
+    toggle: () => {
+      if (!shapeOn && editor.tool !== 'pen') editor.setTool('pen');
+      setShapeOn(!shapeOn);
+    },
+    choose: setShapeKind,
+  };
 
   // The app's toolbar and tray, working the native page: undo, redo and clear go to it.
   const tools: InkEditor = {
     ...editor,
-    canUndo: history.canUndo,
+    canUndo: history.canUndo || typing !== null,
     canRedo: history.canRedo,
-    undo: () => void page.current?.undo(),
-    redo: () => void page.current?.redo(),
+    // Typing is finished first (it becomes a step of its own), as on the regular page.
+    undo: () => {
+      finishTyping();
+      void page.current?.undo();
+    },
+    redo: () => {
+      finishTyping();
+      void page.current?.redo();
+    },
     clear: async () => {
+      finishTyping();
       await page.current?.clear();
+    },
+    // The toolbar's text colour and sizes read and change the text being typed in.
+    canType: true,
+    ink: typing ? withTexts(editor.ink, [typing.text]) : editor.ink,
+    typingIndex: typing ? 0 : -1,
+    setTextColor: (color) => {
+      editor.setTextColor(color);
+      typingEditor.editText({ c: color });
+    },
+    setTextSize: (index) => {
+      editor.setTextSize(index);
+      typingEditor.editText({ s: TEXT_SIZES[index] });
+    },
+    // The tray's lasso bubble counts and works the native page's selection.
+    selection: Array.from({ length: selected }, (_, i) => i),
+    textSelection: [],
+    duplicateSelection: () => void page.current?.duplicateSelection(),
+    deleteSelection: () => void page.current?.deleteSelection(),
+    deselect: () => void page.current?.deselect(),
+    // Any other tool (the highlighter, eraser, lasso, hand) ends the shapes; a pen keeps them.
+    setTool: (next) => {
+      finishTyping();
+      if (next !== 'pen') setShapeOn(false);
+      editor.setTool(next);
     },
   };
 
   const highlighter = editor.tool === 'highlighter';
-  const tool: InkCanvasTool =
-    editor.tool === 'eraser' ? 'erase' : editor.tool === 'pen' || highlighter ? 'draw' : 'pan';
+  const tool: InkCanvasTool = shapeOn
+    ? 'shape'
+    : editor.tool === 'eraser'
+      ? 'erase'
+      : editor.tool === 'select'
+        ? 'select'
+        : editor.tool === 'text'
+          ? 'text'
+          : editor.tool === 'pen' || highlighter
+            ? 'draw'
+            : 'pan';
 
   const brush: InkCanvasBrush = highlighter ? 'highlighter' : PEN_BRUSH[editor.penKind];
 
@@ -108,14 +215,15 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
   return (
     <View className="flex-1 bg-page">
       <View className="bg-page px-2 py-1">
-        <InkToolbar editor={tools} />
+        <InkToolbar editor={tools} shapes={shapes} />
       </View>
-      <View className="flex-1">
+      <View className="flex-1" style={{ overflow: 'hidden' }}>
         <Canvas
           ref={page}
           style={{ flex: 1 }}
           tool={tool}
           brush={brush}
+          shape={shapeKind}
           color={highlighter ? editor.highlighterColor : editor.penColor}
           size={editor.tool === 'eraser' ? 3 : editor.size}
           opacity={highlighter ? editor.highlighterOpacity : editor.penOpacity}
@@ -132,8 +240,37 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
             void page.current?.requestStats();
           }}
           onHistory={(e) => setHistory(e.nativeEvent)}
+          onSelection={(e) => setSelected(e.nativeEvent.count)}
           onStats={(e) => onStats(e.nativeEvent)}
+          onTextTap={(e) => onTextTap(e.nativeEvent)}
+          onCamera={(e) => {
+            const now = typingRef.current;
+            if (now) setTyping({ ...now, camera: e.nativeEvent });
+          }}
         />
+        {typing ? (
+          // The page's own size and place on screen, so the box sits where its text is (and can be touched).
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: 'absolute',
+              left: -typing.camera.scrollX,
+              top: -typing.camera.scrollY,
+              width: typing.camera.pageWidth * typing.camera.scale,
+              height: typing.camera.pageHeight * typing.camera.scale,
+            }}
+          >
+            <TypingBox
+              key={typing.id || 'new'}
+              editor={typingEditor}
+              text={typing.text}
+              scale={typing.camera.scale}
+              onDone={() => {
+                typingDone.current = Date.now();
+              }}
+            />
+          </View>
+        ) : null}
         {panel ? (
           <View
             className="absolute left-2 right-2 top-2 rounded-2xl border border-line bg-card p-3"

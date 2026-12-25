@@ -1,7 +1,26 @@
 import type { ViewProps } from 'react-native';
 
-/** What a touch does: write, erase whole lines, or move the page. Two fingers always pinch and pan. */
-export type InkCanvasTool = 'draw' | 'erase' | 'pan';
+/**
+ * What a touch does: write, erase whole lines, select lines (draw a loop round them, or tap one;
+ * drag the selection to move it), drag out a shape, tap to type (a drag moves the page), or move
+ * the page. Two fingers always pinch and pan.
+ */
+export type InkCanvasTool = 'draw' | 'erase' | 'select' | 'shape' | 'text' | 'pan';
+
+/**
+ * What the shape tool draws, from corner to corner of the drag (a line or an arrow from start to
+ * end). Shapes become ordinary lines with the pen, colour, width and opacity chosen. A polygon
+ * is a regular hexagon.
+ */
+export type InkCanvasShape =
+  | 'rectangle'
+  | 'rounded-rectangle'
+  | 'ellipse'
+  | 'line'
+  | 'arrow'
+  | 'triangle'
+  | 'star'
+  | 'polygon';
 
 /** The pens. marker and pressure-pen are AndroidX Ink's stock brushes, for comparison. */
 export type InkCanvasBrush = 'fountain' | 'ballpoint' | 'pencil' | 'highlighter' | 'marker' | 'pressure-pen';
@@ -14,10 +33,32 @@ export type InkStrokesChangedEvent = {
   count: number;
   added: number;
   removed: number;
-  reason: 'draw' | 'erase' | 'undo' | 'redo' | 'clear' | 'fill' | 'reload';
+  reason: 'draw' | 'shape' | 'text' | 'erase' | 'move' | 'delete' | 'duplicate' | 'undo' | 'redo' | 'clear' | 'fill' | 'reload';
 };
 
 export type InkHistoryEvent = { canUndo: boolean; canRedo: boolean };
+
+/** When the lasso's selection changes: how many lines are selected (0: none). */
+export type InkSelectionEvent = { count: number };
+
+/** Typed text on the page, as InkText in mobile/src/lib/ink.ts. */
+export type InkCanvasText = { x: number; y: number; w: number; s: number; c: string; t: string; l: string[] };
+
+/** Where the page is on screen: dp per page unit, and how far it is scrolled (dp). */
+export type InkCamera = { scale: number; scrollX: number; scrollY: number; pageWidth: number; pageHeight: number };
+
+/**
+ * A tap with the text tool: where (page units), the text there if any (with its id), how many
+ * texts the page has, and where the page is on screen. The page has already scrolled the place
+ * tapped up out of the keyboard's way.
+ */
+export type InkTextTapEvent = {
+  x: number;
+  y: number;
+  text?: InkCanvasText & { id: number };
+  texts: number;
+  camera: InkCamera;
+};
 
 /**
  * Measurements. kind says which: "stats" (asked for with requestStats), "fill", "export" (the
@@ -28,6 +69,8 @@ export type InkStatsEvent = { kind: 'stats' | 'fill' | 'export' | 'reload' | 'er
 export type InkCanvasProps = ViewProps & {
   tool?: InkCanvasTool;
   brush?: InkCanvasBrush;
+  /** What the shape tool draws. */
+  shape?: InkCanvasShape;
   /** The pen's colour, as #rrggbb (or #aarrggbb). */
   color?: string;
   /** Line width, page units (a page is 1000 wide). */
@@ -50,6 +93,10 @@ export type InkCanvasProps = ViewProps & {
   onStrokesChanged?: (event: { nativeEvent: InkStrokesChangedEvent }) => void;
   onHistory?: (event: { nativeEvent: InkHistoryEvent }) => void;
   onStats?: (event: { nativeEvent: InkStatsEvent }) => void;
+  onSelection?: (event: { nativeEvent: InkSelectionEvent }) => void;
+  onTextTap?: (event: { nativeEvent: InkTextTapEvent }) => void;
+  /** While a text is being typed in (see beginTextEdit): the page moved or zoomed. */
+  onCamera?: (event: { nativeEvent: InkCamera }) => void;
 };
 
 /** What a ref to the page can do. Each only starts the work; results come as onStats events. */
@@ -57,6 +104,16 @@ export type InkCanvasHandle = {
   undo(): Promise<void>;
   redo(): Promise<void>;
   clear(): Promise<void>;
+  /** Takes the selected lines off the page (one step to undo). */
+  deleteSelection(): Promise<void>;
+  /** Copies the selected lines a little below and to the right; the copies become the selection. */
+  duplicateSelection(): Promise<void>;
+  /** Puts the selected lines back onto the page, unselected. */
+  deselect(): Promise<void>;
+  /** A typing box opened over the text `id` (0: a new one): the page stops drawing it and reports onCamera. */
+  beginTextEdit(id: number): Promise<void>;
+  /** Typing is done: the text as typed for `id` (0: a new one). Empty deletes it. One step to undo. */
+  finishTextEdit(id: number, text: InkCanvasText): Promise<void>;
   /** Adds this many test lines, as one step to undo. */
   fill(count: number): Promise<void>;
   /** Writes the page in the draft v3 format (kept in memory) and reports sizes and times. */

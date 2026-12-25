@@ -1,5 +1,6 @@
 package expo.modules.inkcanvas.core
 
+import androidx.ink.brush.Brush
 import androidx.ink.brush.InputToolType
 import androidx.ink.storage.encode
 import androidx.ink.strokes.MutableStrokeInputBatch
@@ -11,6 +12,8 @@ import expo.modules.inkcanvas.model.DraftV3
 import expo.modules.inkcanvas.testing.SyntheticInk
 import java.io.ByteArrayOutputStream
 import kotlin.math.PI
+import kotlin.math.hypot
+import kotlin.math.max
 
 /** Between AndroidX Ink's strokes and the draft format's (which has no Android types). */
 internal object InkBridge {
@@ -79,6 +82,39 @@ internal object InkBridge {
       tilt = tilt,
       orientation = o,
     )
+  }
+
+  /**
+   * The same line [dx], [dy] page units away: every sample moved, the same brush. Its shape is
+   * worked out again (slow for many lines: do it off the main thread).
+   */
+  fun moved(stroke: Stroke, dx: Float, dy: Float): Stroke {
+    val inputs = stroke.inputs
+    if (inputs.size == 0) return stroke
+    val type = inputs.getToolType()
+    val cm = inputs.getStrokeUnitLengthCm()
+    val input = StrokeInput()
+    val batch = MutableStrokeInputBatch()
+    for (i in 0 until inputs.size) {
+      inputs.populate(i, input)
+      batch.add(type, input.x + dx, input.y + dy, input.elapsedTimeMillis, cm, input.pressure, input.tiltRadians, input.orientationRadians)
+    }
+    return Stroke(stroke.brush, batch)
+  }
+
+  /**
+   * A line along [points] (x, y pairs, page units), as if drawn with a finger at an even, gentle
+   * speed: [speed] brush widths a second, slow enough that no pen thins or fades it.
+   */
+  fun line(points: FloatArray, brush: Brush, cmPerUnit: Float, speed: Float = 15f): Stroke {
+    val batch = MutableStrokeInputBatch()
+    val perMs = max(0.01f, speed * brush.size / 1000f)
+    var t = 0.0
+    for (k in 0 until points.size - 1 step 2) {
+      if (k > 0) t += hypot(points[k] - points[k - 2], points[k + 1] - points[k - 1]) / perMs
+      batch.add(InputToolType.TOUCH, points[k], points[k + 1], t.toLong(), cmPerUnit, StrokeInput.NO_PRESSURE, StrokeInput.NO_TILT, StrokeInput.NO_ORIENTATION)
+    }
+    return Stroke(brush, batch)
   }
 
   /** How many bytes AndroidX Ink's own format takes for the line's samples (compressed). */

@@ -24,6 +24,7 @@ import com.facebook.react.uimanager.events.NativeGestureUtil
 import expo.modules.inkcanvas.brushes.InkBrushes
 import expo.modules.inkcanvas.model.DraftPage
 import expo.modules.inkcanvas.model.DraftStroke
+import expo.modules.inkcanvas.model.DraftText
 import expo.modules.inkcanvas.model.DraftV3
 import expo.modules.inkcanvas.testing.SyntheticInk
 import java.util.concurrent.Executors
@@ -42,6 +43,18 @@ internal interface InkSurfaceListener {
 
   /** Measurements, when asked for or when a fill, save or reload is done. */
   fun statsReady(stats: Map<String, Any>)
+
+  /** When the lasso's selection changes: how many lines and texts are selected (0: none). */
+  fun selectionChanged(count: Int)
+
+  /**
+   * A tap with the text tool: where (page units), the text there if any (see [TextItem.toMap]),
+   * how many texts the page has, and where the page is on screen (see [InkSurface.cameraMap]).
+   */
+  fun textTapped(tap: Map<String, Any>)
+
+  /** While a text is being typed in: the page moved or zoomed, so the typing box must follow. */
+  fun cameraChanged(camera: Map<String, Any>)
 }
 
 /**
@@ -73,11 +86,19 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
 
   // Set from the app (props).
   var tool = TOOL_DRAW
+    set(value) {
+      // Another tool: the selection goes back onto the page.
+      if (value != TOOL_SELECT) deselect()
+      field = value
+    }
   var brushKind = InkBrushes.FOUNTAIN
   var stockBrushes = false
   var color = Color.BLACK
   var size = 3f
   var opacity = 1f
+
+  /** What the shape tool draws: one of [InkShapes]' kinds. */
+  var shape = InkShapes.RECTANGLE
 
   /** The eraser's radius, page units. */
   var eraserSize = 12f
@@ -108,11 +129,43 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   private var panX = 0f
   private var panY = 0f
 
+  // A touch with the text tool: a tap opens a text there, a drag moves the page.
+  private var textTap = false
+  private var textDownX = 0f
+  private var textDownY = 0f
+  private var textDownTime = 0L
+  private var textFarthest = 0f
+
+  /** A text is being typed in (in React Native's typing box, over the page). */
+  private var textEditing = false
+
   private var pinchA = -1
   private var pinchB = -1
   private var pinchX = 0f
   private var pinchY = 0f
   private var pinchSpan = 0f
+
+  // The lasso: the loop being drawn (page units), or the drag of the selection.
+  private var selectPointer = -1
+  private var selectTool = MotionEvent.TOOL_TYPE_UNKNOWN
+  private var selectDownX = 0f
+  private var selectDownY = 0f
+  private var selectFarthest = 0f
+  private var dragFromX = 0f
+  private var dragFromY = 0f
+  private var loop = FloatArray(256)
+  private var loopSize = 0
+
+  // The shape being dragged out: its corners (page units) and the touch drawing it.
+  private var shapePointer = -1
+  private var shapeTool = MotionEvent.TOOL_TYPE_UNKNOWN
+  private var shapeX0 = 0f
+  private var shapeY0 = 0f
+  private var shapeX1 = 0f
+  private var shapeY1 = 0f
+  private var shapeDownX = 0f
+  private var shapeDownY = 0f
+  private var shapeFarthest = 0f
 
   private var sentUndo = false
   private var sentRedo = false
@@ -161,6 +214,8 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     super.onSizeChanged(w, h, oldw, oldh)
     camera.setViewSize(w.toFloat(), h.toFloat())
     page.invalidate()
+    // The keyboard coming up makes the page shorter.
+    tellCamera()
   }
 
   override fun onAttachedToWindow() {
@@ -217,8 +272,12 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       (pen && (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0) ||
       tool == TOOL_ERASE
     when {
+      // With the text tool a finger taps too, also when only the pen writes.
+      tool == TOOL_TEXT && type != MotionEvent.TOOL_TYPE_ERASER -> startTextTouch(e, i)
       tool == TOOL_PAN || (!pen && penOnly) -> startPan(e, i)
       eraser -> startErase(e, i)
+      tool == TOOL_SELECT -> startSelect(e, i)
+      tool == TOOL_SHAPE -> startShape(e, i)
       else -> startLine(e, i)
     }
   }
@@ -253,6 +312,16 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         startPinch(e)
       }
       PAN -> startPinch(e)
+      // A finger drawing a loop or dragging the selection, and a second one came: a pinch.
+      LASSO, DRAG -> if (selectTool == MotionEvent.TOOL_TYPE_FINGER) {
+        cancelSelectGesture()
+        startPinch(e)
+      }
+      // A finger dragging out a shape, and a second one came: a pinch, no shape.
+      SHAPE -> if (shapeTool == MotionEvent.TOOL_TYPE_FINGER) {
+        cancelShape()
+        startPinch(e)
+      }
       // While the pen writes (or just after), a finger is a palm.
       else -> Unit
     }
@@ -288,10 +357,12 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         if (i < 0) return
         val x = e.getX(i)
         val y = e.getY(i)
+        if (textTap) textFarthest = max(textFarthest, hypot(x - textDownX, y - textDownY))
         camera.panBy(x - panX, y - panY)
         panX = x
         panY = y
         page.invalidate()
+        tellCamera()
       }
       PINCH -> {
         val a = e.findPointerIndex(pinchA)
@@ -306,6 +377,27 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         pinchY = y
         pinchSpan = span
         page.invalidate()
+        tellCamera()
+      }
+      LASSO -> {
+        val i = e.findPointerIndex(selectPointer)
+        if (i < 0) return
+        for (h in 0 until e.historySize) loopTo(e.getHistoricalX(i, h), e.getHistoricalY(i, h))
+        loopTo(e.getX(i), e.getY(i))
+        page.invalidate()
+      }
+      DRAG -> {
+        val i = e.findPointerIndex(selectPointer)
+        if (i < 0) return
+        noteFarthest(e.getX(i), e.getY(i))
+        page.selectionDx = camera.toWorldX(e.getX(i)) - dragFromX
+        page.selectionDy = camera.toWorldY(e.getY(i)) - dragFromY
+        page.invalidate()
+      }
+      SHAPE -> {
+        val i = e.findPointerIndex(shapePointer)
+        if (i < 0) return
+        shapeTo(e.getX(i), e.getY(i))
       }
     }
   }
@@ -321,8 +413,17 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         endErase()
         mode = IGNORE
       }
+      LASSO, DRAG -> if (id == selectPointer) {
+        endSelect(e)
+        mode = IGNORE
+      }
+      SHAPE -> if (id == shapePointer) {
+        endShape(e)
+        mode = IGNORE
+      }
       PAN -> if (id == panPointer) {
         endMove()
+        endTextTouch(e)
         mode = IGNORE
       }
       // One finger of a pinch lifts: the other goes on moving the page.
@@ -346,7 +447,12 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     when (mode) {
       DRAW -> finishLine(e)
       ERASE -> endErase()
-      PAN, PINCH -> endMove()
+      PAN, PINCH -> {
+        endMove()
+        if (mode == PAN) endTextTouch(e)
+      }
+      LASSO, DRAG -> endSelect(e)
+      SHAPE -> endShape(e)
     }
     mode = IDLE
     stats.activity = InkStats.IDLE
@@ -365,6 +471,8 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       }
       ERASE -> endErase()
       PAN, PINCH -> endMove()
+      LASSO, DRAG -> cancelSelectGesture()
+      SHAPE -> cancelShape()
     }
     strokeId = null
     mode = IDLE
@@ -463,6 +571,8 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   // --- Erasing ----------------------------------------------------------------------------
 
   private fun startErase(e: MotionEvent, i: Int) {
+    // The pen's eraser end works with the lasso too; the selection goes back onto the page first.
+    deselect()
     requestUnbufferedDispatch(e)
     erasePointer = e.getPointerId(i)
     eraseTool = e.getToolType(i)
@@ -528,6 +638,343 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     page.invalidate()
   }
 
+  // --- Selecting --------------------------------------------------------------------------
+
+  /** A touch with the lasso: on the selection it drags it; elsewhere it draws a loop (or taps a line). */
+  private fun startSelect(e: MotionEvent, i: Int) {
+    if (busy) {
+      mode = IGNORE
+      return
+    }
+    requestUnbufferedDispatch(e)
+    selectPointer = e.getPointerId(i)
+    selectTool = e.getToolType(i)
+    selectDownX = e.getX(i)
+    selectDownY = e.getY(i)
+    selectFarthest = 0f
+    val x = camera.toWorldX(selectDownX)
+    val y = camera.toWorldY(selectDownY)
+    stats.activity = InkStats.WRITING
+    if (page.hasSelection() && page.onSelection(x, y)) {
+      dragFromX = x
+      dragFromY = y
+      mode = DRAG
+      return
+    }
+    loopSize = 0
+    page.lasso.reset()
+    page.lasso.moveTo(selectDownX, selectDownY)
+    page.lassoOn = true
+    addLoopPoint(x, y)
+    mode = LASSO
+    page.invalidate()
+  }
+
+  private fun loopTo(screenX: Float, screenY: Float) {
+    noteFarthest(screenX, screenY)
+    page.lasso.lineTo(screenX, screenY)
+    addLoopPoint(camera.toWorldX(screenX), camera.toWorldY(screenY))
+  }
+
+  private fun addLoopPoint(x: Float, y: Float) {
+    if (loopSize + 2 > loop.size) loop = loop.copyOf(loop.size * 2)
+    loop[loopSize++] = x
+    loop[loopSize++] = y
+  }
+
+  private fun noteFarthest(screenX: Float, screenY: Float) {
+    selectFarthest = max(selectFarthest, hypot(screenX - selectDownX, screenY - selectDownY))
+  }
+
+  /** The touch lifted: selects what the loop went round (or the line tapped), or ends the drag. */
+  private fun endSelect(e: MotionEvent) {
+    val tapped = selectFarthest < TAP_SLOP * resources.displayMetrics.density
+    if (mode == DRAG) {
+      val dx = page.selectionDx
+      val dy = page.selectionDy
+      if (tapped || (abs(dx) < 0.01f && abs(dy) < 0.01f)) {
+        page.selectionDx = 0f
+        page.selectionDy = 0f
+        page.invalidate()
+      } else {
+        moveSelection(dx, dy)
+      }
+      return
+    }
+    page.lassoOn = false
+    page.lasso.reset()
+    if (tapped) {
+      val x = camera.toWorldX(selectDownX)
+      val y = camera.toWorldY(selectDownY)
+      // Texts are drawn over the lines, so a tap picks a text first.
+      val text = textAt(x, y)
+      if (text != null) {
+        select(emptyList(), listOf(text))
+      } else {
+        select(lineAt(x, y)?.let { listOf(it) } ?: emptyList())
+      }
+    } else {
+      select(linesInLoop(), textsInLoop())
+    }
+  }
+
+  /** A second finger came, or the touch was taken away: no selection change, no move. */
+  private fun cancelSelectGesture() {
+    page.lassoOn = false
+    page.lasso.reset()
+    page.selectionDx = 0f
+    page.selectionDy = 0f
+    page.invalidate()
+  }
+
+  /** The lines with at least half their points inside the loop, as on today's page (strokesInLasso). */
+  private fun linesInLoop(): List<InkItem> {
+    if (loopSize < 6) return emptyList()
+    var minX = Float.MAX_VALUE
+    var minY = Float.MAX_VALUE
+    var maxX = -Float.MAX_VALUE
+    var maxY = -Float.MAX_VALUE
+    for (k in 0 until loopSize step 2) {
+      minX = min(minX, loop[k])
+      maxX = max(maxX, loop[k])
+      minY = min(minY, loop[k + 1])
+      maxY = max(maxY, loop[k + 1])
+    }
+    val input = androidx.ink.strokes.StrokeInput()
+    val picked = ArrayList<InkItem>()
+    for (item in doc.items) {
+      if (!item.overlaps(minX, minY, maxX, maxY)) continue
+      val inputs = item.stroke.inputs
+      val n = inputs.size
+      if (n == 0) continue
+      var inside = 0
+      for (i in 0 until n) {
+        inputs.populate(i, input)
+        if (insideLoop(input.x, input.y)) inside++
+      }
+      if (inside > 0 && inside * 2 >= n) picked.add(item)
+    }
+    return picked
+  }
+
+  /** The texts whose middle is inside the loop, as on today's page (textsInLasso). */
+  private fun textsInLoop(): List<TextItem> {
+    if (loopSize < 6) return emptyList()
+    return doc.texts.filter { insideLoop((it.x + it.right) / 2f, (it.y + it.bottom) / 2f) }
+  }
+
+  /** Whether (x, y) is inside the loop (closed by itself): even-odd crossings. */
+  private fun insideLoop(x: Float, y: Float): Boolean {
+    var inside = false
+    val n = loopSize / 2
+    var j = n - 1
+    for (i in 0 until n) {
+      val xi = loop[2 * i]
+      val yi = loop[2 * i + 1]
+      val xj = loop[2 * j]
+      val yj = loop[2 * j + 1]
+      if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
+      j = i
+    }
+    return inside
+  }
+
+  /** The line under a tap (page units): ink first, as it is drawn on top, then highlighter. */
+  private fun lineAt(x: Float, y: Float): InkItem? {
+    val r = TAP_REACH * resources.displayMetrics.density / camera.scale
+    val area = ImmutableParallelogram.fromSegmentAndPadding(ImmutableSegment(ImmutableVec(x, y), ImmutableVec(x + 0.01f, y)), r)
+    for (highlighter in listOf(false, true)) {
+      for (k in doc.items.indices.reversed()) {
+        val item = doc.items[k]
+        if (item.highlighter != highlighter || !item.overlaps(x - r, y - r, x + r, y + r)) continue
+        if (item.stroke.shape.intersects(area, AffineTransform.IDENTITY)) return item
+      }
+    }
+    return null
+  }
+
+  /** Makes [items] and [texts] the selection: they come off the page's pictures and are drawn over it. */
+  private fun select(items: List<InkItem>, texts: List<TextItem> = emptyList()) {
+    deselect(tell = false)
+    if (items.isNotEmpty() || texts.isNotEmpty()) {
+      page.removed(items)
+      page.removedTexts(texts)
+      page.select(items, texts)
+    }
+    listener?.selectionChanged(items.size + texts.size)
+  }
+
+  /** The selected lines go back onto the page, unchanged. */
+  fun deselect() = deselect(tell = true)
+
+  private fun deselect(tell: Boolean) {
+    if (!page.hasSelection()) return
+    val back = page.selection
+    val backTexts = page.selectionTexts
+    page.select(emptyList())
+    page.added(back)
+    page.addedTexts(backTexts)
+    if (tell) listener?.selectionChanged(0)
+  }
+
+  /** Moves the selection (one step to undo); its lines keep their place in the drawing order. */
+  private fun moveSelection(dx: Float, dy: Float) {
+    val items = page.selection
+    val texts = page.selectionTexts
+    busy = true
+    inBackground {
+      try {
+        val moved = items.map { InkItem(it.id, InkBridge.moved(it.stroke, dx, dy), it.kind, it.brushName, it.highlighter) }
+        val movedTexts = texts.map { it.moved(dx, dy) }
+        post {
+          busy = false
+          doc.swap(items, moved, texts, movedTexts)
+          if (page.selection === items && page.selectionTexts === texts) {
+            page.select(moved, movedTexts)
+          } else {
+            // The selection was put back meanwhile (another tool): the moved lines go on the page.
+            page.removed(items)
+            page.added(moved)
+            page.removedTexts(texts)
+            page.addedTexts(movedTexts)
+          }
+          changed(moved.size + movedTexts.size, items.size + texts.size, "move")
+        }
+      } catch (t: Throwable) {
+        post {
+          cancelSelectGesture()
+          failed("move", t)
+        }
+      }
+    }
+  }
+
+  /** Takes the selected lines off the page (one step to undo). */
+  fun deleteSelection() {
+    if (busy) return
+    val items = page.selection
+    val texts = page.selectionTexts
+    if (items.isEmpty() && texts.isEmpty()) return
+    page.select(emptyList())
+    doc.takeOff(items)
+    doc.takeOffTexts(texts)
+    doc.rememberRemoved(items, texts)
+    changed(0, items.size + texts.size, "delete")
+    listener?.selectionChanged(0)
+  }
+
+  /** Copies the selected lines a little below and to the right; the copies become the selection. */
+  fun duplicateSelection() {
+    if (busy) return
+    val items = page.selection.sortedBy { it.id }
+    val texts = page.selectionTexts
+    if (items.isEmpty() && texts.isEmpty()) return
+    if (doc.texts.size + texts.size > TextItem.MAX_TEXTS) return
+    busy = true
+    inBackground {
+      try {
+        val strokes = items.map { InkBridge.moved(it.stroke, DUPLICATE_OFFSET, DUPLICATE_OFFSET) }
+        post {
+          busy = false
+          val copies = items.mapIndexed { k, it -> InkItem(doc.newId(), strokes[k], it.kind, it.brushName, it.highlighter) }
+          val textCopies = texts.map { it.moved(DUPLICATE_OFFSET, DUPLICATE_OFFSET, doc.newId()) }
+          doc.add(copies, textCopies)
+          if (page.hasSelection()) {
+            // The originals go back onto the page; the copies become the selection.
+            deselect(tell = false)
+            page.select(copies, textCopies)
+            listener?.selectionChanged(copies.size + textCopies.size)
+          } else {
+            page.added(copies)
+            page.addedTexts(textCopies)
+          }
+          changed(copies.size + textCopies.size, 0, "duplicate")
+        }
+      } catch (t: Throwable) {
+        post { failed("duplicate", t) }
+      }
+    }
+  }
+
+  // --- Shapes ----------------------------------------------------------------------------
+
+  /** A touch with the shape tool: drags out the shape from here; it becomes lines when it lifts. */
+  private fun startShape(e: MotionEvent, i: Int) {
+    if (busy) {
+      mode = IGNORE
+      return
+    }
+    requestUnbufferedDispatch(e)
+    shapePointer = e.getPointerId(i)
+    shapeTool = e.getToolType(i)
+    shapeDownX = e.getX(i)
+    shapeDownY = e.getY(i)
+    shapeFarthest = 0f
+    shapeX0 = camera.toWorldX(shapeDownX)
+    shapeY0 = camera.toWorldY(shapeDownY)
+    shapeX1 = shapeX0
+    shapeY1 = shapeY0
+    mode = SHAPE
+    stats.activity = InkStats.WRITING
+  }
+
+  /** The drag went on to (screenX, screenY): the preview follows. */
+  private fun shapeTo(screenX: Float, screenY: Float) {
+    shapeFarthest = max(shapeFarthest, hypot(screenX - shapeDownX, screenY - shapeDownY))
+    shapeX1 = camera.toWorldX(screenX)
+    shapeY1 = camera.toWorldY(screenY)
+    val kind = brushKind
+    val width = brushes.lineSize(kind, size, stockBrushes)
+    val path = page.shape
+    path.reset()
+    val s = camera.scale
+    for (outline in InkShapes.outlines(shape, shapeX0, shapeY0, shapeX1, shapeY1, width)) {
+      for (k in 0 until outline.size - 1 step 2) {
+        val x = outline[k] * s - camera.scrollX
+        val y = outline[k + 1] * s - camera.scrollY
+        if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+      }
+    }
+    page.shapePaint.color = brushes.lineColor(kind, color, opacity)
+    page.shapePaint.strokeWidth = max(1f, width * s)
+    page.shapeOn = true
+    page.invalidate()
+  }
+
+  /** The touch lifted: the shape becomes lines with the pen, colour, width and opacity chosen (one step to undo). */
+  private fun endShape(e: MotionEvent) {
+    val i = e.findPointerIndex(shapePointer)
+    if (i >= 0) shapeTo(e.getX(i), e.getY(i))
+    cancelShape()
+    if (isPen(shapeTool)) lastPenUp = e.eventTime
+    // A tap draws nothing.
+    if (shapeFarthest < TAP_SLOP * resources.displayMetrics.density) return
+    val kind = brushKind
+    val width = brushes.lineSize(kind, size, stockBrushes)
+    try {
+      val brush = brushes.brush(kind, brushes.lineColor(kind, color, opacity), width, stockBrushes)
+      val name = brushes.savedName(kind, stockBrushes)
+      val cm = cmPerUnit()
+      val step = max(1f, width * 0.75f)
+      val items = InkShapes.outlines(shape, shapeX0, shapeY0, shapeX1, shapeY1, width).map {
+        val stroke = InkBridge.line(InkShapes.densify(it, step), brush, cm)
+        InkItem(doc.newId(), stroke, kind, name, kind == InkBrushes.HIGHLIGHTER)
+      }
+      doc.add(items)
+      page.added(items)
+      changed(items.size, 0, "shape")
+    } catch (t: Throwable) {
+      failed("shape", t)
+    }
+  }
+
+  private fun cancelShape() {
+    if (!page.shapeOn) return
+    page.shapeOn = false
+    page.shape.reset()
+    page.invalidate()
+  }
+
   // --- Moving the page --------------------------------------------------------------------
 
   private fun startPan(e: MotionEvent, i: Int) {
@@ -540,6 +987,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   }
 
   private fun startPinch(e: MotionEvent) {
+    textTap = false
     var a = -1
     var b = -1
     for (k in 0 until e.pointerCount) {
@@ -567,12 +1015,119 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     camera.moving = false
     // Records the lines again at the new zoom.
     page.invalidate()
+    tellCamera()
+  }
+
+  // --- Typed text -------------------------------------------------------------------------
+
+  private fun startTextTouch(e: MotionEvent, i: Int) {
+    startPan(e, i)
+    textTap = true
+    textDownX = e.getX(i)
+    textDownY = e.getY(i)
+    textDownTime = e.eventTime
+    textFarthest = 0f
+  }
+
+  /** A text tool touch lifted: if it was a tap, the app hears of it. */
+  private fun endTextTouch(e: MotionEvent) {
+    if (!textTap) return
+    textTap = false
+    if (textFarthest >= TAP_SLOP * resources.displayMetrics.density || e.eventTime - textDownTime > TEXT_TAP_MS) return
+    val x = camera.toWorldX(textDownX)
+    val y = camera.toWorldY(textDownY)
+    val hit = textAt(x, y)
+    if (!textEditing) {
+      // Where the keyboard won't cover it (and below the toolbar), as the Skia page does.
+      val h = height.toFloat()
+      val top = if (hit != null) hit.y * camera.scale - camera.scrollY else textDownY
+      if (h > 0f && (top < h * 0.15f || top > h * 0.4f)) {
+        camera.panBy(0f, h * 0.25f - top)
+        page.invalidate()
+      }
+    }
+    val tap = HashMap<String, Any>()
+    tap["x"] = x.toDouble()
+    tap["y"] = y.toDouble()
+    hit?.let { tap["text"] = it.toMap() }
+    tap["texts"] = doc.texts.size
+    tap["camera"] = cameraMap()
+    listener?.textTapped(tap)
+  }
+
+  /** The text under (x, y), page units: the newest first, as it is drawn on top. */
+  private fun textAt(x: Float, y: Float): TextItem? {
+    val reach = TEXT_REACH
+    for (k in doc.texts.indices.reversed()) {
+      val t = doc.texts[k]
+      if (t.hit(x, y, reach)) return t
+    }
+    return null
+  }
+
+  /** Where the page is on screen, in the app's units (dp): what a page unit is, and the scroll. */
+  fun cameraMap(): Map<String, Any> {
+    val d = resources.displayMetrics.density
+    return mapOf(
+      "scale" to (camera.scale / d).toDouble(),
+      "scrollX" to (camera.scrollX / d).toDouble(),
+      "scrollY" to (camera.scrollY / d).toDouble(),
+      "pageWidth" to camera.pageWidth.toDouble(),
+      "pageHeight" to camera.pageHeight.toDouble(),
+    )
+  }
+
+  private fun tellCamera() {
+    if (textEditing) listener?.cameraChanged(cameraMap())
+  }
+
+  /** The app opened its typing box on the text [id] (0 for a new one): the page stops drawing it. */
+  fun beginTextEdit(id: Long) {
+    deselect()
+    textEditing = true
+    page.hiddenText = max(0L, id)
+    tellCamera()
+  }
+
+  /**
+   * Typing is done: [fields] are the text as typed ({x, y, w, s, c, t, l}) for the text [id], or a
+   * new one if 0. Empty, it deletes the text. One step to undo; nothing if it didn't change.
+   */
+  fun finishTextEdit(id: Long, fields: Map<String, Any?>) {
+    textEditing = false
+    page.hiddenText = 0L
+    if (busy) return
+    val old = if (id > 0) doc.texts.firstOrNull { it.id == id } else null
+    if (old == null) {
+      if (doc.texts.size >= TextItem.MAX_TEXTS) return
+      val text = TextItem.from(doc.newId(), fields) ?: return
+      doc.add(emptyList(), listOf(text))
+      page.addedTexts(listOf(text))
+      changed(1, 0, "text")
+      return
+    }
+    val text = TextItem.from(old.id, fields)
+    if (text == null) {
+      doc.takeOffTexts(listOf(old))
+      doc.rememberRemoved(emptyList(), listOf(old))
+      page.removedTexts(listOf(old))
+      changed(0, 1, "text")
+      return
+    }
+    val same = text.x == old.x && text.y == old.y && text.w == old.w && text.size == old.size &&
+      text.color == old.color && text.text == old.text && text.lines == old.lines
+    if (same) return
+    doc.swap(emptyList(), emptyList(), listOf(old), listOf(text))
+    page.removedTexts(listOf(old))
+    page.addedTexts(listOf(text))
+    changed(1, 1, "text")
   }
 
   // --- Commands from the app --------------------------------------------------------------
 
   fun undo() {
     if (busy) return
+    deselect()
     val change = doc.undo() ?: return
     show(change)
     changed(change.added.size, change.removed.size, "undo")
@@ -580,6 +1135,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
 
   fun redo() {
     if (busy) return
+    deselect()
     val change = doc.redo() ?: return
     show(change)
     changed(change.added.size, change.removed.size, "redo")
@@ -587,15 +1143,18 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
 
   fun clear() {
     if (busy) return
+    deselect()
     val change = doc.clear()
-    if (change.removed.isEmpty()) return
+    if (change.removed.isEmpty() && change.removedTexts.isEmpty()) return
     page.clearAll()
-    changed(0, change.removed.size, "clear")
+    changed(0, change.removed.size + change.removedTexts.size, "clear")
   }
 
   private fun show(change: PageChange) {
     if (change.removed.isNotEmpty()) page.removed(change.removed)
     if (change.added.isNotEmpty()) page.added(change.added)
+    page.removedTexts(change.removedTexts)
+    page.addedTexts(change.addedTexts)
   }
 
   private fun changed(added: Int, removed: Int, reason: String) {
@@ -625,6 +1184,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   /** Adds [count] test lines (one undoable step) and reports how long that took. */
   fun fill(count: Int) {
     if (busy) return
+    deselect()
     busy = true
     val n = count.coerceIn(1, 20000)
     val height = SyntheticInk.heightFor(n, Camera.MAX_PAGE_HEIGHT)
@@ -655,6 +1215,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     if (busy) return
     busy = true
     val items = ArrayList(doc.items)
+    val texts = doc.texts.map { DraftText(it.x, it.y, it.w, it.size, TextItem.hex(it.color), it.text, it.lines) }
     val paper = page.paper
     val width = camera.pageWidth
     val height = camera.pageHeight
@@ -663,7 +1224,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         val t0 = SystemClock.elapsedRealtimeNanos()
         val drafts = items.map { InkBridge.toDraft(it) }
         val t1 = SystemClock.elapsedRealtimeNanos()
-        val json = DraftV3.encode(DraftPage(width, height, paper, drafts))
+        val json = DraftV3.encode(DraftPage(width, height, paper, drafts, texts))
         val t2 = SystemClock.elapsedRealtimeNanos()
         val back = DraftV3.decode(json)
         val t3 = SystemClock.elapsedRealtimeNanos()
@@ -710,6 +1271,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       listener?.statsReady(mapOf("kind" to "error", "action" to "reload", "message" to "Save a draft first."))
       return
     }
+    deselect()
     busy = true
     val stock = stockBrushes
     val cm = cmPerUnit()
@@ -724,7 +1286,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         post {
           filledHeight = draft.height
           applyPageHeight()
-          show("reload", draft.strokes, built, start, mapOf("parseMs" to ms(t1 - t0), "shapeMs" to ms(t2 - t1)), replace = true)
+          show("reload", draft.strokes, built, start, mapOf("parseMs" to ms(t1 - t0), "shapeMs" to ms(t2 - t1)), replace = true, draft.texts)
         }
       } catch (t: Throwable) {
         post { failed("reload", t) }
@@ -733,20 +1295,33 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   }
 
   /** Puts built lines on the page and reports, once the first frame with them is drawn. */
-  private fun show(kind: String, drafts: List<DraftStroke>, built: List<Stroke>, start: Long, times: Map<String, Any>, replace: Boolean) {
+  private fun show(
+    kind: String,
+    drafts: List<DraftStroke>,
+    built: List<Stroke>,
+    start: Long,
+    times: Map<String, Any>,
+    replace: Boolean,
+    draftTexts: List<DraftText> = emptyList(),
+  ) {
     val t0 = SystemClock.elapsedRealtimeNanos()
     val items = built.mapIndexed { i, stroke ->
       val k = brushes.kindOf(drafts[i].brush)
       InkItem(doc.newId(), stroke, k, drafts[i].brush, k == InkBrushes.HIGHLIGHTER)
     }
+    val texts = draftTexts.mapNotNull {
+      TextItem.from(doc.newId(), mapOf("x" to it.x, "y" to it.y, "w" to it.w, "s" to it.size, "c" to it.color, "t" to it.text, "l" to it.lines))
+    }
     if (replace) {
       cancelLine()
-      doc.replaceAll(items)
+      deselect()
+      doc.replaceAll(items, texts)
       page.clearAll()
     } else {
       doc.add(items)
     }
     page.added(items)
+    page.addedTexts(texts)
     val addMs = ms(SystemClock.elapsedRealtimeNanos() - t0)
     val points = drafts.sumOf { it.x.size.toLong() }
     page.afterNextDraw = { drawMs ->
@@ -811,6 +1386,9 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     const val TOOL_DRAW = "draw"
     const val TOOL_ERASE = "erase"
     const val TOOL_PAN = "pan"
+    const val TOOL_SELECT = "select"
+    const val TOOL_SHAPE = "shape"
+    const val TOOL_TEXT = "text"
 
     private const val IDLE = 0
     private const val DRAW = 1
@@ -820,6 +1398,28 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
 
     /** The rest of a touch is ignored (a palm, or fingers left after the line ended). */
     private const val IGNORE = 5
+
+    /** The lasso: drawing a loop, or dragging the selection. */
+    private const val LASSO = 6
+    private const val DRAG = 7
+
+    /** The shape tool: dragging out a shape. */
+    private const val SHAPE = 8
+
+    /** A lasso touch that stays within this (dp) is a tap: it selects the line under it. */
+    private const val TAP_SLOP = 8f
+
+    /** How far from a tap (dp) a line still counts as under it. */
+    private const val TAP_REACH = 12f
+
+    /** A text tool touch quicker than this (ms) and within [TAP_SLOP] is a tap. */
+    private const val TEXT_TAP_MS = 500L
+
+    /** How far from a text (page units) a tap still opens it, as TEXT_REACH on the Skia page. */
+    private const val TEXT_REACH = 6f
+
+    /** Where a duplicate goes, from the original (page units, right and down). */
+    private const val DUPLICATE_OFFSET = 20f
 
     /** As in mobile/src/components/notes/ink-input.ts. */
     private const val AFTER_PEN_MS = 300L

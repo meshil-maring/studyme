@@ -1,14 +1,16 @@
 // The handwriting tools, laid out as drawing apps do.
 //
 // At the top, a bar of icons only: back (where the screen has no back of its own), pen, text,
-// hand, + (pages and paper), then undo, redo and ⋮ (zoom, full screen, pen only, clearing the
-// page). With the Text tool, its colour and sizes show under the bar.
+// hand, shapes (where the page draws them), + (pages and paper), then undo, redo and ⋮ (zoom,
+// full screen, pen only, clearing the page). With the Text tool, its colour and sizes show under
+// the bar; with shapes, the shapes to choose from.
 //
 // At the bottom, a dark tray of pens drawn as pens: ballpoint, fountain pen, pencil,
 // highlighter and eraser, then select and the colour button. The chosen pen stands up out of
 // the tray; tapping it again shows its sizes. The colour button opens the colour panel
 // (color-picker.tsx).
 
+import { Image } from 'expo-image';
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -248,6 +250,59 @@ function MenuRow({
   );
 }
 
+/** What the shape tool draws: from corner to corner of the drag (a line or an arrow from start to end). */
+export type ShapeKind = 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'line' | 'arrow' | 'triangle' | 'star' | 'polygon';
+
+/**
+ * Shapes, for a page that draws them (the native page): whether the tool is on, and which shape.
+ * Shapes are drawn with the pen chosen in the tray, its colour and width.
+ */
+export type InkShapes = { on: boolean; kind: ShapeKind; toggle: () => void; choose: (kind: ShapeKind) => void };
+
+/** The shapes, with the outline each one's button shows (SVG, 24 by 24). */
+const SHAPES: { kind: ShapeKind; label: string; svg: string }[] = [
+  { kind: 'rectangle', label: 'Rectangle', svg: '<rect x="3" y="6" width="18" height="12"/>' },
+  { kind: 'rounded-rectangle', label: 'Rounded rectangle', svg: '<rect x="3" y="6" width="18" height="12" rx="3.5"/>' },
+  { kind: 'ellipse', label: 'Ellipse', svg: '<ellipse cx="12" cy="12" rx="9" ry="6.5"/>' },
+  { kind: 'line', label: 'Line', svg: '<path d="M4 19 20 5"/>' },
+  { kind: 'arrow', label: 'Arrow', svg: '<path d="M4 19 20 5M12.5 5H20v7.5"/>' },
+  { kind: 'triangle', label: 'Triangle', svg: '<path d="M12 4 21 19H3Z"/>' },
+  { kind: 'star', label: 'Star', svg: '<path d="m12 3 2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.8l-5.6 3.3 1.4-6.3L3 9.5l6.4-.6Z"/>' },
+  { kind: 'polygon', label: 'Polygon (hexagon)', svg: '<path d="M12 3.5 19.4 7.75v8.5L12 20.5l-7.4-4.25v-8.5Z"/>' },
+];
+
+function shapeIcon(svg: string, color: string) {
+  const doc = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(doc)}`;
+}
+
+/** The row of shapes under the bar while the shape tool is on. */
+function ShapeOptions({ shapes }: { shapes: InkShapes }) {
+  const colors = useColors();
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} className="border-t border-line">
+      <View className="flex-row items-center" accessibilityRole="radiogroup">
+        {SHAPES.map((shape) => {
+          const selected = shapes.kind === shape.kind;
+          return (
+            <Pressable
+              key={shape.kind}
+              onPress={() => shapes.choose(shape.kind)}
+              accessibilityRole="radio"
+              accessibilityLabel={shape.label}
+              accessibilityState={{ checked: selected }}
+              className={`h-11 w-10 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
+            >
+              <Image source={{ uri: shapeIcon(shape.svg, selected ? colors.primary : colors.ink) }} style={{ width: 24, height: 24 }} />
+            </Pressable>
+          );
+        })}
+        <Text className="px-2 text-xs text-muted">Drag on the page to draw it, with the pen chosen below.</Text>
+      </View>
+    </ScrollView>
+  );
+}
+
 function Divider() {
   return <View className="mx-1 h-7 w-px bg-line" />;
 }
@@ -263,6 +318,7 @@ export function InkToolbar({
   fullScreen,
   tags,
   attachments,
+  shapes,
   onBack,
 }: {
   editor: InkEditor;
@@ -273,13 +329,15 @@ export function InkToolbar({
   tags?: InkTags;
   /** Offers the note's attachments in the + menu: adding one, and seeing those it has. */
   attachments?: InkAttachments;
+  /** Offers the shape tool, on a page that draws shapes. */
+  shapes?: InkShapes;
   /** Shows a back arrow first, for where the screen shows none of its own (full screen). */
   onBack?: () => void;
 }) {
   const { tool, penOnly } = editor;
   const [menu, setMenu] = useState<'add' | 'more' | null>(null);
   const toggle = (which: 'add' | 'more') => setMenu((m) => (m === which ? null : which));
-  const drawing = DRAWING.includes(tool);
+  const drawing = DRAWING.includes(tool) && !shapes?.on;
 
   return (
     <View
@@ -293,7 +351,8 @@ export function InkToolbar({
           label="Pen"
           selected={drawing}
           onPress={() => {
-            if (!drawing) editor.setTool('pen');
+            if (shapes?.on) shapes.toggle();
+            else if (!drawing) editor.setTool('pen');
           }}
         />
         {editor.canType ? (
@@ -305,6 +364,7 @@ export function InkToolbar({
           selected={tool === 'hand'}
           onPress={() => editor.setTool('hand')}
         />
+        {shapes ? <BarButton icon="square" label="Shapes" selected={shapes.on} onPress={shapes.toggle} /> : null}
         <BarButton
           icon="circle-plus"
           label="Add"
@@ -320,6 +380,7 @@ export function InkToolbar({
         <BarButton icon="dots-vertical" label="More" selected={menu === 'more'} onPress={() => toggle('more')} />
       </View>
       {tool === 'text' ? <TextOptions editor={editor} /> : null}
+      {shapes?.on ? <ShapeOptions shapes={shapes} /> : null}
       {penOnly.justTurnedOn ? (
         <Text className="px-2 pb-1 text-xs font-semibold text-primary" accessibilityLiveRegion="polite">
           Pen found: now only the pen writes, so you can rest your hand on the page. Fingers scroll and pinch to zoom.

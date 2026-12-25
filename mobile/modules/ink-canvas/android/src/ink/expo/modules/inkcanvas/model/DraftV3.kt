@@ -10,7 +10,9 @@ import kotlin.math.roundToLong
  *
  * Plain Kotlin with no Android types, so the same format can be written in TypeScript and Swift.
  *
- * A page:   {"v":3,"w":1000,"h":1414,"paper":"lined","strokes":[stroke, ...]}
+ * A page:   {"v":3,"w":1000,"h":1414,"paper":"lined","strokes":[stroke, ...],"texts":[text, ...]}
+ * A text:   {"x":108,"y":120,"w":310,"s":42,"c":"#1f2933","t":"as typed","l":["lines as shown"]},
+ *           as in today's format (InkText in mobile/src/lib/ink.ts); "texts" is left out when none.
  * A stroke: {"id":"k3j2h1","b":"fountain/1","c":"ff1d1d1f","s":2.5,"tool":3,"n":64,"m":7,"p":"..."}
  *
  * - b: the brush and its version, so a brush can change its look without changing old notes.
@@ -46,7 +48,27 @@ object DraftV3 {
       if (i > 0) sb.append(',')
       encodeStroke(sb, stroke)
     }
-    sb.append("]}")
+    sb.append(']')
+    if (page.texts.isNotEmpty()) {
+      sb.append(",\"texts\":[")
+      page.texts.forEachIndexed { i, t ->
+        if (i > 0) sb.append(',')
+        sb.append("{\"x\":").append(number(t.x))
+          .append(",\"y\":").append(number(t.y))
+          .append(",\"w\":").append(number(t.w))
+          .append(",\"s\":").append(number(t.size))
+          .append(",\"c\":").append(Json.quote(t.color))
+          .append(",\"t\":").append(Json.quote(t.text))
+          .append(",\"l\":[")
+        t.lines.forEachIndexed { k, line ->
+          if (k > 0) sb.append(',')
+          sb.append(Json.quote(line))
+        }
+        sb.append("]}")
+      }
+      sb.append(']')
+    }
+    sb.append('}')
     return sb.toString()
   }
 
@@ -55,11 +77,26 @@ object DraftV3 {
     val version = (root["v"] as? Number)?.toInt()
     require(version == VERSION) { "Not a v3 page (v=$version)" }
     val strokes = (root["strokes"] as? List<*>).orEmpty().map { decodeStroke(it as Map<*, *>) }
+    val texts = (root["texts"] as? List<*>).orEmpty().mapNotNull { decodeText(it as? Map<*, *> ?: return@mapNotNull null) }
     return DraftPage(
       width = (root["w"] as? Number)?.toFloat() ?: 1000f,
       height = (root["h"] as? Number)?.toFloat() ?: 1414f,
       paper = root["paper"] as? String ?: "lined",
       strokes = strokes,
+      texts = texts,
+    )
+  }
+
+  private fun decodeText(map: Map<*, *>): DraftText? {
+    val text = map["t"] as? String ?: return null
+    return DraftText(
+      x = (map["x"] as? Number)?.toFloat() ?: 0f,
+      y = (map["y"] as? Number)?.toFloat() ?: 0f,
+      w = (map["w"] as? Number)?.toFloat() ?: 0f,
+      size = (map["s"] as? Number)?.toFloat() ?: 42f,
+      color = map["c"] as? String ?: "#1f2933",
+      text = text,
+      lines = (map["l"] as? List<*>)?.filterIsInstance<String>() ?: text.split('\n'),
     )
   }
 
@@ -238,6 +275,18 @@ class DraftPage(
   val height: Float,
   val paper: String,
   val strokes: List<DraftStroke>,
+  val texts: List<DraftText> = emptyList(),
+)
+
+/** Typed text, as InkText in mobile/src/lib/ink.ts. color is "#rrggbb". */
+class DraftText(
+  val x: Float,
+  val y: Float,
+  val w: Float,
+  val size: Float,
+  val color: String,
+  val text: String,
+  val lines: List<String>,
 )
 
 /** One stroke, a channel per array. pressure, tilt and orientation are null when not kept. */

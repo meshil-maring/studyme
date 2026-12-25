@@ -12,7 +12,6 @@
 // A page can be many screens tall, more than one drawing surface can hold, so the canvas covers a
 // window round the part on screen and moves along as the screen scrolls.
 
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   Canvas,
   Circle,
@@ -34,14 +33,11 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   PixelRatio,
-  Pressable,
   ScrollView,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
-  type TextLayoutEvent,
 } from 'react-native';
 import {
   GestureDetector,
@@ -57,10 +53,11 @@ import {
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-import type { InkCanvasProps, InkEditor } from '@/components/notes/handwriting';
+import type { InkCanvasProps } from '@/components/notes/handwriting';
 import { AFTER_PEN, FINGER_SLOP, HOLD_TO_STRAIGHTEN, MIN_STEP, PINCH_SLOP, TAP_TIME } from '@/components/notes/ink-input';
 import { clampZoom, fitWindow } from '@/components/notes/ink-zoom';
 import { PageButton } from '@/components/notes/page-button';
+import { TypingBox } from '@/components/notes/typing-box';
 import { useColors } from '@/components/ui';
 import { penOutline } from '@/lib/freehand';
 import {
@@ -68,7 +65,6 @@ import {
   HIGHLIGHTER_OPACITY,
   itemsBounds,
   PENCIL_OPACITY,
-  MAX_TEXT_LENGTH,
   PAGE_WIDTH,
   PAPER_COLORS,
   paperPaths,
@@ -82,11 +78,9 @@ import {
   TEXT_LINE_HEIGHT,
   TEXT_SIZES,
   textAt,
-  textLineHeight,
   textPlacement,
   textsInLasso,
   textsOf,
-  textWrapWidth,
   type Bounds,
   type Ink,
   type InkText,
@@ -1396,156 +1390,6 @@ export function SkiaInkCanvas({ editor, pageScroll }: InkCanvasProps) {
         {editor.canAddSpace ? <PageButton icon="arrow-expand-down" label="More space" onPress={editor.addSpace} /> : null}
         {editor.canTrim ? <PageButton icon="arrow-collapse-up" label="Trim empty space" onPress={editor.trim} /> : null}
       </View>
-    </View>
-  );
-}
-
-/** Height of the row of buttons on a box being typed in. */
-const TYPING_BUTTONS = 44;
-
-/**
- * The box being typed in, where its text is on the page and the size it is drawn there. The
- * lines are taken as the phone shows them (the same font, size and width), so the text wraps the
- * same way wherever the page is drawn.
- */
-function TypingBox({ editor, text, scale, onDone }: { editor: InkEditor; text: InkText; scale: number; onDone: () => void }) {
-  const colors = useColors();
-  const [draft, setDraft] = useState(text.t);
-  const draftRef = useRef(text.t);
-  // Done (with ✓, the bin, or by typing elsewhere): later events from the box change nothing.
-  const finished = useRef(false);
-  useEffect(
-    () => () => {
-      finished.current = true;
-    },
-    [],
-  );
-
-  const fontSize = text.s * scale;
-  const lineHeight = textLineHeight(text.s) * scale;
-  const width = textWrapWidth(text.x) * scale;
-  const look = {
-    fontFamily: PHONE_FONT,
-    fontSize,
-    lineHeight,
-    color: text.c,
-    padding: 0,
-    margin: 0,
-    includeFontPadding: false,
-  } as const;
-  // Near the top of the page, the buttons go under the box.
-  const above = text.y * scale >= TYPING_BUTTONS;
-
-  function change(next: string) {
-    if (finished.current) return;
-    draftRef.current = next;
-    setDraft(next);
-    editor.editText(next ? { t: next } : { t: '', l: [''], w: 0 });
-  }
-
-  /** The lines as the phone shows them, from a copy of the text laid out the same way. */
-  function measured(e: TextLayoutEvent) {
-    const now = draftRef.current;
-    if (finished.current || !now) return;
-    const { lines } = e.nativeEvent;
-    const joined = lines.map((line) => line.text).join('');
-    // Lines worked out for an older version of the text.
-    if (joined !== now && joined !== `${now}\n`) return;
-    editor.editText({
-      l: lines.map((line) => line.text.replace(/\n$/, '')),
-      w: Math.round(Math.max(0, ...lines.map((line) => line.width)) / scale),
-    });
-  }
-
-  function finish() {
-    if (finished.current) return;
-    finished.current = true;
-    onDone();
-    editor.finishTyping({ t: draftRef.current });
-  }
-
-  function remove() {
-    if (finished.current) return;
-    finished.current = true;
-    onDone();
-    editor.deleteText();
-  }
-
-  const buttons = (
-    <View className="flex-row justify-end gap-2" style={{ height: TYPING_BUTTONS, alignItems: 'center' }}>
-      <Pressable
-        onPress={remove}
-        accessibilityRole="button"
-        accessibilityLabel="Delete this text"
-        className="h-9 w-9 items-center justify-center rounded-full border border-line bg-card active:bg-surface"
-      >
-        <MaterialCommunityIcons name="delete-outline" size={20} color={colors.alert} />
-      </Pressable>
-      <Pressable
-        onPress={finish}
-        accessibilityRole="button"
-        accessibilityLabel="Done typing"
-        className="h-9 w-9 items-center justify-center rounded-full bg-primary active:opacity-80"
-      >
-        <MaterialCommunityIcons name="check" size={20} color={colors.white} />
-      </Pressable>
-    </View>
-  );
-
-  return (
-    <View
-      pointerEvents="box-none"
-      style={{ position: 'absolute', left: text.x * scale, top: text.y * scale - (above ? TYPING_BUTTONS : 0), width }}
-    >
-      {above ? buttons : null}
-      <View>
-        <TextInput
-          value={draft}
-          onChangeText={change}
-          onBlur={finish}
-          multiline
-          autoFocus
-          maxLength={MAX_TEXT_LENGTH}
-          scrollEnabled={false}
-          allowFontScaling={false}
-          textBreakStrategy="simple"
-          underlineColorAndroid="transparent"
-          cursorColor={text.c}
-          placeholder="Type here"
-          placeholderTextColor={colors.faint}
-          accessibilityLabel="Text on the page"
-          style={[look, { width, minHeight: lineHeight, textAlignVertical: 'top' }]}
-        />
-        {/* A copy laid out the same way, to read where its lines break. */}
-        <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, opacity: 0 }}>
-          <Text
-            onTextLayout={measured}
-            allowFontScaling={false}
-            textBreakStrategy="simple"
-            android_hyphenationFrequency="none"
-            accessible={false}
-            importantForAccessibility="no-hide-descendants"
-            style={[look, { width }]}
-          >
-            {draft}
-          </Text>
-        </View>
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: -6,
-            top: -4,
-            right: -6,
-            bottom: -4,
-            borderWidth: 1.5,
-            borderStyle: 'dashed',
-            borderColor: colors.primary,
-            borderRadius: 6,
-          }}
-        />
-      </View>
-      {above ? null : buttons}
     </View>
   );
 }

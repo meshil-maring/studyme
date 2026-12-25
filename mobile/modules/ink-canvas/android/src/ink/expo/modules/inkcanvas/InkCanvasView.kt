@@ -17,6 +17,9 @@ class InkCanvasView(context: Context, appContext: AppContext) : ExpoView(context
   private val onStrokesChanged by EventDispatcher()
   private val onHistory by EventDispatcher()
   private val onStats by EventDispatcher()
+  private val onSelection by EventDispatcher()
+  private val onTextTap by EventDispatcher()
+  private val onCamera by EventDispatcher()
 
   init {
     surface.listener = object : InkSurfaceListener {
@@ -30,6 +33,18 @@ class InkCanvasView(context: Context, appContext: AppContext) : ExpoView(context
 
       override fun statsReady(stats: Map<String, Any>) {
         onStats(stats)
+      }
+
+      override fun selectionChanged(count: Int) {
+        onSelection(mapOf("count" to count))
+      }
+
+      override fun textTapped(tap: Map<String, Any>) {
+        onTextTap(tap)
+      }
+
+      override fun cameraChanged(camera: Map<String, Any>) {
+        onCamera(camera)
       }
     }
     addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))

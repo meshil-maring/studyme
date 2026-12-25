@@ -14,13 +14,16 @@ class InkCanvasModule : Module() {
     Name("InkCanvas")
 
     View(InkCanvasView::class) {
-      Events("onStrokesChanged", "onHistory", "onStats")
+      Events("onStrokesChanged", "onHistory", "onStats", "onSelection", "onTextTap", "onCamera")
 
       Prop("tool") { view: InkCanvasView, value: String? ->
         view.surface.tool = value ?: InkSurface.TOOL_DRAW
       }
       Prop("brush") { view: InkCanvasView, value: String? ->
         view.surface.brushKind = value ?: "fountain"
+      }
+      Prop("shape") { view: InkCanvasView, value: String? ->
+        view.surface.shape = value ?: "rectangle"
       }
       Prop("color") { view: InkCanvasView, value: String? ->
         view.surface.color = parseColor(value)
@@ -60,6 +63,14 @@ class InkCanvasModule : Module() {
       AsyncFunction("fill") { view: InkCanvasView, count: Int -> onMain(view) { fill(count) } }
       AsyncFunction("exportDraft") { view: InkCanvasView -> onMain(view) { exportDraft() } }
       AsyncFunction("reloadDraft") { view: InkCanvasView -> onMain(view) { reloadDraft() } }
+      AsyncFunction("deleteSelection") { view: InkCanvasView -> onMain(view) { deleteSelection() } }
+      AsyncFunction("duplicateSelection") { view: InkCanvasView -> onMain(view) { duplicateSelection() } }
+      AsyncFunction("deselect") { view: InkCanvasView -> onMain(view) { deselect() } }
+      // The typing box over the page: it opens on a text (0: a new one), then gives the text back.
+      AsyncFunction("beginTextEdit") { view: InkCanvasView, id: Double -> onMain(view) { beginTextEdit(id.toLong()) } }
+      AsyncFunction("finishTextEdit") { view: InkCanvasView, id: Double, fields: Map<String, Any?> ->
+        onMain(view) { finishTextEdit(id.toLong(), fields) }
+      }
       AsyncFunction("requestStats") { view: InkCanvasView -> onMain(view) { requestStats() } }
       AsyncFunction("resetStats") { view: InkCanvasView -> onMain(view) { resetStats() } }
 

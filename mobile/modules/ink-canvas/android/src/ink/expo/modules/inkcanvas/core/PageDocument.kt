@@ -23,20 +23,32 @@ internal class InkItem(
 }
 
 /** What one change did to the page, for redrawing and for telling the app. */
-internal class PageChange(val added: List<InkItem>, val removed: List<InkItem>)
+internal class PageChange(
+  val added: List<InkItem>,
+  val removed: List<InkItem>,
+  val addedTexts: List<TextItem> = emptyList(),
+  val removedTexts: List<TextItem> = emptyList(),
+)
 
 /**
- * The lines on the page, in drawing order, and the history of changes for undo and redo. Lines
- * are never reordered, so drawing order is id order and an undone erase puts lines back in place.
+ * The lines and typed texts on the page, in drawing order, and the history of changes for undo
+ * and redo. Nothing is reordered, so drawing order is id order and an undone erase puts lines
+ * back in place. Lines and texts share ids; texts are drawn over the lines.
  */
 internal class PageDocument {
   val items = ArrayList<InkItem>()
+  val texts = ArrayList<TextItem>()
   private var nextId = 1L
   private val undoStack = ArrayDeque<Step>()
   private val redoStack = ArrayDeque<Step>()
 
-  /** One undoable step: lines that came and lines that went. Each list is in id order. */
-  private class Step(val added: List<InkItem>, val removed: List<InkItem>)
+  /** One undoable step: lines and texts that came and that went. Each list is in id order. */
+  private class Step(
+    val added: List<InkItem>,
+    val removed: List<InkItem>,
+    val addedTexts: List<TextItem> = emptyList(),
+    val removedTexts: List<TextItem> = emptyList(),
+  )
 
   val canUndo: Boolean
     get() = undoStack.isNotEmpty()
@@ -45,11 +57,19 @@ internal class PageDocument {
 
   fun newId(): Long = nextId++
 
-  /** New lines (ids from [newId], so they go on top), as one step. */
-  fun add(newItems: List<InkItem>): PageChange {
+  /** New lines and texts (ids from [newId], so they go on top), as one step. */
+  fun add(newItems: List<InkItem>, newTexts: List<TextItem> = emptyList()): PageChange {
     for (item in newItems) insert(item)
-    remember(Step(newItems.sortedBy { it.id }, emptyList()))
-    return PageChange(newItems, emptyList())
+    for (text in newTexts) insertText(text)
+    remember(Step(newItems.sortedBy { it.id }, emptyList(), newTexts.sortedBy { it.id }, emptyList()))
+    return PageChange(newItems, emptyList(), newTexts, emptyList())
+  }
+
+  /** Texts off the page now, without a step (see [rememberRemoved]). */
+  fun takeOffTexts(gone: Collection<TextItem>) {
+    if (gone.isEmpty()) return
+    val ids = gone.mapTo(HashSet()) { it.id }
+    texts.removeAll { it.id in ids }
   }
 
   /** Takes lines off now; [rememberRemoved] makes all lines taken off so far one step, later. */
@@ -59,22 +79,46 @@ internal class PageDocument {
     items.removeAll { it in set }
   }
 
-  fun rememberRemoved(gone: Collection<InkItem>) {
-    if (gone.isNotEmpty()) remember(Step(emptyList(), gone.sortedBy { it.id }))
+  fun rememberRemoved(gone: Collection<InkItem>, goneTexts: Collection<TextItem> = emptyList()) {
+    if (gone.isNotEmpty() || goneTexts.isNotEmpty()) {
+      remember(Step(emptyList(), gone.sortedBy { it.id }, emptyList(), goneTexts.sortedBy { it.id }))
+    }
+  }
+
+  /**
+   * Swaps lines for others in one step, as moving a selection does: [came] are the same lines
+   * moved, keeping their ids, so they keep their place in the drawing order.
+   */
+  fun swap(
+    gone: List<InkItem>,
+    came: List<InkItem>,
+    goneTexts: List<TextItem> = emptyList(),
+    cameTexts: List<TextItem> = emptyList(),
+  ): PageChange {
+    takeOff(gone)
+    takeOffTexts(goneTexts)
+    for (item in came) insert(item)
+    for (text in cameTexts) insertText(text)
+    remember(Step(came.sortedBy { it.id }, gone.sortedBy { it.id }, cameTexts.sortedBy { it.id }, goneTexts.sortedBy { it.id }))
+    return PageChange(came, gone, cameTexts, goneTexts)
   }
 
   /** Takes everything off, as one step. */
   fun clear(): PageChange {
     val all = ArrayList(items)
+    val allTexts = ArrayList(texts)
     items.clear()
-    if (all.isNotEmpty()) remember(Step(emptyList(), all))
-    return PageChange(emptyList(), all)
+    texts.clear()
+    if (all.isNotEmpty() || allTexts.isNotEmpty()) remember(Step(emptyList(), all, emptyList(), allTexts))
+    return PageChange(emptyList(), all, emptyList(), allTexts)
   }
 
-  /** Starts again with [newItems] and no history, as opening a page does. */
-  fun replaceAll(newItems: List<InkItem>) {
+  /** Starts again with [newItems] and [newTexts] and no history, as opening a page does. */
+  fun replaceAll(newItems: List<InkItem>, newTexts: List<TextItem> = emptyList()) {
     items.clear()
     items.addAll(newItems.sortedBy { it.id })
+    texts.clear()
+    texts.addAll(newTexts.sortedBy { it.id })
     undoStack.clear()
     redoStack.clear()
   }
@@ -82,19 +126,21 @@ internal class PageDocument {
   fun undo(): PageChange? {
     val step = undoStack.removeLastOrNull() ?: return null
     redoStack.addLast(step)
-    return apply(added = step.removed, removed = step.added)
+    return apply(step.removed, step.added, step.removedTexts, step.addedTexts)
   }
 
   fun redo(): PageChange? {
     val step = redoStack.removeLastOrNull() ?: return null
     undoStack.addLast(step)
-    return apply(added = step.added, removed = step.removed)
+    return apply(step.added, step.removed, step.addedTexts, step.removedTexts)
   }
 
-  private fun apply(added: List<InkItem>, removed: List<InkItem>): PageChange {
+  private fun apply(added: List<InkItem>, removed: List<InkItem>, addedTexts: List<TextItem>, removedTexts: List<TextItem>): PageChange {
     takeOff(removed)
+    takeOffTexts(removedTexts)
     for (item in added) insert(item)
-    return PageChange(added, removed)
+    for (text in addedTexts) insertText(text)
+    return PageChange(added, removed, addedTexts, removedTexts)
   }
 
   private fun remember(step: Step) {
@@ -116,6 +162,12 @@ internal class PageDocument {
       if (items[mid].id < item.id) lo = mid + 1 else hi = mid
     }
     items.add(lo, item)
+  }
+
+  private fun insertText(text: TextItem) {
+    var at = texts.size
+    while (at > 0 && texts[at - 1].id > text.id) at--
+    texts.add(at, text)
   }
 
   companion object {

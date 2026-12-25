@@ -4,9 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.RenderNode
+import android.graphics.Typeface
+import android.text.TextPaint
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
@@ -57,6 +62,97 @@ internal class PageView(
 
   /** Called once after the next frame is drawn, with how long drawing took (ms). */
   var afterNextDraw: ((Double) -> Unit)? = null
+
+  /**
+   * The selected lines. They are taken out of the recorded pictures (the caller does that with
+   * [removed]) and drawn over the page instead, [selectionDx] and [selectionDy] page units away
+   * while they are being dragged, with a dashed box round them.
+   */
+  var selection: List<InkItem> = emptyList()
+    private set
+
+  /** Round the selection, page units (without the drag). */
+  var selectionBox: RectF? = null
+    private set
+  var selectionDx = 0f
+  var selectionDy = 0f
+
+  /** The shape being dragged out with the shape tool (screen pixels), before it becomes lines. */
+  val shape = Path()
+  var shapeOn = false
+  val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeJoin = Paint.Join.ROUND
+    strokeCap = Paint.Cap.ROUND
+  }
+
+  /** The loop being drawn round lines to select them, screen pixels. */
+  val lasso = Path()
+  var lassoOn = false
+
+  /** The selected texts, drawn over the page with the selected lines. */
+  var selectionTexts: List<TextItem> = emptyList()
+    private set
+
+  /** The text being typed in: the typing box shows it, so the page doesn't (0: none). */
+  var hiddenText = 0L
+    set(value) {
+      field = value
+      invalidate()
+    }
+
+  /** The texts on the page (not the selected ones), in id order. */
+  private val texts = ArrayList<TextItem>()
+  private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+    // The phone's own font, as the typing box (PHONE_FONT, "sans-serif") and the Skia page use.
+    typeface = Typeface.SANS_SERIF
+  }
+
+  private val density = resources.displayMetrics.density
+  private val selectMatrix = Matrix()
+  private val selectRect = RectF()
+  private val selectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = SELECT
+    style = Paint.Style.STROKE
+    strokeWidth = 1.5f * density
+    pathEffect = DashPathEffect(floatArrayOf(6f * density, 5f * density), 0f)
+  }
+
+  /** Shows [items] and [texts] as the selection (highlighter under ink, in drawing order); empty: none. */
+  fun select(items: List<InkItem>, texts: List<TextItem> = emptyList()) {
+    selection = items.sortedWith(compareBy<InkItem>({ !it.highlighter }, { it.id }))
+    selectionTexts = texts.sortedBy { it.id }
+    selectionDx = 0f
+    selectionDy = 0f
+    var box: RectF? = null
+    for (item in items) {
+      val b = item.box ?: continue
+      if (box == null) box = RectF(b.xMin, b.yMin, b.xMax, b.yMax) else box.union(b.xMin, b.yMin, b.xMax, b.yMax)
+    }
+    for (t in texts) {
+      if (box == null) box = RectF(t.x, t.y, t.right, t.bottom) else box.union(t.x, t.y, t.right, t.bottom)
+    }
+    selectionBox = box
+    invalidate()
+  }
+
+  fun hasSelection() = selection.isNotEmpty() || selectionTexts.isNotEmpty()
+
+  fun addedTexts(added: List<TextItem>) {
+    for (text in added) {
+      var at = texts.size
+      while (at > 0 && texts[at - 1].id > text.id) at--
+      texts.add(at, text)
+    }
+    if (added.isNotEmpty()) invalidate()
+  }
+
+  fun removedTexts(gone: Collection<TextItem>) {
+    if (gone.isEmpty()) return
+    val ids = gone.mapTo(HashSet()) { it.id }
+    texts.removeAll { it.id in ids }
+    invalidate()
+  }
 
   private val layers = arrayOf(TreeMap<Long, Chunk>(), TreeMap<Long, Chunk>())
   private val matrix = Matrix()
@@ -166,6 +262,7 @@ internal class PageView(
       for (chunk in layer.values) chunk.release()
       layer.clear()
     }
+    texts.clear()
     invalidate()
   }
 
@@ -208,6 +305,10 @@ internal class PageView(
       canvas.restore()
       stats.linesDrawn = drawn
     }
+    drawTexts(canvas, texts, 0f, 0f, x0, y0, x1, y1)
+    if (hasSelection()) drawSelection(canvas)
+    if (lassoOn) canvas.drawPath(lasso, selectPaint)
+    if (shapeOn) canvas.drawPath(shape, shapePaint)
     if (eraserRadius > 0f) canvas.drawCircle(eraserX, eraserY, eraserRadius, eraserPaint)
     val ms = (SystemClock.elapsedRealtimeNanos() - start) / 1e6
     stats.drawMs(ms)
@@ -216,6 +317,51 @@ internal class PageView(
       it(ms)
     }
     if (more) postInvalidateOnAnimation()
+  }
+
+  /** The selected lines where they are being dragged to, and the dashed box round them. */
+  private fun drawSelection(canvas: Canvas) {
+    camera.worldToScreen(selectMatrix)
+    selectMatrix.preTranslate(selectionDx, selectionDy)
+    canvas.save()
+    canvas.concat(selectMatrix)
+    for (item in selection) renderer.draw(canvas, item.stroke, selectMatrix)
+    canvas.restore()
+    val s = camera.scale
+    drawTexts(canvas, selectionTexts, selectionDx, selectionDy, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+    val b = selectionBox ?: return
+    val pad = SELECT_PAD * density
+    selectRect.set(
+      (b.left + selectionDx) * s - camera.scrollX - pad,
+      (b.top + selectionDy) * s - camera.scrollY - pad,
+      (b.right + selectionDx) * s - camera.scrollX + pad,
+      (b.bottom + selectionDy) * s - camera.scrollY + pad,
+    )
+    canvas.drawRect(selectRect, selectPaint)
+  }
+
+  /** Typed texts on screen, each line on its baseline, [dx] and [dy] page units away (a drag). */
+  private fun drawTexts(canvas: Canvas, list: List<TextItem>, dx: Float, dy: Float, x0: Float, y0: Float, x1: Float, y1: Float) {
+    if (list.isEmpty()) return
+    val s = camera.scale
+    for (t in list) {
+      if (t.id == hiddenText || !t.overlaps(x0 - dx, y0 - dy, x1 - dx, y1 - dy)) continue
+      textPaint.color = t.color
+      textPaint.textSize = t.size * s
+      val left = (t.x + dx) * s - camera.scrollX
+      for ((i, line) in t.lines.withIndex()) {
+        if (line.isEmpty()) continue
+        val base = (t.y + dy + t.size * TextItem.BASELINE + i * t.lineHeight) * s - camera.scrollY
+        canvas.drawText(line, left, base, textPaint)
+      }
+    }
+  }
+
+  /** Whether (x, y), page units, is on the selection's box, with the padding it is drawn with. */
+  fun onSelection(x: Float, y: Float): Boolean {
+    val b = selectionBox ?: return false
+    val pad = SELECT_PAD * density / camera.scale
+    return x >= b.left - pad && x <= b.right + pad && y >= b.top - pad && y <= b.bottom + pad
   }
 
   /** Draws the recorded chunks, recording those that changed. True if some still wait to be recorded at this zoom. */
@@ -358,5 +504,11 @@ internal class PageView(
     private val MARGIN = Color.parseColor("#e0786d")
     private val DOT = Color.parseColor("#b4c8e2")
     private val DESK = Color.parseColor("#e8e5dd")
+
+    /** The lasso and the box round the selection. */
+    private val SELECT = Color.parseColor("#2f6fed")
+
+    /** Room between the selected lines and their box (dp); touching inside it drags them. */
+    private const val SELECT_PAD = 10f
   }
 }
