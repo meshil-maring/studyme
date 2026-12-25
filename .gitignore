@@ -9,3 +9,6 @@ backend/data/*.json
 .claude/
 backend/data/pglite*/
 backend/data/files/
+
+# Gradle output of the native ink module
+mobile/modules/ink-canvas/android/build/
