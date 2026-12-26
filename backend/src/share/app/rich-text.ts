@@ -850,9 +850,32 @@ export type Selection = { start: number; end: number };
 export type Edit = { text: string; selection: Selection };
 
 /**
+ * Where a mark stands on its own in a line, left to right: "*" inside "**" or "***" is not an
+ * italic mark, and "**" inside "****" is not a bold one.
+ */
+function loneMarks(line: string, mark: string): number[] {
+  const sign = mark[0];
+  const found: number[] = [];
+  let at = 0;
+  while (at < line.length) {
+    if (line[at] !== sign) {
+      at += 1;
+      continue;
+    }
+    let end = at;
+    while (line[end] === sign) end += 1;
+    if (end - at === mark.length) found.push(at);
+    at = end;
+  }
+  return found;
+}
+
+/**
  * Puts marks around the selected text, e.g. "**" for bold. If the selection is
  * already wrapped in those marks, they are removed instead. With nothing selected,
- * inserts a pair of marks with the cursor between them, ready to type.
+ * inserts a pair of marks with the cursor between them, ready to type; but with the
+ * cursor at the start or end of styled words it steps over their mark instead, so
+ * "**bold|**" becomes "**bold**|" and the next words are plain, and back again.
  */
 export function wrapSelection(text: string, selection: Selection, mark: string): Edit {
   const { start, end } = selection;
@@ -865,6 +888,18 @@ export function wrapSelection(text: string, selection: Selection, mark: string):
       text: before.slice(0, -mark.length) + selected + after.slice(mark.length),
       selection: { start: start - mark.length, end: end - mark.length },
     };
+  }
+  if (start === end) {
+    const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = text.indexOf('\n', start);
+    const marks = loneMarks(text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd), mark);
+    // A mark only counts when it has a partner in the line, as the styling reads them.
+    const paired = (at: number) => {
+      const index = marks.indexOf(at - lineStart);
+      return index !== -1 && (index % 2 === 1 || index + 1 < marks.length);
+    };
+    const step = paired(start) ? start + mark.length : paired(start - mark.length) ? start - mark.length : -1;
+    if (step !== -1) return { text, selection: { start: step, end: step } };
   }
   return {
     text: before + mark + selected + mark + after,
