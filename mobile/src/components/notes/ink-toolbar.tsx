@@ -283,6 +283,9 @@ export type InkShapes = {
 
 /** The look of the selected shapes, on a page that keeps shapes (the native page). */
 export type ShapeStyle = {
+  /** The selection's colour (its first line's, shape's or text's), and recolours all of it; new shapes get it too. */
+  color: string;
+  setColor: (color: string) => void;
   /** How many of the selected shapes can be filled (not lines or arrows), and how many have corners (not ellipses either). */
   fillable: number;
   cornered: number;
@@ -897,6 +900,36 @@ function BubbleButton({
   );
 }
 
+/** The selection's colour in the bubble: a dot of it inside the hue ring. */
+function ColorBubbleButton({ color, onPress, selected }: { color: string; onPress: () => void; selected: boolean }) {
+  const size = 28;
+  const inner = size - 10;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Colour, now ${color || 'none'}`}
+      accessibilityState={selected ? { expanded: true } : undefined}
+      className="h-11 w-11 items-center justify-center rounded-full"
+      style={selected ? { backgroundColor: PANEL.raised } : undefined}
+    >
+      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <HueRing size={size} />
+        <View
+          style={{
+            width: inner,
+            height: inner,
+            borderRadius: inner / 2,
+            backgroundColor: color || '#888888',
+            borderWidth: 2,
+            borderColor: PANEL.back,
+          }}
+        />
+      </View>
+    </Pressable>
+  );
+}
+
 /** The chosen pen's (or the eraser's) sizes, and for the eraser, how much it rubs out. */
 function SizeBubble({ editor }: { editor: InkEditor }) {
   const { tool } = editor;
@@ -970,20 +1003,24 @@ function SizeBubble({ editor }: { editor: InkEditor }) {
 
 /**
  * The select tool: a hint, or what to do with what is selected: copy it, fill its shapes, round
- * their corners, delete it, or select nothing.
+ * their corners, change its colour (a page that can), delete it, or select nothing.
  */
 function SelectBubble({
   editor,
   shapeStyle,
   cornersOpen,
+  colorOpen,
   onFill,
   onCorners,
+  onColor,
 }: {
   editor: InkEditor;
   shapeStyle?: ShapeStyle | null;
   cornersOpen: boolean;
+  colorOpen: boolean;
   onFill: () => void;
   onCorners: () => void;
+  onColor: () => void;
 }) {
   const count = editor.selection.length + editor.textSelection.length;
   if (count === 0) {
@@ -1001,9 +1038,26 @@ function SelectBubble({
   const cornered = (shapeStyle?.cornered ?? 0) > 0;
   return (
     <Bubble>
-      <Text className="px-2 text-sm font-semibold" style={{ color: PANEL.text }} accessibilityLiveRegion="polite">
-        {count} selected
-      </Text>
+      {shapeStyle ? (
+        // With the colour too there is room only for a number, and only when there is more than one.
+        count > 1 ? (
+          <View
+            accessible
+            accessibilityLabel={`${count} selected`}
+            accessibilityLiveRegion="polite"
+            className="mx-1 h-6 min-w-6 items-center justify-center rounded-full px-1.5"
+            style={{ backgroundColor: PANEL.raised }}
+          >
+            <Text className="text-xs font-bold" style={{ color: PANEL.text }}>
+              {count}
+            </Text>
+          </View>
+        ) : null
+      ) : (
+        <Text className="px-2 text-sm font-semibold" style={{ color: PANEL.text }} accessibilityLiveRegion="polite">
+          {count} selected
+        </Text>
+      )}
       <BubbleButton icon="copy" label="Duplicate the selection" onPress={editor.duplicateSelection} />
       {fillable ? (
         <BubbleButton
@@ -1014,6 +1068,7 @@ function SelectBubble({
         />
       ) : null}
       {cornered ? <BubbleButton icon="border-radius" label="Corners" selected={cornersOpen} onPress={onCorners} /> : null}
+      {shapeStyle ? <ColorBubbleButton color={shapeStyle.color} selected={colorOpen} onPress={onColor} /> : null}
       <BubbleButton icon="trash" label="Delete the selection" onPress={editor.deleteSelection} />
       <BubbleButton icon="x" label="Select nothing" onPress={editor.deselect} />
     </Bubble>
@@ -1052,6 +1107,9 @@ const PENS: { kind: PenKind; label: string }[] = [
   { kind: 'pencil', label: 'Pencil' },
 ];
 
+/** What the colour panel is for: the tool's colour, the selection's, or its shapes' fill. */
+type Picking = 'tool' | 'line' | 'fill';
+
 /**
  * The dark tray of pens at the bottom of the screen. Put it over the page, last inside a view
  * as big as the page's area: it sits `bottom` above that view's bottom edge. It hides with the
@@ -1066,18 +1124,23 @@ export function InkTray({
 }: {
   editor: InkEditor;
   bottom?: number;
+  /** False while the page's shapes are out: then there is no tray, only the bubble for what is selected. */
   pens?: boolean;
-  /** The selected shapes' look (a page that keeps shapes): the bubble offers their fill and corners. */
+  /**
+   * The selection's look (a page that keeps shapes): the bubble offers its colour, and its shapes'
+   * fill and corners. Without the pens (`pens` false: the shapes are out) the tray hides: a tap
+   * selects a shape, and its bubble has the colour.
+   */
   shapeStyle?: ShapeStyle | null;
   /** Picks colours off the page (a page that can): the colour panel's eyedropper uses it. */
   pagePicker?: PagePicker;
 }) {
   const { tool } = editor;
   const [sizes, setSizes] = useState(false);
-  // The colour panel, for the tool's colour or the selected shapes' fill.
-  const [picking, setPicking] = useState<'tool' | 'fill' | null>(null);
-  // The eyedropper waiting for a touch on the page, for the tool's colour or the fill.
-  const [dropper, setDropper] = useState<'tool' | 'fill' | null>(null);
+  // The colour panel, for the tool's colour, the selection's colour or its shapes' fill.
+  const [picking, setPicking] = useState<Picking | null>(null);
+  // The eyedropper waiting for a touch on the page, for one of those.
+  const [dropper, setDropper] = useState<Picking | null>(null);
   const [cornersOpen, setCornersOpen] = useState(false);
   const target = colorTarget(editor);
   const fillTarget: ColorTarget | null = shapeStyle
@@ -1092,14 +1155,20 @@ export function InkTray({
         noneLabel: 'No fill',
       }
     : null;
+  const lineTarget: ColorTarget | null = shapeStyle
+    ? { label: 'Selection colour', color: shapeStyle.color, presets: PEN_PRESETS, pick: shapeStyle.setColor }
+    : null;
   // What a colour picked off the page goes to: the panel's target when the eyedropper started.
-  const latest = useRef({ tool: target, fill: fillTarget });
+  const latest = useRef({ tool: target, fill: fillTarget, line: lineTarget });
   useEffect(() => {
-    latest.current = { tool: target, fill: fillTarget };
+    latest.current = { tool: target, fill: fillTarget, line: lineTarget };
   });
 
   if (tool === 'text') return null;
   const selected = editor.selection.length + editor.textSelection.length;
+  // Nothing selected now: what was open for the selection closes, so the next one starts plain.
+  if (selected === 0 && !dropper && (picking === 'line' || picking === 'fill')) setPicking(null);
+  if (selected === 0 && cornersOpen) setCornersOpen(false);
 
   /** Picks a tool; tapping the one already chosen shows (or hides) its sizes. */
   function choose(next: InkTool, kind?: PenKind) {
@@ -1113,14 +1182,13 @@ export function InkTray({
   }
 
   /** The eyedropper: the panel goes while a touch on the page picks the colour; then it comes back with it. */
-  function startDropper(which: 'tool' | 'fill') {
+  function startDropper(which: Picking) {
     if (!pagePicker) return;
     setPicking(null);
     setDropper(which);
     pagePicker.start((color) => {
       setDropper(null);
-      const t = which === 'fill' ? latest.current.fill : latest.current.tool;
-      t?.pick(color);
+      latest.current[which]?.pick(color);
       setPicking(which);
     });
   }
@@ -1132,7 +1200,7 @@ export function InkTray({
   }
 
   const showCorners = cornersOpen && selected > 0 && (shapeStyle?.cornered ?? 0) > 0;
-  const panelTarget = picking === 'fill' ? fillTarget : picking === 'tool' ? target : null;
+  const panelTarget = picking === 'fill' ? fillTarget : picking === 'line' ? lineTarget : picking === 'tool' ? target : null;
 
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: 'center', paddingHorizontal: 12 }}>
@@ -1153,69 +1221,72 @@ export function InkTray({
               editor={editor}
               shapeStyle={shapeStyle}
               cornersOpen={showCorners}
+              colorOpen={picking === 'line'}
               onFill={() => setPicking('fill')}
               onCorners={() => setCornersOpen((o) => !o)}
+              onColor={() => setPicking('line')}
             />
           ) : sizes && tool !== 'hand' ? (
             <SizeBubble editor={editor} />
           ) : null}
         </>
       )}
-      <View
-        style={{
-          // Without the pens, only as wide as the lasso and the colour.
-          width: pens ? '100%' : undefined,
-          maxWidth: 440,
-          height: TRAY_HEIGHT,
-          borderRadius: TRAY_HEIGHT / 2,
-          backgroundColor: PANEL.back,
-          flexDirection: 'row',
-          alignItems: 'flex-end',
-          justifyContent: 'space-between',
-          paddingHorizontal: 14,
-          shadowColor: '#000',
-          shadowOpacity: 0.25,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 4 },
-          elevation: 10,
-        }}
-      >
-        {/* Shapes draw with the pen chosen, so while they are on the tray only keeps the lasso and colour. */}
-        <View className="flex-row items-end" style={{ height: SLOT_HEIGHT, overflow: 'hidden', display: pens ? 'flex' : 'none' }}>
-          {PENS.map((pen) => (
+      {/* Without the pens (the shapes are out) there is no tray: a tap selects, and the bubble has the colour. */}
+      {pens ? (
+        <View
+          style={{
+            width: '100%',
+            maxWidth: 440,
+            height: TRAY_HEIGHT,
+            borderRadius: TRAY_HEIGHT / 2,
+            backgroundColor: PANEL.back,
+            flexDirection: 'row',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            paddingHorizontal: 14,
+            shadowColor: '#000',
+            shadowOpacity: 0.25,
+            shadowRadius: 12,
+            shadowOffset: { width: 0, height: 4 },
+            elevation: 10,
+          }}
+        >
+          <View className="flex-row items-end" style={{ height: SLOT_HEIGHT, overflow: 'hidden' }}>
+            {PENS.map((pen) => (
+              <PenSlot
+                key={pen.kind}
+                kind={pen.kind}
+                label={pen.label}
+                color={editor.penColor}
+                selected={tool === 'pen' && editor.penKind === pen.kind}
+                onPress={() => choose('pen', pen.kind)}
+              />
+            ))}
             <PenSlot
-              key={pen.kind}
-              kind={pen.kind}
-              label={pen.label}
-              color={editor.penColor}
-              selected={tool === 'pen' && editor.penKind === pen.kind}
-              onPress={() => choose('pen', pen.kind)}
+              kind="highlighter"
+              label="Highlighter"
+              color={editor.highlighterColor}
+              selected={tool === 'highlighter'}
+              onPress={() => choose('highlighter')}
             />
-          ))}
-          <PenSlot
-            kind="highlighter"
-            label="Highlighter"
-            color={editor.highlighterColor}
-            selected={tool === 'highlighter'}
-            onPress={() => choose('highlighter')}
-          />
-          <PenSlot kind="eraser" label="Eraser" color="#d8d8dc" selected={tool === 'eraser'} onPress={() => choose('eraser')} />
+            <PenSlot kind="eraser" label="Eraser" color="#d8d8dc" selected={tool === 'eraser'} onPress={() => choose('eraser')} />
+          </View>
+          <View className="flex-row items-center gap-1" style={{ height: TRAY_HEIGHT }}>
+            <View className="mr-1 h-8 w-px" style={{ backgroundColor: PANEL.raised }} />
+            <Pressable
+              onPress={() => choose('select')}
+              accessibilityRole="button"
+              accessibilityLabel="Select"
+              accessibilityState={{ selected: tool === 'select' }}
+              className="h-11 w-11 items-center justify-center rounded-xl"
+              style={tool === 'select' ? { backgroundColor: '#5b5340' } : undefined}
+            >
+              <Tabler name="lasso" size={24} color={tool === 'select' ? '#f5e6c4' : PANEL.text} />
+            </Pressable>
+            <ColorButton color={target.color} onPress={() => setPicking('tool')} dark />
+          </View>
         </View>
-        <View className="flex-row items-center gap-1" style={{ height: TRAY_HEIGHT }}>
-          <View className="mr-1 h-8 w-px" style={{ backgroundColor: PANEL.raised }} />
-          <Pressable
-            onPress={() => choose('select')}
-            accessibilityRole="button"
-            accessibilityLabel="Select"
-            accessibilityState={{ selected: tool === 'select' }}
-            className="h-11 w-11 items-center justify-center rounded-xl"
-            style={tool === 'select' ? { backgroundColor: '#5b5340' } : undefined}
-          >
-            <Tabler name="lasso" size={24} color={tool === 'select' ? '#f5e6c4' : PANEL.text} />
-          </Pressable>
-          <ColorButton color={target.color} onPress={() => setPicking('tool')} dark />
-        </View>
-      </View>
+      ) : null}
       <ColorChooser
         editor={editor}
         target={panelTarget ?? target}

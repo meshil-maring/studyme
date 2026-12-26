@@ -57,13 +57,15 @@ export type InkStrokesChangedEvent = {
 export type InkHistoryEvent = { canUndo: boolean; canRedo: boolean };
 
 /**
- * When the selection changes or its shapes are restyled: how many things are selected (0: none;
- * a shape counts once), and of its shapes: how many, how many can be filled (not lines and
- * arrows) and how many have corners (not ellipses either), the first fillable one's fill
- * ("#rrggbb", "" for none) and opacity, and how round the first one's corners are (0 to 1).
+ * When the selection changes or is restyled: how many things are selected (0: none; a shape
+ * counts once), the first one's colour ("#rrggbb"; "" with nothing selected), and of its shapes:
+ * how many, how many can be filled (not lines and arrows) and how many have corners (not ellipses
+ * either), the first fillable one's fill ("#rrggbb", "" for none) and opacity, and how round the
+ * first one's corners are (0 to 1).
  */
 export type InkSelectionEvent = {
   count: number;
+  color: string;
   shapes: number;
   fillable: number;
   cornered: number;
@@ -76,11 +78,12 @@ export type InkSelectionEvent = {
 export type InkColorPickEvent = { color: string; opacity: number };
 
 /**
- * A new look for the selected shapes: `fill` for those that can be filled ("#aarrggbb" or
+ * A new look for the selection: `color` for its lines, shapes and texts ("#rrggbb"; each line
+ * keeps how see-through it is), `fill` for the shapes that can be filled ("#aarrggbb" or
  * "#rrggbb"; "" for none), `corner` for those with corners (0 square to 1 as round as can be).
  * Changes made one after another to the same selection are one step to undo.
  */
-export type InkShapeStyle = { fill?: string; corner?: number };
+export type InkShapeStyle = { color?: string; fill?: string; corner?: number };
 
 /**
  * Typed text on the page, as InkText in mobile/src/lib/ink.ts. A text written with the note's
@@ -159,7 +162,7 @@ export type InkCanvasHandle = {
   duplicateSelection(): Promise<void>;
   /** Puts the selected lines back onto the page, unselected. */
   deselect(): Promise<void>;
-  /** Changes the fill or corners of the selected shapes (see InkShapeStyle). */
+  /** Changes the colour of the selection, or the fill or corners of its shapes (see InkShapeStyle). */
   styleSelection(style: InkShapeStyle): Promise<void>;
   /** A typing box opened over the text `id` (0: a new one): the page stops drawing it and reports onCamera. */
   beginTextEdit(id: number): Promise<void>;

@@ -195,8 +195,8 @@ describe('the native ink test screen', () => {
     expect(page.props.tool).toBe('select');
     expect(screen.getByText(/Draw a loop round your writing/)).toBeTruthy();
 
-    await send('onSelection', { count: 3 });
-    expect(screen.getByText('3 selected')).toBeTruthy();
+    await send('onSelection', { count: 3, color: '#1c1c1e' });
+    expect(screen.getByLabelText('3 selected')).toBeTruthy();
     await fireEvent.press(screen.getByLabelText('Duplicate the selection'));
     await fireEvent.press(screen.getByLabelText('Delete the selection'));
     await fireEvent.press(screen.getByLabelText('Select nothing'));
@@ -374,13 +374,15 @@ describe('the native ink test screen', () => {
     expect(shown(box)).toBe('Plants make food.\nThey use light.');
   });
 
-  it('draws shapes with the pen chosen before; the pens hide meanwhile', async () => {
+  it('draws shapes with the pen chosen before; the tray hides meanwhile', async () => {
     await render(<InkPocScreen />);
     await fireEvent.press(screen.getByLabelText('Pencil'));
     await fireEvent.press(screen.getByLabelText('Shapes'));
     expect(page.props).toMatchObject({ tool: 'shape', shape: 'rectangle', shapeFill: '', brush: 'pencil' });
+    // No pens, no lasso, no colour: a tap selects a shape, and its bubble has the colour.
     expect(screen.queryByLabelText('Ballpoint pen')).toBeNull();
-    expect(screen.getByLabelText('Select')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Select')).toBeNull();
+    expect(screen.queryByLabelText('Colour')).toBeNull();
     expect(screen.getByText(/hold a second finger down to make it even/)).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByLabelText('Arrow'));
@@ -397,8 +399,9 @@ describe('the native ink test screen', () => {
     await fireEvent.press(screen.getByLabelText('Shapes'));
     expect(screen.queryByLabelText('Delete the selection')).toBeNull();
     // The page drew the shape and selected its line.
-    await send('onSelection', { count: 1 });
-    expect(screen.getByText('1 selected')).toBeTruthy();
+    await send('onSelection', { count: 1, color: '#1c1c1e' });
+    // One thing selected: no count, just what to do with it.
+    expect(screen.queryByText('1 selected')).toBeNull();
     expect(page.props.tool).toBe('shape');
     await fireEvent.press(screen.getByLabelText('Delete the selection'));
     expect(page.calls).toContain('deleteSelection');
@@ -407,13 +410,13 @@ describe('the native ink test screen', () => {
   });
 
   /** The page drew a rectangle and selected it: not filled, square corners. */
-  const rectangle = { count: 1, shapes: 1, fillable: 1, cornered: 1, fill: '', fillOpacity: 0, corner: 0 };
+  const rectangle = { count: 1, color: '#1c1c1e', shapes: 1, fillable: 1, cornered: 1, fill: '', fillOpacity: 0, corner: 0 };
 
-  it('fills a selected shape: copy, fill, corners, delete and select nothing, in that order', async () => {
+  it('fills a selected shape: copy, fill, corners, colour, delete and select nothing, in that order', async () => {
     await render(<InkPocScreen />);
     await fireEvent.press(screen.getByLabelText('Shapes'));
     await send('onSelection', rectangle);
-    const order = ['Duplicate the selection', 'Fill colour, now no fill', 'Corners', 'Delete the selection', 'Select nothing'];
+    const order = ['Duplicate the selection', 'Fill colour, now no fill', 'Corners', 'Colour, now #1c1c1e', 'Delete the selection', 'Select nothing'];
     const buttons = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel as string).filter((l) => order.includes(l));
     expect(buttons).toEqual(order);
 
@@ -428,6 +431,47 @@ describe('the native ink test screen', () => {
     await fireEvent.press(screen.getByLabelText('No fill'));
     expect(page.calls).toContain('styleSelection {"fill":""}');
     expect(page.props.shapeFill).toBe('');
+  });
+
+  it('recolours what is selected, and new shapes get the colour until the pen’s colour changes', async () => {
+    await render(<InkPocScreen />);
+    const pen = page.props.color;
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    await send('onSelection', rectangle);
+    await fireEvent.press(screen.getByLabelText('Colour, now #1c1c1e'));
+    expect(screen.getByLabelText('Selection colour')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Red'));
+    expect(page.calls).toContain('styleSelection {"color":"#d64545"}');
+    expect(page.props.color).toBe('#d64545');
+    await send('onSelection', { ...rectangle, color: '#d64545' });
+    expect(screen.getByLabelText('Colour, now #d64545')).toBeOnTheScreen();
+
+    // Nothing selected: the panel closes, and doesn't come back with the next selection.
+    await send('onSelection', { count: 0, color: '' });
+    expect(screen.queryByLabelText('Selection colour')).toBeNull();
+    await send('onSelection', rectangle);
+    expect(screen.queryByLabelText('Selection colour')).toBeNull();
+
+    // Back to the pens: they keep their own colour.
+    await send('onSelection', { count: 0, color: '' });
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    expect(page.props.color).toBe(pen);
+  });
+
+  it('recolours handwriting selected with the lasso, without changing the next shapes', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Select'));
+    await send('onSelection', { count: 3, color: '#1c1c1e', shapes: 0, fillable: 0, cornered: 0, fill: '', fillOpacity: 0, corner: 0 });
+    expect(screen.getByLabelText('3 selected')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Corners')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Colour, now #1c1c1e'));
+    await fireEvent.press(screen.getByLabelText('Blue'));
+    expect(page.calls).toContain('styleSelection {"color":"#1f6fe5"}');
+    await fireEvent.press(screen.getByLabelText('Close colours'));
+    await fireEvent.press(screen.getByLabelText('Select nothing'));
+    await send('onSelection', { count: 0, color: '' });
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    expect(page.props.color).not.toBe('#1f6fe5');
   });
 
   it('rounds a selected shape’s corners with a slider', async () => {

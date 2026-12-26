@@ -140,7 +140,8 @@ internal class PageDocument {
    * moved, keeping their ids, so they keep their place in the drawing order.
    *
    * With a [mergeKey], a swap right after another with the same key (nothing else done between,
-   * nor undone) joins that one's step: dragging a slider over a shape's corners is one step.
+   * nor undone) joins that one's step: dragging a slider over a shape's corners, or a finger over
+   * the colour wheel, is one step.
    */
   fun swap(
     gone: List<InkItem>,
@@ -154,20 +155,31 @@ internal class PageDocument {
     for (item in came) insert(item)
     for (text in cameTexts) insertText(text)
     val last = undoStack.lastOrNull()
-    if (mergeKey != null && mergeKey === lastMergeKey && last != null && last === lastMerged && goneTexts.isEmpty() && cameTexts.isEmpty()) {
-      // The step keeps each line as it was before the first swap, and takes its newest look.
+    if (mergeKey != null && mergeKey === lastMergeKey && last != null && last === lastMerged) {
+      // The step keeps each line and text as it was before the first swap, and takes its newest look.
       val added = LinkedHashMap<Long, InkItem>()
       for (item in last.added) added[item.id] = item
       val removed = LinkedHashMap<Long, InkItem>()
       for (item in last.removed) removed[item.id] = item
       for (item in gone) if (item.id !in added) removed[item.id] = item
       for (item in came) added[item.id] = item
-      val step = Step(added.values.sortedBy { it.id }, removed.values.sortedBy { it.id }, last.addedTexts, last.removedTexts)
+      val addedTexts = LinkedHashMap<Long, TextItem>()
+      for (text in last.addedTexts) addedTexts[text.id] = text
+      val removedTexts = LinkedHashMap<Long, TextItem>()
+      for (text in last.removedTexts) removedTexts[text.id] = text
+      for (text in goneTexts) if (text.id !in addedTexts) removedTexts[text.id] = text
+      for (text in cameTexts) addedTexts[text.id] = text
+      val step = Step(
+        added.values.sortedBy { it.id },
+        removed.values.sortedBy { it.id },
+        addedTexts.values.sortedBy { it.id },
+        removedTexts.values.sortedBy { it.id },
+      )
       undoStack.removeLast()
       undoStack.addLast(step)
       redoStack.clear()
       lastMerged = step
-      return PageChange(came, gone)
+      return PageChange(came, gone, cameTexts, goneTexts)
     }
     remember(Step(came.sortedBy { it.id }, gone.sortedBy { it.id }, cameTexts.sortedBy { it.id }, goneTexts.sortedBy { it.id }))
     if (mergeKey != null) {

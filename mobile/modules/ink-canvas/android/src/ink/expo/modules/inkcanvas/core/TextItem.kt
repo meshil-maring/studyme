@@ -70,6 +70,21 @@ internal class TextItem(
     return TextItem(id, nx, ny, w * k, newSize, color, text, lines, source, rich)
   }
 
+  /**
+   * The same text in [newColor] (made solid, as texts are). A formatted one is laid out again in
+   * it (its colour is in its layout), wrapping as it did.
+   */
+  fun recolored(newColor: Int): TextItem {
+    val c = newColor or (0xFF shl 24)
+    if (c == color) return this
+    val source = richSource
+    if (source != null) {
+      val laid = RichText.build(source, size, c, min(wrapWidth(x), w + 1f))
+      if (laid != null) return TextItem(id, x, y, laid.width, size, c, text, laid.lines, source, laid)
+    }
+    return TextItem(id, x, y, w, size, c, text, lines, source, rich)
+  }
+
   /** Whether [other] says and shows the same, in the same place. */
   fun sameAs(other: TextItem) =
     x == other.x && y == other.y && w == other.w && size == other.size && color == other.color &&

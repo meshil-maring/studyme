@@ -46,9 +46,10 @@ internal interface InkSurfaceListener {
 
   /**
    * When the selection changes or is restyled: how many things are selected ("count", 0: none; a
-   * shape counts once), and its shapes: how many ("shapes"), how many can be filled ("fillable")
-   * or have corners ("cornered"), the first one's fill ("fill", "#rrggbb", "" for none, and
-   * "fillOpacity") and how round its corners are ("corner", 0 to 1).
+   * shape counts once), the colour of the first ("color", "#rrggbb"; "" with nothing selected),
+   * and its shapes: how many ("shapes"), how many can be filled ("fillable") or have corners
+   * ("cornered"), the first one's fill ("fill", "#rrggbb", "" for none, and "fillOpacity") and how
+   * round its corners are ("corner", 0 to 1).
    */
   fun selectionChanged(info: Map<String, Any>)
 
@@ -1023,10 +1024,12 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       }
     }
     val fill = fillable?.fill
+    val color = items.firstOrNull()?.stroke?.brush?.colorIntArgb ?: texts.firstOrNull()?.color
     listener?.selectionChanged(
       mapOf(
         // What the person sees: a shape is one thing, however many lines it has.
         "count" to lines + groups.size + texts.size,
+        "color" to (color?.let { TextItem.hex(it) } ?: ""),
         "shapes" to groups.size,
         "fillable" to fillables,
         "cornered" to corners,
@@ -1276,36 +1279,62 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   }
 
   /**
-   * Changes the look of the selected shapes: [fields] may have "fill" (a colour as "#aarrggbb" or
-   * "#rrggbb"; "" for none) for those that can be filled, and "corner" (0 to 1) for those with
-   * corners. Changes to one selection, one after another, are one step to undo (a slider dragged).
-   * The new fill is also what the next shapes get, as the app keeps it ([shapeFill]).
+   * Changes the look of the selection: [fields] may have "color" ("#rrggbb") for its lines, shapes
+   * and texts (each line keeps how see-through it is: a highlighter stays one), "fill" (a colour
+   * as "#aarrggbb" or "#rrggbb"; "" for none) for the shapes that can be filled, and "corner" (0
+   * to 1) for those with corners. Changes to one selection, one after another, are one step to
+   * undo (a slider or the colour wheel dragged). The new fill is also what the next shapes get, as
+   * the app keeps it ([shapeFill]).
    */
   fun styleSelection(fields: Map<String, Any?>) {
-    if (busy || page.selection.isEmpty()) return
+    if (busy || (page.selection.isEmpty() && page.selectionTexts.isEmpty())) return
     val fillField = fields["fill"] as? String
     val setFill = fillField != null
     val fill = if (fillField.isNullOrEmpty()) null else parseColorOrNull(fillField)
     if (setFill && !fillField.isNullOrEmpty() && fill == null) return
+    val colorField = fields["color"] as? String
+    val color = colorField?.let { parseColorOrNull(it) }
+    if (colorField != null && color == null) return
     val corner = (fields["corner"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
     val gone = ArrayList<InkItem>()
     val came = ArrayList<InkItem>()
     val next = page.selection.map { item ->
-      val s = item.shape ?: return@map item
+      var stroke = item.stroke
+      if (color != null) {
+        val was = stroke.brush.colorIntArgb
+        val now = (color and 0x00FFFFFF) or (was and 0xFF000000.toInt())
+        // Only the colour changes: the line keeps its shape (worked out once, when it was drawn).
+        if (now != was) stroke = stroke.copy(stroke.brush.copyWithColorIntArgb(now))
+      }
+      val s = item.shape
       var info = s
-      if (setFill && s.fillable) info = info.copy(fill = fill)
-      if (corner != null && s.cornered) info = info.copy(corner = corner)
-      if (info == s) return@map item
-      val stroke = if (info.corner != s.corner) shapeStroke(info, item.stroke) ?: item.stroke else item.stroke
+      if (s != null) {
+        var restyled: ShapeInfo = s
+        if (setFill && s.fillable) restyled = restyled.copy(fill = fill)
+        if (corner != null && s.cornered) restyled = restyled.copy(corner = corner)
+        if (restyled.corner != s.corner) stroke = shapeStroke(restyled, stroke) ?: stroke
+        info = restyled
+      }
+      if (info == s && stroke === item.stroke) return@map item
       val styled = item.with(stroke, info)
       gone.add(item)
       came.add(styled)
       styled
     }
-    if (came.isEmpty()) return
-    doc.swap(gone, came, mergeKey = styleSession)
-    page.select(next, page.selectionTexts)
-    changed(came.size, gone.size, "style")
+    val goneTexts = ArrayList<TextItem>()
+    val cameTexts = ArrayList<TextItem>()
+    val nextTexts = page.selectionTexts.map { text ->
+      val recolored = if (color != null) text.recolored(color) else text
+      if (recolored !== text) {
+        goneTexts.add(text)
+        cameTexts.add(recolored)
+      }
+      recolored
+    }
+    if (came.isEmpty() && cameTexts.isEmpty()) return
+    doc.swap(gone, came, goneTexts, cameTexts, mergeKey = styleSession)
+    page.select(next, nextTexts)
+    changed(came.size + cameTexts.size, gone.size + goneTexts.size, "style")
     tellSelection()
   }
 

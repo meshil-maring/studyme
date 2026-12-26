@@ -35,7 +35,7 @@ const AFTER_TYPING = 400;
 /** How solid a shape's fill is until another is chosen: light enough to write on. */
 const FILL_OPACITY = 0.3;
 
-const NOTHING_SELECTED: InkSelectionEvent = { count: 0, shapes: 0, fillable: 0, cornered: 0, fill: '', fillOpacity: 0, corner: 0 };
+const NOTHING_SELECTED: InkSelectionEvent = { count: 0, color: '', shapes: 0, fillable: 0, cornered: 0, fill: '', fillOpacity: 0, corner: 0 };
 
 /**
  * URL: /dev/ink-poc — the test screen of the native handwriting page (the proof of concept in
@@ -96,6 +96,8 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
   const [shapeKind, setShapeKind] = useState<ShapeKind>('rectangle');
   // The fill chosen last ('' none): new shapes get it too.
   const [shapeFill, setShapeFill] = useState({ color: '', opacity: FILL_OPACITY });
+  // The colour given to selected shapes last: new shapes get it too, until the pen's colour changes.
+  const [shapeColor, setShapeColor] = useState<{ color: string; overPen: string } | null>(null);
   // The eyedropper: waiting for a touch on the page, and what to tell when it comes.
   const [picking, setPicking] = useState(false);
   const pickDone = useRef<((color: string) => void) | null>(null);
@@ -159,10 +161,15 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
     choose: setShapeKind,
   };
 
-  // The selected shapes' fill and corners, set from the tray's bubble.
+  // The selection's colour, and its shapes' fill and corners, set from the tray's bubble.
   const shapeStyle: ShapeStyle | null =
-    selection.fillable > 0 || selection.cornered > 0
+    selection.count > 0
       ? {
+          color: selection.color,
+          setColor: (color) => {
+            if (selection.shapes > 0) setShapeColor({ color, overPen: editor.penColor });
+            void page.current?.styleSelection({ color });
+          },
           fillable: selection.fillable,
           cornered: selection.cornered,
           fill: selection.fill,
@@ -233,6 +240,8 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
   };
 
   const highlighter = editor.tool === 'highlighter';
+  const lineColor =
+    shapeOn && shapeColor && shapeColor.overPen === editor.penColor ? shapeColor.color : highlighter ? editor.highlighterColor : editor.penColor;
   const tool: InkCanvasTool = picking
     ? 'pick'
     : shapeOn
@@ -291,7 +300,7 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
           brush={brush}
           shape={shapeKind}
           shapeFill={shapeFill.color ? argbHex(shapeFill.color, shapeFill.opacity) : ''}
-          color={highlighter ? editor.highlighterColor : editor.penColor}
+          color={lineColor}
           size={editor.tool === 'eraser' ? 3 : editor.size}
           opacity={highlighter ? editor.highlighterOpacity : editor.penOpacity}
           eraserSize={editor.tool === 'eraser' ? editor.size : PEN_ERASER}
