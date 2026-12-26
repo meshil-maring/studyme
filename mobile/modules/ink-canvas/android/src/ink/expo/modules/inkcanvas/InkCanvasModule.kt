@@ -14,7 +14,7 @@ class InkCanvasModule : Module() {
     Name("InkCanvas")
 
     View(InkCanvasView::class) {
-      Events("onStrokesChanged", "onHistory", "onStats", "onSelection", "onTextTap", "onCamera")
+      Events("onStrokesChanged", "onHistory", "onStats", "onSelection", "onTextTap", "onCamera", "onColorPick")
 
       Prop("tool") { view: InkCanvasView, value: String? ->
         view.surface.tool = value ?: InkSurface.TOOL_DRAW
@@ -25,8 +25,9 @@ class InkCanvasModule : Module() {
       Prop("shape") { view: InkCanvasView, value: String? ->
         view.surface.shape = value ?: "rectangle"
       }
-      Prop("shapeFill") { view: InkCanvasView, value: Boolean? ->
-        view.surface.shapeFill = value ?: false
+      // The colour new closed shapes are filled with, "#aarrggbb" or "#rrggbb"; empty: not filled.
+      Prop("shapeFill") { view: InkCanvasView, value: String? ->
+        view.surface.shapeFill = if (value.isNullOrEmpty()) null else parseColorOrNull(value)
       }
       Prop("color") { view: InkCanvasView, value: String? ->
         view.surface.color = parseColor(value)
@@ -69,6 +70,10 @@ class InkCanvasModule : Module() {
       AsyncFunction("deleteSelection") { view: InkCanvasView -> onMain(view) { deleteSelection() } }
       AsyncFunction("duplicateSelection") { view: InkCanvasView -> onMain(view) { duplicateSelection() } }
       AsyncFunction("deselect") { view: InkCanvasView -> onMain(view) { deselect() } }
+      // The selected shapes' fill ("fill": "#aarrggbb", "" for none) and corners ("corner": 0 to 1).
+      AsyncFunction("styleSelection") { view: InkCanvasView, fields: Map<String, Any?> ->
+        onMain(view) { styleSelection(fields) }
+      }
       // The typing box over the page: it opens on a text (0: a new one), then gives the text back.
       AsyncFunction("beginTextEdit") { view: InkCanvasView, id: Double -> onMain(view) { beginTextEdit(id.toLong()) } }
       AsyncFunction("finishTextEdit") { view: InkCanvasView, id: Double, fields: Map<String, Any?> ->
@@ -90,9 +95,11 @@ class InkCanvasModule : Module() {
     view.surface.post { view.surface.block() }
   }
 
-  private fun parseColor(value: String?): Int = try {
-    if (value.isNullOrEmpty()) Color.BLACK else Color.parseColor(value)
+  private fun parseColor(value: String?): Int = if (value.isNullOrEmpty()) Color.BLACK else parseColorOrNull(value) ?: Color.BLACK
+
+  private fun parseColorOrNull(value: String): Int? = try {
+    Color.parseColor(value)
   } catch (_: IllegalArgumentException) {
-    Color.BLACK
+    null
   }
 }

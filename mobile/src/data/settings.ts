@@ -27,8 +27,10 @@ export const SETTINGS = {
   pomodoro: 'pomodoro',
   /** Where the floating timer and sounds pill was dragged to, as JSON (lib/study-pill.ts). */
   studyPill: 'study_pill',
-  /** Custom pen and highlighter colours picked before, newest first, as JSON. */
+  /** Favourite colours for pens, highlighter, text and fills (★ in the colour panel), newest first, as JSON. */
   inkColors: 'ink_colors',
+  /** The colours used lately in the colour panel, newest first, as JSON. */
+  inkRecentColors: 'ink_recent_colors',
   /**
    * Handwriting: '1' = only a digital pen writes and fingers scroll and zoom; '0' = fingers
    * write too. Unset until a pen is first used, which turns it on.

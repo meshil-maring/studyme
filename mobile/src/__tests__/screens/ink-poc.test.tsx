@@ -38,6 +38,7 @@ jest.mock('expo', () => {
     deleteSelection = () => this.call('deleteSelection');
     duplicateSelection = () => this.call('duplicateSelection');
     deselect = () => this.call('deselect');
+    styleSelection = (style: Record<string, unknown>) => this.call(`styleSelection ${JSON.stringify(style)}`);
     beginTextEdit = (id: number) => this.call(`beginTextEdit ${id}`);
     scrollPage = (dy: number, room: number) => this.call(`scrollPage ${dy} ${room}`);
     finishTextEdit = (id: number, text: { t: string }) => {
@@ -373,18 +374,17 @@ describe('the native ink test screen', () => {
     expect(shown(box)).toBe('Plants make food.\nThey use light.');
   });
 
-  it('draws shapes, filled if asked, with the pen chosen before; the pens hide meanwhile', async () => {
+  it('draws shapes with the pen chosen before; the pens hide meanwhile', async () => {
     await render(<InkPocScreen />);
     await fireEvent.press(screen.getByLabelText('Pencil'));
     await fireEvent.press(screen.getByLabelText('Shapes'));
-    expect(page.props).toMatchObject({ tool: 'shape', shape: 'rectangle', shapeFill: false, brush: 'pencil' });
+    expect(page.props).toMatchObject({ tool: 'shape', shape: 'rectangle', shapeFill: '', brush: 'pencil' });
     expect(screen.queryByLabelText('Ballpoint pen')).toBeNull();
     expect(screen.getByLabelText('Select')).toBeOnTheScreen();
+    expect(screen.getByText(/hold a second finger down to make it even/)).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByLabelText('Arrow'));
     expect(page.props.shape).toBe('arrow');
-    await fireEvent.press(screen.getByLabelText('Fill shapes'));
-    expect(page.props.shapeFill).toBe(true);
     // Shapes again ends them, and the pens come back.
     await fireEvent.press(screen.getByLabelText('Shapes'));
     expect(page.props).toMatchObject({ tool: 'draw', brush: 'pencil' });
@@ -404,5 +404,75 @@ describe('the native ink test screen', () => {
     expect(page.calls).toContain('deleteSelection');
     await send('onSelection', { count: 0 });
     expect(screen.queryByLabelText('Delete the selection')).toBeNull();
+  });
+
+  /** The page drew a rectangle and selected it: not filled, square corners. */
+  const rectangle = { count: 1, shapes: 1, fillable: 1, cornered: 1, fill: '', fillOpacity: 0, corner: 0 };
+
+  it('fills a selected shape: copy, fill, corners, delete and select nothing, in that order', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    await send('onSelection', rectangle);
+    const order = ['Duplicate the selection', 'Fill colour, now no fill', 'Corners', 'Delete the selection', 'Select nothing'];
+    const buttons = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel as string).filter((l) => order.includes(l));
+    expect(buttons).toEqual(order);
+
+    await fireEvent.press(screen.getByLabelText('Fill colour, now no fill'));
+    expect(screen.getByLabelText('Shape fill')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Blue'));
+    // Light enough to write on until another opacity is chosen; new shapes get the fill too.
+    expect(page.calls).toContain('styleSelection {"fill":"#4d1f6fe5"}');
+    expect(page.props.shapeFill).toBe('#4d1f6fe5');
+    await send('onSelection', { ...rectangle, fill: '#1f6fe5', fillOpacity: 0.3 });
+    expect(screen.getByLabelText('Opacity 30%')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('No fill'));
+    expect(page.calls).toContain('styleSelection {"fill":""}');
+    expect(page.props.shapeFill).toBe('');
+  });
+
+  it('rounds a selected shape’s corners with a slider', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    await send('onSelection', rectangle);
+    await fireEvent.press(screen.getByLabelText('Corners'));
+    const slider = screen.getByLabelText('Corners 0% round');
+    await act(async () => slider.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+    expect(page.calls).toContain('styleSelection {"corner":0.05}');
+    // An ellipse has no corners, a line no inside.
+    await send('onSelection', { ...rectangle, cornered: 0 });
+    expect(screen.queryByLabelText('Corners')).toBeNull();
+    await send('onSelection', { ...rectangle, fillable: 0, cornered: 0 });
+    expect(screen.queryByLabelText('Fill colour, now no fill')).toBeNull();
+  });
+
+  it('picks a fill colour off the page with the eyedropper, then shows the panel again', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    await send('onSelection', rectangle);
+    await fireEvent.press(screen.getByLabelText('Fill colour, now no fill'));
+    await fireEvent.press(screen.getByLabelText('Pick a colour from the page'));
+    expect(page.props.tool).toBe('pick');
+    expect(screen.queryByLabelText('Shape fill')).toBeNull();
+    expect(screen.getByText('Touch the page to pick a colour')).toBeOnTheScreen();
+
+    await send('onColorPick', { color: '#d64545', opacity: 1 });
+    expect(page.props.tool).toBe('shape');
+    expect(page.calls).toContain('styleSelection {"fill":"#4dd64545"}');
+    expect(screen.getByLabelText('Shape fill')).toBeOnTheScreen();
+
+    // Stopping it brings the panel back with nothing picked.
+    await fireEvent.press(screen.getByLabelText('Pick a colour from the page'));
+    await fireEvent.press(screen.getByLabelText('Stop picking a colour'));
+    expect(page.props.tool).toBe('shape');
+    expect(screen.getByLabelText('Shape fill')).toBeOnTheScreen();
+  });
+
+  it('picks the pen’s colour off the page too', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Colour'));
+    await fireEvent.press(screen.getByLabelText('Pick a colour from the page'));
+    expect(page.props.tool).toBe('pick');
+    await send('onColorPick', { color: '#2e9d4f', opacity: 1 });
+    expect(page.props).toMatchObject({ tool: 'draw', color: '#2e9d4f' });
   });
 });

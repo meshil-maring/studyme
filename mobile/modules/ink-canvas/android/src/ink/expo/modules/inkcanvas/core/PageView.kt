@@ -92,18 +92,27 @@ internal class PageView(
   var shapeFillOn = false
   val shapeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-  // A fill's inside, painted in its colour (see InkItem.fill).
+  /**
+   * The eyedropper: while a finger looks for a colour, a round sample of the colour under it,
+   * above the finger (screen pixels).
+   */
+  var pickOn = false
+  var pickX = 0f
+  var pickY = 0f
+  var pickColor = Color.WHITE
+
+  // A filled shape's inside, painted in its colour (see InkItem.fillPath).
   private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-  /** A line, or a shape's fill, on a canvas in page units ([matrix] tells Ink how finely to draw). */
+  /** A line, a filled shape's inside first, on a canvas in page units ([matrix] tells Ink how finely to draw). */
   private fun drawItem(canvas: Canvas, item: InkItem, matrix: Matrix) {
     val path = item.fillPath
-    if (path == null) {
-      renderer.draw(canvas, item.stroke, matrix)
-      return
+    val fill = item.shape?.fill
+    if (path != null && fill != null) {
+      fillPaint.color = fill
+      canvas.drawPath(path, fillPaint)
     }
-    fillPaint.color = item.stroke.brush.colorIntArgb
-    canvas.drawPath(path, fillPaint)
+    renderer.draw(canvas, item.stroke, matrix)
   }
   val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
@@ -352,6 +361,7 @@ internal class PageView(
       canvas.drawPath(shape, shapePaint)
     }
     if (eraserRadius > 0f) canvas.drawCircle(eraserX, eraserY, eraserRadius, eraserPaint)
+    if (pickOn) drawPick(canvas)
     val ms = (SystemClock.elapsedRealtimeNanos() - start) / 1e6
     stats.drawMs(ms)
     afterNextDraw?.let {
@@ -360,6 +370,33 @@ internal class PageView(
     }
     if (more) postInvalidateOnAnimation()
   }
+
+  private val pickFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  private val pickRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    color = Color.WHITE
+    strokeWidth = 4f * density
+    setShadowLayer(3f * density, 0f, 1f * density, Color.argb(110, 0, 0, 0))
+  }
+  private val pickAim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    color = Color.argb(200, 40, 40, 40)
+    strokeWidth = 1.5f * density
+  }
+
+  /** The eyedropper's sample: the colour under the finger in a ring above it, and a small circle where it looks. */
+  private fun drawPick(canvas: Canvas) {
+    val r = PICK_RADIUS * density
+    val cy = max(r + 6f * density, pickY - PICK_ABOVE * density)
+    pickFill.color = pickColor
+    canvas.drawCircle(pickX, cy, r, pickFill)
+    canvas.drawCircle(pickX, cy, r, pickRing)
+    canvas.drawCircle(pickX, pickY, 6f * density, pickAim)
+  }
+
+  /** The paper's colour at (x, y), page units: the sheet, or the desk round it. */
+  fun paperColor(x: Float, y: Float): Int =
+    if (x >= 0f && y >= 0f && x <= camera.pageWidth && y <= camera.pageHeight) SHEET else DESK
 
   /** The selected lines where they are being dragged to, and the dashed box round them. */
   private fun drawSelection(canvas: Canvas) {
@@ -619,5 +656,9 @@ internal class PageView(
     /** The corner handles' size (dp), and how far from one (dp) a touch still takes it. */
     private const val HANDLE_RADIUS = 7f
     private const val HANDLE_REACH = 24f
+
+    /** The eyedropper's sample (dp): how big, and how far above the finger, so the finger doesn't hide it. */
+    private const val PICK_RADIUS = 26f
+    private const val PICK_ABOVE = 64f
   }
 }

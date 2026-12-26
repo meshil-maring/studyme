@@ -41,6 +41,10 @@ const glyphMap = {
   x: 60245,
   'color-picker': 60390,
   plus: 60171,
+  'bucket-droplet': 62826,
+  'border-radius': 60284,
+  star: 60206,
+  'droplet-off': 61059,
 } as const;
 
 export const Tabler = createIconSet(glyphMap, 'tabler', require('../../../assets/fonts/tabler.ttf'));

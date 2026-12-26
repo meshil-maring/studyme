@@ -24,6 +24,11 @@ import kotlin.math.roundToLong
  * - p: the points, base64url without padding. For each point, as zigzag varints, each one the
  *   change from the point before: x and y in 1/20 page unit, time in ms, then (if kept) pressure in
  *   1/1000, tilt and orientation in 1/1000 radian.
+ * - sh: only for a line drawn with the shape tool, what shape it is part of, so its fill and corners
+ *   can still be changed: {"k":"rectangle","g":"1z","p":0,"b":[x0,y0,x1,y1],"r":0.36,"f":"4d1f6fe5"}.
+ *   k: the kind; g: the shape's id (its lines share it); p: which of its outlines (an arrow: 0 the
+ *   shaft, 1 the head); b: the box dragged out (a line's ends); r: how round its corners are, a
+ *   share of the most they can be; f: its inside's colour as ARGB hex, left out when not filled.
  */
 object DraftV3 {
   const val VERSION = 3
@@ -113,7 +118,35 @@ object DraftV3 {
       .append(",\"tool\":").append(s.tool)
       .append(",\"n\":").append(s.x.size)
       .append(",\"m\":").append(s.channels)
-      .append(",\"p\":\"").append(Base64Url.encode(packPoints(s))).append("\"}")
+      .append(",\"p\":\"").append(Base64Url.encode(packPoints(s))).append('"')
+    s.shape?.let { sh ->
+      sb.append(",\"sh\":{\"k\":").append(Json.quote(sh.kind))
+        .append(",\"g\":").append(Json.quote(sh.group))
+        .append(",\"p\":").append(sh.part)
+        .append(",\"b\":[").append(number(sh.x0)).append(',').append(number(sh.y0)).append(',')
+        .append(number(sh.x1)).append(',').append(number(sh.y1)).append(']')
+        .append(",\"r\":").append(number(sh.corner))
+      sh.fill?.let { sb.append(",\"f\":\"").append(hex8(it)).append('"') }
+      sb.append('}')
+    }
+    sb.append('}')
+  }
+
+  private fun decodeShape(map: Map<*, *>?): DraftShape? {
+    if (map == null) return null
+    val box = (map["b"] as? List<*>)?.map { (it as? Number)?.toFloat() ?: 0f } ?: return null
+    if (box.size != 4) return null
+    return DraftShape(
+      kind = map["k"] as? String ?: return null,
+      group = map["g"] as? String ?: "",
+      part = (map["p"] as? Number)?.toInt() ?: 0,
+      x0 = box[0],
+      y0 = box[1],
+      x1 = box[2],
+      y1 = box[3],
+      corner = (map["r"] as? Number)?.toFloat() ?: 0f,
+      fill = (map["f"] as? String)?.let { parseHex8(it) },
+    )
   }
 
   private fun decodeStroke(map: Map<*, *>): DraftStroke {
@@ -165,6 +198,7 @@ object DraftV3 {
       pressure = pressure,
       tilt = tilt,
       orientation = orientation,
+      shape = decodeShape(map["sh"] as? Map<*, *>),
     )
   }
 
@@ -309,12 +343,27 @@ class DraftStroke(
   val pressure: FloatArray?,
   val tilt: FloatArray?,
   val orientation: FloatArray?,
+  /** Drawn with the shape tool: what shape it is part of ("sh"); null for writing. */
+  val shape: DraftShape? = null,
 ) {
   val channels: Int
     get() = (if (pressure != null) DraftV3.PRESSURE else 0) or
       (if (tilt != null) DraftV3.TILT else 0) or
       (if (orientation != null) DraftV3.ORIENTATION else 0)
 }
+
+/** What shape a line drawn with the shape tool is part of ("sh", see [DraftV3]). fill is ARGB; null when not filled. */
+class DraftShape(
+  val kind: String,
+  val group: String,
+  val part: Int,
+  val x0: Float,
+  val y0: Float,
+  val x1: Float,
+  val y1: Float,
+  val corner: Float,
+  val fill: Int?,
+)
 
 internal class ByteWriter(capacity: Int) {
   private var bytes = ByteArray(max(16, capacity))

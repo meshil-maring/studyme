@@ -2,15 +2,19 @@ import type { ViewProps } from 'react-native';
 
 /**
  * What a touch does: write, erase whole lines, select lines (draw a loop round them, or tap one;
- * drag the selection to move it), drag out a shape, tap to type (a drag moves the page), or move
- * the page. Two fingers always pinch and pan.
+ * drag the selection to move it), drag out a shape, tap to type (a drag moves the page), move
+ * the page, or pick a colour off the page (the eyedropper: the colour under the finger shows
+ * above it, and lifting picks it, see onColorPick). Two fingers always pinch and pan.
  */
-export type InkCanvasTool = 'draw' | 'erase' | 'select' | 'shape' | 'text' | 'pan';
+export type InkCanvasTool = 'draw' | 'erase' | 'select' | 'shape' | 'text' | 'pan' | 'pick';
 
 /**
  * What the shape tool draws, from corner to corner of the drag (a line or an arrow from start to
- * end). Shapes become ordinary lines with the pen, colour, width and opacity chosen. A polygon
- * is a regular hexagon.
+ * end); with a second finger down while dragging, it comes out even (a square, a circle, an
+ * equilateral triangle, a regular star or hexagon, a line at a multiple of 15°). Shapes are drawn
+ * with the pen, colour, width and opacity chosen, and remember what they are: their fill and
+ * corners can be changed later (styleSelection). A polygon is a regular hexagon; a rounded
+ * rectangle is a rectangle with round corners to start with.
  */
 export type InkCanvasShape =
   | 'rectangle'
@@ -33,13 +37,50 @@ export type InkStrokesChangedEvent = {
   count: number;
   added: number;
   removed: number;
-  reason: 'draw' | 'shape' | 'text' | 'erase' | 'move' | 'delete' | 'duplicate' | 'undo' | 'redo' | 'clear' | 'fill' | 'reload';
+  reason:
+    | 'draw'
+    | 'shape'
+    | 'style'
+    | 'text'
+    | 'erase'
+    | 'move'
+    | 'resize'
+    | 'delete'
+    | 'duplicate'
+    | 'undo'
+    | 'redo'
+    | 'clear'
+    | 'fill'
+    | 'reload';
 };
 
 export type InkHistoryEvent = { canUndo: boolean; canRedo: boolean };
 
-/** When the lasso's selection changes: how many lines are selected (0: none). */
-export type InkSelectionEvent = { count: number };
+/**
+ * When the selection changes or its shapes are restyled: how many things are selected (0: none;
+ * a shape counts once), and of its shapes: how many, how many can be filled (not lines and
+ * arrows) and how many have corners (not ellipses either), the first fillable one's fill
+ * ("#rrggbb", "" for none) and opacity, and how round the first one's corners are (0 to 1).
+ */
+export type InkSelectionEvent = {
+  count: number;
+  shapes: number;
+  fillable: number;
+  cornered: number;
+  fill: string;
+  fillOpacity: number;
+  corner: number;
+};
+
+/** The eyedropper lifted: the colour of what was under it, as it was chosen ("#rrggbb"), and how solid. */
+export type InkColorPickEvent = { color: string; opacity: number };
+
+/**
+ * A new look for the selected shapes: `fill` for those that can be filled ("#aarrggbb" or
+ * "#rrggbb"; "" for none), `corner` for those with corners (0 square to 1 as round as can be).
+ * Changes made one after another to the same selection are one step to undo.
+ */
+export type InkShapeStyle = { fill?: string; corner?: number };
 
 /**
  * Typed text on the page, as InkText in mobile/src/lib/ink.ts. A text written with the note's
@@ -75,8 +116,8 @@ export type InkCanvasProps = ViewProps & {
   brush?: InkCanvasBrush;
   /** What the shape tool draws. */
   shape?: InkCanvasShape;
-  /** Whether a closed shape (not a line or an arrow) is drawn filled, in the pen's colour made light. */
-  shapeFill?: boolean;
+  /** The colour a new closed shape (not a line or an arrow) is filled with, "#aarrggbb" or "#rrggbb"; "" or none: not filled. */
+  shapeFill?: string;
   /** The pen's colour, as #rrggbb (or #aarrggbb). */
   color?: string;
   /** Line width, page units (a page is 1000 wide). */
@@ -100,6 +141,8 @@ export type InkCanvasProps = ViewProps & {
   onHistory?: (event: { nativeEvent: InkHistoryEvent }) => void;
   onStats?: (event: { nativeEvent: InkStatsEvent }) => void;
   onSelection?: (event: { nativeEvent: InkSelectionEvent }) => void;
+  /** With the 'pick' tool: the colour picked. */
+  onColorPick?: (event: { nativeEvent: InkColorPickEvent }) => void;
   onTextTap?: (event: { nativeEvent: InkTextTapEvent }) => void;
   /** While a text is being typed in (see beginTextEdit): the page moved or zoomed. */
   onCamera?: (event: { nativeEvent: InkCamera }) => void;
@@ -116,6 +159,8 @@ export type InkCanvasHandle = {
   duplicateSelection(): Promise<void>;
   /** Puts the selected lines back onto the page, unselected. */
   deselect(): Promise<void>;
+  /** Changes the fill or corners of the selected shapes (see InkShapeStyle). */
+  styleSelection(style: InkShapeStyle): Promise<void>;
   /** A typing box opened over the text `id` (0: a new one): the page stops drawing it and reports onCamera. */
   beginTextEdit(id: number): Promise<void>;
   /** Typing is done: the text as typed for `id` (0: a new one). Empty deletes it. One step to undo. */

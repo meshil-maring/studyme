@@ -62,7 +62,7 @@ describe('the tray of pens', () => {
     expect(editor.eraseWhole).toBe(true);
   });
 
-  it('sets the pen’s colour and how solid it is, and saves a colour with +', async () => {
+  it('sets the pen’s colour and how solid it is, and adds a colour to the favourites with ★', async () => {
     await render(<Tools />);
     await fireEvent.press(screen.getByLabelText('Colour'));
     expect(screen.getByLabelText('Pen colour')).toBeOnTheScreen();
@@ -74,17 +74,21 @@ describe('the tray of pens', () => {
     expect(editor.penOpacity).toBeCloseTo(0.95);
     expect(editor.lineFields(false)).toEqual({ o: 0.95 });
 
-    await fireEvent.press(screen.getByLabelText('Save this colour'));
+    await fireEvent.press(screen.getByLabelText('Add to favourites'));
     expect(setSetting).toHaveBeenCalledWith(expect.anything(), SETTINGS.inkColors, JSON.stringify(['#1f6fe5']));
 
-    // The grid and the ring pick colours too.
-    await fireEvent.press(screen.getByRole('tab', { name: 'Ring' }));
-    expect(screen.getByLabelText('Colour ring')).toBeOnTheScreen();
+    // The grid and the wheel pick colours too.
+    await fireEvent.press(screen.getByRole('tab', { name: 'Wheel' }));
+    expect(screen.getByLabelText('Hue ring')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Hex colour'), '2E9D4F');
+    expect(editor.penColor).toBe('#2e9d4f');
     await fireEvent.press(screen.getByRole('tab', { name: 'Grid' }));
     await fireEvent.press(screen.getByLabelText('Colour #000000'));
     expect(editor.penColor).toBe('#000000');
     await fireEvent.press(screen.getByLabelText('Close colours'));
     expect(screen.queryByLabelText('Pen colour')).toBeNull();
+    // The colour it closed on is in Recent.
+    expect(setSetting).toHaveBeenCalledWith(expect.anything(), SETTINGS.inkRecentColors, JSON.stringify(['#000000']));
     // The colour grid draws many swatches, slow on a busy machine.
   }, 15000);
 

@@ -6,8 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useKeyboardOverlap } from '@/components/notes/editor/use-keyboard-overlap';
 import { type InkEditor, useInkEditor } from '@/components/notes/handwriting';
-import { InkToolbar, InkTray, type InkShapes, type ShapeKind } from '@/components/notes/ink-toolbar';
+import { InkToolbar, InkTray, type InkShapes, type PagePicker, type ShapeKind, type ShapeStyle } from '@/components/notes/ink-toolbar';
 import { RichTypingBox, type RichInkText, type RichTypingEditor } from '@/components/notes/rich-typing-box';
+import { argbHex } from '@/lib/color';
 import { MAX_TEXTS, TEXT_SIZES, textPlacement, withTexts, type PenKind } from '@/lib/ink';
 import { withRichLines } from '@/lib/ink-rich-text';
 
@@ -16,6 +17,7 @@ import {
   type InkCanvasBrush,
   type InkCanvasHandle,
   type InkCanvasTool,
+  type InkSelectionEvent,
   type InkStatsEvent,
   type InkTextTapEvent,
   InkCanvasView,
@@ -29,6 +31,11 @@ type Typing = { id: number; text: RichInkText; camera: InkCamera };
 
 /** A tap this soon (ms) after typing stopped is the one that stopped it (as on the Skia page). */
 const AFTER_TYPING = 400;
+
+/** How solid a shape's fill is until another is chosen: light enough to write on. */
+const FILL_OPACITY = 0.3;
+
+const NOTHING_SELECTED: InkSelectionEvent = { count: 0, shapes: 0, fillable: 0, cornered: 0, fill: '', fillOpacity: 0, corner: 0 };
 
 /**
  * URL: /dev/ink-poc — the test screen of the native handwriting page (the proof of concept in
@@ -81,12 +88,17 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
   const [stock, setStock] = useState(false);
   const [cache, setCache] = useState(true);
   const [prediction, setPrediction] = useState(true);
-  // How many lines the native lasso holds; the lines themselves stay on the native side.
-  const [selected, setSelected] = useState(0);
+  // What the native selection holds (how many things, its shapes' look); the lines themselves stay on the native side.
+  const [selection, setSelection] = useState<InkSelectionEvent>(NOTHING_SELECTED);
+  const selected = selection.count;
   // The shape tool belongs to this page only: it draws with the pen chosen in the tray.
   const [shapeOn, setShapeOn] = useState(false);
   const [shapeKind, setShapeKind] = useState<ShapeKind>('rectangle');
-  const [shapeFill, setShapeFill] = useState(false);
+  // The fill chosen last ('' none): new shapes get it too.
+  const [shapeFill, setShapeFill] = useState({ color: '', opacity: FILL_OPACITY });
+  // The eyedropper: waiting for a touch on the page, and what to tell when it comes.
+  const [picking, setPicking] = useState(false);
+  const pickDone = useRef<((color: string) => void) | null>(null);
   // Typing: React Native's typing box over the page; the native page keeps and draws the texts.
   const [typing, setTypingState] = useState<Typing | null>(null);
   const typingRef = useRef<Typing | null>(null);
@@ -145,8 +157,35 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
       setShapeOn(!shapeOn);
     },
     choose: setShapeKind,
-    fill: shapeFill,
-    toggleFill: () => setShapeFill((f) => !f),
+  };
+
+  // The selected shapes' fill and corners, set from the tray's bubble.
+  const shapeStyle: ShapeStyle | null =
+    selection.fillable > 0 || selection.cornered > 0
+      ? {
+          fillable: selection.fillable,
+          cornered: selection.cornered,
+          fill: selection.fill,
+          fillOpacity: selection.fill ? selection.fillOpacity : shapeFill.opacity,
+          corner: selection.corner,
+          setFill: (color, opacity) => {
+            setShapeFill({ color, opacity });
+            void page.current?.styleSelection({ fill: color ? argbHex(color, opacity) : '' });
+          },
+          setCorner: (corner) => void page.current?.styleSelection({ corner }),
+        }
+      : null;
+
+  const pagePicker: PagePicker = {
+    start: (done) => {
+      finishTyping();
+      pickDone.current = done;
+      setPicking(true);
+    },
+    cancel: () => {
+      pickDone.current = null;
+      setPicking(false);
+    },
   };
 
   // The app's toolbar and tray, working the native page: undo, redo and clear go to it.
@@ -194,17 +233,19 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
   };
 
   const highlighter = editor.tool === 'highlighter';
-  const tool: InkCanvasTool = shapeOn
-    ? 'shape'
-    : editor.tool === 'eraser'
-      ? 'erase'
-      : editor.tool === 'select'
-        ? 'select'
-        : editor.tool === 'text'
-          ? 'text'
-          : editor.tool === 'pen' || highlighter
-            ? 'draw'
-            : 'pan';
+  const tool: InkCanvasTool = picking
+    ? 'pick'
+    : shapeOn
+      ? 'shape'
+      : editor.tool === 'eraser'
+        ? 'erase'
+        : editor.tool === 'select'
+          ? 'select'
+          : editor.tool === 'text'
+            ? 'text'
+            : editor.tool === 'pen' || highlighter
+              ? 'draw'
+              : 'pan';
 
   const brush: InkCanvasBrush = highlighter ? 'highlighter' : PEN_BRUSH[editor.penKind];
 
@@ -249,7 +290,7 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
           tool={tool}
           brush={brush}
           shape={shapeKind}
-          shapeFill={shapeFill}
+          shapeFill={shapeFill.color ? argbHex(shapeFill.color, shapeFill.opacity) : ''}
           color={highlighter ? editor.highlighterColor : editor.penColor}
           size={editor.tool === 'eraser' ? 3 : editor.size}
           opacity={highlighter ? editor.highlighterOpacity : editor.penOpacity}
@@ -266,7 +307,13 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
             void page.current?.requestStats();
           }}
           onHistory={(e) => setHistory(e.nativeEvent)}
-          onSelection={(e) => setSelected(e.nativeEvent.count)}
+          onSelection={(e) => setSelection(e.nativeEvent)}
+          onColorPick={(e) => {
+            const done = pickDone.current;
+            pickDone.current = null;
+            setPicking(false);
+            done?.(e.nativeEvent.color);
+          }}
           onStats={(e) => onStats(e.nativeEvent)}
           onTextTap={(e) => onTextTap(e.nativeEvent)}
           onCamera={(e) => {
@@ -317,7 +364,13 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
             <Chip label="Test panel" onPress={() => setPanel(true)} />
           </View>
         )}
-        <InkTray editor={tools} bottom={Math.max(insets.bottom, 8) + 8} pens={!shapeOn} />
+        <InkTray
+          editor={tools}
+          bottom={Math.max(insets.bottom, 8) + 8}
+          pens={!shapeOn}
+          shapeStyle={shapeStyle}
+          pagePicker={pagePicker}
+        />
         {/* Over the test panel, so what is typed can be seen; its toolbar sits on the keyboard. */}
         {typing ? (
           <RichTypingBox

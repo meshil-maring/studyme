@@ -89,7 +89,6 @@ internal class InkBrushes {
   fun lineColor(kind: String, color: Int, opacity: Float): Int {
     val base = when (kind) {
       HIGHLIGHTER -> HIGHLIGHTER_ALPHA
-      FILL -> FILL_ALPHA
       PENCIL -> PENCIL_ALPHA
       else -> 1f
     }
@@ -116,7 +115,6 @@ internal class InkBrushes {
   /** The pen a saved brush name (see [savedName]) stands for. */
   fun kindOf(savedName: String): String = when (savedName.substringBefore('/')) {
     "highlighter" -> HIGHLIGHTER
-    "fill" -> FILL
     "ink.marker" -> MARKER
     "ink.pressure-pen" -> PRESSURE_PEN
     BALLPOINT -> BALLPOINT
@@ -127,7 +125,7 @@ internal class InkBrushes {
   /** The brush family for [kind]; with [stock], the stock family closest to it, for comparison. */
   fun family(kind: String, stock: Boolean): BrushFamily = when {
     kind == HIGHLIGHTER -> stockHighlighter
-    kind == MARKER || kind == FILL -> stockMarker
+    kind == MARKER -> stockMarker
     kind == PRESSURE_PEN -> stockPen
     stock && kind == FOUNTAIN -> stockPen
     stock && kind == BALLPOINT -> stockMarker
@@ -137,7 +135,6 @@ internal class InkBrushes {
   /** The name and version a stroke of [kind] keeps in the draft format. */
   fun savedName(kind: String, stock: Boolean): String = when {
     kind == HIGHLIGHTER -> "highlighter/1"
-    kind == FILL -> "fill/1"
     kind == MARKER || (stock && kind == BALLPOINT) -> "ink.marker/1"
     kind == PRESSURE_PEN || (stock && kind == FOUNTAIN) -> "ink.pressure-pen/1"
     else -> "$kind/$VERSION"
@@ -295,12 +292,6 @@ internal class InkBrushes {
     const val PENCIL = "pencil"
     const val HIGHLIGHTER = "highlighter"
 
-    /**
-     * The inside of a shape: a "line" along its outline whose inside the page paints (see
-     * InkItem.fill), in the pen's colour, light enough to write on.
-     */
-    const val FILL = "fill"
-    const val FILL_ALPHA = 0.3f
     const val MARKER = "marker"
     const val PRESSURE_PEN = "pressure-pen"
 

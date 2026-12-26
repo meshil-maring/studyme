@@ -7,6 +7,7 @@ import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
 import expo.modules.inkcanvas.brushes.InkBrushes
+import expo.modules.inkcanvas.model.DraftShape
 import expo.modules.inkcanvas.model.DraftStroke
 import expo.modules.inkcanvas.model.DraftV3
 import expo.modules.inkcanvas.testing.SyntheticInk
@@ -82,6 +83,9 @@ internal object InkBridge {
       pressure = p,
       tilt = tilt,
       orientation = o,
+      shape = item.shape?.let {
+        DraftShape(it.kind, it.group.toString(36), it.part, it.x0, it.y0, it.x1, it.y1, it.corner, it.fill)
+      },
     )
   }
 

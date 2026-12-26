@@ -44,8 +44,16 @@ internal interface InkSurfaceListener {
   /** Measurements, when asked for or when a fill, save or reload is done. */
   fun statsReady(stats: Map<String, Any>)
 
-  /** When the lasso's selection changes: how many lines and texts are selected (0: none). */
-  fun selectionChanged(count: Int)
+  /**
+   * When the selection changes or is restyled: how many things are selected ("count", 0: none; a
+   * shape counts once), and its shapes: how many ("shapes"), how many can be filled ("fillable")
+   * or have corners ("cornered"), the first one's fill ("fill", "#rrggbb", "" for none, and
+   * "fillOpacity") and how round its corners are ("corner", 0 to 1).
+   */
+  fun selectionChanged(info: Map<String, Any>)
+
+  /** The eyedropper lifted: the colour under it ("color", "#rrggbb", and "opacity", 0 to 1). */
+  fun colorPicked(pick: Map<String, Any>)
 
   /**
    * A tap with the text tool: where (page units), the text there if any (see [TextItem.toMap]),
@@ -87,8 +95,10 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   // Set from the app (props).
   var tool = TOOL_DRAW
     set(value) {
-      // Another tool: the selection goes back onto the page.
-      if (value != TOOL_SELECT) deselect()
+      // A tool that writes, erases, types or moves the page: the selection goes back onto the page.
+      // The lasso and the shape tool work on it, and the eyedropper picks a colour for it.
+      if (value != TOOL_SELECT && value != TOOL_SHAPE && value != TOOL_PICK) deselect()
+      if (field == TOOL_PICK && value != TOOL_PICK) endPick(null)
       field = value
     }
   var brushKind = InkBrushes.FOUNTAIN
@@ -100,10 +110,10 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   /** What the shape tool draws: one of [InkShapes]' kinds. */
   var shape = InkShapes.RECTANGLE
 
-  /** Whether a closed shape (not a line or an arrow) is drawn filled, in the pen's colour made light. */
-  var shapeFill = false
+  /** The colour (ARGB) a new closed shape (not a line or an arrow) is filled with; null: not filled. */
+  var shapeFill: Int? = null
 
-  private fun fillsShape() = shapeFill && InkShapes.closed(shape)
+  private fun shapeFillNow(): Int? = if (InkShapes.closed(shape)) shapeFill else null
 
   /** The eraser's radius, page units. */
   var eraserSize = 12f
@@ -179,6 +189,18 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   private var shapeDownX = 0f
   private var shapeDownY = 0f
   private var shapeFarthest = 0f
+  private var shapeStart = 0L
+  private var shapeLastX = 0f
+  private var shapeLastY = 0f
+
+  /** A second finger is down while a finger drags out a shape: it comes out even (see InkShapes.even). */
+  private var evenPointer = -1
+
+  /** The eyedropper's touch. */
+  private var pickPointer = -1
+
+  /** Changes to the look of one selection (its fill, its corners) are one step to undo: this marks them. */
+  private var styleSession = Any()
 
   private var sentUndo = false
   private var sentRedo = false
@@ -285,6 +307,8 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       (pen && (e.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0) ||
       tool == TOOL_ERASE
     when {
+      // The eyedropper takes any touch, a finger too when only the pen writes.
+      tool == TOOL_PICK -> startPick(e, i)
       // With the text tool a finger taps too, also when only the pen writes.
       tool == TOOL_TEXT && type != MotionEvent.TOOL_TYPE_ERASER -> startTextTouch(e, i)
       tool == TOOL_PAN || (!pen && penOnly) -> startPan(e, i)
@@ -330,9 +354,20 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         cancelSelectGesture()
         startPinch(e)
       }
-      // A finger dragging out a shape, and a second one came: a pinch, no shape.
+      // A finger dragging out a shape, and a second one came. Both at once: a pinch, no shape.
+      // Once the shape is being drawn: while the second finger stays, the shape comes out even.
       SHAPE -> if (shapeTool == MotionEvent.TOOL_TYPE_FINGER) {
-        cancelShape()
+        val moved = shapeFarthest >= TAP_SLOP * resources.displayMetrics.density
+        if (!moved && e.eventTime - shapeStart < PINCH_GRACE_MS) {
+          cancelShape()
+          startPinch(e)
+        } else if (evenPointer < 0) {
+          evenPointer = e.getPointerId(e.actionIndex)
+          shapeTo(shapeLastX, shapeLastY)
+        }
+      }
+      PICK -> {
+        endPick(null)
         startPinch(e)
       }
       // While the pen writes (or just after), a finger is a palm.
@@ -418,6 +453,11 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         noteFarthest(e.getX(i), e.getY(i))
         resizeTo(camera.toWorldX(e.getX(i)), camera.toWorldY(e.getY(i)))
       }
+      PICK -> {
+        val i = e.findPointerIndex(pickPointer)
+        if (i < 0) return
+        pickAt(e.getX(i), e.getY(i))
+      }
     }
   }
 
@@ -442,6 +482,15 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       }
       SHAPE -> if (id == shapePointer) {
         endShape(e)
+        mode = IGNORE
+      } else if (id == evenPointer) {
+        // The second finger lifted: the shape follows the finger freely again.
+        evenPointer = -1
+        shapeTo(shapeLastX, shapeLastY)
+      }
+      PICK -> if (id == pickPointer) {
+        val i = e.findPointerIndex(pickPointer)
+        endPick(if (i >= 0) e.getX(i) to e.getY(i) else null)
         mode = IGNORE
       }
       PAN -> if (id == panPointer) {
@@ -477,6 +526,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       LASSO, DRAG -> endSelect(e)
       RESIZE -> endResize()
       SHAPE -> endShape(e)
+      PICK -> endPick(e.getX(e.actionIndex) to e.getY(e.actionIndex))
     }
     mode = IDLE
     stats.activity = InkStats.IDLE
@@ -497,6 +547,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       PAN, PINCH -> endMove()
       LASSO, DRAG, RESIZE -> cancelSelectGesture()
       SHAPE -> cancelShape()
+      PICK -> endPick(null)
     }
     strokeId = null
     mode = IDLE
@@ -635,6 +686,12 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       }
     }
     if (gone == null) return
+    // A shape goes whole: an arrow's head with its shaft.
+    val groups = gone.mapNotNullTo(HashSet()) { it.shape?.group }
+    if (groups.isNotEmpty()) {
+      val taken = gone.mapTo(HashSet()) { it.id }
+      for (item in doc.items) if (item.shape?.group in groups && item.id !in taken) gone.add(item)
+    }
     doc.takeOff(gone)
     page.removed(gone)
     erased.addAll(gone)
@@ -815,7 +872,12 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     busy = true
     inBackground {
       try {
-        val resized = items.map { InkItem(it.id, InkBridge.scaled(it.stroke, ox, oy, sx, sy), it.kind, it.brushName, it.highlighter) }
+        // A shape is drawn again at its new size, so its corners stay round and its arrowhead its size.
+        val resized = items.map { item ->
+          val info = item.shape?.scaled(ox, oy, sx, sy)
+          val stroke = info?.let { shapeStroke(it, item.stroke) } ?: InkBridge.scaled(item.stroke, ox, oy, sx, sy)
+          item.with(stroke, info)
+        }
         val resizedTexts = texts.map { it.scaled(ox, oy, sx, sy) }
         post {
           busy = false
@@ -892,35 +954,87 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     return inside
   }
 
-  /** The line under a tap (page units): ink first, as it is drawn on top, then highlighter. */
-  private fun lineAt(x: Float, y: Float): InkItem? {
+  /**
+   * The line under a tap (page units), or the filled shape it is inside: as they are drawn, the
+   * newest on top, ink over highlighter. With [shapesOnly], only lines drawn with the shape tool.
+   */
+  private fun lineAt(x: Float, y: Float, shapesOnly: Boolean = false): InkItem? {
     val r = TAP_REACH * resources.displayMetrics.density / camera.scale
     val area = ImmutableParallelogram.fromSegmentAndPadding(ImmutableSegment(ImmutableVec(x, y), ImmutableVec(x + 0.01f, y)), r)
     for (highlighter in listOf(false, true)) {
       for (k in doc.items.indices.reversed()) {
         val item = doc.items[k]
-        if (item.highlighter != highlighter || !item.overlaps(x - r, y - r, x + r, y + r)) continue
-        if (item.stroke.shape.intersects(area, AffineTransform.IDENTITY)) return item
+        if (item.highlighter != highlighter || (shapesOnly && item.shape == null) || !item.overlaps(x - r, y - r, x + r, y + r)) continue
+        if (item.stroke.shape.intersects(area, AffineTransform.IDENTITY) || item.insideFill(x, y)) return item
       }
     }
     return null
   }
 
-  /** Makes [items] and [texts] the selection: they come off the page's pictures and are drawn over it. */
+  /**
+   * Makes [items] and [texts] the selection: they come off the page's pictures and are drawn over
+   * it. A shape is selected whole (an arrow's head with its shaft).
+   */
   private fun select(items: List<InkItem>, texts: List<TextItem> = emptyList()) {
     deselect(tell = false)
-    if (items.isNotEmpty() || texts.isNotEmpty()) {
-      page.removed(items)
+    val all = withWholeShapes(items)
+    if (all.isNotEmpty() || texts.isNotEmpty()) {
+      page.removed(all)
       page.removedTexts(texts)
-      page.select(items, texts)
+      page.select(all, texts)
     }
-    listener?.selectionChanged(shownCount(items, texts))
+    styleSession = Any()
+    tellSelection()
   }
 
-  /** How many things the person sees selected: a filled shape is its outline plus its fill, so the fill isn't counted (unless only fills are selected). */
-  private fun shownCount(items: List<InkItem>, texts: List<TextItem>): Int {
-    val lines = items.count { !it.fill }
-    return (if (lines > 0) lines else items.size) + texts.size
+  /** [items] and the other lines of the shapes among them. */
+  private fun withWholeShapes(items: List<InkItem>): List<InkItem> {
+    val groups = items.mapNotNullTo(HashSet()) { it.shape?.group }
+    if (groups.isEmpty()) return items
+    val have = items.mapTo(HashSet()) { it.id }
+    val more = doc.items.filter { it.shape?.group in groups && it.id !in have }
+    return if (more.isEmpty()) items else items + more
+  }
+
+  /** Tells the app what is selected now (see [InkSurfaceListener.selectionChanged]). */
+  private fun tellSelection() {
+    val items = page.selection
+    val texts = page.selectionTexts
+    val groups = HashSet<Long>()
+    var lines = 0
+    var fillable: ShapeInfo? = null
+    var fillables = 0
+    var cornered: ShapeInfo? = null
+    var corners = 0
+    for (item in items) {
+      val s = item.shape
+      if (s == null) {
+        lines++
+        continue
+      }
+      groups.add(s.group)
+      if (s.fillable) {
+        fillables++
+        if (fillable == null) fillable = s
+      }
+      if (s.cornered) {
+        corners++
+        if (cornered == null) cornered = s
+      }
+    }
+    val fill = fillable?.fill
+    listener?.selectionChanged(
+      mapOf(
+        // What the person sees: a shape is one thing, however many lines it has.
+        "count" to lines + groups.size + texts.size,
+        "shapes" to groups.size,
+        "fillable" to fillables,
+        "cornered" to corners,
+        "fill" to (fill?.let { TextItem.hex(it) } ?: ""),
+        "fillOpacity" to (if (fill != null) Color.alpha(fill) / 255.0 else 0.0),
+        "corner" to (cornered?.corner?.toDouble() ?: 0.0),
+      ),
+    )
   }
 
   /** The selected lines go back onto the page, unchanged. */
@@ -933,7 +1047,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     page.select(emptyList())
     page.added(back)
     page.addedTexts(backTexts)
-    if (tell) listener?.selectionChanged(0)
+    if (tell) tellSelection()
   }
 
   /** Moves the selection (one step to undo); its lines keep their place in the drawing order. */
@@ -943,7 +1057,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     busy = true
     inBackground {
       try {
-        val moved = items.map { InkItem(it.id, InkBridge.moved(it.stroke, dx, dy), it.kind, it.brushName, it.highlighter) }
+        val moved = items.map { it.with(InkBridge.moved(it.stroke, dx, dy), it.shape?.moved(dx, dy)) }
         val movedTexts = texts.map { it.moved(dx, dy) }
         post {
           busy = false
@@ -980,7 +1094,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     doc.takeOffTexts(texts)
     doc.rememberRemoved(items, texts)
     changed(0, items.size + texts.size, "delete")
-    listener?.selectionChanged(0)
+    tellSelection()
   }
 
   /** Copies the selected lines a little below and to the right; the copies become the selection. */
@@ -996,14 +1110,21 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         val strokes = items.map { InkBridge.moved(it.stroke, DUPLICATE_OFFSET, DUPLICATE_OFFSET) }
         post {
           busy = false
-          val copies = items.mapIndexed { k, it -> InkItem(doc.newId(), strokes[k], it.kind, it.brushName, it.highlighter) }
+          // Each copied shape is a shape of its own: its lines get a group of their own.
+          val groups = HashMap<Long, Long>()
+          val copies = items.mapIndexed { k, it ->
+            val id = doc.newId()
+            val info = it.shape?.let { s -> s.moved(DUPLICATE_OFFSET, DUPLICATE_OFFSET).copy(group = groups.getOrPut(s.group) { id }) }
+            it.with(strokes[k], info, id)
+          }
           val textCopies = texts.map { it.moved(DUPLICATE_OFFSET, DUPLICATE_OFFSET, doc.newId()) }
           doc.add(copies, textCopies)
           if (page.hasSelection()) {
             // The originals go back onto the page; the copies become the selection.
             deselect(tell = false)
             page.select(copies, textCopies)
-            listener?.selectionChanged(shownCount(copies, textCopies))
+            styleSession = Any()
+            tellSelection()
           } else {
             page.added(copies)
             page.addedTexts(textCopies)
@@ -1049,7 +1170,11 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     shapeTool = e.getToolType(i)
     shapeDownX = e.getX(i)
     shapeDownY = e.getY(i)
+    shapeLastX = shapeDownX
+    shapeLastY = shapeDownY
+    shapeStart = e.eventTime
     shapeFarthest = 0f
+    evenPointer = -1
     shapeX0 = camera.toWorldX(shapeDownX)
     shapeY0 = camera.toWorldY(shapeDownY)
     shapeX1 = shapeX0
@@ -1058,11 +1183,21 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     stats.activity = InkStats.WRITING
   }
 
-  /** The drag went on to (screenX, screenY): the preview follows. */
+  /**
+   * The drag went on to (screenX, screenY): the preview follows. While a second finger is down,
+   * the shape comes out even (a square, a circle, a line at a multiple of 15°...).
+   */
   private fun shapeTo(screenX: Float, screenY: Float) {
+    shapeLastX = screenX
+    shapeLastY = screenY
     shapeFarthest = max(shapeFarthest, hypot(screenX - shapeDownX, screenY - shapeDownY))
     shapeX1 = camera.toWorldX(screenX)
     shapeY1 = camera.toWorldY(screenY)
+    if (evenPointer >= 0) {
+      val even = InkShapes.even(shape, shapeX0, shapeY0, shapeX1, shapeY1)
+      shapeX1 = even[0]
+      shapeY1 = even[1]
+    }
     val kind = brushKind
     val width = brushes.lineSize(kind, size, stockBrushes)
     val path = page.shape
@@ -1077,49 +1212,45 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     }
     page.shapePaint.color = brushes.lineColor(kind, color, opacity)
     page.shapePaint.strokeWidth = max(1f, width * s)
-    page.shapeFillOn = fillsShape()
-    page.shapeFillPaint.color = brushes.lineColor(InkBrushes.FILL, color, opacity)
+    val fill = shapeFillNow()
+    page.shapeFillOn = fill != null
+    if (fill != null) page.shapeFillPaint.color = fill
     page.shapeOn = true
     page.invalidate()
   }
 
-  /** The touch lifted: the shape becomes lines with the pen, colour, width and opacity chosen (one step to undo). */
+  /**
+   * The touch lifted: the shape becomes lines with the pen, colour, width and opacity chosen (one
+   * step to undo), and is selected. A tap draws nothing: it selects the shape tapped, if any.
+   */
   private fun endShape(e: MotionEvent) {
     val i = e.findPointerIndex(shapePointer)
     if (i >= 0) shapeTo(e.getX(i), e.getY(i))
     cancelShape()
     if (isPen(shapeTool)) lastPenUp = e.eventTime
-    // A tap draws nothing.
-    if (shapeFarthest < TAP_SLOP * resources.displayMetrics.density) return
+    if (shapeFarthest < TAP_SLOP * resources.displayMetrics.density) {
+      lineAt(shapeX0, shapeY0, shapesOnly = true)?.let { select(listOf(it)) }
+      return
+    }
     val kind = brushKind
     val width = brushes.lineSize(kind, size, stockBrushes)
     try {
       val brush = brushes.brush(kind, brushes.lineColor(kind, color, opacity), width, stockBrushes)
       val name = brushes.savedName(kind, stockBrushes)
       val cm = cmPerUnit()
-      val step = max(1f, width * 0.75f)
-      val outlines = InkShapes.outlines(shape, shapeX0, shapeY0, shapeX1, shapeY1, width)
-      // The fill first, so its outline is drawn over it.
-      // A fill that can't be made leaves the outline alone.
-      val fill = if (fillsShape() && outlines.isNotEmpty()) {
-        try {
-          val fillBrush = brushes.brush(InkBrushes.FILL, brushes.lineColor(InkBrushes.FILL, color, opacity), 0.5f, false)
-          listOf(InkItem(doc.newId(), InkBridge.line(outlines[0], fillBrush, cm), InkBrushes.FILL, brushes.savedName(InkBrushes.FILL, false), false))
-        } catch (t: Throwable) {
-          failed("fill", t)
-          emptyList()
-        }
-      } else {
-        emptyList()
-      }
-      val items = fill + outlines.map {
-        val stroke = InkBridge.line(InkShapes.densify(it, step), brush, cm)
-        InkItem(doc.newId(), stroke, kind, name, kind == InkBrushes.HIGHLIGHTER)
+      val corner = InkShapes.defaultCorner(shape)
+      val fill = shapeFillNow()
+      val outlines = InkShapes.outlines(shape, shapeX0, shapeY0, shapeX1, shapeY1, width, corner)
+      val ids = outlines.map { doc.newId() }
+      // The shape's lines share the first one's id as their group; the fill goes with the outline.
+      val items = outlines.mapIndexed { part, outline ->
+        val info = ShapeInfo(ids[0], part, shape, shapeX0, shapeY0, shapeX1, shapeY1, corner, if (part == 0) fill else null)
+        InkItem(ids[part], shapeLine(outline, brush, cm), kind, name, kind == InkBrushes.HIGHLIGHTER, info)
       }
       doc.add(items)
       page.added(items)
       changed(items.size, 0, "shape")
-      // Selected, to move, resize or delete it straight away.
+      // Selected, to move, resize, fill or delete it straight away.
       select(items)
     } catch (t: Throwable) {
       failed("shape", t)
@@ -1127,10 +1258,107 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   }
 
   private fun cancelShape() {
+    evenPointer = -1
     if (!page.shapeOn) return
     page.shapeOn = false
     page.shape.reset()
     page.invalidate()
+  }
+
+  /** A shape's outline as a line with [brush]: points as close as a hand's, taken slowly so no pen thins it. */
+  private fun shapeLine(outline: FloatArray, brush: androidx.ink.brush.Brush, cm: Float): Stroke =
+    InkBridge.line(InkShapes.densify(outline, max(1f, brush.size * 0.75f)), brush, cm)
+
+  /** The line of shape [info] drawn again with the pen of [was] (its colour, width and opacity). */
+  private fun shapeStroke(info: ShapeInfo, was: Stroke): Stroke? {
+    val outline = info.outline(was.brush.size) ?: return null
+    return shapeLine(outline, was.brush, was.inputs.getStrokeUnitLengthCm())
+  }
+
+  /**
+   * Changes the look of the selected shapes: [fields] may have "fill" (a colour as "#aarrggbb" or
+   * "#rrggbb"; "" for none) for those that can be filled, and "corner" (0 to 1) for those with
+   * corners. Changes to one selection, one after another, are one step to undo (a slider dragged).
+   * The new fill is also what the next shapes get, as the app keeps it ([shapeFill]).
+   */
+  fun styleSelection(fields: Map<String, Any?>) {
+    if (busy || page.selection.isEmpty()) return
+    val fillField = fields["fill"] as? String
+    val setFill = fillField != null
+    val fill = if (fillField.isNullOrEmpty()) null else parseColorOrNull(fillField)
+    if (setFill && !fillField.isNullOrEmpty() && fill == null) return
+    val corner = (fields["corner"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
+    val gone = ArrayList<InkItem>()
+    val came = ArrayList<InkItem>()
+    val next = page.selection.map { item ->
+      val s = item.shape ?: return@map item
+      var info = s
+      if (setFill && s.fillable) info = info.copy(fill = fill)
+      if (corner != null && s.cornered) info = info.copy(corner = corner)
+      if (info == s) return@map item
+      val stroke = if (info.corner != s.corner) shapeStroke(info, item.stroke) ?: item.stroke else item.stroke
+      val styled = item.with(stroke, info)
+      gone.add(item)
+      came.add(styled)
+      styled
+    }
+    if (came.isEmpty()) return
+    doc.swap(gone, came, mergeKey = styleSession)
+    page.select(next, page.selectionTexts)
+    changed(came.size, gone.size, "style")
+    tellSelection()
+  }
+
+  private fun parseColorOrNull(value: String): Int? = try {
+    Color.parseColor(value)
+  } catch (_: IllegalArgumentException) {
+    null
+  }
+
+  // --- The eyedropper ---------------------------------------------------------------------
+
+  /** A touch with the eyedropper: the colour under it shows above the finger; lifting picks it. */
+  private fun startPick(e: MotionEvent, i: Int) {
+    pickPointer = e.getPointerId(i)
+    mode = PICK
+    pickAt(e.getX(i), e.getY(i))
+  }
+
+  private fun pickAt(screenX: Float, screenY: Float) {
+    page.pickX = screenX
+    page.pickY = screenY
+    page.pickColor = colorAt(camera.toWorldX(screenX), camera.toWorldY(screenY)) or 0xFF000000.toInt()
+    page.pickOn = true
+    page.invalidate()
+  }
+
+  /** The eyedropper lifted at [at] (screen pixels; null: taken away, nothing picked). */
+  private fun endPick(at: Pair<Float, Float>?) {
+    if (page.pickOn) {
+      page.pickOn = false
+      page.invalidate()
+    }
+    pickPointer = -1
+    if (at == null) return
+    val c = colorAt(camera.toWorldX(at.first), camera.toWorldY(at.second))
+    listener?.colorPicked(mapOf("color" to TextItem.hex(c), "opacity" to Color.alpha(c) / 255.0))
+  }
+
+  /**
+   * The colour of what is drawn at (x, y), page units, as it was chosen: a typed text's, a line's
+   * (a highlighter's as it was picked, before it was made see-through), a filled shape's inside,
+   * or the paper's. Texts are on top, then the newest lines.
+   */
+  private fun colorAt(x: Float, y: Float): Int {
+    textAt(x, y)?.let { return it.color }
+    val item = lineAt(x, y) ?: return page.paperColor(x, y)
+    val r = TAP_REACH * resources.displayMetrics.density / camera.scale
+    val area = ImmutableParallelogram.fromSegmentAndPadding(ImmutableSegment(ImmutableVec(x, y), ImmutableVec(x + 0.01f, y)), r)
+    val fill = item.shape?.fill
+    if (fill != null && !item.stroke.shape.intersects(area, AffineTransform.IDENTITY)) return fill
+    val argb = item.stroke.brush.colorIntArgb
+    // A highlighter is drawn see-through: what was picked for it is the colour itself.
+    return if (item.highlighter) argb or 0xFF000000.toInt() else argb
   }
 
   // --- Moving the page --------------------------------------------------------------------
@@ -1479,9 +1707,16 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     draftTexts: List<DraftText> = emptyList(),
   ) {
     val t0 = SystemClock.elapsedRealtimeNanos()
+    // A saved shape's lines get new ids here, and a new group: the new id of its first line.
+    val groups = HashMap<String, Long>()
     val items = built.mapIndexed { i, stroke ->
-      val k = brushes.kindOf(drafts[i].brush)
-      InkItem(doc.newId(), stroke, k, drafts[i].brush, k == InkBrushes.HIGHLIGHTER)
+      val d = drafts[i]
+      val k = brushes.kindOf(d.brush)
+      val id = doc.newId()
+      val info = d.shape?.let { s ->
+        ShapeInfo(groups.getOrPut(s.group) { id }, s.part, s.kind, s.x0, s.y0, s.x1, s.y1, s.corner, s.fill)
+      }
+      InkItem(id, stroke, k, d.brush, k == InkBrushes.HIGHLIGHTER, info)
     }
     val texts = draftTexts.mapNotNull {
       TextItem.from(
@@ -1567,6 +1802,9 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     const val TOOL_SHAPE = "shape"
     const val TOOL_TEXT = "text"
 
+    /** The eyedropper: a touch picks the colour under it (see [InkSurfaceListener.colorPicked]). */
+    const val TOOL_PICK = "pick"
+
     private const val IDLE = 0
     private const val DRAW = 1
     private const val ERASE = 2
@@ -1585,6 +1823,9 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
 
     /** A corner handle of the selection being dragged (the lasso or the shape tool). */
     private const val RESIZE = 9
+
+    /** The eyedropper looking for a colour. */
+    private const val PICK = 10
 
     /** The smallest a resized selection's side gets (page units), and the most it grows at once. */
     private const val MIN_SIDE = 12f

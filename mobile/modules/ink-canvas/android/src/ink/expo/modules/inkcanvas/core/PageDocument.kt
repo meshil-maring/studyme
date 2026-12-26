@@ -4,7 +4,6 @@ import android.graphics.Path
 import androidx.ink.geometry.Box
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
-import expo.modules.inkcanvas.brushes.InkBrushes
 
 /** A finished line on the page. Its id also gives its place: lines are drawn in id order. */
 internal class InkItem(
@@ -15,25 +14,56 @@ internal class InkItem(
   /** The name and version the draft format keeps for its brush. */
   val brushName: String,
   val highlighter: Boolean,
+  /** Drawn with the shape tool: what shape it is part of; null for writing. */
+  val shape: ShapeInfo? = null,
 ) {
   /** Where it is on the page (page units), or null if it has no shape. */
   val box: Box? = stroke.shape.computeBoundingBox()
 
-  /** The inside of a shape (see InkBrushes.FILL): painted, not drawn as a line. */
-  val fill = kind == InkBrushes.FILL
+  /** The same line in another place or look, keeping its pen; its id unless given another. */
+  fun with(stroke: Stroke, shape: ShapeInfo?, id: Long = this.id) = InkItem(id, stroke, kind, brushName, highlighter, shape)
 
-  /** The outline whose inside a fill paints, page units; null for a line. */
-  val fillPath: Path? by lazy {
-    if (!fill) return@lazy null
+  /** The outline's points (x, y pairs, page units), for a filled shape's inside. */
+  private val outlinePoints: FloatArray by lazy {
     val inputs = stroke.inputs
     val input = StrokeInput()
-    Path().apply {
+    FloatArray(2 * inputs.size).also {
       for (i in 0 until inputs.size) {
         inputs.populate(i, input)
-        if (i == 0) moveTo(input.x, input.y) else lineTo(input.x, input.y)
+        it[2 * i] = input.x
+        it[2 * i + 1] = input.y
       }
+    }
+  }
+
+  /** The inside a filled shape paints in [ShapeInfo.fill] under its outline, page units; null when not filled. */
+  val fillPath: Path? by lazy {
+    if (shape?.fill == null || !shape.fillable) return@lazy null
+    val p = outlinePoints
+    Path().apply {
+      for (k in 0 until p.size - 1 step 2) if (k == 0) moveTo(p[k], p[k + 1]) else lineTo(p[k], p[k + 1])
       close()
     }
+  }
+
+  /** Whether (x, y), page units, is inside this filled shape (even-odd, as its fill is painted). */
+  fun insideFill(x: Float, y: Float): Boolean {
+    if (fillPath == null) return false
+    val b = box ?: return false
+    if (x < b.xMin || x > b.xMax || y < b.yMin || y > b.yMax) return false
+    val p = outlinePoints
+    val n = p.size / 2
+    var inside = false
+    var j = n - 1
+    for (i in 0 until n) {
+      val xi = p[2 * i]
+      val yi = p[2 * i + 1]
+      val xj = p[2 * j]
+      val yj = p[2 * j + 1]
+      if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
+      j = i
+    }
+    return inside
   }
 
   fun overlaps(minX: Float, minY: Float, maxX: Float, maxY: Float): Boolean {
@@ -108,20 +138,48 @@ internal class PageDocument {
   /**
    * Swaps lines for others in one step, as moving a selection does: [came] are the same lines
    * moved, keeping their ids, so they keep their place in the drawing order.
+   *
+   * With a [mergeKey], a swap right after another with the same key (nothing else done between,
+   * nor undone) joins that one's step: dragging a slider over a shape's corners is one step.
    */
   fun swap(
     gone: List<InkItem>,
     came: List<InkItem>,
     goneTexts: List<TextItem> = emptyList(),
     cameTexts: List<TextItem> = emptyList(),
+    mergeKey: Any? = null,
   ): PageChange {
     takeOff(gone)
     takeOffTexts(goneTexts)
     for (item in came) insert(item)
     for (text in cameTexts) insertText(text)
+    val last = undoStack.lastOrNull()
+    if (mergeKey != null && mergeKey === lastMergeKey && last != null && last === lastMerged && goneTexts.isEmpty() && cameTexts.isEmpty()) {
+      // The step keeps each line as it was before the first swap, and takes its newest look.
+      val added = LinkedHashMap<Long, InkItem>()
+      for (item in last.added) added[item.id] = item
+      val removed = LinkedHashMap<Long, InkItem>()
+      for (item in last.removed) removed[item.id] = item
+      for (item in gone) if (item.id !in added) removed[item.id] = item
+      for (item in came) added[item.id] = item
+      val step = Step(added.values.sortedBy { it.id }, removed.values.sortedBy { it.id }, last.addedTexts, last.removedTexts)
+      undoStack.removeLast()
+      undoStack.addLast(step)
+      redoStack.clear()
+      lastMerged = step
+      return PageChange(came, gone)
+    }
     remember(Step(came.sortedBy { it.id }, gone.sortedBy { it.id }, cameTexts.sortedBy { it.id }, goneTexts.sortedBy { it.id }))
+    if (mergeKey != null) {
+      lastMergeKey = mergeKey
+      lastMerged = undoStack.lastOrNull()
+    }
     return PageChange(came, gone, cameTexts, goneTexts)
   }
+
+  // The last step a swap with a merge key made, and its key (see [swap]).
+  private var lastMergeKey: Any? = null
+  private var lastMerged: Step? = null
 
   /** Takes everything off, as one step. */
   fun clear(): PageChange {

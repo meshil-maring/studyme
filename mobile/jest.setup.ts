@@ -67,14 +67,27 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
+// Worklets (the colour panel's gestures hand colours back to JavaScript): no UI thread in tests,
+// so what is scheduled runs at once.
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
+  scheduleOnUI: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
+}));
+
 // Gestures (the image viewer's pinch, pan and double-tap): can't be performed in tests, so the
-// detectors just show their children and the gestures do nothing. The buttons still work.
+// detectors just show their children and the gestures do nothing. The buttons still work. As in
+// the app, a detector outside a GestureHandlerRootView throws: the app has no root of its own.
 jest.mock('react-native-gesture-handler', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   const gesture = () => ({});
+  const Root = React.createContext(false);
   return {
-    GestureHandlerRootView: View,
-    GestureDetector: ({ children }: { children: React.ReactNode }) => children,
+    GestureHandlerRootView: (props: React.ComponentProps<typeof View>) => React.createElement(Root, { value: true }, React.createElement(View, props)),
+    GestureDetector: function GestureDetector({ children }: { children: React.ReactNode }) {
+      if (!React.useContext(Root)) throw new Error('GestureDetector must be used as a descendant of GestureHandlerRootView.');
+      return children;
+    },
     usePinchGesture: gesture,
     usePanGesture: gesture,
     useTapGesture: gesture,
