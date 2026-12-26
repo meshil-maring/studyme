@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Keyboard, Platform } from 'react-native';
+
+import * as dialogs from '@/lib/dialogs';
+import { RICH_BOLD } from '@/lib/ink-rich-text';
 
 jest.mock('expo-router', () => {
   const { mockRouter } = jest.requireActual('@/test-utils/mock-router');
@@ -21,7 +24,7 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(() => Promise.resol
 // A build with the native page, which here is a stand-in that keeps its props and the calls made to it.
 jest.mock('expo', () => {
   const { Component } = jest.requireActual('react');
-  const page = { props: {} as Record<string, unknown>, calls: [] as string[] };
+  const page = { props: {} as Record<string, unknown>, calls: [] as string[], texts: [] as Record<string, unknown>[] };
   class FakePage extends Component<Record<string, unknown>> {
     undo = () => this.call('undo');
     redo = () => this.call('redo');
@@ -35,7 +38,11 @@ jest.mock('expo', () => {
     duplicateSelection = () => this.call('duplicateSelection');
     deselect = () => this.call('deselect');
     beginTextEdit = (id: number) => this.call(`beginTextEdit ${id}`);
-    finishTextEdit = (id: number, text: { t: string }) => this.call(`finishTextEdit ${id} ${text.t}`);
+    scrollPage = (dy: number, room: number) => this.call(`scrollPage ${dy} ${room}`);
+    finishTextEdit = (id: number, text: { t: string }) => {
+      page.texts.push(text);
+      return this.call(`finishTextEdit ${id} ${text.t}`);
+    };
     call(name: string) {
       page.calls.push(name);
       return Promise.resolve();
@@ -58,11 +65,83 @@ Object.defineProperty(Platform, 'OS', { get: () => 'android' });
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const InkPocScreen = (require('@/app/dev/ink-poc') as typeof import('@/app/dev/ink-poc')).default;
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const page = (require('expo') as { fakeInkPage: { props: Record<string, unknown>; calls: string[] } }).fakeInkPage;
+const page = (require('expo') as { fakeInkPage: { props: Record<string, unknown>; calls: string[]; texts: Record<string, unknown>[] } })
+  .fakeInkPage;
 
 type Handler = (event: { nativeEvent: Record<string, unknown> }) => void;
 const send = (name: string, nativeEvent: Record<string, unknown>) =>
   act(() => (page.props[name] as Handler)({ nativeEvent }));
+
+/** What the screen does when the phone's keyboard comes up (its top 500 dp down) or goes down. */
+let keyboardListeners: Record<string, ((event?: unknown) => void)[]> = {};
+const keyboard = (event: 'keyboardDidShow' | 'keyboardDidHide') =>
+  act(async () => {
+    for (const listener of keyboardListeners[event] ?? []) listener({ endCoordinates: { screenY: 500, screenX: 0, width: 400, height: 300 } });
+  });
+
+beforeEach(() => {
+  page.calls = [];
+  page.texts = [];
+  keyboardListeners = {};
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, listener: () => void) => {
+    (keyboardListeners[event] ??= []).push(listener);
+    return { remove: jest.fn() };
+  }) as unknown as typeof Keyboard.addListener);
+  jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+  jest.spyOn(dialogs, 'toast').mockImplementation(() => {});
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+const camera = { scale: 0.4, scrollX: 0, scrollY: 0, pageWidth: 1000, pageHeight: 1414 };
+
+/** The Text tool, a tap on the page, the cursor in the new box and the keyboard up. */
+async function startTyping() {
+  await render(<InkPocScreen />);
+  await fireEvent.press(screen.getByLabelText('Text'));
+  await send('onTextTap', { x: 300, y: 400, texts: 0, camera });
+  const box = screen.getByLabelText('Text on the page');
+  await fireEvent(box, 'focus');
+  await keyboard('keyboardDidShow');
+  return box;
+}
+
+/** Puts the cursor (or a selection) in the box. */
+const select = (box: ReturnType<typeof screen.getByLabelText>, start: number, end = start) =>
+  fireEvent(box, 'selectionChange', { nativeEvent: { selection: { start, end } } });
+
+/** A finger that went down at (x0, y0) and is now at (x, y), as React Native's responder system tracks it. */
+const finger = (x0: number, y0: number, x: number, y: number, at: number) => ({
+  touchHistory: {
+    numberActiveTouches: 1,
+    indexOfSingleActiveTouch: 0,
+    mostRecentTimeStamp: at,
+    touchBank: [
+      {
+        touchActive: true,
+        startPageX: x0,
+        startPageY: y0,
+        startTimeStamp: 0,
+        currentPageX: x,
+        currentPageY: y,
+        currentTimeStamp: at,
+        previousPageX: x0,
+        previousPageY: y0,
+        previousTimeStamp: 0,
+      },
+    ],
+  },
+});
+
+/** The page's view and the box laid out: how tall each is (dp). */
+const layOut = async (area: number, box: number) => {
+  await fireEvent(screen.getByTestId('ink-page-area'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: area } } });
+  await fireEvent(screen.getByTestId('typing-box'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: box } } });
+};
+
+/** The words the box shows (it shows them styled, as children of its TextInput). */
+type Shown = string | { children: readonly Shown[] };
+const shown = (node: Shown): string => (typeof node === 'string' ? node : node.children.map(shown).join(''));
 
 describe('the native ink test screen', () => {
   it('works the native page with the app’s pens, toolbar and test panel', async () => {
@@ -127,12 +206,13 @@ describe('the native ink test screen', () => {
     await fireEvent.press(screen.getByLabelText('Text'));
     expect(page.props.tool).toBe('text');
 
-    const camera = { scale: 0.4, scrollX: 0, scrollY: 0, pageWidth: 1000, pageHeight: 1414 };
     await send('onTextTap', { x: 300, y: 400, texts: 0, camera });
     expect(page.calls).toContain('beginTextEdit 0');
     await fireEvent.changeText(screen.getByLabelText('Text on the page'), 'Hello');
     await fireEvent.press(screen.getByLabelText('Done typing'));
     expect(page.calls).toContain('finishTextEdit 0 Hello');
+    // With its lines as the page draws them.
+    expect(JSON.parse(page.texts[0].r as string)).toEqual([{ s: [['Hello', 0]] }]);
     expect(screen.queryByLabelText('Text on the page')).toBeNull();
 
     // A text already there opens with what it says; the bin deletes it. (A tap just after typing
@@ -146,10 +226,107 @@ describe('the native ink test screen', () => {
       text: { id: 7, x: 108, y: 120, w: 200, s: 42, c: '#1f2933', t: 'Hello', l: ['Hello'] },
     });
     expect(page.calls).toContain('beginTextEdit 7');
-    expect(screen.getByLabelText('Text on the page').props.value).toBe('Hello');
+    expect(shown(screen.getByLabelText('Text on the page'))).toBe('Hello');
     await fireEvent.press(screen.getByLabelText('Delete this text'));
     expect(page.calls).toContain('finishTextEdit 7 ');
     later.mockRestore();
+  });
+
+  it('puts the note’s keyboard toolbar on a text box, and the page gets the text formatted', async () => {
+    const box = await startTyping();
+    for (const key of ['Text formatting', 'Lists', 'Indent', 'Alignment', 'Insert', 'Attach']) {
+      expect(screen.getByLabelText(key)).toBeOnTheScreen();
+    }
+
+    await fireEvent.changeText(box, 'Causes of war');
+    await select(box, 0, 6);
+    await fireEvent.press(screen.getByLabelText('Text formatting'));
+    expect(screen.getByTestId('command-menu')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Bold'));
+    expect(screen.queryByTestId('command-menu')).toBeNull();
+    // The box shows the marks while it is typed in; the keyboard stays up.
+    expect(shown(box)).toBe('**Causes** of war');
+    expect(Keyboard.dismiss).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Lists'));
+    await fireEvent.press(screen.getByLabelText('Bulleted list'));
+    await fireEvent.press(screen.getByLabelText('Done typing'));
+    expect(page.calls).toContain('finishTextEdit 0 - **Causes** of war');
+    expect(JSON.parse(page.texts[0].r as string)).toEqual([{ m: '•', s: [['Causes', RICH_BOLD], [' of war', 0]] }]);
+  });
+
+  it('gives the page the text formatted however typing stops', async () => {
+    const box = await startTyping();
+    await fireEvent.changeText(box, '# Plan');
+    // A tap on the page stops typing.
+    await send('onTextTap', { x: 600, y: 900, texts: 0, camera });
+    expect(page.calls).toContain('finishTextEdit 0 # Plan');
+    expect(JSON.parse(page.texts[0].r as string)).toEqual([{ h: 1, s: [['Plan', 0]] }]);
+  });
+
+  it('opens the formatting menu with "/", undoes in the box, and closes the toolbar with the keyboard', async () => {
+    const box = await startTyping();
+    await fireEvent.changeText(box, '/');
+    expect(screen.getByTestId('command-menu')).toBeOnTheScreen();
+    await select(box, 1);
+    await fireEvent.press(screen.getByLabelText('Heading 2'));
+    expect(shown(box)).toBe('## ');
+
+    const [, boxUndo] = screen.getAllByLabelText('Undo');
+    await fireEvent.press(boxUndo);
+    expect(shown(box)).toBe('/');
+
+    await keyboard('keyboardDidHide');
+    expect(screen.queryByTestId('command-toolbar')).toBeNull();
+    // Still typing: the keyboard only went down.
+    expect(screen.getByLabelText('Text on the page')).toBeOnTheScreen();
+  });
+
+  it('says which commands the page can’t do yet, and goes back to the pen from Doodle', async () => {
+    await startTyping();
+    await fireEvent.press(screen.getByLabelText('Attach'));
+    await fireEvent.press(screen.getByLabelText('Photos, coming soon'));
+    expect(dialogs.toast).toHaveBeenCalledWith('Photos is coming soon');
+    await fireEvent.press(screen.getByLabelText('Insert'));
+    expect(screen.getByLabelText('Table, coming soon')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByLabelText('Attach'));
+    await fireEvent.press(screen.getByLabelText('Doodle'));
+    expect(screen.queryByLabelText('Text on the page')).toBeNull();
+    expect(page.props.tool).toBe('draw');
+  });
+
+  it('moves the box with its move button, and the page gets the text where it was put', async () => {
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'Moved');
+    // On lined paper, the tap at (300, 400) put the text after the margin, on the row it was in.
+    const move = screen.getByLabelText('Move this text');
+    await fireEvent(move, 'responderGrant', finger(100, 100, 100, 100, 1));
+    // 40 and 80 dp at 0.4 dp a unit: 100 and 200 page units.
+    await fireEvent(move, 'responderMove', finger(100, 100, 140, 180, 2));
+    await fireEvent(move, 'responderRelease', finger(100, 100, 140, 180, 3));
+    // A screen reader moves it by steps.
+    await fireEvent(move, 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
+    await fireEvent.press(screen.getByLabelText('Done typing'));
+    expect(page.texts[0]).toMatchObject({ t: 'Moved', x: 108 + 100, y: 392 + 200 + 40 });
+  });
+
+  it('moves the page to keep the box above the toolbar on the keyboard', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Text'));
+    // Low on the page: the row at 1288 is 515 dp down, under the toolbar of a 600 dp view.
+    await send('onTextTap', { x: 300, y: 1300, texts: 0, camera });
+    await fireEvent(screen.getByLabelText('Text on the page'), 'focus');
+    await keyboard('keyboardDidShow');
+    await layOut(600, 100);
+    // Its bottom (515 - 44 for its buttons + 100) goes 12 dp above the toolbar (52 high, 8 round it).
+    expect(page.calls).toContain(`scrollPage ${Math.round(515.2 - 44 + 100 - (600 - 60 - 12))} 60`);
+
+    // Where the box already shows, the page stays put.
+    page.calls = [];
+    await send('onCamera', { ...camera, scrollY: 200 });
+    await fireEvent(screen.getByTestId('typing-box'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 120 } } });
+    expect(page.calls.filter((c) => c.startsWith('scrollPage'))).toEqual([]);
   });
 
   it('draws shapes with the chosen pen until another tool is picked', async () => {

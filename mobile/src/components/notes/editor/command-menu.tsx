@@ -34,6 +34,7 @@ export function CommandMenu({
   anchorX,
   screenWidth,
   maxHeight,
+  unavailable,
   onRun,
 }: {
   menu: MenuKey;
@@ -45,13 +46,16 @@ export function CommandMenu({
   screenWidth: number;
   /** The room above the toolbar. */
   maxHeight: number;
+  /** Ids of commands that can't be used here: shown as coming soon, and left out of the recent ones. */
+  unavailable?: ReadonlySet<string>;
   onRun: (command: EditorCommand) => void;
 }) {
   const width = Math.min(MENU_WIDTH, screenWidth - EDGE * 2);
   // Starts a little left of its key, kept on the screen.
   const left = Math.max(EDGE, Math.min(anchorX - 36, screenWidth - width - EDGE));
   const pointerLeft = Math.max(16, Math.min(anchorX - left - POINTER / 2, width - 16 - POINTER));
-  const recentCommands = recent.map(commandById).filter((c): c is EditorCommand => Boolean(c));
+  const recentCommands = recent.map(commandById).filter((c): c is EditorCommand => c !== undefined && !unavailable?.has(c.id));
+  const soon = (command: EditorCommand) => command.soon === true || unavailable?.has(command.id) === true;
   const label = MENUS.find((m) => m.key === menu)?.label ?? 'Commands';
 
   // Fades and rises in when it opens (and when another key's menu takes its place).
@@ -107,15 +111,15 @@ export function CommandMenu({
                   key={command.id}
                   onPress={() => onRun(command)}
                   accessibilityRole="button"
-                  accessibilityLabel={command.soon ? `${command.label}, coming soon` : command.label}
+                  accessibilityLabel={soon(command) ? `${command.label}, coming soon` : command.label}
                   className="flex-row items-center gap-3.5 rounded-lg"
                   style={({ pressed }) => ({ minHeight: 44, backgroundColor: pressed ? look.border : 'transparent' })}
                 >
-                  <CommandTile command={command} look={look} />
-                  <Text className="flex-1 text-base" style={{ color: command.soon ? look.secondary : look.text }} numberOfLines={1}>
+                  <CommandTile command={command} look={look} soon={soon(command)} />
+                  <Text className="flex-1 text-base" style={{ color: soon(command) ? look.secondary : look.text }} numberOfLines={1}>
                     {command.label}
                   </Text>
-                  {command.soon ? (
+                  {soon(command) ? (
                     <Text className="rounded-full px-2 py-0.5 text-xs font-semibold" style={{ color: look.secondary, backgroundColor: look.border }}>
                       Soon
                     </Text>

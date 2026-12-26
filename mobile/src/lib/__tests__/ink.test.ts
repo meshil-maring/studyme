@@ -29,6 +29,7 @@ import {
   moveTexts,
   textAt,
   textBounds,
+  textMovedBy,
   textPlacement,
   textsInLasso,
   textWrapWidth,
@@ -433,6 +434,15 @@ describe('typed text', () => {
     expect(textPlacement(emptyInk('plain'), 990, 300, 42).x).toBe(1000 - TEXT_PAD - 160);
     expect(textPlacement(emptyInk('plain'), 200, 99999, 42).y).toBe(Math.round(PAGE_HEIGHT - 42 * TEXT_LINE_HEIGHT));
     expect(textWrapWidth(200)).toBe(1000 - TEXT_PAD - 200);
+  });
+
+  it('is dragged anywhere on the page, keeping room to type before the right edge', () => {
+    expect(textMovedBy({ x: 200, y: 300, s: 42 }, 50.4, -20.6, PAGE_HEIGHT)).toEqual({ x: 250, y: 279 });
+    // Not off the left or the top, and the box keeps its narrowest width before the right edge.
+    expect(textMovedBy({ x: 200, y: 300, s: 42 }, -900, -900, PAGE_HEIGHT)).toEqual({ x: 0, y: 0 });
+    expect(textMovedBy({ x: 200, y: 300, s: 42 }, 900, 0, PAGE_HEIGHT).x).toBe(1000 - TEXT_PAD - 160);
+    // Its first line stays on the page.
+    expect(textMovedBy({ x: 200, y: 300, s: 42 }, 0, 99999, PAGE_HEIGHT).y).toBe(Math.round(PAGE_HEIGHT - 42 * TEXT_LINE_HEIGHT));
   });
 
   it('medium text lines up with lined paper', () => {

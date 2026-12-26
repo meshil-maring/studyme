@@ -12,11 +12,22 @@ const GLYPH_LOOK: Record<NonNullable<NonNullable<EditorCommand['glyph']>['look']
 };
 
 /** A command's square: its letters ("H1", "B") or icon, on its kind's colour. */
-export function CommandTile({ command, look, size = 30 }: { command: EditorCommand; look: EditorLook; size?: number }) {
+export function CommandTile({
+  command,
+  look,
+  size = 30,
+  soon = command.soon === true,
+}: {
+  command: EditorCommand;
+  look: EditorLook;
+  size?: number;
+  /** Not available (yet): shown fainter. */
+  soon?: boolean;
+}) {
   const tone = look.tiles[command.tone];
   return (
     <View
-      style={{ width: size, height: size, borderRadius: size * 0.27, backgroundColor: tone.fill, opacity: command.soon ? 0.55 : 1 }}
+      style={{ width: size, height: size, borderRadius: size * 0.27, backgroundColor: tone.fill, opacity: soon ? 0.55 : 1 }}
       className="items-center justify-center"
     >
       {command.glyph ? (

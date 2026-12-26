@@ -4,7 +4,6 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
-  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -27,7 +26,8 @@ import { CommandToolbar } from '@/components/notes/editor/command-toolbar';
 import { EditorHeader } from '@/components/notes/editor/editor-header';
 import { useLiveMarkdown } from '@/components/notes/editor/live-markdown-text';
 import { useEditorLook } from '@/components/notes/editor/look';
-import { useRecentCommands } from '@/components/notes/editor/use-recent-commands';
+import { dismissKeyboard, RichEditor, richEditorAvailable } from '@/components/notes/editor/rich-editor';
+import { useCommandBar } from '@/components/notes/editor/use-command-bar';
 import { NoteKeyboardBar, useKeyboardShown } from '@/components/notes/note-keyboard-bar';
 import { InkCanvas, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
 import { InkToolbar, InkTray, type InkAttachments } from '@/components/notes/ink-toolbar';
@@ -62,7 +62,7 @@ import {
   type PickedFile,
 } from '@/lib/attachment-files';
 import { openDialog, tell, toast } from '@/lib/dialogs';
-import type { EditorCommand, MenuKey } from '@/lib/editor-commands';
+import type { EditorCommand } from '@/lib/editor-commands';
 import { appendSpoken } from '@/lib/dictation';
 import { parseSheets, serializeSheets } from '@/lib/ink';
 import { convertNote, GOOD_TO_KNOW_TITLE } from '@/lib/notes';
@@ -128,19 +128,11 @@ export default function NoteEditorScreen() {
   const look = useEditorLook();
   const keyboardShown = useKeyboardShown();
   const [bodyFocused, setBodyFocused] = useState(false);
-  // The toolbar's menu that is open, where each of its keys is, and the room above the toolbar.
-  const [commandMenu, setCommandMenu] = useState<MenuKey | null>(null);
-  const [keyCenters, setKeyCenters] = useState<Partial<Record<MenuKey, number>>>({});
+  // The toolbar's menus, and the room above the toolbar.
+  const commandBar = useCommandBar({ editor: bodyEditor, onAction: runAction });
   const [pageHeight, setPageHeight] = useState(0);
-  // A "/" just typed at the start of a word opened the formatting menu; a command picked from it
-  // takes the "/" away. Its place in the text, or null.
-  const slashAt = useRef<number | null>(null);
-  function closeCommandMenu() {
-    setCommandMenu(null);
-    slashAt.current = null;
-  }
-  const recentCommands = useRecentCommands();
-  const liveBody = useLiveMarkdown(body, look);
+  // The native box shows the note formatted itself; React Native's is given it styled.
+  const liveBody = useLiveMarkdown(richEditorAvailable ? '' : body, look);
   const { width: screenWidth } = useWindowDimensions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -315,8 +307,8 @@ export default function NoteEditorScreen() {
   function leave() {
     if (saving) return;
     // The back key closes an open toolbar menu first.
-    if (commandMenu) {
-      closeCommandMenu();
+    if (commandBar.open) {
+      commandBar.close();
       return;
     }
     if (changed()) save('back');
@@ -357,34 +349,6 @@ export default function NoteEditorScreen() {
     return () => sub.remove();
   }, []);
 
-  // The toolbar's menus close with the keyboard (the back key, or tapping away from the text).
-  useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidHide', () => {
-      setCommandMenu(null);
-      slashAt.current = null;
-    });
-    return () => sub.remove();
-  }, []);
-
-  /**
-   * Typing in the note's text. A "/" typed at the start of a line or after a space opens the
-   * formatting menu, as in other notes apps; typing on closes it again.
-   */
-  function typeInBody(text: string) {
-    const before = body;
-    bodyEditor.inputProps.onChangeText(text);
-    // Where one character was put in, if that is all that changed.
-    let at = 0;
-    while (at < before.length && before[at] === text[at]) at++;
-    const oneTyped = text.length === before.length + 1 && text.slice(at + 1) === before.slice(at);
-    if (oneTyped && text[at] === '/' && (at === 0 || /\s/.test(text[at - 1]))) {
-      slashAt.current = at;
-      setCommandMenu('format');
-    } else if (slashAt.current !== null) {
-      closeCommandMenu();
-    }
-  }
-
   async function attachPhoto() {
     try {
       const file = await takePhoto();
@@ -405,25 +369,8 @@ export default function NoteEditorScreen() {
     }
   }
 
-  /** A command from the keyboard toolbar's menus: it changes the text, or opens what it adds. */
-  function runCommand(command: EditorCommand) {
-    if (command.soon) {
-      toast(`${command.label} is coming soon`);
-      return;
-    }
-    const slash = slashAt.current;
-    closeCommandMenu();
-    recentCommands.used(command.id);
-    const edit = command.edit;
-    if (edit) {
-      bodyEditor.run((text, selection) => {
-        // The "/" that opened the menu goes; the command then works where it was.
-        if (slash === null || text[slash] !== '/') return edit(text, selection);
-        const shift = (n: number) => (n > slash ? n - 1 : n);
-        return edit(text.slice(0, slash) + text.slice(slash + 1), { start: shift(selection.start), end: shift(selection.end) });
-      });
-      return;
-    }
+  /** A command from the keyboard toolbar's menus that opens what it adds (the others change the text). */
+  function runAction(command: EditorCommand) {
     switch (command.action) {
       case 'link':
         bodyEditor.startLink();
@@ -439,14 +386,14 @@ export default function NoteEditorScreen() {
         break;
       case 'doodle':
         if (styleChoices.some((s) => s.style === 'handwritten')) {
-          Keyboard.dismiss();
+          dismissKeyboard();
           switchStyle('handwritten');
         } else {
           toast('A “Good to know” note is kept typed');
         }
         break;
       case 'record':
-        Keyboard.dismiss();
+        dismissKeyboard();
         setRecording(true);
         break;
       case 'voice':
@@ -497,6 +444,7 @@ export default function NoteEditorScreen() {
             compact
             voice="note"
             marks
+            rendered
             noteId={noteId ?? null}
             placeholder="Notes for this cue"
           />
@@ -524,6 +472,7 @@ export default function NoteEditorScreen() {
           compact
           voice="note"
           marks
+          rendered
           noteId={noteId ?? null}
           placeholder="Sum up the main ideas in your own words"
         />
@@ -738,7 +687,7 @@ export default function NoteEditorScreen() {
     ];
     // The keyboard toolbar: while the text of a plain note has the cursor and the keyboard is up.
     const toolbarShown = plain && !loading && bodyFocused && keyboardShown;
-    const openMenu = toolbarShown ? commandMenu : null;
+    const openMenu = toolbarShown ? commandBar.open : null;
     // With live styling the text is drawn inside the box (in place of `value`), as the same characters.
     const { value: bodyValue, ...bodyProps } = bodyEditor.inputProps;
 
@@ -758,7 +707,7 @@ export default function NoteEditorScreen() {
           placeholder={UNTITLED}
           onBack={leave}
           onSettings={() => {
-            Keyboard.dismiss();
+            dismissKeyboard();
             setMenuOpen(true);
           }}
           history={plain ? bodyEditor : null}
@@ -813,19 +762,41 @@ export default function NoteEditorScreen() {
                 <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
               ) : style === 'cornell' ? (
                 cornellRows
-              ) : (
-                <TextInput
-                  ref={bodyRef}
-                  {...bodyProps}
-                  {...(liveBody ? {} : { value: bodyValue })}
-                  onChangeText={typeInBody}
+              ) : richEditorAvailable ? (
+                // Shown formatted as it is written: the marks hidden, lists, boxes and tables drawn.
+                <RichEditor
+                  value={body}
+                  selection={bodyProps.selection}
+                  onSelectionChange={bodyProps.onSelectionChange}
+                  onChangeText={commandBar.type}
                   onFocus={() => {
                     bodyProps.onFocus();
                     setBodyFocused(true);
                   }}
                   onBlur={() => {
                     setBodyFocused(false);
-                    closeCommandMenu();
+                    commandBar.close();
+                  }}
+                  look={look}
+                  placeholder="Start writing…"
+                  placeholderColor={look.secondary}
+                  // Room to tap anywhere below the text and keep writing.
+                  minHeight={320}
+                  accessibilityLabel="Note"
+                />
+              ) : (
+                <TextInput
+                  ref={bodyRef}
+                  {...bodyProps}
+                  {...(liveBody ? {} : { value: bodyValue })}
+                  onChangeText={commandBar.type}
+                  onFocus={() => {
+                    bodyProps.onFocus();
+                    setBodyFocused(true);
+                  }}
+                  onBlur={() => {
+                    setBodyFocused(false);
+                    commandBar.close();
                   }}
                   placeholder="Start writing…"
                   placeholderTextColor={look.secondary}
@@ -847,17 +818,17 @@ export default function NoteEditorScreen() {
                 {/* Tapping away closes the menu, leaving the cursor where it was. */}
                 <Pressable
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-                  onPress={closeCommandMenu}
+                  onPress={commandBar.close}
                   accessibilityLabel="Close the menu"
                 />
                 <CommandMenu
                   menu={openMenu}
                   look={look}
-                  recent={recentCommands.recent}
-                  anchorX={keyCenters[openMenu] ?? screenWidth / 2}
+                  recent={commandBar.recent}
+                  anchorX={commandBar.keyCenters[openMenu] ?? screenWidth / 2}
                   screenWidth={screenWidth}
                   maxHeight={pageHeight - 12}
-                  onRun={runCommand}
+                  onRun={commandBar.run}
                 />
               </View>
             ) : null}
@@ -868,11 +839,8 @@ export default function NoteEditorScreen() {
           <CommandToolbar
             look={look}
             open={openMenu}
-            onToggle={(key) => {
-              slashAt.current = null;
-              setCommandMenu((open) => (open === key ? null : key));
-            }}
-            onKeyCenter={(key, x) => setKeyCenters((prev) => (prev[key] === x ? prev : { ...prev, [key]: x }))}
+            onToggle={commandBar.toggle}
+            onKeyCenter={commandBar.keyCenter}
             canUndo={bodyEditor.canUndo}
             canRedo={bodyEditor.canRedo}
             onUndo={bodyEditor.undo}

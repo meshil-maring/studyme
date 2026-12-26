@@ -1,13 +1,17 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { ComponentProps } from 'react';
-import { useRef, useState } from 'react';
-import { Keyboard, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
+
+import { useEditorLook } from '@/components/notes/editor/look';
+import { dismissKeyboard, RichEditor, richEditorAvailable, type RichEditorHandle } from '@/components/notes/editor/rich-editor';
 
 import { NoteLinkPicker, type PickedNote } from '@/components/ui/note-link-picker';
 import { NoteLinksProvider } from '@/components/ui/note-links';
 import { RichText } from '@/components/ui/rich-text';
 import { canOfferVoice, VoiceSheet } from '@/components/ui/voice-input';
 import { scaled, useColors } from '@/components/ui';
+import { DEVICE_SCALE } from '@/lib/device-scale';
 import { toast } from '@/lib/dialogs';
 import { insertSpoken, type VoiceField } from '@/lib/dictation';
 import { emptyHistory, recordChange, redoStep, undoStep, type History, type Snapshot } from '@/lib/editor-history';
@@ -90,6 +94,11 @@ type Props = {
   marks?: boolean;
   /** The note the text is in, left out of the notes to link to. */
   noteId?: string | null;
+  /**
+   * A note's text: shown formatted as it is typed, where the build has the native box (Android
+   * builds with it), and then without a preview. Elsewhere it has its preview as before.
+   */
+  rendered?: boolean;
 };
 
 /** The text as it will look when the note is read. */
@@ -103,14 +112,25 @@ export function RichTextPreview({ value }: { value: string }) {
   );
 }
 
-type EditorOptions = Pick<Props, 'value' | 'onChangeText' | 'label' | 'voice' | 'marks' | 'noteId'>;
+type EditorOptions = Pick<Props, 'value' | 'onChangeText' | 'label' | 'voice' | 'marks' | 'noteId'> & {
+  /** The voice typing sheet or the note picker closed (after adding to the text, or not). */
+  onSheetClosed?: () => void;
+};
 
 /**
  * What a rich text box needs, apart from how it looks: the toolbar's tools, voice typing, links to
  * notes, and the props for its TextInput. RichTextInput uses it; so does the note page on Android,
  * whose toolbar sits on the keyboard instead of over the box.
  */
-export function useRichTextEditor({ value, onChangeText, label = 'Answer', voice = 'text', marks = false, noteId = null }: EditorOptions) {
+export function useRichTextEditor({
+  value,
+  onChangeText,
+  label = 'Answer',
+  voice = 'text',
+  marks = false,
+  noteId = null,
+  onSheetClosed,
+}: EditorOptions) {
   const selection = useRef<Selection>({ start: value.length, end: value.length });
   // Set only right after a toolbar edit, to put the cursor in the right place; then let the user move it.
   const [forcedSelection, setForcedSelection] = useState<Selection | undefined>(undefined);
@@ -153,7 +173,7 @@ export function useRichTextEditor({ value, onChangeText, label = 'Answer', voice
   function startLink() {
     const { start, end } = selection.current;
     const picked = value.slice(Math.min(start, end), Math.max(start, end));
-    Keyboard.dismiss();
+    dismissKeyboard();
     setLinking({ words: picked.trim() && !picked.includes('\n') ? toPlainText(withoutMarks(picked)).trim() || null : null });
   }
 
@@ -183,18 +203,20 @@ export function useRichTextEditor({ value, onChangeText, label = 'Answer', voice
   function linkTo(picked: PickedNote) {
     setLinking(null);
     applyEdit(insertNoteLink(value, selection.current, picked.title, picked.section));
+    onSheetClosed?.();
   }
 
   /** Spoken words go where the cursor was (or at the end, if the box was never touched). */
   function addSpoken(spoken: string) {
     setSpeaking(false);
     applyEdit(insertSpoken(value, placed.current ? selection.current : null, spoken, voice || 'text'));
+    onSheetClosed?.();
   }
 
   const startVoice =
     voice && canOfferVoice()
       ? () => {
-          Keyboard.dismiss();
+          dismissKeyboard();
           setSpeaking(true);
         }
       : null;
@@ -230,14 +252,26 @@ export function useRichTextEditor({ value, onChangeText, label = 'Answer', voice
     sheets: (
       <>
         {voice ? (
-          <VoiceSheet visible={speaking} label={label} field={voice} onClose={() => setSpeaking(false)} onAdd={addSpoken} />
+          <VoiceSheet
+            visible={speaking}
+            label={label}
+            field={voice}
+            onClose={() => {
+              setSpeaking(false);
+              onSheetClosed?.();
+            }}
+            onAdd={addSpoken}
+          />
         ) : null}
         {marks ? (
           <NoteLinkPicker
             visible={linking !== null}
             exclude={noteId}
             words={linking?.words ?? null}
-            onClose={() => setLinking(null)}
+            onClose={() => {
+              setLinking(null);
+              onSheetClosed?.();
+            }}
             onPick={linkTo}
           />
         ) : null}
@@ -263,12 +297,22 @@ export function RichTextInput({
   voice = 'text',
   marks = false,
   noteId = null,
+  rendered = false,
 }: Props) {
   const colors = useColors();
   const minHeight = compact ? 'min-h-20' : 'min-h-32';
   const editor = useRichTextEditor({ value, onChangeText, label, voice, marks, noteId });
   const [focused, setFocused] = useState(false);
   const [preview, setPreview] = useState(false);
+  // Formatted as it is typed: no preview needed.
+  const native = rendered && richEditorAvailable;
+  const nativeInput = useRef<RichEditorHandle>(null);
+  const editorLook = useEditorLook();
+  // The note's look in the app's colours: its words in ink, list markers in the box's accent.
+  const look = useMemo(
+    () => ({ ...editorLook, text: colors.ink, accent: accent ?? colors.primary, page: colors.card, secondary: colors.faint }),
+    [editorLook, colors.ink, colors.primary, colors.card, colors.faint, accent],
+  );
 
   return (
     <View
@@ -281,10 +325,10 @@ export function RichTextInput({
             <Pressable
               key={tool.label}
               onPress={() => editor.applyTool(tool)}
-              disabled={preview}
+              disabled={preview && !native}
               accessibilityRole="button"
               accessibilityLabel={tool.label}
-              className={`h-11 w-10 items-center justify-center rounded-lg active:bg-line ${preview ? 'opacity-40' : ''}`}
+              className={`h-11 w-10 items-center justify-center rounded-lg active:bg-line ${preview && !native ? 'opacity-40' : ''}`}
             >
               <MaterialCommunityIcons name={tool.icon} size={scaled(30)} color={colors.ink} />
             </Pressable>
@@ -300,19 +344,46 @@ export function RichTextInput({
             <MaterialCommunityIcons name="microphone-outline" size={scaled(28)} color={colors.primary} />
           </Pressable>
         ) : null}
-        <Pressable
-          onPress={() => setPreview((p) => !p)}
-          accessibilityRole="switch"
-          accessibilityLabel="Preview"
-          accessibilityState={{ checked: preview }}
-          className={`mx-1 flex-row items-center gap-1 rounded-full border px-2.5 py-1.5 ${preview ? 'border-primary bg-primary' : 'border-line bg-card'}`}
-        >
-          <MaterialCommunityIcons name={preview ? 'pencil-outline' : 'eye-outline'} size={scaled(24)} color={preview ? colors.white : colors.primary} />
-          <Text className={`text-xs font-bold ${preview ? 'text-white' : 'text-primary'}`}>{preview ? 'Edit' : 'Preview'}</Text>
-        </Pressable>
+        {native ? null : (
+          <Pressable
+            onPress={() => setPreview((p) => !p)}
+            accessibilityRole="switch"
+            accessibilityLabel="Preview"
+            accessibilityState={{ checked: preview }}
+            className={`mx-1 flex-row items-center gap-1 rounded-full border px-2.5 py-1.5 ${preview ? 'border-primary bg-primary' : 'border-line bg-card'}`}
+          >
+            <MaterialCommunityIcons name={preview ? 'pencil-outline' : 'eye-outline'} size={scaled(24)} color={preview ? colors.white : colors.primary} />
+            <Text className={`text-xs font-bold ${preview ? 'text-white' : 'text-primary'}`}>{preview ? 'Edit' : 'Preview'}</Text>
+          </Pressable>
+        )}
       </View>
 
-      {preview ? (
+      {native ? (
+        // A tap anywhere in the box puts the cursor in it, also below the text.
+        <Pressable
+          onPress={() => void nativeInput.current?.focus()}
+          accessible={false}
+          className={`${minHeight} bg-card px-4 py-3`}
+        >
+          <RichEditor
+            ref={nativeInput}
+            value={value}
+            selection={editor.inputProps.selection}
+            onSelectionChange={editor.inputProps.onSelectionChange}
+            onChangeText={editor.inputProps.onChangeText}
+            onFocus={() => {
+              editor.inputProps.onFocus();
+              setFocused(true);
+            }}
+            onBlur={() => setFocused(false)}
+            look={look}
+            fontSize={12 * DEVICE_SCALE}
+            placeholder={placeholder}
+            placeholderColor={colors.faint}
+            accessibilityLabel={label}
+          />
+        </Pressable>
+      ) : preview ? (
         <View className={`${minHeight} bg-card px-4 py-3`}>
           <RichTextPreview value={value} />
         </View>

@@ -13,6 +13,8 @@ import kotlin.math.roundToLong
  * A page:   {"v":3,"w":1000,"h":1414,"paper":"lined","strokes":[stroke, ...],"texts":[text, ...]}
  * A text:   {"x":108,"y":120,"w":310,"s":42,"c":"#1f2933","t":"as typed","l":["lines as shown"]},
  *           as in today's format (InkText in mobile/src/lib/ink.ts); "texts" is left out when none.
+ *           One written with the note's formatting also has "r": its lines with their headings,
+ *           lists and styles (InkRichLine[] from mobile/src/lib/ink-rich-text.ts, as JSON text).
  * A stroke: {"id":"k3j2h1","b":"fountain/1","c":"ff1d1d1f","s":2.5,"tool":3,"n":64,"m":7,"p":"..."}
  *
  * - b: the brush and its version, so a brush can change its look without changing old notes.
@@ -64,7 +66,9 @@ object DraftV3 {
           if (k > 0) sb.append(',')
           sb.append(Json.quote(line))
         }
-        sb.append("]}")
+        sb.append(']')
+        t.rich?.let { sb.append(",\"r\":").append(Json.quote(it)) }
+        sb.append('}')
       }
       sb.append(']')
     }
@@ -97,6 +101,7 @@ object DraftV3 {
       color = map["c"] as? String ?: "#1f2933",
       text = text,
       lines = (map["l"] as? List<*>)?.filterIsInstance<String>() ?: text.split('\n'),
+      rich = map["r"] as? String,
     )
   }
 
@@ -287,6 +292,8 @@ class DraftText(
   val color: String,
   val text: String,
   val lines: List<String>,
+  /** Written with the note's formatting: its lines to draw, as JSON ("r"); null for plain text. */
+  val rich: String? = null,
 )
 
 /** One stroke, a channel per array. pressure, tilt and orientation are null when not kept. */

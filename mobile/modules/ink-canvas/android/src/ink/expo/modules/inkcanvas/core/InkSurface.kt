@@ -1081,6 +1081,20 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     if (textEditing) listener?.cameraChanged(cameraMap())
   }
 
+  /**
+   * The app's typing box asks for the page to move up by [dy] (dp; less than 0, down) so the box
+   * shows above the keyboard. [room] (dp) is how much of the view the keyboard and its toolbar
+   * cover: the page may go that much further up than usual while typing.
+   */
+  fun scrollPage(dy: Float, room: Float) {
+    if (!textEditing) return
+    val d = resources.displayMetrics.density
+    camera.extraBottom = room * d
+    camera.panBy(0f, -dy * d)
+    page.invalidate()
+    tellCamera()
+  }
+
   /** The app opened its typing box on the text [id] (0 for a new one): the page stops drawing it. */
   fun beginTextEdit(id: Long) {
     deselect()
@@ -1096,6 +1110,10 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   fun finishTextEdit(id: Long, fields: Map<String, Any?>) {
     textEditing = false
     page.hiddenText = 0L
+    if (camera.extraBottom > 0f) {
+      camera.extraBottom = 0f
+      page.invalidate()
+    }
     if (busy) return
     val old = if (id > 0) doc.texts.firstOrNull { it.id == id } else null
     if (old == null) {
@@ -1114,9 +1132,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       changed(0, 1, "text")
       return
     }
-    val same = text.x == old.x && text.y == old.y && text.w == old.w && text.size == old.size &&
-      text.color == old.color && text.text == old.text && text.lines == old.lines
-    if (same) return
+    if (text.sameAs(old)) return
     doc.swap(emptyList(), emptyList(), listOf(old), listOf(text))
     page.removedTexts(listOf(old))
     page.addedTexts(listOf(text))
@@ -1215,7 +1231,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     if (busy) return
     busy = true
     val items = ArrayList(doc.items)
-    val texts = doc.texts.map { DraftText(it.x, it.y, it.w, it.size, TextItem.hex(it.color), it.text, it.lines) }
+    val texts = doc.texts.map { DraftText(it.x, it.y, it.w, it.size, TextItem.hex(it.color), it.text, it.lines, it.richSource) }
     val paper = page.paper
     val width = camera.pageWidth
     val height = camera.pageHeight
@@ -1310,7 +1326,10 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       InkItem(doc.newId(), stroke, k, drafts[i].brush, k == InkBrushes.HIGHLIGHTER)
     }
     val texts = draftTexts.mapNotNull {
-      TextItem.from(doc.newId(), mapOf("x" to it.x, "y" to it.y, "w" to it.w, "s" to it.size, "c" to it.color, "t" to it.text, "l" to it.lines))
+      TextItem.from(
+        doc.newId(),
+        mapOf("x" to it.x, "y" to it.y, "w" to it.w, "s" to it.size, "c" to it.color, "t" to it.text, "l" to it.lines, "r" to it.rich),
+      )
     }
     if (replace) {
       cancelLine()

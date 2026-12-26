@@ -340,12 +340,24 @@ internal class PageView(
     canvas.drawRect(selectRect, selectPaint)
   }
 
-  /** Typed texts on screen, each line on its baseline, [dx] and [dy] page units away (a drag). */
+  /**
+   * Typed texts on screen, [dx] and [dy] page units away (a drag): a plain one line by line on its
+   * baselines, a formatted one as laid out (in page units, so the canvas is scaled to the zoom).
+   */
   private fun drawTexts(canvas: Canvas, list: List<TextItem>, dx: Float, dy: Float, x0: Float, y0: Float, x1: Float, y1: Float) {
     if (list.isEmpty()) return
     val s = camera.scale
     for (t in list) {
       if (t.id == hiddenText || !t.overlaps(x0 - dx, y0 - dy, x1 - dx, y1 - dy)) continue
+      val rich = t.rich
+      if (rich != null) {
+        canvas.save()
+        canvas.translate((t.x + dx) * s - camera.scrollX, (t.y + dy) * s - camera.scrollY)
+        canvas.scale(s, s)
+        rich.draw(canvas)
+        canvas.restore()
+        continue
+      }
       textPaint.color = t.color
       textPaint.textSize = t.size * s
       val left = (t.x + dx) * s - camera.scrollX

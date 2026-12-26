@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useKeyboardOverlap } from '@/components/notes/editor/use-keyboard-overlap';
 import { type InkEditor, useInkEditor } from '@/components/notes/handwriting';
 import { InkToolbar, InkTray, type InkShapes, type ShapeKind } from '@/components/notes/ink-toolbar';
-import { TypingBox, type TypingEditor } from '@/components/notes/typing-box';
-import { MAX_TEXTS, TEXT_SIZES, textPlacement, withTexts, type InkText, type PenKind } from '@/lib/ink';
+import { RichTypingBox, type RichInkText, type RichTypingEditor } from '@/components/notes/rich-typing-box';
+import { MAX_TEXTS, TEXT_SIZES, textPlacement, withTexts, type PenKind } from '@/lib/ink';
+import { withRichLines } from '@/lib/ink-rich-text';
 
 import {
   type InkCamera,
@@ -19,8 +21,11 @@ import {
   InkCanvasView,
 } from '../../../modules/ink-canvas';
 
-/** The text being typed in: its id on the native page (0: a new one), the text, and where the page is. */
-type Typing = { id: number; text: InkText; camera: InkCamera };
+/**
+ * The text being typed in: its id on the native page (0: a new one), the text, and where the page
+ * is. It is written like a plain note (headings, lists, bold…) and the page draws it formatted.
+ */
+type Typing = { id: number; text: RichInkText; camera: InkCamera };
 
 /** A tap this soon (ms) after typing stopped is the one that stopped it (as on the Skia page). */
 const AFTER_TYPING = 400;
@@ -89,7 +94,10 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
     typingRef.current = next;
     setTypingState(next);
   };
-  const typingEditor: TypingEditor = {
+  // The keyboard toolbar of the box sits on the keyboard, over the bottom of the page.
+  const keyboard = useKeyboardOverlap();
+  const [areaHeight, setAreaHeight] = useState(0);
+  const typingEditor: RichTypingEditor = {
     editText: (change) => {
       const now = typingRef.current;
       if (now) setTyping({ ...now, text: { ...now.text, ...change } });
@@ -98,13 +106,17 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
     deleteText: () => finishTyping({ t: '' }),
   };
 
-  /** Gives the text back to the page (empty: deleted, or never made). */
-  function finishTyping(last?: Partial<InkText>) {
+  /**
+   * Gives the text back to the page (empty: deleted, or never made), with its lines to draw
+   * however typing stopped: ✓, a tap elsewhere, another tool, undo.
+   */
+  function finishTyping(last?: Partial<RichInkText>) {
     const now = typingRef.current;
     if (!now) return;
     setTyping(null);
     typingDone.current = Date.now();
-    void page.current?.finishTextEdit(now.id, { ...now.text, ...last });
+    const text = { ...now.text, ...last };
+    void page.current?.finishTextEdit(now.id, { ...text, ...withRichLines(text.t) });
   }
 
   function onTextTap(tap: InkTextTapEvent) {
@@ -217,7 +229,17 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
       <View className="bg-page px-2 py-1">
         <InkToolbar editor={tools} shapes={shapes} />
       </View>
-      <View className="flex-1" style={{ overflow: 'hidden' }}>
+      <View
+        ref={keyboard.ref}
+        collapsable={false}
+        testID="ink-page-area"
+        className="flex-1"
+        style={{ overflow: 'hidden' }}
+        onLayout={(e) => {
+          setAreaHeight(e.nativeEvent.layout.height);
+          keyboard.onLayout();
+        }}
+      >
         <Canvas
           ref={page}
           style={{ flex: 1 }}
@@ -248,29 +270,6 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
             if (now) setTyping({ ...now, camera: e.nativeEvent });
           }}
         />
-        {typing ? (
-          // The page's own size and place on screen, so the box sits where its text is (and can be touched).
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: 'absolute',
-              left: -typing.camera.scrollX,
-              top: -typing.camera.scrollY,
-              width: typing.camera.pageWidth * typing.camera.scale,
-              height: typing.camera.pageHeight * typing.camera.scale,
-            }}
-          >
-            <TypingBox
-              key={typing.id || 'new'}
-              editor={typingEditor}
-              text={typing.text}
-              scale={typing.camera.scale}
-              onDone={() => {
-                typingDone.current = Date.now();
-              }}
-            />
-          </View>
-        ) : null}
         {panel ? (
           <View
             className="absolute left-2 right-2 top-2 rounded-2xl border border-line bg-card p-3"
@@ -315,6 +314,22 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
           </View>
         )}
         <InkTray editor={tools} bottom={Math.max(insets.bottom, 8) + 8} />
+        {/* Over the test panel, so what is typed can be seen; its toolbar sits on the keyboard. */}
+        {typing ? (
+          <RichTypingBox
+            key={typing.id || 'new'}
+            editor={typingEditor}
+            text={typing.text}
+            camera={typing.camera}
+            keyboard={keyboard}
+            areaHeight={areaHeight}
+            onDone={() => {
+              typingDone.current = Date.now();
+            }}
+            onPen={() => tools.setTool('pen')}
+            onScroll={(dy, room) => void page.current?.scrollPage(dy, room)}
+          />
+        ) : null}
       </View>
     </View>
   );

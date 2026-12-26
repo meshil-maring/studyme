@@ -758,3 +758,20 @@ export function textPlacement(ink: Ink, x: number, y: number, size: number): { x
 
 /** How wide a text starting at `x` can be before it reaches the page's right edge. */
 export const textWrapWidth = (x: number) => Math.max(TEXT_MIN_WIDTH, PAGE_WIDTH - TEXT_PAD - x);
+
+/**
+ * Where a text at (x, y) goes when it is dragged by (dx, dy), page units: it stays on a page
+ * `height` tall, with room to type before the right edge, as a new text does.
+ */
+export function textMovedBy(
+  text: Pick<InkText, 'x' | 'y' | 's'>,
+  dx: number,
+  dy: number,
+  height: number,
+): { x: number; y: number } {
+  const lowest = Math.max(0, height - textLineHeight(text.s));
+  return {
+    x: Math.round(Math.min(PAGE_WIDTH - TEXT_PAD - TEXT_MIN_WIDTH, Math.max(0, text.x + dx))),
+    y: Math.round(Math.min(lowest, Math.max(0, text.y + dy))),
+  };
+}

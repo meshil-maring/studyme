@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["expo.modules.inkcanvas.InkCanvasModule"]
+    "modules": ["expo.modules.inkcanvas.InkCanvasModule", "expo.modules.inkcanvas.RichEditorModule"]
   }
 }

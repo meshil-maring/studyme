@@ -41,8 +41,12 @@ export type InkHistoryEvent = { canUndo: boolean; canRedo: boolean };
 /** When the lasso's selection changes: how many lines are selected (0: none). */
 export type InkSelectionEvent = { count: number };
 
-/** Typed text on the page, as InkText in mobile/src/lib/ink.ts. */
-export type InkCanvasText = { x: number; y: number; w: number; s: number; c: string; t: string; l: string[] };
+/**
+ * Typed text on the page, as InkText in mobile/src/lib/ink.ts. A text written with the note's
+ * formatting has `r`: its lines as the page draws them (InkRichLine[] from src/lib/ink-rich-text.ts,
+ * as JSON). The page lays such a text out itself, so its `w` and `l` come from the page.
+ */
+export type InkCanvasText = { x: number; y: number; w: number; s: number; c: string; t: string; l: string[]; r?: string };
 
 /** Where the page is on screen: dp per page unit, and how far it is scrolled (dp). */
 export type InkCamera = { scale: number; scrollX: number; scrollY: number; pageWidth: number; pageHeight: number };
@@ -114,6 +118,12 @@ export type InkCanvasHandle = {
   beginTextEdit(id: number): Promise<void>;
   /** Typing is done: the text as typed for `id` (0: a new one). Empty deletes it. One step to undo. */
   finishTextEdit(id: number, text: InkCanvasText): Promise<void>;
+  /**
+   * While typing: moves the page up by `dy` (dp; less than 0, down), so the box shows above the
+   * keyboard. `room` (dp) is how much of the page's view the keyboard and its toolbar cover: the
+   * page may go that much further up than usual until typing is done. Reports onCamera.
+   */
+  scrollPage(dy: number, room: number): Promise<void>;
   /** Adds this many test lines, as one step to undo. */
   fill(count: number): Promise<void>;
   /** Writes the page in the draft v3 format (kept in memory) and reports sizes and times. */

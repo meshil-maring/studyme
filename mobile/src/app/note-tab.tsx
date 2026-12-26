@@ -325,6 +325,7 @@ export default function NoteTabScreen() {
                   placeholder="Answer"
                   label={`Answer ${i + 1}`}
                   compact
+                  rendered
                 />
               </View>
             ))}
@@ -345,6 +346,7 @@ export default function NoteTabScreen() {
             label={title || 'Tab text'}
             voice="note"
             marks
+            rendered
           />
         )}
       </ScrollView>

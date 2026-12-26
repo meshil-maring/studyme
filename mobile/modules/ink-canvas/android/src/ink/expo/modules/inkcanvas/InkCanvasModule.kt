@@ -71,6 +71,9 @@ class InkCanvasModule : Module() {
       AsyncFunction("finishTextEdit") { view: InkCanvasView, id: Double, fields: Map<String, Any?> ->
         onMain(view) { finishTextEdit(id.toLong(), fields) }
       }
+      AsyncFunction("scrollPage") { view: InkCanvasView, dy: Double, room: Double ->
+        onMain(view) { scrollPage(dy.toFloat(), room.toFloat()) }
+      }
       AsyncFunction("requestStats") { view: InkCanvasView -> onMain(view) { requestStats() } }
       AsyncFunction("resetStats") { view: InkCanvasView -> onMain(view) { resetStats() } }
 

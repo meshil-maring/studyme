@@ -28,6 +28,16 @@ internal class Camera {
   /** A pinch or pan is going on: the page draws its saved pictures scaled, rather than redrawing them. */
   @Volatile var moving = false
 
+  /**
+   * More room below the page (screen pixels) while the keyboard covers the bottom of the view, so
+   * a text being typed near the page's end can still be scrolled above it.
+   */
+  var extraBottom = 0f
+    set(value) {
+      field = max(0f, value)
+      clamp()
+    }
+
   /** Screen pixels per page unit. */
   val scale: Float
     get() = (if (viewWidth > 0f) viewWidth / pageWidth else 1f) * zoom
@@ -84,7 +94,7 @@ internal class Camera {
   private fun clamp() {
     val s = scale
     val contentWidth = pageWidth * s
-    val contentHeight = pageHeight * s + BOTTOM_ROOM
+    val contentHeight = pageHeight * s + BOTTOM_ROOM + extraBottom
     scrollX = if (contentWidth <= viewWidth) -(viewWidth - contentWidth) / 2f else min(max(0f, scrollX), contentWidth - viewWidth)
     scrollY = if (contentHeight <= viewHeight) 0f else min(max(0f, scrollY), contentHeight - viewHeight)
   }

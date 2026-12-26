@@ -87,6 +87,20 @@ describe('wrapSelection', () => {
       selection: { start: 3, end: 3 },
     });
   });
+
+  it('steps out of styled words at their end instead of adding empty marks, and back in', () => {
+    const out = wrapSelection('a **bold** b', { start: 8, end: 8 }, '**');
+    expect(out).toEqual({ text: 'a **bold** b', selection: { start: 10, end: 10 } });
+    expect(wrapSelection(out.text, out.selection, '**')).toEqual({ text: 'a **bold** b', selection: { start: 8, end: 8 } });
+    // At the start of the words too.
+    expect(wrapSelection('a **bold** b', { start: 4, end: 4 }, '**').selection).toEqual({ start: 2, end: 2 });
+  });
+
+  it('adds marks next to a sign that styles nothing, or that belongs to another style', () => {
+    expect(wrapSelection('2 * 3', { start: 2, end: 2 }, '*')).toEqual({ text: '2 *** 3', selection: { start: 3, end: 3 } });
+    expect(wrapSelection('**bold**', { start: 6, end: 6 }, '*').text).toBe('**bold****');
+    expect(wrapSelection('one *two*\nthree', { start: 10, end: 10 }, '*').text).toBe('one *two*\n**three');
+  });
 });
 
 describe('toggleLinePrefix', () => {
