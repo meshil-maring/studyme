@@ -25,6 +25,9 @@ class InkCanvasModule : Module() {
       Prop("shape") { view: InkCanvasView, value: String? ->
         view.surface.shape = value ?: "rectangle"
       }
+      Prop("shapeFill") { view: InkCanvasView, value: Boolean? ->
+        view.surface.shapeFill = value ?: false
+      }
       Prop("color") { view: InkCanvasView, value: String? ->
         view.surface.color = parseColor(value)
       }

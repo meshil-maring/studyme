@@ -10,7 +10,7 @@
 // the tray; tapping it again shows its sizes. The colour button opens the colour panel
 // (color-picker.tsx).
 
-import { Image } from 'expo-image';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -257,49 +257,69 @@ export type ShapeKind = 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'line' |
  * Shapes, for a page that draws them (the native page): whether the tool is on, and which shape.
  * Shapes are drawn with the pen chosen in the tray, its colour and width.
  */
-export type InkShapes = { on: boolean; kind: ShapeKind; toggle: () => void; choose: (kind: ShapeKind) => void };
+export type InkShapes = {
+  on: boolean;
+  kind: ShapeKind;
+  toggle: () => void;
+  choose: (kind: ShapeKind) => void;
+  /** Closed shapes drawn filled (in the pen's colour, light), or as outlines only. */
+  fill: boolean;
+  toggleFill: () => void;
+};
 
 /** The shapes, with the outline each one's button shows (SVG, 24 by 24). */
-const SHAPES: { kind: ShapeKind; label: string; svg: string }[] = [
-  { kind: 'rectangle', label: 'Rectangle', svg: '<rect x="3" y="6" width="18" height="12"/>' },
-  { kind: 'rounded-rectangle', label: 'Rounded rectangle', svg: '<rect x="3" y="6" width="18" height="12" rx="3.5"/>' },
-  { kind: 'ellipse', label: 'Ellipse', svg: '<ellipse cx="12" cy="12" rx="9" ry="6.5"/>' },
-  { kind: 'line', label: 'Line', svg: '<path d="M4 19 20 5"/>' },
-  { kind: 'arrow', label: 'Arrow', svg: '<path d="M4 19 20 5M12.5 5H20v7.5"/>' },
-  { kind: 'triangle', label: 'Triangle', svg: '<path d="M12 4 21 19H3Z"/>' },
-  { kind: 'star', label: 'Star', svg: '<path d="m12 3 2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.8l-5.6 3.3 1.4-6.3L3 9.5l6.4-.6Z"/>' },
-  { kind: 'polygon', label: 'Polygon (hexagon)', svg: '<path d="M12 3.5 19.4 7.75v8.5L12 20.5l-7.4-4.25v-8.5Z"/>' },
+// From the icon font the app already has: pictures made from SVG text didn't show on phones.
+const SHAPES: { kind: ShapeKind; label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [
+  { kind: 'rectangle', label: 'Rectangle', icon: 'rectangle-outline' },
+  { kind: 'rounded-rectangle', label: 'Rounded rectangle', icon: 'square-rounded-outline' },
+  { kind: 'ellipse', label: 'Ellipse', icon: 'ellipse-outline' },
+  { kind: 'line', label: 'Line', icon: 'vector-line' },
+  { kind: 'arrow', label: 'Arrow', icon: 'arrow-top-right' },
+  { kind: 'triangle', label: 'Triangle', icon: 'triangle-outline' },
+  { kind: 'star', label: 'Star', icon: 'star-outline' },
+  { kind: 'polygon', label: 'Polygon (hexagon)', icon: 'hexagon-outline' },
 ];
-
-function shapeIcon(svg: string, color: string) {
-  const doc = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(doc)}`;
-}
 
 /** The row of shapes under the bar while the shape tool is on. */
 function ShapeOptions({ shapes }: { shapes: InkShapes }) {
   const colors = useColors();
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} className="border-t border-line">
-      <View className="flex-row items-center" accessibilityRole="radiogroup">
-        {SHAPES.map((shape) => {
-          const selected = shapes.kind === shape.kind;
-          return (
-            <Pressable
-              key={shape.kind}
-              onPress={() => shapes.choose(shape.kind)}
-              accessibilityRole="radio"
-              accessibilityLabel={shape.label}
-              accessibilityState={{ checked: selected }}
-              className={`h-11 w-10 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
-            >
-              <Image source={{ uri: shapeIcon(shape.svg, selected ? colors.primary : colors.ink) }} style={{ width: 24, height: 24 }} />
-            </Pressable>
-          );
-        })}
-        <Text className="px-2 text-xs text-muted">Drag on the page to draw it, with the pen chosen below.</Text>
-      </View>
-    </ScrollView>
+    <View className="border-t border-line">
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <View className="flex-row items-center" accessibilityRole="radiogroup">
+          {SHAPES.map((shape) => {
+            const selected = shapes.kind === shape.kind;
+            return (
+              <Pressable
+                key={shape.kind}
+                onPress={() => shapes.choose(shape.kind)}
+                accessibilityRole="radio"
+                accessibilityLabel={shape.label}
+                accessibilityState={{ checked: selected }}
+                className={`h-11 w-10 items-center justify-center rounded-xl ${selected ? 'bg-primary-soft' : 'active:bg-surface'}`}
+              >
+                <MaterialCommunityIcons name={shape.icon} size={24} color={selected ? colors.primary : colors.ink} />
+              </Pressable>
+            );
+          })}
+          <View className="mx-1 h-7 w-px bg-line" />
+          <Pressable
+            onPress={shapes.toggleFill}
+            accessibilityRole="switch"
+            accessibilityLabel="Fill shapes"
+            accessibilityState={{ checked: shapes.fill }}
+            className={`h-9 flex-row items-center gap-1 rounded-full px-3 ${shapes.fill ? 'bg-primary' : 'border border-line'}`}
+          >
+            <MaterialCommunityIcons name="format-color-fill" size={20} color={shapes.fill ? colors.white : colors.ink} />
+            <Text className="text-xs font-bold" style={{ color: shapes.fill ? colors.white : colors.ink }}>
+              Fill
+            </Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+      {/* On its own line, so it wraps instead of being cut off at the screen's edge. */}
+      <Text className="px-3 pb-1.5 text-xs text-muted">Drag to draw. Drag a shape to move it, or a corner to resize it.</Text>
+    </View>
   );
 }
 
@@ -930,7 +950,7 @@ const PENS: { kind: PenKind; label: string }[] = [
  * as big as the page's area: it sits `bottom` above that view's bottom edge. It hides with the
  * Text tool (the keyboard is up then).
  */
-export function InkTray({ editor, bottom = 12 }: { editor: InkEditor; bottom?: number }) {
+export function InkTray({ editor, bottom = 12, pens = true }: { editor: InkEditor; bottom?: number; pens?: boolean }) {
   const { tool } = editor;
   const [sizes, setSizes] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -950,10 +970,16 @@ export function InkTray({ editor, bottom = 12 }: { editor: InkEditor; bottom?: n
 
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: 'center', paddingHorizontal: 12 }}>
-      {tool === 'select' ? <SelectBubble editor={editor} /> : sizes && tool !== 'hand' ? <SizeBubble editor={editor} /> : null}
+      {/* A shape just drawn on the native page is selected too, with the pen still chosen. */}
+      {tool === 'select' || editor.selection.length + editor.textSelection.length > 0 ? (
+        <SelectBubble editor={editor} />
+      ) : sizes && tool !== 'hand' ? (
+        <SizeBubble editor={editor} />
+      ) : null}
       <View
         style={{
-          width: '100%',
+          // Without the pens, only as wide as the lasso and the colour.
+          width: pens ? '100%' : undefined,
           maxWidth: 440,
           height: TRAY_HEIGHT,
           borderRadius: TRAY_HEIGHT / 2,
@@ -969,7 +995,8 @@ export function InkTray({ editor, bottom = 12 }: { editor: InkEditor; bottom?: n
           elevation: 10,
         }}
       >
-        <View className="flex-row items-end" style={{ height: SLOT_HEIGHT, overflow: 'hidden' }}>
+        {/* Shapes draw with the pen chosen, so while they are on the tray only keeps the lasso and colour. */}
+        <View className="flex-row items-end" style={{ height: SLOT_HEIGHT, overflow: 'hidden', display: pens ? 'flex' : 'none' }}>
           {PENS.map((pen) => (
             <PenSlot
               key={pen.kind}

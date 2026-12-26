@@ -3,8 +3,11 @@ import type { ViewProps } from 'react-native';
 /** The text after the student changed it, and how many changes they have made in the box. */
 export type RichEditorChangeEvent = { text: string; eventCount: number };
 export type RichEditorSelectionEvent = { start: number; end: number };
-/** How tall the text is (dp): the box is made that tall, as it doesn't scroll. */
-export type RichEditorSizeEvent = { height: number };
+/**
+ * How tall the text is (dp): the box is made that tall, as it doesn't scroll. And how wide it is
+ * when no line wraps (the placeholder's width while it is empty), for a box as wide as its text.
+ */
+export type RichEditorSizeEvent = { height: number; width: number };
 
 /** The box's colours, as processColor gives them. */
 export type RichEditorColors = Partial<

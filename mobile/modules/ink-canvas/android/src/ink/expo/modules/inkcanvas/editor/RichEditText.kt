@@ -11,6 +11,7 @@ import android.text.InputType
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.TextWatcher
+import android.text.style.LeadingMarginSpan
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -25,6 +26,7 @@ import android.widget.EditText
 import expo.modules.inkcanvas.editor.MarkdownPlan.Kind
 import expo.modules.inkcanvas.editor.MarkdownPlan.Line
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -44,8 +46,8 @@ internal class RichEditText(context: Context) : EditText(context) {
 
     fun focusChanged(focused: Boolean)
 
-    /** How tall the text is now (px). */
-    fun heightChanged(height: Int)
+    /** How tall the text is now, and how wide it is when no line wraps (px). */
+    fun sizeChanged(height: Int, width: Int)
   }
 
   var listener: Listener? = null
@@ -69,6 +71,7 @@ internal class RichEditText(context: Context) : EditText(context) {
   private var lastStart = -1
   private var lastEnd = -1
   private var lastHeight = -1
+  private var lastWidth = -1
 
   /** The box grows with its text (the app sets its height): it never scrolls itself. */
   var grows = true
@@ -549,10 +552,32 @@ internal class RichEditText(context: Context) : EditText(context) {
   fun reportHeight() {
     val layout = layout ?: return
     val height = layout.height + totalPaddingTop + totalPaddingBottom
-    if (height != lastHeight) {
+    val width = naturalWidth()
+    if (height != lastHeight || width != lastWidth) {
       lastHeight = height
-      listener?.heightChanged(height)
+      lastWidth = width
+      listener?.sizeChanged(height, width)
     }
+  }
+
+  /**
+   * How wide (px) the text is when no line wraps: its widest paragraph with its marker's margin,
+   * or the placeholder while it is empty. The app makes the box this wide, up to its widest.
+   */
+  private fun naturalWidth(): Int {
+    val text = editableText ?: return 0
+    if (text.isEmpty()) return ceil(Layout.getDesiredWidth(hint ?: "", paint)).toInt() + totalPaddingLeft + totalPaddingRight
+    var widest = 0f
+    var start = 0
+    while (start <= text.length) {
+      val br = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+      var margin = 0
+      for (span in text.getSpans(start, br, LeadingMarginSpan::class.java)) margin += span.getLeadingMargin(true)
+      widest = max(widest, margin + Layout.getDesiredWidth(text, start, br, paint))
+      start = br + 1
+    }
+    // Room for the cursor at the end of the widest line.
+    return ceil(widest).toInt() + totalPaddingLeft + totalPaddingRight + max(2, (2 * resources.displayMetrics.density).toInt())
   }
 
   // --- Focus -------------------------------------------------------------------------------

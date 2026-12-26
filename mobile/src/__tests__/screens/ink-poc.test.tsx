@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Keyboard, Platform } from 'react-native';
+import { Dimensions, Keyboard, Platform, StyleSheet } from 'react-native';
 
 import * as dialogs from '@/lib/dialogs';
+import * as ai from '@/services/ai-api';
 import { RICH_BOLD } from '@/lib/ink-rich-text';
 
 jest.mock('expo-router', () => {
@@ -209,13 +210,14 @@ describe('the native ink test screen', () => {
     await send('onTextTap', { x: 300, y: 400, texts: 0, camera });
     expect(page.calls).toContain('beginTextEdit 0');
     await fireEvent.changeText(screen.getByLabelText('Text on the page'), 'Hello');
-    await fireEvent.press(screen.getByLabelText('Done typing'));
+    // The keyboard put away (the box loses the cursor) finishes typing.
+    await fireEvent(screen.getByLabelText('Text on the page'), 'blur');
     expect(page.calls).toContain('finishTextEdit 0 Hello');
     // With its lines as the page draws them.
     expect(JSON.parse(page.texts[0].r as string)).toEqual([{ s: [['Hello', 0]] }]);
     expect(screen.queryByLabelText('Text on the page')).toBeNull();
 
-    // A text already there opens with what it says; the bin deletes it. (A tap just after typing
+    // A text already there opens with what it says; Delete (a screen reader's action) deletes it. (A tap just after typing
     // stopped is the one that stopped it, so this one comes a moment later.)
     const later = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
     await send('onTextTap', {
@@ -227,7 +229,7 @@ describe('the native ink test screen', () => {
     });
     expect(page.calls).toContain('beginTextEdit 7');
     expect(shown(screen.getByLabelText('Text on the page'))).toBe('Hello');
-    await fireEvent.press(screen.getByLabelText('Delete this text'));
+    await fireEvent(screen.getByLabelText('Move this text'), 'accessibilityAction', { nativeEvent: { actionName: 'delete' } });
     expect(page.calls).toContain('finishTextEdit 7 ');
     later.mockRestore();
   });
@@ -250,7 +252,7 @@ describe('the native ink test screen', () => {
 
     await fireEvent.press(screen.getByLabelText('Lists'));
     await fireEvent.press(screen.getByLabelText('Bulleted list'));
-    await fireEvent.press(screen.getByLabelText('Done typing'));
+    await fireEvent(box, 'blur');
     expect(page.calls).toContain('finishTextEdit 0 - **Causes** of war');
     expect(JSON.parse(page.texts[0].r as string)).toEqual([{ m: '•', s: [['Causes', RICH_BOLD], [' of war', 0]] }]);
   });
@@ -307,7 +309,7 @@ describe('the native ink test screen', () => {
     await fireEvent(move, 'responderRelease', finger(100, 100, 140, 180, 3));
     // A screen reader moves it by steps.
     await fireEvent(move, 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
-    await fireEvent.press(screen.getByLabelText('Done typing'));
+    await fireEvent(move, 'accessibilityAction', { nativeEvent: { actionName: 'done' } });
     expect(page.texts[0]).toMatchObject({ t: 'Moved', x: 108 + 100, y: 392 + 200 + 40 });
   });
 
@@ -319,8 +321,8 @@ describe('the native ink test screen', () => {
     await fireEvent(screen.getByLabelText('Text on the page'), 'focus');
     await keyboard('keyboardDidShow');
     await layOut(600, 100);
-    // Its bottom (515 - 44 for its buttons + 100) goes 12 dp above the toolbar (52 high, 8 round it).
-    expect(page.calls).toContain(`scrollPage ${Math.round(515.2 - 44 + 100 - (600 - 60 - 12))} 60`);
+    // Its frame's bottom (515 + 100, and 6 for the frame) goes 12 dp above the toolbar (52 high, 8 round it).
+    expect(page.calls).toContain(`scrollPage ${Math.round(515.2 + 100 + 6 - (600 - 60 - 12))} 60`);
 
     // Where the box already shows, the page stays put.
     page.calls = [];
@@ -329,18 +331,78 @@ describe('the native ink test screen', () => {
     expect(page.calls.filter((c) => c.startsWith('scrollPage'))).toEqual([]);
   });
 
-  it('draws shapes with the chosen pen until another tool is picked', async () => {
+  it('is at most 90% of the screen wide with its AI button, and the page wraps the text where the box does', async () => {
     await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Text'));
+    // Zoomed in: the page's edge is further away than the screen's.
+    await send('onTextTap', { x: 300, y: 400, texts: 0, camera: { ...camera, scale: 1 } });
+    const box = screen.getByLabelText('Text on the page');
+    const width = (StyleSheet.flatten(box.props.style) as { width: number }).width;
+    // The text, the room for the AI button (67.5 dp) and the frame's sides (14 dp).
+    expect(width + 67.5 + 14).toBeLessThanOrEqual(Dimensions.get('window').width * 0.9 + 0.01);
+    expect(screen.getByLabelText('Make a note with AI')).toBeOnTheScreen();
+    await fireEvent.changeText(box, 'Hi');
+    await fireEvent(box, 'blur');
+    expect(page.texts[0].w).toBe(Math.round(width));
+  });
+
+  it('makes a note with AI from the topic typed in the box, which undo brings back', async () => {
+    const write = jest.spyOn(ai, 'runAi').mockResolvedValue({ title: 'Photosynthesis', body: '- Light reactions\n- Calvin cycle' } as never);
+    const box = await startTyping();
+    expect(box.props.placeholder).toBe('Enter a topic or write a note…');
+    await fireEvent.press(screen.getByLabelText('Make a note with AI'));
+    expect(dialogs.toast).toHaveBeenCalledWith('Type a topic first, then tap ✦ to make a note on it');
+    expect(write).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(box, 'Photosynthesis');
+    await fireEvent.press(screen.getByLabelText('Make a note with AI'));
+    expect(write).toHaveBeenCalledWith('make_note', { topic: 'Photosynthesis', length: 'short' });
+    expect(shown(box)).toBe('# Photosynthesis\n\n- Light reactions\n- Calvin cycle');
+    const [, boxUndo] = screen.getAllByLabelText('Undo');
+    await fireEvent.press(boxUndo);
+    expect(shown(box)).toBe('Photosynthesis');
+  });
+
+  it('makes a note from longer text, and says why when the AI can’t', async () => {
+    const write = jest.spyOn(ai, 'runAi').mockRejectedValue(new Error('Sign in to use AI'));
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'Plants make food.\nThey use light.');
+    await fireEvent.press(screen.getByLabelText('Make a note with AI'));
+    expect(write).toHaveBeenCalledWith('make_note', { topic: '', source: 'Plants make food.\nThey use light.', length: 'short' });
+    expect(dialogs.toast).toHaveBeenCalledWith('Sign in to use AI');
+    expect(shown(box)).toBe('Plants make food.\nThey use light.');
+  });
+
+  it('draws shapes, filled if asked, with the pen chosen before; the pens hide meanwhile', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Pencil'));
     await fireEvent.press(screen.getByLabelText('Shapes'));
-    expect(page.props).toMatchObject({ tool: 'shape', shape: 'rectangle' });
+    expect(page.props).toMatchObject({ tool: 'shape', shape: 'rectangle', shapeFill: false, brush: 'pencil' });
+    expect(screen.queryByLabelText('Ballpoint pen')).toBeNull();
+    expect(screen.getByLabelText('Select')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByLabelText('Arrow'));
     expect(page.props.shape).toBe('arrow');
-    // A pen keeps the shapes and draws them; the highlighter ends them.
-    await fireEvent.press(screen.getByLabelText('Pencil'));
-    expect(page.props).toMatchObject({ tool: 'shape', brush: 'pencil' });
-    await fireEvent.press(screen.getByLabelText('Highlighter'));
-    expect(page.props).toMatchObject({ tool: 'draw', brush: 'highlighter' });
+    await fireEvent.press(screen.getByLabelText('Fill shapes'));
+    expect(page.props.shapeFill).toBe(true);
+    // Shapes again ends them, and the pens come back.
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    expect(page.props).toMatchObject({ tool: 'draw', brush: 'pencil' });
     expect(screen.queryByLabelText('Arrow')).toBeNull();
+    expect(screen.getByLabelText('Ballpoint pen')).toBeOnTheScreen();
+  });
+
+  it('offers to delete a shape just drawn, which the page selects to move and resize', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Shapes'));
+    expect(screen.queryByLabelText('Delete the selection')).toBeNull();
+    // The page drew the shape and selected its line.
+    await send('onSelection', { count: 1 });
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(page.props.tool).toBe('shape');
+    await fireEvent.press(screen.getByLabelText('Delete the selection'));
+    expect(page.calls).toContain('deleteSelection');
+    await send('onSelection', { count: 0 });
+    expect(screen.queryByLabelText('Delete the selection')).toBeNull();
   });
 });

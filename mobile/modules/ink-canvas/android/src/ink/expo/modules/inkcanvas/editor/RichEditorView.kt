@@ -61,8 +61,8 @@ class RichEditorView(context: Context, appContext: AppContext) : ExpoView(contex
         onFocusChange(mapOf("focused" to focused))
       }
 
-      override fun heightChanged(height: Int) {
-        onContentSize(mapOf("height" to height / density))
+      override fun sizeChanged(height: Int, width: Int) {
+        onContentSize(mapOf("height" to height / density, "width" to width / density))
       }
     }
     addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))

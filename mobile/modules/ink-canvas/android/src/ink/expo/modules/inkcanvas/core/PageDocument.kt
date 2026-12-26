@@ -1,7 +1,10 @@
 package expo.modules.inkcanvas.core
 
+import android.graphics.Path
 import androidx.ink.geometry.Box
 import androidx.ink.strokes.Stroke
+import androidx.ink.strokes.StrokeInput
+import expo.modules.inkcanvas.brushes.InkBrushes
 
 /** A finished line on the page. Its id also gives its place: lines are drawn in id order. */
 internal class InkItem(
@@ -15,6 +18,23 @@ internal class InkItem(
 ) {
   /** Where it is on the page (page units), or null if it has no shape. */
   val box: Box? = stroke.shape.computeBoundingBox()
+
+  /** The inside of a shape (see InkBrushes.FILL): painted, not drawn as a line. */
+  val fill = kind == InkBrushes.FILL
+
+  /** The outline whose inside a fill paints, page units; null for a line. */
+  val fillPath: Path? by lazy {
+    if (!fill) return@lazy null
+    val inputs = stroke.inputs
+    val input = StrokeInput()
+    Path().apply {
+      for (i in 0 until inputs.size) {
+        inputs.populate(i, input)
+        if (i == 0) moveTo(input.x, input.y) else lineTo(input.x, input.y)
+      }
+      close()
+    }
+  }
 
   fun overlaps(minX: Float, minY: Float, maxX: Float, maxY: Float): Boolean {
     val b = box ?: return false

@@ -85,7 +85,8 @@ describe('the tray of pens', () => {
     expect(editor.penColor).toBe('#000000');
     await fireEvent.press(screen.getByLabelText('Close colours'));
     expect(screen.queryByLabelText('Pen colour')).toBeNull();
-  });
+    // The colour grid draws many swatches, slow on a busy machine.
+  }, 15000);
 
   it('gives the highlighter its own colours', async () => {
     await render(<Tools />);

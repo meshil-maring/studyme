@@ -79,6 +79,8 @@ type Props = {
   placeholderColor?: string;
   /** The box is at least this tall (it grows with its text). */
   minHeight?: number;
+  /** How wide (dp) the text is when no line wraps (the placeholder while it is empty). */
+  onContentWidth?: (width: number) => void;
   autoFocus?: boolean;
   maxLength?: number;
   accessibilityLabel: string;
@@ -107,6 +109,7 @@ export function RichEditor({
   placeholder,
   placeholderColor,
   minHeight = 0,
+  onContentWidth,
   autoFocus = false,
   maxLength,
   accessibilityLabel,
@@ -146,7 +149,10 @@ export function RichEditor({
       }}
       onSelectionChange={(e) => onSelectionChange?.({ nativeEvent: { selection: { start: e.nativeEvent.start, end: e.nativeEvent.end } } })}
       onFocusChange={(e) => (e.nativeEvent.focused ? onFocus?.() : onBlur?.())}
-      onContentSize={(e) => setHeight(Math.ceil(e.nativeEvent.height))}
+      onContentSize={(e) => {
+        setHeight(Math.ceil(e.nativeEvent.height));
+        onContentWidth?.(e.nativeEvent.width);
+      }}
       style={[style, { height: Math.max(minHeight, height || oneLine) }]}
     />
   );

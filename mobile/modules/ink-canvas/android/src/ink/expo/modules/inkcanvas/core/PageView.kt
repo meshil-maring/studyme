@@ -20,6 +20,7 @@ import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import java.util.TreeMap
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -77,9 +78,33 @@ internal class PageView(
   var selectionDx = 0f
   var selectionDy = 0f
 
+  /** While a corner of the selection is dragged: it is drawn this many times as big from the pivot (page units). */
+  var selectionScaleX = 1f
+  var selectionScaleY = 1f
+  var selectionPivotX = 0f
+  var selectionPivotY = 0f
+
   /** The shape being dragged out with the shape tool (screen pixels), before it becomes lines. */
   val shape = Path()
   var shapeOn = false
+
+  /** The shape being dragged out is filled (its outline, closed, painted with this paint). */
+  var shapeFillOn = false
+  val shapeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+  // A fill's inside, painted in its colour (see InkItem.fill).
+  private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+  /** A line, or a shape's fill, on a canvas in page units ([matrix] tells Ink how finely to draw). */
+  private fun drawItem(canvas: Canvas, item: InkItem, matrix: Matrix) {
+    val path = item.fillPath
+    if (path == null) {
+      renderer.draw(canvas, item.stroke, matrix)
+      return
+    }
+    fillPaint.color = item.stroke.brush.colorIntArgb
+    canvas.drawPath(path, fillPaint)
+  }
   val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
     strokeJoin = Paint.Join.ROUND
@@ -118,12 +143,26 @@ internal class PageView(
     pathEffect = DashPathEffect(floatArrayOf(6f * density, 5f * density), 0f)
   }
 
+  // The round handles on the selection's corners, dragged to resize it.
+  private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.WHITE
+    style = Paint.Style.FILL
+  }
+  private val handleEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = SELECT
+    style = Paint.Style.STROKE
+    strokeWidth = 2f * density
+  }
+  private val boxNow = RectF()
+
   /** Shows [items] and [texts] as the selection (highlighter under ink, in drawing order); empty: none. */
   fun select(items: List<InkItem>, texts: List<TextItem> = emptyList()) {
     selection = items.sortedWith(compareBy<InkItem>({ !it.highlighter }, { it.id }))
     selectionTexts = texts.sortedBy { it.id }
     selectionDx = 0f
     selectionDy = 0f
+    selectionScaleX = 1f
+    selectionScaleY = 1f
     var box: RectF? = null
     for (item in items) {
       val b = item.box ?: continue
@@ -297,7 +336,7 @@ internal class PageView(
           if (!chunk.visible(x0, y0, x1, y1)) continue
           for (item in chunk.items) {
             if (!item.overlaps(x0, y0, x1, y1)) continue
-            renderer.draw(canvas, item.stroke, matrix)
+            drawItem(canvas, item, matrix)
             drawn++
           }
         }
@@ -308,7 +347,10 @@ internal class PageView(
     drawTexts(canvas, texts, 0f, 0f, x0, y0, x1, y1)
     if (hasSelection()) drawSelection(canvas)
     if (lassoOn) canvas.drawPath(lasso, selectPaint)
-    if (shapeOn) canvas.drawPath(shape, shapePaint)
+    if (shapeOn) {
+      if (shapeFillOn) canvas.drawPath(shape, shapeFillPaint)
+      canvas.drawPath(shape, shapePaint)
+    }
     if (eraserRadius > 0f) canvas.drawCircle(eraserX, eraserY, eraserRadius, eraserPaint)
     val ms = (SystemClock.elapsedRealtimeNanos() - start) / 1e6
     stats.drawMs(ms)
@@ -323,21 +365,72 @@ internal class PageView(
   private fun drawSelection(canvas: Canvas) {
     camera.worldToScreen(selectMatrix)
     selectMatrix.preTranslate(selectionDx, selectionDy)
+    selectMatrix.preScale(selectionScaleX, selectionScaleY, selectionPivotX, selectionPivotY)
     canvas.save()
     canvas.concat(selectMatrix)
-    for (item in selection) renderer.draw(canvas, item.stroke, selectMatrix)
+    for (item in selection) drawItem(canvas, item, selectMatrix)
     canvas.restore()
     val s = camera.scale
-    drawTexts(canvas, selectionTexts, selectionDx, selectionDy, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
-    val b = selectionBox ?: return
-    val pad = SELECT_PAD * density
-    selectRect.set(
-      (b.left + selectionDx) * s - camera.scrollX - pad,
-      (b.top + selectionDy) * s - camera.scrollY - pad,
-      (b.right + selectionDx) * s - camera.scrollX + pad,
-      (b.bottom + selectionDy) * s - camera.scrollY + pad,
+    canvas.save()
+    canvas.scale(
+      selectionScaleX,
+      selectionScaleY,
+      (selectionPivotX + selectionDx) * s - camera.scrollX,
+      (selectionPivotY + selectionDy) * s - camera.scrollY,
     )
+    drawTexts(canvas, selectionTexts, selectionDx, selectionDy, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+    canvas.restore()
+    if (!selectionScreenBox(selectRect)) return
     canvas.drawRect(selectRect, selectPaint)
+    val r = HANDLE_RADIUS * density
+    for (k in 0 until 4) {
+      val x = if (k == 0 || k == 3) selectRect.left else selectRect.right
+      val y = if (k == 0 || k == 1) selectRect.top else selectRect.bottom
+      canvas.drawCircle(x, y, r, handleFill)
+      canvas.drawCircle(x, y, r, handleEdge)
+    }
+  }
+
+  /** The selection's dashed box on screen, as it is drawn now (dragged, resized), with its padding. */
+  private fun selectionScreenBox(out: RectF): Boolean {
+    val b = selectionBox ?: return false
+    val x0 = selectionPivotX + (b.left - selectionPivotX) * selectionScaleX
+    val x1 = selectionPivotX + (b.right - selectionPivotX) * selectionScaleX
+    val y0 = selectionPivotY + (b.top - selectionPivotY) * selectionScaleY
+    val y1 = selectionPivotY + (b.bottom - selectionPivotY) * selectionScaleY
+    boxNow.set(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+    val s = camera.scale
+    val pad = SELECT_PAD * density
+    out.set(
+      (boxNow.left + selectionDx) * s - camera.scrollX - pad,
+      (boxNow.top + selectionDy) * s - camera.scrollY - pad,
+      (boxNow.right + selectionDx) * s - camera.scrollX + pad,
+      (boxNow.bottom + selectionDy) * s - camera.scrollY + pad,
+    )
+    return true
+  }
+
+  private val handleRect = RectF()
+
+  /**
+   * Which corner handle of the selection is under (x, y), screen pixels: 0 top left, 1 top right,
+   * 2 bottom right, 3 bottom left; -1 none. The nearest, within reach of a finger.
+   */
+  fun handleAt(x: Float, y: Float): Int {
+    if (!selectionScreenBox(handleRect)) return -1
+    val reach = HANDLE_REACH * density
+    var best = -1
+    var bestDistance = reach
+    for (k in 0 until 4) {
+      val hx = if (k == 0 || k == 3) handleRect.left else handleRect.right
+      val hy = if (k == 0 || k == 1) handleRect.top else handleRect.bottom
+      val d = hypot(x - hx, y - hy)
+      if (d <= bestDistance) {
+        best = k
+        bestDistance = d
+      }
+    }
+    return best
   }
 
   /**
@@ -428,7 +521,7 @@ internal class PageView(
       matrix.postTranslate(-left.toInt().toFloat(), -top.toInt().toFloat())
       // As in onDraw: the canvas must carry the transform, the renderer only reads it.
       rc.concat(matrix)
-      for (item in chunk.items) renderer.draw(rc, item.stroke, matrix)
+      for (item in chunk.items) drawItem(rc, item, matrix)
     } finally {
       node.endRecording()
     }
@@ -522,5 +615,9 @@ internal class PageView(
 
     /** Room between the selected lines and their box (dp); touching inside it drags them. */
     private const val SELECT_PAD = 10f
+
+    /** The corner handles' size (dp), and how far from one (dp) a touch still takes it. */
+    private const val HANDLE_RADIUS = 7f
+    private const val HANDLE_REACH = 24f
   }
 }

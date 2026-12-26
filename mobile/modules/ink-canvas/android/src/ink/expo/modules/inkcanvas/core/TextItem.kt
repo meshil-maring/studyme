@@ -1,7 +1,10 @@
 package expo.modules.inkcanvas.core
 
 import android.graphics.Color
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Typed text on the page, as InkText in mobile/src/lib/ink.ts: a box whose top-left corner is at
@@ -49,6 +52,24 @@ internal class TextItem(
   /** The same text somewhere else. A formatted one keeps its layout (it wraps as it did, as a plain one does). */
   fun moved(dx: Float, dy: Float, newId: Long = id) = TextItem(newId, x + dx, y + dy, w, size, color, text, lines, richSource, rich)
 
+  /**
+   * The text in a selection made [sx] and [sy] times as big from ([ox], [oy]), page units: it goes
+   * where its corner goes, and its letters grow by the two together (they keep their shape). A
+   * formatted one is laid out again at its new size, wrapping as it did.
+   */
+  fun scaled(ox: Float, oy: Float, sx: Float, sy: Float): TextItem {
+    val newSize = (size * sqrt(abs(sx * sy))).coerceIn(8f, 200f)
+    val k = newSize / size
+    val nx = ox + (x - ox) * sx
+    val ny = oy + (y - oy) * sy
+    val source = richSource
+    if (source != null) {
+      val laid = RichText.build(source, newSize, color, min(wrapWidth(nx), w * k + 1f))
+      if (laid != null) return TextItem(id, nx, ny, laid.width, newSize, color, text, laid.lines, source, laid)
+    }
+    return TextItem(id, nx, ny, w * k, newSize, color, text, lines, source, rich)
+  }
+
   /** Whether [other] says and shows the same, in the same place. */
   fun sameAs(other: TextItem) =
     x == other.x && y == other.y && w == other.w && size == other.size && color == other.color &&
@@ -86,6 +107,8 @@ internal class TextItem(
     private const val PAGE_WIDTH = 1000f
     private const val TEXT_PAD = 24f
     private const val TEXT_MIN_WIDTH = 160f
+    /** Narrower than this, a width the box sent is not one to wrap at. */
+    private const val MIN_WRAP = 20f
 
     fun wrapWidth(x: Float) = max(TEXT_MIN_WIDTH, PAGE_WIDTH - TEXT_PAD - x)
 
@@ -106,7 +129,11 @@ internal class TextItem(
       val y = (map["y"] as? Number)?.toFloat() ?: 0f
       // Formatted: laid out here. If its lines can't be read, it shows as typed, marks and all.
       val source = map["r"] as? String
-      val rich = source?.let { RichText.build(it, size, color, wrapWidth(x)) }
+      // It wraps where the box it was typed in did (w, which the box sends; kept as the text's
+      // width, a tiny bit more lays it out the same again), never past the page's edge.
+      val asked = (map["w"] as? Number)?.toFloat()?.takeIf { it >= MIN_WRAP }
+      val wrap = if (asked != null) min(wrapWidth(x), asked + 1f) else wrapWidth(x)
+      val rich = source?.let { RichText.build(it, size, color, wrap) }
       if (source != null && rich != null) {
         return TextItem(id, x, y, rich.width, size, color, text, rich.lines, source, rich)
       }

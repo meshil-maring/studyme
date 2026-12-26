@@ -100,6 +100,11 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   /** What the shape tool draws: one of [InkShapes]' kinds. */
   var shape = InkShapes.RECTANGLE
 
+  /** Whether a closed shape (not a line or an arrow) is drawn filled, in the pen's colour made light. */
+  var shapeFill = false
+
+  private fun fillsShape() = shapeFill && InkShapes.closed(shape)
+
   /** The eraser's radius, page units. */
   var eraserSize = 12f
   var penOnly = false
@@ -153,6 +158,14 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   private var selectFarthest = 0f
   private var dragFromX = 0f
   private var dragFromY = 0f
+
+  // A corner handle of the selection being dragged: the corner opposite stays put (page units).
+  private var resizeAnchorX = 0f
+  private var resizeAnchorY = 0f
+  private var resizeCornerX = 0f
+  private var resizeCornerY = 0f
+  private var resizeTouchX = 0f
+  private var resizeTouchY = 0f
   private var loop = FloatArray(256)
   private var loopSize = 0
 
@@ -313,7 +326,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       }
       PAN -> startPinch(e)
       // A finger drawing a loop or dragging the selection, and a second one came: a pinch.
-      LASSO, DRAG -> if (selectTool == MotionEvent.TOOL_TYPE_FINGER) {
+      LASSO, DRAG, RESIZE -> if (selectTool == MotionEvent.TOOL_TYPE_FINGER) {
         cancelSelectGesture()
         startPinch(e)
       }
@@ -399,6 +412,12 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         if (i < 0) return
         shapeTo(e.getX(i), e.getY(i))
       }
+      RESIZE -> {
+        val i = e.findPointerIndex(selectPointer)
+        if (i < 0) return
+        noteFarthest(e.getX(i), e.getY(i))
+        resizeTo(camera.toWorldX(e.getX(i)), camera.toWorldY(e.getY(i)))
+      }
     }
   }
 
@@ -415,6 +434,10 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       }
       LASSO, DRAG -> if (id == selectPointer) {
         endSelect(e)
+        mode = IGNORE
+      }
+      RESIZE -> if (id == selectPointer) {
+        endResize()
         mode = IGNORE
       }
       SHAPE -> if (id == shapePointer) {
@@ -452,6 +475,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         if (mode == PAN) endTextTouch(e)
       }
       LASSO, DRAG -> endSelect(e)
+      RESIZE -> endResize()
       SHAPE -> endShape(e)
     }
     mode = IDLE
@@ -471,7 +495,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       }
       ERASE -> endErase()
       PAN, PINCH -> endMove()
-      LASSO, DRAG -> cancelSelectGesture()
+      LASSO, DRAG, RESIZE -> cancelSelectGesture()
       SHAPE -> cancelShape()
     }
     strokeId = null
@@ -655,6 +679,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     val x = camera.toWorldX(selectDownX)
     val y = camera.toWorldY(selectDownY)
     stats.activity = InkStats.WRITING
+    if (page.hasSelection() && startResize(page.handleAt(selectDownX, selectDownY))) return
     if (page.hasSelection() && page.onSelection(x, y)) {
       dragFromX = x
       dragFromY = y
@@ -724,7 +749,95 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     page.lasso.reset()
     page.selectionDx = 0f
     page.selectionDy = 0f
+    page.selectionScaleX = 1f
+    page.selectionScaleY = 1f
     page.invalidate()
+  }
+
+  // --- Resizing the selection ------------------------------------------------------------
+
+  /** A touch on corner handle [corner] (0 top left, clockwise; -1: none) starts resizing. */
+  private fun startResize(corner: Int): Boolean {
+    val b = page.selectionBox ?: return false
+    if (corner < 0) return false
+    val left = corner == 0 || corner == 3
+    val top = corner == 0 || corner == 1
+    resizeAnchorX = if (left) b.right else b.left
+    resizeAnchorY = if (top) b.bottom else b.top
+    resizeCornerX = if (left) b.left else b.right
+    resizeCornerY = if (top) b.top else b.bottom
+    resizeTouchX = camera.toWorldX(selectDownX)
+    resizeTouchY = camera.toWorldY(selectDownY)
+    page.selectionPivotX = resizeAnchorX
+    page.selectionPivotY = resizeAnchorY
+    mode = RESIZE
+    stats.activity = InkStats.WRITING
+    return true
+  }
+
+  /** The handle went to (x, y), page units: the selection is drawn that much bigger or smaller. */
+  private fun resizeTo(x: Float, y: Float) {
+    var sx = scaleFor(resizeCornerX - resizeAnchorX, resizeCornerX + x - resizeTouchX - resizeAnchorX)
+    var sy = scaleFor(resizeCornerY - resizeAnchorY, resizeCornerY + y - resizeTouchY - resizeAnchorY)
+    // Only texts: they keep their shape.
+    if (page.selection.isEmpty()) {
+      val k = max(sx, sy)
+      sx = k
+      sy = k
+    }
+    page.selectionScaleX = sx
+    page.selectionScaleY = sy
+    page.invalidate()
+  }
+
+  /** How many times as big a side from the anchor becomes: never turned over, nor smaller than a little. */
+  private fun scaleFor(was: Float, now: Float): Float {
+    // A flat side (a straight line along it) isn't stretched across.
+    if (abs(was) < 1f) return 1f
+    return max(now / was, MIN_SIDE / abs(was)).coerceAtMost(MAX_SCALE)
+  }
+
+  /** The handle lifted: the selection is made its new size (one step to undo). */
+  private fun endResize() {
+    val sx = page.selectionScaleX
+    val sy = page.selectionScaleY
+    if (abs(sx - 1f) < 0.005f && abs(sy - 1f) < 0.005f) {
+      cancelSelectGesture()
+      return
+    }
+    resizeSelection(page.selectionPivotX, page.selectionPivotY, sx, sy)
+  }
+
+  /** Makes the selection [sx] and [sy] times as big from ([ox], [oy]); its lines keep their place in the drawing order. */
+  private fun resizeSelection(ox: Float, oy: Float, sx: Float, sy: Float) {
+    val items = page.selection
+    val texts = page.selectionTexts
+    busy = true
+    inBackground {
+      try {
+        val resized = items.map { InkItem(it.id, InkBridge.scaled(it.stroke, ox, oy, sx, sy), it.kind, it.brushName, it.highlighter) }
+        val resizedTexts = texts.map { it.scaled(ox, oy, sx, sy) }
+        post {
+          busy = false
+          doc.swap(items, resized, texts, resizedTexts)
+          if (page.selection === items && page.selectionTexts === texts) {
+            page.select(resized, resizedTexts)
+          } else {
+            page.removed(items)
+            page.added(resized)
+            page.removedTexts(texts)
+            page.addedTexts(resizedTexts)
+          }
+          changed(resized.size + resizedTexts.size, items.size + texts.size, "resize")
+        }
+      } catch (t: Throwable) {
+        post {
+          busy = false
+          cancelSelectGesture()
+          failed("resize", t)
+        }
+      }
+    }
   }
 
   /** The lines with at least half their points inside the loop, as on today's page (strokesInLasso). */
@@ -801,7 +914,13 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       page.removedTexts(texts)
       page.select(items, texts)
     }
-    listener?.selectionChanged(items.size + texts.size)
+    listener?.selectionChanged(shownCount(items, texts))
+  }
+
+  /** How many things the person sees selected: a filled shape is its outline plus its fill, so the fill isn't counted (unless only fills are selected). */
+  private fun shownCount(items: List<InkItem>, texts: List<TextItem>): Int {
+    val lines = items.count { !it.fill }
+    return (if (lines > 0) lines else items.size) + texts.size
   }
 
   /** The selected lines go back onto the page, unchanged. */
@@ -842,6 +961,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         }
       } catch (t: Throwable) {
         post {
+          busy = false
           cancelSelectGesture()
           failed("move", t)
         }
@@ -883,7 +1003,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
             // The originals go back onto the page; the copies become the selection.
             deselect(tell = false)
             page.select(copies, textCopies)
-            listener?.selectionChanged(copies.size + textCopies.size)
+            listener?.selectionChanged(shownCount(copies, textCopies))
           } else {
             page.added(copies)
             page.addedTexts(textCopies)
@@ -905,6 +1025,26 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       return
     }
     requestUnbufferedDispatch(e)
+    if (page.hasSelection()) {
+      // The shape just drawn is selected: a corner handle resizes it, inside its box drags it, and
+      // a touch elsewhere lets it go and draws the next shape.
+      selectPointer = e.getPointerId(i)
+      selectTool = e.getToolType(i)
+      selectDownX = e.getX(i)
+      selectDownY = e.getY(i)
+      selectFarthest = 0f
+      if (startResize(page.handleAt(selectDownX, selectDownY))) return
+      val x = camera.toWorldX(selectDownX)
+      val y = camera.toWorldY(selectDownY)
+      if (page.onSelection(x, y)) {
+        dragFromX = x
+        dragFromY = y
+        mode = DRAG
+        stats.activity = InkStats.WRITING
+        return
+      }
+      deselect()
+    }
     shapePointer = e.getPointerId(i)
     shapeTool = e.getToolType(i)
     shapeDownX = e.getX(i)
@@ -937,6 +1077,8 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     }
     page.shapePaint.color = brushes.lineColor(kind, color, opacity)
     page.shapePaint.strokeWidth = max(1f, width * s)
+    page.shapeFillOn = fillsShape()
+    page.shapeFillPaint.color = brushes.lineColor(InkBrushes.FILL, color, opacity)
     page.shapeOn = true
     page.invalidate()
   }
@@ -956,13 +1098,29 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       val name = brushes.savedName(kind, stockBrushes)
       val cm = cmPerUnit()
       val step = max(1f, width * 0.75f)
-      val items = InkShapes.outlines(shape, shapeX0, shapeY0, shapeX1, shapeY1, width).map {
+      val outlines = InkShapes.outlines(shape, shapeX0, shapeY0, shapeX1, shapeY1, width)
+      // The fill first, so its outline is drawn over it.
+      // A fill that can't be made leaves the outline alone.
+      val fill = if (fillsShape() && outlines.isNotEmpty()) {
+        try {
+          val fillBrush = brushes.brush(InkBrushes.FILL, brushes.lineColor(InkBrushes.FILL, color, opacity), 0.5f, false)
+          listOf(InkItem(doc.newId(), InkBridge.line(outlines[0], fillBrush, cm), InkBrushes.FILL, brushes.savedName(InkBrushes.FILL, false), false))
+        } catch (t: Throwable) {
+          failed("fill", t)
+          emptyList()
+        }
+      } else {
+        emptyList()
+      }
+      val items = fill + outlines.map {
         val stroke = InkBridge.line(InkShapes.densify(it, step), brush, cm)
         InkItem(doc.newId(), stroke, kind, name, kind == InkBrushes.HIGHLIGHTER)
       }
       doc.add(items)
       page.added(items)
       changed(items.size, 0, "shape")
+      // Selected, to move, resize or delete it straight away.
+      select(items)
     } catch (t: Throwable) {
       failed("shape", t)
     }
@@ -1424,6 +1582,13 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
 
     /** The shape tool: dragging out a shape. */
     private const val SHAPE = 8
+
+    /** A corner handle of the selection being dragged (the lasso or the shape tool). */
+    private const val RESIZE = 9
+
+    /** The smallest a resized selection's side gets (page units), and the most it grows at once. */
+    private const val MIN_SIDE = 12f
+    private const val MAX_SCALE = 20f
 
     /** A lasso touch that stays within this (dp) is a tap: it selects the line under it. */
     private const val TAP_SLOP = 8f

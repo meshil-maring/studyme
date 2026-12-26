@@ -40,6 +40,9 @@ internal object InkShapes {
   private const val QUARTER = (PI / 2).toFloat()
 
   /** The outlines of [kind] (an unknown kind draws a rectangle); [width] is the line's width, for an arrowhead's size. */
+  /** Whether [kind] closes round an inside that can be filled (not a line or an arrow). */
+  fun closed(kind: String) = kind != LINE && kind != ARROW
+
   fun outlines(kind: String, x0: Float, y0: Float, x1: Float, y1: Float, width: Float): List<FloatArray> {
     val l = min(x0, x1)
     val r = max(x0, x1)

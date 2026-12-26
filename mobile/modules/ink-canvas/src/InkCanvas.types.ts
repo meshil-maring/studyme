@@ -75,6 +75,8 @@ export type InkCanvasProps = ViewProps & {
   brush?: InkCanvasBrush;
   /** What the shape tool draws. */
   shape?: InkCanvasShape;
+  /** Whether a closed shape (not a line or an arrow) is drawn filled, in the pen's colour made light. */
+  shapeFill?: boolean;
   /** The pen's colour, as #rrggbb (or #aarrggbb). */
   color?: string;
   /** Line width, page units (a page is 1000 wide). */

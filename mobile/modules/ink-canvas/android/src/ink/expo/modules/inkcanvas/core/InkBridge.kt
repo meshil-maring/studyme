@@ -12,6 +12,7 @@ import expo.modules.inkcanvas.model.DraftV3
 import expo.modules.inkcanvas.testing.SyntheticInk
 import java.io.ByteArrayOutputStream
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -103,19 +104,50 @@ internal object InkBridge {
   }
 
   /**
+   * The same line made [sx] and [sy] times as big from ([ox], [oy]), page units (its pen keeps its
+   * width): a resized selection.
+   */
+  fun scaled(stroke: Stroke, ox: Float, oy: Float, sx: Float, sy: Float): Stroke {
+    val inputs = stroke.inputs
+    if (inputs.size == 0) return stroke
+    val type = inputs.getToolType()
+    val cm = inputs.getStrokeUnitLengthCm()
+    val input = StrokeInput()
+    val batch = MutableStrokeInputBatch()
+    for (i in 0 until inputs.size) {
+      inputs.populate(i, input)
+      batch.add(type, ox + (input.x - ox) * sx, oy + (input.y - oy) * sy, input.elapsedTimeMillis, cm, input.pressure, input.tiltRadians, input.orientationRadians)
+    }
+    return Stroke(stroke.brush, batch)
+  }
+
+  /**
    * A line along [points] (x, y pairs, page units), as if drawn with a finger at an even, gentle
    * speed: [speed] brush widths a second, slow enough that no pen thins or fades it.
+   * A point repeating the one before is left out: AndroidX Ink refuses two inputs in a row with the
+   * same position and time, and an outline can repeat a corner (it lost the whole shape, 2026-12-26).
    */
   fun line(points: FloatArray, brush: Brush, cmPerUnit: Float, speed: Float = 15f): Stroke {
     val batch = MutableStrokeInputBatch()
     val perMs = max(0.01f, speed * brush.size / 1000f)
     var t = 0.0
+    var lastX = Float.NaN
+    var lastY = Float.NaN
     for (k in 0 until points.size - 1 step 2) {
-      if (k > 0) t += hypot(points[k] - points[k - 2], points[k + 1] - points[k - 1]) / perMs
-      batch.add(InputToolType.TOUCH, points[k], points[k + 1], t.toLong(), cmPerUnit, StrokeInput.NO_PRESSURE, StrokeInput.NO_TILT, StrokeInput.NO_ORIENTATION)
+      val x = points[k]
+      val y = points[k + 1]
+      if (k > 0) t += hypot(x - points[k - 2], y - points[k - 1]) / perMs
+      val ms = t.toLong()
+      if (abs(x - lastX) < SAME_POINT && abs(y - lastY) < SAME_POINT) continue
+      batch.add(InputToolType.TOUCH, x, y, ms, cmPerUnit, StrokeInput.NO_PRESSURE, StrokeInput.NO_TILT, StrokeInput.NO_ORIENTATION)
+      lastX = x
+      lastY = y
     }
     return Stroke(brush, batch)
   }
+
+  /** Closer than this (page units) counts as the same point. */
+  private const val SAME_POINT = 0.001f
 
   /** How many bytes AndroidX Ink's own format takes for the line's samples (compressed). */
   fun inkBytes(item: InkItem): Int {

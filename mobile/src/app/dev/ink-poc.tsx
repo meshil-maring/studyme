@@ -86,6 +86,7 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
   // The shape tool belongs to this page only: it draws with the pen chosen in the tray.
   const [shapeOn, setShapeOn] = useState(false);
   const [shapeKind, setShapeKind] = useState<ShapeKind>('rectangle');
+  const [shapeFill, setShapeFill] = useState(false);
   // Typing: React Native's typing box over the page; the native page keeps and draws the texts.
   const [typing, setTypingState] = useState<Typing | null>(null);
   const typingRef = useRef<Typing | null>(null);
@@ -144,6 +145,8 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
       setShapeOn(!shapeOn);
     },
     choose: setShapeKind,
+    fill: shapeFill,
+    toggleFill: () => setShapeFill((f) => !f),
   };
 
   // The app's toolbar and tray, working the native page: undo, redo and clear go to it.
@@ -246,6 +249,7 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
           tool={tool}
           brush={brush}
           shape={shapeKind}
+          shapeFill={shapeFill}
           color={highlighter ? editor.highlighterColor : editor.penColor}
           size={editor.tool === 'eraser' ? 3 : editor.size}
           opacity={highlighter ? editor.highlighterOpacity : editor.penOpacity}
@@ -313,7 +317,7 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
             <Chip label="Test panel" onPress={() => setPanel(true)} />
           </View>
         )}
-        <InkTray editor={tools} bottom={Math.max(insets.bottom, 8) + 8} />
+        <InkTray editor={tools} bottom={Math.max(insets.bottom, 8) + 8} pens={!shapeOn} />
         {/* Over the test panel, so what is typed can be seen; its toolbar sits on the keyboard. */}
         {typing ? (
           <RichTypingBox
