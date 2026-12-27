@@ -25,7 +25,7 @@ import {
 export type CommandIcon = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 /** The toolbar's six menus. */
-export type MenuKey = 'format' | 'list' | 'indent' | 'align' | 'insert' | 'attach';
+export type MenuKey = 'format' | 'list' | 'layout' | 'blocks' | 'insert' | 'attach';
 
 /** The colour of a command's tile, by what kind of thing it does. */
 export type TileTone = 'amber' | 'neutral' | 'yellow' | 'green' | 'blue' | 'purple' | 'red';
@@ -60,8 +60,8 @@ export type EditorMenu = { key: MenuKey; glyph: string; label: string };
 export const MENUS: EditorMenu[] = [
   { key: 'format', glyph: '/', label: 'Text formatting' },
   { key: 'list', glyph: '\\', label: 'Lists' },
-  { key: 'indent', glyph: '<', label: 'Indent' },
-  { key: 'align', glyph: '>', label: 'Alignment' },
+  { key: 'layout', glyph: '<', label: 'Indent and alignment' },
+  { key: 'blocks', glyph: '>', label: 'Blocks' },
   { key: 'insert', glyph: '@', label: 'Insert' },
   { key: 'attach', glyph: '+', label: 'Attach' },
 ];
@@ -95,22 +95,22 @@ export const COMMANDS: EditorCommand[] = [
   { id: 'letters', menu: 'list', section: 'Lists', label: 'Lettered list (A, B, C)', tone: 'green', icon: 'alphabetical-variant', edit: (t, s) => toggleLinePrefix(t, s, 'A. ') },
   { id: 'todo', menu: 'list', section: 'Lists', label: 'To-do list', tone: 'green', icon: 'checkbox-marked-outline', edit: (t, s) => toggleLinePrefix(t, s, CHECK_PREFIX) },
 
-  // <  Indent
-  { id: 'indent-more', menu: 'indent', section: 'Indent', label: 'Increase indent', tone: 'neutral', icon: 'format-indent-increase', edit: (t, s) => indentLines(t, s, 1) },
-  { id: 'indent-less', menu: 'indent', section: 'Indent', label: 'Decrease indent', tone: 'neutral', icon: 'format-indent-decrease', edit: (t, s) => indentLines(t, s, -1) },
+  // <  Indent and alignment
+  { id: 'indent-more', menu: 'layout', section: 'Indent', label: 'Increase indent', tone: 'neutral', icon: 'format-indent-increase', edit: (t, s) => indentLines(t, s, 1) },
+  { id: 'indent-less', menu: 'layout', section: 'Indent', label: 'Decrease indent', tone: 'neutral', icon: 'format-indent-decrease', edit: (t, s) => indentLines(t, s, -1) },
+  { id: 'align-left', menu: 'layout', section: 'Alignment', label: 'Align left', tone: 'neutral', icon: 'format-align-left', edit: (t, s) => setAlignment(t, s, 'left') },
+  { id: 'align-center', menu: 'layout', section: 'Alignment', label: 'Align center', tone: 'neutral', icon: 'format-align-center', edit: (t, s) => setAlignment(t, s, 'center') },
+  { id: 'align-right', menu: 'layout', section: 'Alignment', label: 'Align right', tone: 'neutral', icon: 'format-align-right', edit: (t, s) => setAlignment(t, s, 'right') },
 
-  // >  Alignment
-  { id: 'align-left', menu: 'align', section: 'Alignment', label: 'Align left', tone: 'neutral', icon: 'format-align-left', edit: (t, s) => setAlignment(t, s, 'left') },
-  { id: 'align-center', menu: 'align', section: 'Alignment', label: 'Align center', tone: 'neutral', icon: 'format-align-center', edit: (t, s) => setAlignment(t, s, 'center') },
-  { id: 'align-right', menu: 'align', section: 'Alignment', label: 'Align right', tone: 'neutral', icon: 'format-align-right', edit: (t, s) => setAlignment(t, s, 'right') },
+  // >  Blocks
+  { id: 'divider', menu: 'blocks', section: 'Lines and tables', label: 'Divider', tone: 'neutral', icon: 'minus', edit: insertDivider },
+  { id: 'table', menu: 'blocks', section: 'Lines and tables', label: 'Table', tone: 'blue', icon: 'table', edit: insertTable },
+  { id: 'good-box', menu: 'blocks', section: 'Boxes', label: 'Advantages box', tone: 'green', icon: 'check-circle-outline', edit: (t, s) => insertBox(t, s, 'good') },
+  { id: 'bad-box', menu: 'blocks', section: 'Boxes', label: 'Limitations box', tone: 'red', icon: 'close-circle-outline', edit: (t, s) => insertBox(t, s, 'bad') },
 
   // @  Insert
   { id: 'link', menu: 'insert', section: 'Links', label: 'Link to a note', tone: 'blue', icon: 'link-variant', action: 'link' },
   { id: 'mark', menu: 'insert', section: 'Links', label: 'Mark this place', tone: 'amber', icon: 'bookmark-outline', edit: markAtCursor },
-  { id: 'divider', menu: 'insert', section: 'Blocks', label: 'Divider', tone: 'neutral', icon: 'minus', edit: insertDivider },
-  { id: 'table', menu: 'insert', section: 'Blocks', label: 'Table', tone: 'blue', icon: 'table', edit: insertTable },
-  { id: 'good-box', menu: 'insert', section: 'Blocks', label: 'Advantages box', tone: 'green', icon: 'check-circle-outline', edit: (t, s) => insertBox(t, s, 'good') },
-  { id: 'bad-box', menu: 'insert', section: 'Blocks', label: 'Limitations box', tone: 'red', icon: 'close-circle-outline', edit: (t, s) => insertBox(t, s, 'bad') },
   { id: 'plugins', menu: 'insert', section: 'More', label: 'Plugins', tone: 'neutral', icon: 'puzzle-outline', action: 'plugins', soon: true },
 
   // +  Attach

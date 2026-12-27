@@ -15,14 +15,19 @@ describe('editor commands', () => {
 
   it('keeps attachments apart from what goes into the text', () => {
     expect(menuSections('attach').flatMap((s) => s.commands).every((c) => c.action && !c.edit)).toBe(true);
-    expect(menuSections('insert').flatMap((s) => s.commands.map((c) => c.label))).toEqual([
-      'Link to a note',
-      'Mark this place',
-      'Divider',
-      'Table',
-      'Advantages box',
-      'Limitations box',
-      'Plugins',
+    expect(menuSections('insert').flatMap((s) => s.commands.map((c) => c.label))).toEqual(['Link to a note', 'Mark this place', 'Plugins']);
+  });
+
+  it('has indent and alignment together under <, and the blocks under >', () => {
+    expect(MENUS.find((m) => m.glyph === '<')).toMatchObject({ key: 'layout', label: 'Indent and alignment' });
+    expect(menuSections('layout').map((s) => [s.title, s.commands.map((c) => c.label)])).toEqual([
+      ['Indent', ['Increase indent', 'Decrease indent']],
+      ['Alignment', ['Align left', 'Align center', 'Align right']],
+    ]);
+    expect(MENUS.find((m) => m.glyph === '>')).toMatchObject({ key: 'blocks', label: 'Blocks' });
+    expect(menuSections('blocks').map((s) => [s.title, s.commands.map((c) => c.label)])).toEqual([
+      ['Lines and tables', ['Divider', 'Table']],
+      ['Boxes', ['Advantages box', 'Limitations box']],
     ]);
   });
 

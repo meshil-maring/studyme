@@ -129,7 +129,7 @@ describe('Note editor on Android', () => {
     await fireEvent(note, 'focus');
     expect(screen.queryByTestId('command-toolbar')).toBeNull();
     await keyboard('keyboardDidShow');
-    for (const key of ['Text formatting', 'Lists', 'Indent', 'Alignment', 'Insert', 'Attach']) {
+    for (const key of ['Text formatting', 'Lists', 'Indent and alignment', 'Blocks', 'Insert', 'Attach']) {
       expect(screen.getByLabelText(key)).toBeOnTheScreen();
     }
     await keyboard('keyboardDidHide');
@@ -187,11 +187,14 @@ describe('Note editor on Android', () => {
 
   it('closes a menu when the keyboard goes down, or on a second tap of its key', async () => {
     await startTyping();
-    await fireEvent.press(screen.getByLabelText('Alignment'));
+    // Indent and alignment share the < menu.
+    await fireEvent.press(screen.getByLabelText('Indent and alignment'));
     expect(screen.getByLabelText('Align center')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('Alignment'));
+    expect(screen.getByLabelText('Increase indent')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Indent and alignment'));
     expect(screen.queryByTestId('command-menu')).toBeNull();
-    await fireEvent.press(screen.getByLabelText('Indent'));
+    await fireEvent.press(screen.getByLabelText('Blocks'));
+    expect(screen.getByLabelText('Limitations box')).toBeOnTheScreen();
     await keyboard('keyboardDidHide');
     expect(screen.queryByTestId('command-menu')).toBeNull();
   });
