@@ -40,6 +40,7 @@ import {
 import { AFTER_PEN, FINGER_SLOP, HOLD_TO_STRAIGHTEN, MIN_STEP, PINCH_SLOP, TAP_TIME } from '@/components/notes/ink-input';
 import { clampZoom, MIN_ZOOM, scrollableNode, type PageScroll } from '@/components/notes/ink-zoom';
 import { PageButton } from '@/components/notes/page-button';
+import type { NativeInk } from '@/components/notes/native-ink-canvas';
 import { SKIA_INK } from '@/components/notes/skia-ink';
 import { useColors } from '@/components/ui';
 import { ImageViewer } from '@/components/ui/image-viewer';
@@ -495,7 +496,11 @@ export function useInkEditor() {
       const bounds = itemsBounds(copies, textCopies);
       if (!bounds) return;
       const [dx, dy] = clampMove(bounds, DUPLICATE_SHIFT, DUPLICATE_SHIFT, ink.height);
-      const moved = moveStrokes({ ...ink, strokes: copies }, copies.map((_, i) => i), dx, dy).strokes;
+      // A copied shape is a shape of its own (Android's native page tells shapes apart by `g`).
+      const copyId = Date.now().toString(36);
+      const moved = moveStrokes({ ...ink, strokes: copies }, copies.map((_, i) => i), dx, dy).strokes.map((s) =>
+        s.sh ? { ...s, sh: { ...s.sh, g: `${copyId}.${s.sh.g.slice(0, 24)}` } } : s,
+      );
       const movedTexts = textCopies.map((t) => ({ ...t, x: Math.round(t.x + dx), y: Math.round(t.y + dy) }));
       const next = withTexts({ ...ink, strokes: [...ink.strokes, ...moved] }, [...texts, ...movedTexts]);
       if (texts.length + movedTexts.length > MAX_TEXTS || serializeInk(next).length > MAX_INK_LENGTH) {
@@ -563,6 +568,8 @@ export function useInkEditor() {
         commit(withTexts({ ...page, strokes: [] }, []), page);
       }
     },
+    /** Set when the page is Android's native one (see useNativeInk in native-ink-canvas.tsx). */
+    native: null as NativeInk | null,
   };
 }
 
@@ -749,11 +756,18 @@ const SkiaPage: ComponentType<InkCanvasProps> | null = SKIA_INK
   : null;
 
 /**
- * The paper page to write on. In Android builds with Skia it is drawn with Skia: the line follows
- * the pen as it moves, the pen's pressure shapes it, a palm resting on the page doesn't write, and
- * text can be typed on it. Elsewhere it is the picture page below.
+ * The paper page to write on. With an editor from useNativeInk it is Android's native page, which
+ * fills the space it is given (see native-ink-canvas.tsx). In Android builds with Skia it is drawn
+ * with Skia: the line follows the pen as it moves, the pen's pressure shapes it, a palm resting on
+ * the page doesn't write, and text can be typed on it. Elsewhere it is the picture page below.
  */
 export function InkCanvas(props: InkCanvasProps) {
+  if (props.editor.native) {
+    // Required here, not at the top: that file needs the toolbar's, which needs this one's.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { NativeInkCanvas } = require('./native-ink-canvas') as typeof import('./native-ink-canvas');
+    return <NativeInkCanvas editor={props.editor} />;
+  }
   return SkiaPage ? <SkiaPage {...props} /> : <PictureInkCanvas {...props} />;
 }
 

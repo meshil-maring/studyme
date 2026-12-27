@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Dimensions, Keyboard, Platform, StyleSheet } from 'react-native';
+import { BackHandler, Dimensions, Keyboard, Platform, StyleSheet } from 'react-native';
 
 import * as dialogs from '@/lib/dialogs';
 import * as ai from '@/services/ai-api';
@@ -108,6 +108,17 @@ async function startTyping() {
   return box;
 }
 
+/** What a screen reader does with the box, from its frame (by touch: the bubble while the keyboard is down). */
+const frameAction = (actionName: string) => fireEvent(screen.getByLabelText('Text box'), 'accessibilityAction', { nativeEvent: { actionName } });
+/** Done typing, as a screen reader does it (by touch: Done in the box's bubble, or a tap elsewhere). */
+const doneTyping = () => frameAction('done');
+
+/** The keyboard put away: the box loses the cursor, and the keyboard goes down. */
+async function putKeyboardAway(box: ReturnType<typeof screen.getByLabelText>) {
+  await fireEvent(box, 'blur');
+  await keyboard('keyboardDidHide');
+}
+
 /** Puts the cursor (or a selection) in the box. */
 const select = (box: ReturnType<typeof screen.getByLabelText>, start: number, end = start) =>
   fireEvent(box, 'selectionChange', { nativeEvent: { selection: { start, end } } });
@@ -210,9 +221,14 @@ describe('the native ink test screen', () => {
 
     await send('onTextTap', { x: 300, y: 400, texts: 0, camera });
     expect(page.calls).toContain('beginTextEdit 0');
-    await fireEvent.changeText(screen.getByLabelText('Text on the page'), 'Hello');
-    // The keyboard put away (the box loses the cursor) finishes typing.
-    await fireEvent(screen.getByLabelText('Text on the page'), 'blur');
+    const typed = screen.getByLabelText('Text on the page');
+    await fireEvent(typed, 'focus');
+    await keyboard('keyboardDidShow');
+    await fireEvent.changeText(typed, 'Hello');
+    // The keyboard put away keeps the box open, with its bubble at the bottom: Done gives the text back.
+    await putKeyboardAway(typed);
+    expect(page.calls).not.toContain('finishTextEdit 0 Hello');
+    await fireEvent.press(screen.getByLabelText('Done with this text'));
     expect(page.calls).toContain('finishTextEdit 0 Hello');
     // With its lines as the page draws them.
     expect(JSON.parse(page.texts[0].r as string)).toEqual([{ s: [['Hello', 0]] }]);
@@ -230,14 +246,14 @@ describe('the native ink test screen', () => {
     });
     expect(page.calls).toContain('beginTextEdit 7');
     expect(shown(screen.getByLabelText('Text on the page'))).toBe('Hello');
-    await fireEvent(screen.getByLabelText('Move this text'), 'accessibilityAction', { nativeEvent: { actionName: 'delete' } });
+    await frameAction('delete');
     expect(page.calls).toContain('finishTextEdit 7 ');
     later.mockRestore();
   });
 
   it('puts the note’s keyboard toolbar on a text box, and the page gets the text formatted', async () => {
     const box = await startTyping();
-    for (const key of ['Text formatting', 'Lists', 'Indent', 'Alignment', 'Insert', 'Attach']) {
+    for (const key of ['Text formatting', 'Lists', 'Indent and alignment', 'Blocks', 'Insert', 'Attach']) {
       expect(screen.getByLabelText(key)).toBeOnTheScreen();
     }
 
@@ -253,7 +269,7 @@ describe('the native ink test screen', () => {
 
     await fireEvent.press(screen.getByLabelText('Lists'));
     await fireEvent.press(screen.getByLabelText('Bulleted list'));
-    await fireEvent(box, 'blur');
+    await doneTyping();
     expect(page.calls).toContain('finishTextEdit 0 - **Causes** of war');
     expect(JSON.parse(page.texts[0].r as string)).toEqual([{ m: '•', s: [['Causes', RICH_BOLD], [' of war', 0]] }]);
   });
@@ -290,7 +306,7 @@ describe('the native ink test screen', () => {
     await fireEvent.press(screen.getByLabelText('Attach'));
     await fireEvent.press(screen.getByLabelText('Photos, coming soon'));
     expect(dialogs.toast).toHaveBeenCalledWith('Photos is coming soon');
-    await fireEvent.press(screen.getByLabelText('Insert'));
+    await fireEvent.press(screen.getByLabelText('Blocks'));
     expect(screen.getByLabelText('Table, coming soon')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByLabelText('Attach'));
@@ -299,19 +315,56 @@ describe('the native ink test screen', () => {
     expect(page.props.tool).toBe('draw');
   });
 
-  it('moves the box with its move button, and the page gets the text where it was put', async () => {
+  it('shows only the text in its frame: the box’s buttons are in the bubble', async () => {
     const box = await startTyping();
-    await fireEvent.changeText(box, 'Moved');
-    // On lined paper, the tap at (300, 400) put the text after the margin, on the row it was in.
-    const move = screen.getByLabelText('Move this text');
-    await fireEvent(move, 'responderGrant', finger(100, 100, 100, 100, 1));
-    // 40 and 80 dp at 0.4 dp a unit: 100 and 200 page units.
-    await fireEvent(move, 'responderMove', finger(100, 100, 140, 180, 2));
-    await fireEvent(move, 'responderRelease', finger(100, 100, 140, 180, 3));
-    // A screen reader moves it by steps.
-    await fireEvent(move, 'accessibilityAction', { nativeEvent: { actionName: 'moveDown' } });
-    await fireEvent(move, 'accessibilityAction', { nativeEvent: { actionName: 'done' } });
-    expect(page.texts[0]).toMatchObject({ t: 'Moved', x: 108 + 100, y: 392 + 200 + 40 });
+    await fireEvent.changeText(box, 'Plain');
+    for (const gone of ['Move this text', 'Delete this text', 'Resize this text', 'Make a note with AI']) {
+      expect(screen.queryByLabelText(gone)).toBeNull();
+    }
+    expect(screen.queryByLabelText('Write a note with AI')).toBeNull();
+    await putKeyboardAway(box);
+    expect(screen.getByLabelText('Write a note with AI')).toBeOnTheScreen();
+  });
+
+  it('is moved, widened, narrowed and deleted by a screen reader from its frame', async () => {
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'A sentence long enough to wrap');
+    const widthOf = () => (StyleSheet.flatten(screen.getByLabelText('Text on the page').props.style) as { width: number }).width;
+    const widest = widthOf();
+    // 40 page units a step: narrower twice, wider once.
+    await frameAction('narrower');
+    await frameAction('narrower');
+    await frameAction('wider');
+    const units = Math.round(widest / 0.4) - 40;
+    expect(widthOf()).toBeCloseTo(units * 0.4, 5);
+    // Never wider than the page lets it be.
+    for (let i = 0; i < 3; i++) await frameAction('wider');
+    expect(widthOf()).toBeCloseTo(widest, 5);
+    await frameAction('narrower');
+    expect(widthOf()).toBeCloseTo(units * 0.4, 5);
+    // And moved: down, and left past the page's edge (it stops there).
+    await frameAction('moveDown');
+    await frameAction('moveLeft');
+    await frameAction('moveLeft');
+    await frameAction('moveLeft');
+    await doneTyping();
+    expect(page.texts[0]).toMatchObject({ t: 'A sentence long enough to wrap', x: 0, y: 392 + 40, w: units });
+  });
+
+  it('opens a text that was made narrower as narrow as it was', async () => {
+    await render(<InkPocScreen />);
+    await fireEvent.press(screen.getByLabelText('Text'));
+    await send('onTextTap', {
+      x: 120,
+      y: 130,
+      texts: 1,
+      camera,
+      text: { id: 7, x: 108, y: 120, w: 200, s: 42, c: '#1f2933', t: 'Hello there friend', l: ['Hello there', 'friend'] },
+    });
+    const box = screen.getByLabelText('Text on the page');
+    expect((StyleSheet.flatten(box.props.style) as { width: number }).width).toBeCloseTo(201 * 0.4, 5);
+    await doneTyping();
+    expect(page.texts[0]).toMatchObject({ w: 201 });
   });
 
   it('moves the page to keep the box above the toolbar on the keyboard', async () => {
@@ -332,33 +385,136 @@ describe('the native ink test screen', () => {
     expect(page.calls.filter((c) => c.startsWith('scrollPage'))).toEqual([]);
   });
 
-  it('is at most 90% of the screen wide with its AI button, and the page wraps the text where the box does', async () => {
+  it('is at most 90% of the screen wide with its frame, and the page wraps the text where the box does', async () => {
     await render(<InkPocScreen />);
     await fireEvent.press(screen.getByLabelText('Text'));
     // Zoomed in: the page's edge is further away than the screen's.
     await send('onTextTap', { x: 300, y: 400, texts: 0, camera: { ...camera, scale: 1 } });
     const box = screen.getByLabelText('Text on the page');
     const width = (StyleSheet.flatten(box.props.style) as { width: number }).width;
-    // The text, the room for the AI button (67.5 dp) and the frame's sides (14 dp).
-    expect(width + 67.5 + 14).toBeLessThanOrEqual(Dimensions.get('window').width * 0.9 + 0.01);
-    expect(screen.getByLabelText('Make a note with AI')).toBeOnTheScreen();
+    // The text and the frame's sides (14 dp).
+    expect(width + 14).toBeLessThanOrEqual(Dimensions.get('window').width * 0.9 + 0.01);
     await fireEvent.changeText(box, 'Hi');
-    await fireEvent(box, 'blur');
+    await doneTyping();
     expect(page.texts[0].w).toBe(Math.round(width));
+  });
+
+  it('shows what can be done with the box at the bottom while the keyboard is down, as for a shape', async () => {
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'Cells');
+    const order = ['Move the box', 'Delete the text', 'Write a note with AI', 'Box width', 'Colour, now #1f2933', 'Done with this text'];
+    expect(screen.queryByLabelText('Move the box')).toBeNull();
+
+    await putKeyboardAway(box);
+    const buttons = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel as string).filter((l) => order.includes(l));
+    expect(buttons).toEqual(order);
+    expect(screen.queryByTestId('command-toolbar')).toBeNull();
+
+    // Tapping the text brings the keyboard back, and its toolbar in place of the bubble.
+    await fireEvent(box, 'focus');
+    await keyboard('keyboardDidShow');
+    expect(screen.queryByLabelText('Move the box')).toBeNull();
+    expect(screen.getByTestId('command-toolbar')).toBeOnTheScreen();
+    expect(page.calls).not.toContain('finishTextEdit 0 Cells');
+  });
+
+  it('moves the box by dragging anywhere on it after Move in the bubble', async () => {
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'Moved');
+    await putKeyboardAway(box);
+    expect(screen.queryByTestId('move-box')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Move the box'));
+    expect(screen.getByLabelText('Move the box').props.accessibilityState).toMatchObject({ expanded: true });
+    const whole = screen.getByTestId('move-box');
+    await fireEvent(whole, 'responderGrant', finger(100, 100, 100, 100, 1));
+    await fireEvent(whole, 'responderMove', finger(100, 100, 140, 180, 2));
+    await fireEvent(whole, 'responderRelease', finger(100, 100, 140, 180, 3));
+    // Move again turns it off.
+    await fireEvent.press(screen.getByLabelText('Move the box'));
+    expect(screen.queryByTestId('move-box')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Done with this text'));
+    expect(page.texts[0]).toMatchObject({ t: 'Moved', x: 108 + 100, y: 392 + 200 });
+  });
+
+  it('deletes the text, or makes a note with AI from it, from the bubble', async () => {
+    const write = jest.spyOn(ai, 'runAi').mockResolvedValue({ title: 'Cells', body: '- Nucleus' } as never);
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'Cells');
+    await putKeyboardAway(box);
+    await fireEvent.press(screen.getByLabelText('Write a note with AI'));
+    expect(write).toHaveBeenCalledWith('make_note', { topic: 'Cells', length: 'short' });
+    expect(shown(box)).toBe('# Cells\n\n- Nucleus');
+
+    await fireEvent.press(screen.getByLabelText('Delete the text'));
+    expect(page.calls).toContain('finishTextEdit 0 ');
+    expect(screen.queryByLabelText('Text on the page')).toBeNull();
+  });
+
+  it('sets the box’s width with a slider from the bubble', async () => {
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'A sentence long enough to wrap');
+    const widthOf = () => (StyleSheet.flatten(screen.getByLabelText('Text on the page').props.style) as { width: number }).width;
+    const widest = widthOf();
+    await putKeyboardAway(box);
+    await fireEvent.press(screen.getByLabelText('Box width'));
+    const slider = screen.getByLabelText('Box width 100%');
+    await act(async () => slider.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+    // 95% of the way from the narrowest (60 dp) to the widest, in whole page units.
+    const units = Math.round((60 + 0.95 * (widest - 60)) / 0.4);
+    expect(widthOf()).toBeCloseTo(units * 0.4, 5);
+    expect(screen.getByLabelText('Box width 95%')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Done with this text'));
+    expect(page.texts[0]).toMatchObject({ w: units });
+  });
+
+  it('colours the text from the bubble', async () => {
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'Red words');
+    await putKeyboardAway(box);
+    await fireEvent.press(screen.getByLabelText('Colour, now #1f2933'));
+    expect(screen.getByLabelText('Text colour')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Red'));
+    expect(screen.getByLabelText('Colour, now #d64545')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Close colours'));
+    await fireEvent.press(screen.getByLabelText('Done with this text'));
+    expect(page.texts[0]).toMatchObject({ t: 'Red words', c: '#d64545' });
+  });
+
+  it('is done with the text when Back is pressed while the bubble shows', async () => {
+    const backs: (() => boolean)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation(((event: string, listener: () => boolean) => {
+      backs.push(listener);
+      return { remove: () => backs.splice(backs.indexOf(listener), 1) };
+    }) as unknown as typeof BackHandler.addEventListener);
+    const box = await startTyping();
+    await fireEvent.changeText(box, 'Back');
+    expect(backs).toHaveLength(0);
+    await putKeyboardAway(box);
+    let handled = false;
+    await act(async () => {
+      handled = backs[backs.length - 1]();
+    });
+    expect(handled).toBe(true);
+    expect(page.calls).toContain('finishTextEdit 0 Back');
+    expect(backs).toHaveLength(0);
   });
 
   it('makes a note with AI from the topic typed in the box, which undo brings back', async () => {
     const write = jest.spyOn(ai, 'runAi').mockResolvedValue({ title: 'Photosynthesis', body: '- Light reactions\n- Calvin cycle' } as never);
     const box = await startTyping();
     expect(box.props.placeholder).toBe('Enter a topic or write a note…');
-    await fireEvent.press(screen.getByLabelText('Make a note with AI'));
+    await putKeyboardAway(box);
+    await fireEvent.press(screen.getByLabelText('Write a note with AI'));
     expect(dialogs.toast).toHaveBeenCalledWith('Type a topic first, then tap ✦ to make a note on it');
     expect(write).not.toHaveBeenCalled();
 
     await fireEvent.changeText(box, 'Photosynthesis');
-    await fireEvent.press(screen.getByLabelText('Make a note with AI'));
+    await fireEvent.press(screen.getByLabelText('Write a note with AI'));
     expect(write).toHaveBeenCalledWith('make_note', { topic: 'Photosynthesis', length: 'short' });
     expect(shown(box)).toBe('# Photosynthesis\n\n- Light reactions\n- Calvin cycle');
+    // Back in the text, the keyboard's toolbar undoes it.
+    await fireEvent(box, 'focus');
+    await keyboard('keyboardDidShow');
     const [, boxUndo] = screen.getAllByLabelText('Undo');
     await fireEvent.press(boxUndo);
     expect(shown(box)).toBe('Photosynthesis');
@@ -368,7 +524,8 @@ describe('the native ink test screen', () => {
     const write = jest.spyOn(ai, 'runAi').mockRejectedValue(new Error('Sign in to use AI'));
     const box = await startTyping();
     await fireEvent.changeText(box, 'Plants make food.\nThey use light.');
-    await fireEvent.press(screen.getByLabelText('Make a note with AI'));
+    await putKeyboardAway(box);
+    await fireEvent.press(screen.getByLabelText('Write a note with AI'));
     expect(write).toHaveBeenCalledWith('make_note', { topic: '', source: 'Plants make food.\nThey use light.', length: 'short' });
     expect(dialogs.toast).toHaveBeenCalledWith('Sign in to use AI');
     expect(shown(box)).toBe('Plants make food.\nThey use light.');

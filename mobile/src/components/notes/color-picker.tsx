@@ -724,8 +724,11 @@ type PanelProps = {
   /** The colour now ('' when a selection has more than one, or for no fill). */
   color: string;
   presets: NamedColor[];
-  /** The colours already on the page, for the eyedropper where the page can't be picked from. */
-  pageColors: string[];
+  /**
+   * The colours already on the page, for the eyedropper where the page can't be picked from.
+   * Without them or `onEyedropper` there is no eyedropper.
+   */
+  pageColors?: string[];
   /** How solid lines are (0–1); with `onOpacity`, the opacity bar shows. */
   opacity?: number;
   onOpacity?: (opacity: number) => void;
@@ -845,12 +848,14 @@ function Panel({ label, color, presets, pageColors, opacity, onOpacity, onPick, 
     >
       {/* Eyedropper (and no colour), Grid / Wheel, then the colour before and now. */}
       <View className="flex-row items-center gap-2">
-        <RoundButton
-          icon="color-picker"
-          label={onEyedropper ? 'Pick a colour from the page' : 'Colours already on this page'}
-          selected={view === 'page'}
-          onPress={() => (onEyedropper ? onEyedropper() : setView(view === 'page' ? lastView : 'page'))}
-        />
+        {onEyedropper || pageColors ? (
+          <RoundButton
+            icon="color-picker"
+            label={onEyedropper ? 'Pick a colour from the page' : 'Colours already on this page'}
+            selected={view === 'page'}
+            onPress={() => (onEyedropper ? onEyedropper() : setView(view === 'page' ? lastView : 'page'))}
+          />
+        ) : null}
         {noneLabel ? <RoundButton icon="droplet-off" label={noneLabel} selected={!hex} onPress={pickNone} /> : null}
         <View className="flex-1 flex-row justify-center rounded-full p-0.5" style={{ backgroundColor: PANEL.field }} accessibilityRole="tablist">
           {(['grid', 'wheel'] as const).map((v) => {
@@ -907,10 +912,10 @@ function Panel({ label, color, presets, pageColors, opacity, onOpacity, onPick, 
       ) : (
         <View className="gap-2">
           <Text className="text-sm" style={{ color: PANEL.muted }}>
-            {pageColors.length > 0 ? 'Colours already on this page:' : 'Nothing on this page has a colour to pick yet.'}
+            {pageColors && pageColors.length > 0 ? 'Colours already on this page:' : 'Nothing on this page has a colour to pick yet.'}
           </Text>
           <View className="flex-row flex-wrap" accessibilityRole="radiogroup">
-            {pageColors.map((c) => (
+            {(pageColors ?? []).map((c) => (
               <Dot key={c} color={c} name={`Colour from the page ${c}`} selected={c === hex} onPress={() => pickHex(c)} />
             ))}
           </View>

@@ -21,6 +21,7 @@ class InkCanvasView(context: Context, appContext: AppContext) : ExpoView(context
   private val onTextTap by EventDispatcher()
   private val onCamera by EventDispatcher()
   private val onColorPick by EventDispatcher()
+  private val onPageChanged by EventDispatcher()
 
   init {
     surface.listener = object : InkSurfaceListener {
@@ -50,6 +51,10 @@ class InkCanvasView(context: Context, appContext: AppContext) : ExpoView(context
 
       override fun cameraChanged(camera: Map<String, Any>) {
         onCamera(camera)
+      }
+
+      override fun pageChanged(json: String, seq: Int) {
+        onPageChanged(mapOf("page" to json, "seq" to seq))
       }
     }
     addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))

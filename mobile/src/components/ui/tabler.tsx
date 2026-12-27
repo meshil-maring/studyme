@@ -45,6 +45,10 @@ const glyphMap = {
   'border-radius': 60284,
   star: 60206,
   'droplet-off': 61059,
+  'arrows-move': 61999,
+  sparkles: 63191,
+  'arrows-horizontal': 60249,
+  check: 59998,
 } as const;
 
 export const Tabler = createIconSet(glyphMap, 'tabler', require('../../../assets/fonts/tabler.ttf'));

@@ -31,6 +31,7 @@ import { useCommandBar } from '@/components/notes/editor/use-command-bar';
 import { NoteKeyboardBar, useKeyboardShown } from '@/components/notes/note-keyboard-bar';
 import { InkCanvas, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
 import { InkToolbar, InkTray, type InkAttachments } from '@/components/notes/ink-toolbar';
+import { useNativeInk } from '@/components/notes/native-ink-canvas';
 import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { ActionSheet, type SheetAction } from '@/components/ui/action-sheet';
@@ -116,7 +117,8 @@ export default function NoteEditorScreen() {
   const [titleFocused, setTitleFocused] = useState(false);
   const [saving, setSaving] = useState(false);
   // The handwritten page. It is kept apart from the typed text, so switching style and back loses neither.
-  const inkEditor = useInkEditor();
+  // Android's native page where the build has it (see native-ink-canvas.tsx).
+  const inkEditor = useNativeInk(useInkEditor());
   const { ref: scrollRef, onScroll, pageScroll } = usePageScroll();
   const inkSheets = useInkSheets(inkEditor);
   const loadSheets = inkSheets.load;
@@ -628,23 +630,33 @@ export default function NoteEditorScreen() {
       <View className="flex-1 bg-page" style={{ paddingTop: insets.top }}>
         <Stack.Screen options={{ headerShown: false }} />
         <StatusBar hidden />
-        <ScrollView
-          ref={scrollRef}
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          // Taps on buttons (the box being typed in, the toolbar) work while the keyboard is up.
-          keyboardShouldPersistTaps="handled"
-          className="flex-1"
-          // Room under the page for the pens' tray.
-          contentContainerClassName="w-full gap-2 px-2 pb-28"
-          scrollEnabled={inkEditor.fingersScroll}
-          stickyHeaderIndices={[0]}
-        >
-          <View className="bg-page py-1">
-            <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} tags={inkTags} attachments={inkAttachments} onBack={fullScreen.exit} />
+        {inkEditor.native ? (
+          // Android's native page fills the space under the tools, and moves and zooms itself.
+          <View className="flex-1">
+            <View className="px-2 py-1">
+              <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} tags={inkTags} attachments={inkAttachments} onBack={fullScreen.exit} />
+            </View>
+            <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
           </View>
-          <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
-        </ScrollView>
+        ) : (
+          <ScrollView
+            ref={scrollRef}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            // Taps on buttons (the box being typed in, the toolbar) work while the keyboard is up.
+            keyboardShouldPersistTaps="handled"
+            className="flex-1"
+            // Room under the page for the pens' tray.
+            contentContainerClassName="w-full gap-2 px-2 pb-28"
+            scrollEnabled={inkEditor.fingersScroll}
+            stickyHeaderIndices={[0]}
+          >
+            <View className="bg-page py-1">
+              <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} tags={inkTags} attachments={inkAttachments} onBack={fullScreen.exit} />
+            </View>
+            <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
+          </ScrollView>
+        )}
         <InkTray editor={inkEditor} bottom={Math.max(insets.bottom, 8) + 8} />
         {tagsSheet}
         {attachmentsSheet}
@@ -690,6 +702,24 @@ export default function NoteEditorScreen() {
     const openMenu = toolbarShown ? commandBar.open : null;
     // With live styling the text is drawn inside the box (in place of `value`), as the same characters.
     const { value: bodyValue, ...bodyProps } = bodyEditor.inputProps;
+    // The note's tags, over the page or the text.
+    const inkTagChips =
+      tags.length > 0 ? (
+        <Pressable
+          onPress={() => setTagsOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Tags: ${tags.map((t) => t.name).join(', ')}`}
+          className="flex-row flex-wrap gap-1.5"
+        >
+          {tags.map((tag) => (
+            <View key={tag.name} className="rounded-full px-2.5 py-1" style={{ backgroundColor: look.border }}>
+              <Text className="text-xs font-semibold" style={{ color: look.secondary }}>
+                #{tag.name}
+              </Text>
+            </View>
+          ))}
+        </Pressable>
+      ) : null;
 
     return (
       // The page measures the keyboard itself: edge to edge, Android may not make room for it.
@@ -718,6 +748,16 @@ export default function NoteEditorScreen() {
           // The page's area: while handwriting, the pens' tray sits over its bottom; while typing, the
           // toolbar's menus float over it, above the toolbar.
           <View className="flex-1" onLayout={(e) => setPageHeight(e.nativeEvent.layout.height)}>
+            {handwritten && inkEditor.native ? (
+              // Android's native page fills the space under the tools, and moves and zooms itself.
+              <View className="flex-1">
+                <View className="gap-3 px-5 pb-1 pt-1">
+                  {inkTagChips}
+                  <InkToolbar editor={inkEditor} sheets={inkSheets} fullScreen={fullScreen} tags={inkTags} attachments={inkAttachments} />
+                </View>
+                <InkCanvas editor={inkEditor} pageScroll={pageScroll} />
+              </View>
+            ) : (
             <ScrollView
               ref={scrollRef}
               onScroll={onScroll}
@@ -731,22 +771,7 @@ export default function NoteEditorScreen() {
             >
               {/* Index 0: the tags and attachments. */}
               <View className="gap-3 pt-1">
-                {tags.length > 0 ? (
-                  <Pressable
-                    onPress={() => setTagsOpen(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Tags: ${tags.map((t) => t.name).join(', ')}`}
-                    className="flex-row flex-wrap gap-1.5"
-                  >
-                    {tags.map((tag) => (
-                      <View key={tag.name} className="rounded-full px-2.5 py-1" style={{ backgroundColor: look.border }}>
-                        <Text className="text-xs font-semibold" style={{ color: look.secondary }}>
-                          #{tag.name}
-                        </Text>
-                      </View>
-                    ))}
-                  </Pressable>
-                ) : null}
+                {inkTagChips}
 
                 {drafts.length > 0 && !handwritten ? <AttachmentList items={drafts} onRemove={removeAttachment} /> : null}
               </View>
@@ -811,6 +836,7 @@ export default function NoteEditorScreen() {
                 </TextInput>
               )}
             </ScrollView>
+            )}
             {handwritten ? <InkTray editor={inkEditor} bottom={Math.max(insets.bottom, 8) + 8} /> : null}
 
             {openMenu ? (

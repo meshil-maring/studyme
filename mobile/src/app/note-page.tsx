@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { InkCanvas, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
 import { InkToolbar, InkTray } from '@/components/notes/ink-toolbar';
+import { useNativeInk } from '@/components/notes/native-ink-canvas';
 import { useHideStudyPill } from '@/components/study/study-pill';
 import { usePageScroll } from '@/components/notes/ink-zoom';
 import { textbookBody } from '@/components/notes/textbook-note';
@@ -33,7 +34,8 @@ export default function NotePageScreen() {
   const insets = useSafeAreaInsets();
   const db = useSQLiteContext();
   const { noteId, page, title } = useLocalSearchParams<{ noteId: string; page: string; title?: string }>();
-  const editor = useInkEditor();
+  // Android's native page where the build has it (see native-ink-canvas.tsx).
+  const editor = useNativeInk(useInkEditor());
   const { ref: scrollRef, onScroll, pageScroll } = usePageScroll();
   const sheets = useInkSheets(editor);
   const loadSheets = sheets.load;
@@ -122,6 +124,25 @@ export default function NotePageScreen() {
   const go = (to: { page: string; title: string }) =>
     router.replace({ pathname: '/note-page', params: { noteId, page: to.page, title: to.title } });
 
+  const headingBlock = (
+    <View className="gap-0.5 px-1">
+      {note ? (
+        <Text className="text-xs font-bold uppercase tracking-wider text-muted" numberOfLines={1}>
+          {note.title}
+        </Text>
+      ) : null}
+      <Text accessibilityRole="header" className="text-xl font-extrabold text-ink" numberOfLines={3}>
+        {heading}
+      </Text>
+    </View>
+  );
+  const savedLine = (
+    <Text className="text-center text-xs text-muted" accessibilityLiveRegion="polite">
+      {saved ? 'Saved' : 'Saving…'}
+    </Text>
+  );
+  const trayBottom = full || !(previous || next) ? Math.max(insets.bottom, 8) + 8 : 12;
+
   return (
     <View className="flex-1 bg-page" style={full ? { paddingTop: insets.top } : undefined}>
       {/* Full screen: just the tools and the page, without the header, titles or Previous / Next. */}
@@ -136,7 +157,22 @@ export default function NotePageScreen() {
         }}
       />
       {full ? <StatusBar hidden /> : null}
-      {loaded ? (
+      {loaded && editor.native ? (
+        // Android's native page fills the space under the tools, and moves and zooms itself.
+        <View className="flex-1">
+          <View className={full ? 'gap-1 px-2 py-1' : 'w-full max-w-3xl gap-2 self-center px-4 pb-1 pt-1'}>
+            {full ? null : (
+              <View className="flex-row items-end gap-2">
+                <View className="flex-1">{headingBlock}</View>
+                {savedLine}
+              </View>
+            )}
+            <InkToolbar editor={editor} sheets={sheets} fullScreen={fullScreen} onBack={full ? fullScreen.exit : undefined} />
+          </View>
+          <InkCanvas editor={editor} pageScroll={pageScroll} />
+          <InkTray editor={editor} bottom={trayBottom} />
+        </View>
+      ) : loaded ? (
         // The page's area: the pens' tray sits over its bottom.
         <View className="flex-1">
           <ScrollView
@@ -152,27 +188,14 @@ export default function NotePageScreen() {
             scrollEnabled={editor.fingersScroll}
             stickyHeaderIndices={[full ? 0 : 1]}
           >
-            {full ? null : (
-              <View className="gap-0.5 px-1">
-                {note ? (
-                  <Text className="text-xs font-bold uppercase tracking-wider text-muted" numberOfLines={1}>
-                    {note.title}
-                  </Text>
-                ) : null}
-                <Text accessibilityRole="header" className="text-xl font-extrabold text-ink" numberOfLines={3}>
-                  {heading}
-                </Text>
-              </View>
-            )}
+            {full ? null : headingBlock}
             <View className="bg-page py-1">
               <InkToolbar editor={editor} sheets={sheets} fullScreen={fullScreen} onBack={full ? fullScreen.exit : undefined} />
             </View>
             <InkCanvas editor={editor} pageScroll={pageScroll} />
-            <Text className="text-center text-xs text-muted" accessibilityLiveRegion="polite">
-              {saved ? 'Saved' : 'Saving…'}
-            </Text>
+            {savedLine}
           </ScrollView>
-          <InkTray editor={editor} bottom={full || !(previous || next) ? Math.max(insets.bottom, 8) + 8 : 12} />
+          <InkTray editor={editor} bottom={trayBottom} />
         </View>
       ) : null}
 

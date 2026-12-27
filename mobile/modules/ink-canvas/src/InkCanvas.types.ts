@@ -51,7 +51,8 @@ export type InkStrokesChangedEvent = {
     | 'redo'
     | 'clear'
     | 'fill'
-    | 'reload';
+    | 'reload'
+    | 'load';
 };
 
 export type InkHistoryEvent = { canUndo: boolean; canRedo: boolean };
@@ -149,6 +150,14 @@ export type InkCanvasProps = ViewProps & {
   onTextTap?: (event: { nativeEvent: InkTextTapEvent }) => void;
   /** While a text is being typed in (see beginTextEdit): the page moved or zoomed. */
   onCamera?: (event: { nativeEvent: InkCamera }) => void;
+  /** Send onPageChanged after each change: the page is a note's. */
+  pageEvents?: boolean;
+  /**
+   * With pageEvents, a moment after the page changed (a line, an erase, undo, a text...; not
+   * loadPage): the whole page as JSON in the app's format (Ink in mobile/src/lib/ink.ts), and the
+   * number given with the last loadPage (one sent before a later loadPage is for the page before).
+   */
+  onPageChanged?: (event: { nativeEvent: { page: string; seq: number } }) => void;
 };
 
 /** What a ref to the page can do. Each only starts the work; results come as onStats events. */
@@ -174,6 +183,13 @@ export type InkCanvasHandle = {
    * page may go that much further up than usual until typing is done. Reports onCamera.
    */
   scrollPage(dy: number, room: number): Promise<void>;
+  /**
+   * Opens a note's page: JSON in the app's format (Ink in mobile/src/lib/ink.ts; a formatted text
+   * also needs its `r`, see withRichLines). It replaces what is on the page, and its undo; the
+   * page reports "load" when it shows, and doesn't send onPageChanged for it. `seq` comes back with
+   * the pages it sends after.
+   */
+  loadPage(json: string, seq: number): Promise<void>;
   /** Adds this many test lines, as one step to undo. */
   fill(count: number): Promise<void>;
   /** Writes the page in the draft v3 format (kept in memory) and reports sizes and times. */

@@ -3,19 +3,22 @@
 // text is styled as it is typed, and the page draws it formatted once typing is done (RichText in
 // modules/ink-canvas, from the lines inkRichLines works out).
 
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, PanResponder, Pressable, TextInput, View, useWindowDimensions, type TextInputInstance } from 'react-native';
+import { BackHandler, PanResponder, Pressable, Text, TextInput, View, useWindowDimensions, type TextInputInstance } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useUpdateAiUsage } from '@/components/ai/ai-usage';
+import { ColorPanel, PANEL, Slider } from '@/components/notes/color-picker';
 import { CommandMenu } from '@/components/notes/editor/command-menu';
 import { CommandToolbar, TOOLBAR_HEIGHT, TOOLBAR_MARGIN } from '@/components/notes/editor/command-toolbar';
 import { useLiveMarkdown } from '@/components/notes/editor/live-markdown-text';
 import { RichEditor, richEditorAvailable, type RichEditorHandle } from '@/components/notes/editor/rich-editor';
 import { LIGHT_LOOK, useEditorLook } from '@/components/notes/editor/look';
 import { useCommandBar } from '@/components/notes/editor/use-command-bar';
+import { Bubble, BubbleButton, ColorBubbleButton, PEN_PRESETS } from '@/components/notes/ink-toolbar';
 import type { TypingEditor } from '@/components/notes/typing-box';
 import { useColors } from '@/components/ui';
+import { Tabler } from '@/components/ui/tabler';
 import { useRichTextEditor } from '@/components/ui/rich-text-input';
 import { toast } from '@/lib/dialogs';
 import type { EditorCommand } from '@/lib/editor-commands';
@@ -47,31 +50,32 @@ type Camera = { scale: number; scrollX: number; scrollY: number; pageWidth: numb
 /** Space kept between the box and the toolbar on the keyboard, or the top of the page's view (dp). */
 const REVEAL_GAP = 12;
 
-/** How far (page units) the move handle's screen reader actions move the box. */
+/** How far (page units) a screen reader's steps move the box, and widen or narrow it. */
 const MOVE_STEP = 40;
+const WIDTH_STEP = 40;
 
-/** How far (dp) the dashed frame stands out round the box, and the move handle above the frame. */
+/** How far (dp) the dashed frame stands out round the text, which is all the box shows. */
 const FRAME_PAD = 6;
-const HANDLE_TOUCH = 28;
-/** How far the box reaches above its text: half the handle's touch area above the frame. */
-const ABOVE_TEXT = FRAME_PAD + HANDLE_TOUCH / 2;
-
-/** The AI button's size (dp), and a line of text shorter than this reads as a topic. */
-const AI_BUTTON = { width: 46, height: 32 };
-/** The room (dp) right of the text: the gap, the thin line, the gap and the AI button. */
-const AI_ROOM = 10 + 1.5 + 10 + AI_BUTTON.width;
 /** The frame's sides (dp): a little more on the left, where the cursor stands. */
 const FRAME_SIDES = FRAME_PAD + 2 + FRAME_PAD;
 /** The whole box is at most this part of the screen's width, and the narrowest its text is (dp). */
 const MAX_SCREEN_PART = 0.9;
 const MIN_TEXT_WIDTH = 60;
+/** A line of text shorter than this reads as a topic for the AI. */
 const TOPIC_LENGTH = 120;
-/** The design's colours: a blue handle, and a light violet button with a deep violet sparkle. */
+/** The frame while a drag moves the box. */
 const HANDLE_BLUE = '#1414ff';
-const AI_FILL = '#ede9fe';
-const AI_EDGE = '#a78bfa';
-const AI_INK = '#4f1df5';
-const DIVIDER = '#d4d4d8';
+/** How much of the view (dp) the box's bubble takes at the bottom while the keyboard is down, with its margin. */
+const TOOLS_HEIGHT = 44 + 8 + 12;
+
+/**
+ * The width a text was given (page units), when its lines show it: it has more lines than it has
+ * paragraphs, so it wraps, and opens again as wide as it was. Null: the box is as wide as the text.
+ */
+export function givenWidth(text: Pick<InkText, 't' | 'l' | 'w'>): number | null {
+  const paragraphs = text.t.split('\n').length;
+  return text.l.length > paragraphs && text.w > 0 ? text.w + 1 : null;
+}
 
 /**
  * How far (dp) to move the page up (less than 0: down) so a box from `top` to `bottom` shows
@@ -98,6 +102,7 @@ export function RichTypingBox({
   onDone,
   onPen,
   onScroll,
+  onColor,
 }: {
   editor: RichTypingEditor;
   text: RichInkText;
@@ -114,8 +119,11 @@ export function RichTypingBox({
    * the keyboard; `room` (dp) is how much of the view the keyboard and the toolbar cover.
    */
   onScroll: (dy: number, room: number) => void;
+  /** Changes the text's colour (the bubble's Colour, with the keyboard down). */
+  onColor?: (color: string) => void;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const look = useEditorLook();
   const { width: screenWidth } = useWindowDimensions();
   const input = useRef<TextInputInstance>(null);
@@ -123,10 +131,9 @@ export function RichTypingBox({
   const [draft, setDraft] = useState(text.t);
   const draftRef = useRef(text.t);
   const [focused, setFocused] = useState(false);
-  // Done (with ✓, the bin, or by typing elsewhere): later events from the box change nothing.
+  // Done (with ✓ or Delete in the bubble, Back, or by tapping elsewhere): later events from the box change nothing.
+  // Putting the keyboard away (or a sheet taking it) keeps the box open.
   const done = useRef(false);
-  // A sheet (voice typing, a note to link) took the keyboard: the box stays open meanwhile.
-  const away = useRef(false);
   const refocus = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -152,7 +159,6 @@ export function RichTypingBox({
     onSheetClosed: () => {
       if (refocus.current) clearTimeout(refocus.current);
       refocus.current = setTimeout(() => {
-        away.current = false;
         if (!done.current) void (nativeInput.current ?? input.current)?.focus();
       }, REFOCUS_MS);
     },
@@ -172,7 +178,7 @@ export function RichTypingBox({
     editor.deleteText();
   }
 
-  // The AI button: what is typed is the topic (or, if longer, the text) the AI writes a note from,
+  // AI in the bubble: what is typed is the topic (or, if longer, the text) the AI writes a note from,
   // which then takes its place in the box (undo brings the words back).
   const updateUsage = useUpdateAiUsage();
   const [writing, setWriting] = useState(false);
@@ -203,12 +209,10 @@ export function RichTypingBox({
   function act(command: EditorCommand) {
     switch (command.action) {
       case 'link':
-        away.current = true;
         rich.startLink();
         break;
       case 'voice':
         if (rich.startVoice) {
-          away.current = true;
           rich.startVoice();
         } else {
           toast('Voice typing isn’t available on this phone');
@@ -225,20 +229,30 @@ export function RichTypingBox({
   const fontSize = text.s * camera.scale;
   const lineHeight = textLineHeight(text.s) * camera.scale;
   // As wide as the text (the placeholder while it is empty) and room to type on, up to the widest
-  // it may be: the page's edge, 90% of the screen for the whole box, and the screen's right side,
-  // so the AI button shows. The page wraps the finished text at that widest too (w).
+  // it may be: the page's edge, 90% of the screen for the whole box, and the screen's right side.
+  // The page wraps the finished text at that widest too (w). Or as wide as
+  // the bubble's width slider made it (page units), up to that widest; the page wraps the text there.
   const [natural, setNatural] = useState(0);
+  const [chosenWidth, setChosenWidth] = useState<number | null>(() => givenWidth(text));
   const boxLeft = text.x * camera.scale - camera.scrollX;
   const widest = Math.max(
     MIN_TEXT_WIDTH,
     Math.min(
       textWrapWidth(text.x) * camera.scale,
-      screenWidth * MAX_SCREEN_PART - AI_ROOM - FRAME_SIDES,
-      screenWidth * (1 - (1 - MAX_SCREEN_PART) / 2) - boxLeft - AI_ROOM - FRAME_PAD,
+      screenWidth * MAX_SCREEN_PART - FRAME_SIDES,
+      screenWidth * (1 - (1 - MAX_SCREEN_PART) / 2) - boxLeft - FRAME_PAD,
     ),
   );
-  const width = richEditorAvailable && natural > 0 ? Math.min(widest, Math.max(MIN_TEXT_WIDTH, natural + fontSize * 0.6)) : widest;
-  const wrapAt = camera.scale > 0 ? Math.round(widest / camera.scale) : 0;
+  const width =
+    chosenWidth !== null
+      ? Math.max(MIN_TEXT_WIDTH, Math.min(widest, chosenWidth * camera.scale))
+      : richEditorAvailable && natural > 0
+        ? Math.min(widest, Math.max(MIN_TEXT_WIDTH, natural + fontSize * 0.6))
+        : widest;
+  const wrapAt = camera.scale > 0 ? Math.round((chosenWidth !== null ? width : widest) / camera.scale) : 0;
+  // The bubble's width slider: from the narrowest the box may be (0) to the widest (1).
+  const widthShare = widest > MIN_TEXT_WIDTH ? Math.min(1, Math.max(0, (width - MIN_TEXT_WIDTH) / (widest - MIN_TEXT_WIDTH))) : 1;
+  const widthPercent = Math.round(widthShare * 100);
   // The page is paper, light in either theme; list markers are in the text's own colour.
   const pageLook = useMemo(() => ({ ...LIGHT_LOOK, accent: text.c }), [text.c]);
   // The native box shows the text formatted itself; React Native's is given it styled.
@@ -249,17 +263,44 @@ export function RichTypingBox({
   const open = barShown ? bar.open : null;
   // The menus float above the toolbar, which sits on the keyboard.
   const overBar = keyboard.overlap + TOOLBAR_HEIGHT + TOOLBAR_MARGIN;
-  // What covers the bottom of the page's view: the keyboard, and its toolbar while it shows.
-  const covered = barShown ? overBar : keyboard.overlap;
+  // Once the keyboard has been up, putting it away keeps the box open, with a bubble at the bottom
+  // of what to do with it (as a selected shape's): move, delete, AI, resize, colour, done. Tapping
+  // the text brings the keyboard back.
+  const [typedOnce, setTypedOnce] = useState(false);
+  if (barShown && !typedOnce) setTypedOnce(true);
+  const toolsShown = typedOnce && !barShown;
+  const [moveMode, setMoveMode] = useState(false);
+  const [widthOpen, setWidthOpen] = useState(false);
+  const [colorOpen, setColorOpen] = useState(false);
+  if (barShown && (moveMode || widthOpen)) {
+    setMoveMode(false);
+    setWidthOpen(false);
+  }
+  const toolsBottom = keyboard.overlap + Math.max(insets.bottom, 8) + 8;
+  // What covers the bottom of the page's view: the keyboard, and its toolbar while it shows, or the bubble.
+  const covered = barShown ? overBar : toolsShown ? toolsBottom + TOOLS_HEIGHT + (widthOpen ? TOOLS_HEIGHT : 0) : keyboard.overlap;
+  // With the bubble showing, the phone's Back is done with the text (a second Back leaves the page).
+  const finishLater = useRef(finish);
+  useEffect(() => {
+    finishLater.current = finish;
+  });
+  useEffect(() => {
+    if (!toolsShown) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      finishLater.current();
+      return true;
+    });
+    return () => back.remove();
+  }, [toolsShown]);
 
-  // Moving the box: the move button is dragged, and the box follows the finger over the page.
+  // Moving the box (Move in the bubble): it is dragged, and follows the finger over the page.
   const [boxHeight, setBoxHeight] = useState(0);
   const [moving, setMoving] = useState(false);
   const dragFrom = useRef<{ x: number; y: number } | null>(null);
   // The handlers below read what this render shows only once it is on screen, never while rendering.
-  const latest = useRef({ text, camera, editor, onScroll });
+  const latest = useRef({ text, camera, editor, onScroll, width, widest });
   useEffect(() => {
-    latest.current = { text, camera, editor, onScroll };
+    latest.current = { text, camera, editor, onScroll, width, widest };
   });
   // The page wraps the text where the box does.
   useEffect(() => {
@@ -301,80 +342,49 @@ export function RichTypingBox({
     }),
   );
 
+  /** Makes the box `units` wide (page units), as narrow as a few letters at least and no wider than it may be. */
+  function resizeTo(units: number) {
+    const { camera: page, widest: most } = latest.current;
+    if (done.current || page.scale <= 0) return;
+    setChosenWidth(Math.round(Math.min(most / page.scale, Math.max(MIN_TEXT_WIDTH / page.scale, units))));
+  }
+
   // The box stays above the toolbar on the keyboard: when it grows, is moved, or the keyboard
   // comes up, the page moves to show it. Moving the page by hand is left alone.
   useEffect(() => {
     if (moving || boxHeight <= 0 || areaHeight <= 0) return;
     const { text: now, camera: page, onScroll: scroll } = latest.current;
-    // From the move handle above the frame to the frame's bottom edge.
+    // From the frame's top edge to its bottom edge.
     const textTop = now.y * page.scale - page.scrollY;
-    const dy = scrollToShow({ top: textTop - ABOVE_TEXT, bottom: textTop + boxHeight + FRAME_PAD }, areaHeight - covered);
+    const dy = scrollToShow({ top: textTop - FRAME_PAD, bottom: textTop + boxHeight + FRAME_PAD }, areaHeight - covered);
     if (dy !== 0) scroll(dy, covered);
   }, [moving, boxHeight, areaHeight, covered]);
 
-  // The blue handle on the frame's top edge moves the box. Screen readers get the moves as steps,
-  // and Done and Delete (tapping elsewhere and emptying the box do those by touch).
-  const moveHandle = (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: -ABOVE_TEXT, alignItems: 'center' }}>
-      <View
-        {...mover.panHandlers}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel="Move this text"
-        accessibilityHint="Drag to move the text on the page"
-        accessibilityActions={[
-          { name: 'moveUp', label: 'Move up' },
-          { name: 'moveDown', label: 'Move down' },
-          { name: 'moveLeft', label: 'Move left' },
-          { name: 'moveRight', label: 'Move right' },
-          { name: 'done', label: 'Done typing' },
-          { name: 'delete', label: 'Delete this text' },
-        ]}
-        onAccessibilityAction={(e) => {
-          const name = e.nativeEvent.actionName;
-          if (name === 'done') return finish();
-          if (name === 'delete') return remove();
-          const step = { moveUp: [0, -MOVE_STEP], moveDown: [0, MOVE_STEP], moveLeft: [-MOVE_STEP, 0], moveRight: [MOVE_STEP, 0] }[name];
-          if (step) moveBy(step[0], step[1]);
-        }}
-        hitSlop={8}
-        style={{ width: 64, height: HANDLE_TOUCH, alignItems: 'center', justifyContent: 'center' }}
-      >
-        <View style={{ width: moving ? 48 : 40, height: 9, borderRadius: 5, backgroundColor: HANDLE_BLUE }} />
-      </View>
-    </View>
-  );
-
-  // Right of the text: a thin line, then the AI button that makes a note from what is typed.
-  const aiButton = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 10, minHeight: lineHeight }}>
-      <View style={{ width: 1.5, height: AI_BUTTON.height - 4, borderRadius: 1, backgroundColor: DIVIDER }} />
-      <Pressable
-        onPress={() => void writeWithAi()}
-        disabled={writing}
-        accessibilityRole="button"
-        accessibilityLabel="Make a note with AI"
-        accessibilityHint="The AI writes a note on the topic you typed"
-        accessibilityState={{ busy: writing }}
-        hitSlop={6}
-        style={({ pressed }) => ({
-          marginLeft: 10,
-          width: AI_BUTTON.width,
-          height: AI_BUTTON.height,
-          borderRadius: 12,
-          borderWidth: 1.5,
-          borderColor: AI_EDGE,
-          backgroundColor: AI_FILL,
-          alignItems: 'center',
-          justifyContent: 'center',
-          // Faded until there is a topic to write about.
-          opacity: pressed ? 0.7 : draft.trim() ? 1 : 0.45,
-        })}
-      >
-        {writing ? <ActivityIndicator size="small" color={AI_INK} /> : <MaterialCommunityIcons name="creation" size={20} color={AI_INK} />}
-      </Pressable>
-    </View>
-  );
+  // Screen readers work the box from its frame: moves by steps, wider and narrower, AI, done and
+  // delete (by touch, these are in the bubble at the bottom while the keyboard is down).
+  const frameActions = [
+    { name: 'moveUp', label: 'Move up' },
+    { name: 'moveDown', label: 'Move down' },
+    { name: 'moveLeft', label: 'Move left' },
+    { name: 'moveRight', label: 'Move right' },
+    { name: 'wider', label: 'Wider' },
+    { name: 'narrower', label: 'Narrower' },
+    { name: 'ai', label: 'Write a note with AI' },
+    { name: 'done', label: 'Done typing' },
+    { name: 'delete', label: 'Delete this text' },
+  ];
+  function frameAction(name: string) {
+    if (name === 'done') return finish();
+    if (name === 'delete') return remove();
+    if (name === 'ai') return void writeWithAi();
+    if (name === 'wider' || name === 'narrower') {
+      const { width: now, camera: page } = latest.current;
+      if (page.scale > 0) resizeTo(now / page.scale + (name === 'wider' ? WIDTH_STEP : -WIDTH_STEP));
+      return;
+    }
+    const step = { moveUp: [0, -MOVE_STEP], moveDown: [0, MOVE_STEP], moveLeft: [-MOVE_STEP, 0], moveRight: [MOVE_STEP, 0] }[name];
+    if (step) moveBy(step[0], step[1]);
+  }
 
   return (
     <>
@@ -395,9 +405,14 @@ export function RichTypingBox({
           onLayout={(e) => setBoxHeight(e.nativeEvent.layout.height)}
           style={{ position: 'absolute', left: text.x * camera.scale, top: text.y * camera.scale, flexDirection: 'row', alignItems: 'flex-start' }}
         >
-          {/* The dashed frame round the text and the AI button, as in the design. */}
+          {/* The dashed frame round the text; screen readers work the box from it. */}
           <View
             pointerEvents="none"
+            accessible
+            accessibilityLabel="Text box"
+            accessibilityHint="Close the keyboard for its buttons: move, delete, AI, width, colour and done"
+            accessibilityActions={frameActions}
+            onAccessibilityAction={(e) => frameAction(e.nativeEvent.actionName)}
             style={{
               position: 'absolute',
               left: -FRAME_PAD - 2,
@@ -405,8 +420,9 @@ export function RichTypingBox({
               right: -FRAME_PAD,
               bottom: -FRAME_PAD,
               borderWidth: 2,
-              borderStyle: 'dashed',
-              borderColor: pageLook.text,
+              // Solid blue while a drag anywhere on it moves it.
+              borderStyle: moveMode ? 'solid' : 'dashed',
+              borderColor: moveMode ? HANDLE_BLUE : pageLook.text,
               borderRadius: 10,
             }}
           />
@@ -425,7 +441,6 @@ export function RichTypingBox({
                 onBlur={() => {
                   setFocused(false);
                   bar.close();
-                  if (!away.current) finish();
                 }}
                 look={pageLook}
                 textColor={text.c}
@@ -455,7 +470,6 @@ export function RichTypingBox({
               onBlur={() => {
                 setFocused(false);
                 bar.close();
-                if (!away.current) finish();
               }}
               multiline
               autoFocus
@@ -486,10 +500,52 @@ export function RichTypingBox({
             </TextInput>
             )}
           </View>
-          {aiButton}
-          {moveHandle}
+          {/* Move on in the bubble: the whole box is the handle, over the text (the corners stay on top). */}
+          {moveMode ? (
+            <View
+              {...mover.panHandlers}
+              testID="move-box"
+              style={{ position: 'absolute', left: -FRAME_PAD - 2, top: -FRAME_PAD, right: -FRAME_PAD, bottom: -FRAME_PAD }}
+            />
+          ) : null}
         </View>
       </View>
+
+      {toolsShown ? (
+        <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: toolsBottom, alignItems: 'center', paddingHorizontal: 12 }}>
+          {widthOpen ? (
+            <Bubble>
+              <View className="flex-row items-center gap-2 px-2 py-1" style={{ width: 300, maxWidth: '100%' }}>
+                <Tabler name="arrows-horizontal" size={20} color={PANEL.muted} />
+                <View className="flex-1">
+                  <Slider
+                    label={`Box width ${widthPercent}%`}
+                    value={widthShare}
+                    valueText={`${widthPercent}%`}
+                    onChange={(v) => resizeTo((MIN_TEXT_WIDTH + v * (widest - MIN_TEXT_WIDTH)) / Math.max(camera.scale, 0.01))}
+                    track={<View style={{ flex: 1, backgroundColor: PANEL.raised }} />}
+                    thumbColor={PANEL.accent}
+                  />
+                </View>
+                <Text className="w-10 text-right text-xs font-semibold" style={{ color: PANEL.text }}>
+                  {widthPercent}%
+                </Text>
+              </View>
+            </Bubble>
+          ) : null}
+          <Bubble>
+            <BubbleButton icon="arrows-move" label="Move the box" selected={moveMode} onPress={() => setMoveMode((on) => !on)} />
+            <BubbleButton icon="trash" label="Delete the text" onPress={remove} />
+            <BubbleButton icon="sparkles" label="Write a note with AI" busy={writing} onPress={() => void writeWithAi()} />
+            <BubbleButton icon="arrows-horizontal" label="Box width" selected={widthOpen} onPress={() => setWidthOpen((on) => !on)} />
+            {onColor ? <ColorBubbleButton color={text.c} selected={colorOpen} onPress={() => setColorOpen(true)} /> : null}
+            <BubbleButton icon="check" label="Done with this text" onPress={finish} />
+          </Bubble>
+        </View>
+      ) : null}
+      {onColor ? (
+        <ColorPanel visible={colorOpen} onClose={() => setColorOpen(false)} label="Text colour" color={text.c} presets={PEN_PRESETS} onPick={onColor} />
+      ) : null}
 
       {open ? (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: overBar + 6 }} pointerEvents="box-none">

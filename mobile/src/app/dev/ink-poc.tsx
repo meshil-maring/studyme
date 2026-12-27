@@ -394,6 +394,7 @@ function InkPoc({ Canvas }: { Canvas: Canvas }) {
             }}
             onPen={() => tools.setTool('pen')}
             onScroll={(dy, room) => void page.current?.scrollPage(dy, room)}
+            onColor={tools.setTextColor}
           />
         ) : null}
       </View>

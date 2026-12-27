@@ -64,6 +64,13 @@ internal interface InkSurfaceListener {
 
   /** While a text is being typed in: the page moved or zoomed, so the typing box must follow. */
   fun cameraChanged(camera: Map<String, Any>)
+
+  /**
+   * With [InkSurface.pageEvents] on, a moment after the page changed: the whole page in the app's
+   * format (see [InkV1]), for the note to save, and the number the page was opened with (see
+   * [InkSurface.loadPage]), so a page sent after another was opened is told apart. Not after loadPage.
+   */
+  fun pageChanged(json: String, seq: Int)
 }
 
 /**
@@ -120,6 +127,16 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
   var eraserSize = 12f
   var penOnly = false
   var prediction = true
+
+  /** Tell the app the whole page after each change ([InkSurfaceListener.pageChanged]): a note's page. */
+  var pageEvents = false
+    set(value) {
+      field = value
+      if (!value) {
+        reportSeq++
+        removeCallbacks(reportSoon)
+      }
+    }
   private var pageHeightProp = Camera.PAGE_HEIGHT
   private var filledHeight = 0f
 
@@ -1590,6 +1607,8 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
 
   private fun changed(added: Int, removed: Int, reason: String) {
     listener?.strokesChanged(doc.items.size, added, removed, reason)
+    // A page just opened is what the note already has.
+    if (reason != REASON_LOAD) reportPage()
     val u = doc.canUndo
     val r = doc.canRedo
     if (u != sentUndo || r != sentRedo) {
@@ -1637,6 +1656,83 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
         }
       } catch (t: Throwable) {
         post { failed("fill", t) }
+      }
+    }
+  }
+
+  // --- A note's page ---------------------------------------------------------------------
+
+  /** Pages asked for with [loadPage], counted: only the newest one goes on the page. */
+  private var loadSeq = 0
+
+  /** The number the app gave the page last opened (see [loadPage]). */
+  private var pageSeq = 0
+
+  /** Reports of the page asked for, counted: only the newest one is sent. */
+  private var reportSeq = 0
+  private val reportSoon = Runnable { sendPage() }
+
+  /**
+   * Opens a note's page, in the app's format (see [InkV1]): what was on the page goes, and so does
+   * its undo. Its lines are worked out off the main thread; the page reports "load" when they show,
+   * and doesn't send the page back for it. [number] comes back with each page sent after it.
+   */
+  fun loadPage(json: String, number: Int) {
+    val seq = ++loadSeq
+    pageSeq = number
+    reportSeq++
+    removeCallbacks(reportSoon)
+    cancelLine()
+    deselect()
+    busy = true
+    val stock = stockBrushes
+    val cm = cmPerUnit()
+    inBackground {
+      try {
+        val draft = InkV1.decode(json, brushes)
+        val built = buildStrokes(draft.strokes, stock, cm)
+        post {
+          if (seq != loadSeq) return@post
+          val (items, texts) = itemsOf(draft.strokes, built, draft.texts)
+          filledHeight = 0f
+          applyPageHeight()
+          doc.replaceAll(items, texts)
+          page.clearAll()
+          page.added(items)
+          page.addedTexts(texts)
+          page.invalidate()
+          busy = false
+          changed(items.size, 0, REASON_LOAD)
+        }
+      } catch (t: Throwable) {
+        post { if (seq == loadSeq) failed(REASON_LOAD, t) }
+      }
+    }
+  }
+
+  /** Sends the page to the app a moment after the last of a few quick changes. */
+  private fun reportPage() {
+    if (!pageEvents) return
+    reportSeq++
+    removeCallbacks(reportSoon)
+    postDelayed(reportSoon, REPORT_DELAY_MS)
+  }
+
+  /** The page as it is now, in the app's format, worked out off the main thread. */
+  private fun sendPage() {
+    val seq = reportSeq
+    val number = pageSeq
+    val items = ArrayList(doc.items)
+    val texts = doc.texts.map { DraftText(it.x, it.y, it.w, it.size, TextItem.hex(it.color), it.text, it.lines, it.richSource) }
+    val paper = page.paper
+    val height = pageHeightProp
+    inBackground {
+      try {
+        val drafts = items.map { InkBridge.toDraft(it) }
+        val json = InkV1.encode(DraftPage(camera.pageWidth, height, paper, drafts, texts), items.map { it.kind }, brushes)
+        post { if (seq == reportSeq) listener?.pageChanged(json, number) }
+      } catch (t: Throwable) {
+        post { failed("page", t) }
       }
     }
   }
@@ -1736,23 +1832,7 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     draftTexts: List<DraftText> = emptyList(),
   ) {
     val t0 = SystemClock.elapsedRealtimeNanos()
-    // A saved shape's lines get new ids here, and a new group: the new id of its first line.
-    val groups = HashMap<String, Long>()
-    val items = built.mapIndexed { i, stroke ->
-      val d = drafts[i]
-      val k = brushes.kindOf(d.brush)
-      val id = doc.newId()
-      val info = d.shape?.let { s ->
-        ShapeInfo(groups.getOrPut(s.group) { id }, s.part, s.kind, s.x0, s.y0, s.x1, s.y1, s.corner, s.fill)
-      }
-      InkItem(id, stroke, k, d.brush, k == InkBrushes.HIGHLIGHTER, info)
-    }
-    val texts = draftTexts.mapNotNull {
-      TextItem.from(
-        doc.newId(),
-        mapOf("x" to it.x, "y" to it.y, "w" to it.w, "s" to it.size, "c" to it.color, "t" to it.text, "l" to it.lines, "r" to it.rich),
-      )
-    }
+    val (items, texts) = itemsOf(drafts, built, draftTexts)
     if (replace) {
       cancelLine()
       deselect()
@@ -1781,6 +1861,28 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
       changed(items.size, 0, kind)
     }
     page.invalidate()
+  }
+
+  /** Saved lines (built) and texts as the page's own, with new ids. */
+  private fun itemsOf(drafts: List<DraftStroke>, built: List<Stroke>, draftTexts: List<DraftText>): Pair<List<InkItem>, List<TextItem>> {
+    // A saved shape's lines get new ids here, and a new group: the new id of its first line.
+    val groups = HashMap<String, Long>()
+    val items = built.mapIndexed { i, stroke ->
+      val d = drafts[i]
+      val k = brushes.kindOf(d.brush)
+      val id = doc.newId()
+      val info = d.shape?.let { s ->
+        ShapeInfo(groups.getOrPut(s.group) { id }, s.part, s.kind, s.x0, s.y0, s.x1, s.y1, s.corner, s.fill)
+      }
+      InkItem(id, stroke, k, d.brush, k == InkBrushes.HIGHLIGHTER, info)
+    }
+    val texts = draftTexts.mapNotNull {
+      TextItem.from(
+        doc.newId(),
+        mapOf("x" to it.x, "y" to it.y, "w" to it.w, "s" to it.size, "c" to it.color, "t" to it.text, "l" to it.lines, "r" to it.rich),
+      )
+    }
+    return items to texts
   }
 
   private fun failed(action: String, t: Throwable) {
@@ -1882,6 +1984,12 @@ internal class InkSurface(context: Context) : FrameLayout(context), InProgressSt
     private const val PINCH_GRACE_MS = 250L
 
     private const val MIN_SPAN = 10f
+
+    /** What a page opened from a note reports (see [loadPage]). */
+    private const val REASON_LOAD = "load"
+
+    /** How long after a change (ms) the page is sent to the app, so a few quick ones go together. */
+    private const val REPORT_DELAY_MS = 60L
 
     /** As MAX_INK_LENGTH in mobile/src/lib/ink.ts: the most one page may hold today. */
     private const val MAX_INK_LENGTH = 400_000

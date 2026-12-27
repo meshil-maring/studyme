@@ -42,7 +42,23 @@ export type Stroke = {
   k?: 'ball' | 'pencil';
   /** How solid it is, from MIN_OPACITY to just under 1; left out when fully solid. */
   o?: number;
+  /**
+   * When each point was drawn, ms from the first (one per x, y pair). Android's native page keeps it
+   * for the fountain pen and pencil, whose lines thin and fade with speed there; others leave it out.
+   */
+  t?: number[];
+  /** Drawn with the shape tool (Android's native page): what shape it is part of, so it can be filled and restyled. */
+  sh?: InkShape;
 };
+
+/**
+ * What shape a line drawn with the shape tool is part of: its kind, the shape's id (`g`, shared by
+ * its lines: an arrow has two), which of its lines this is (`p`), the box it was dragged out in
+ * (`b`: x0, y0, x1, y1; a line's ends), how round its corners are (`r`, 0 to 1), and the colour
+ * its inside is filled with (`f`, "#aarrggbb"; left out when not filled). The fill is drawn inside
+ * the line's own points.
+ */
+export type InkShape = { k: string; g: string; p: number; b: [number, number, number, number]; r: number; f?: string };
 
 /**
  * The pens: a fountain pen gets thinner where it is pressed lightly or moved fast, a ballpoint
@@ -97,6 +113,8 @@ export type InkText = {
   t: string;
   /** The lines as shown. */
   l: string[];
+  /** 1: written with the note's formatting (Markdown in `t`; `l` is its words as they wrap). Left out for plain text. */
+  m?: 1;
 };
 
 /** `texts` is left out when a page has none, so pages without typed text are saved as before. */
@@ -157,6 +175,25 @@ function textFrom(value: unknown, height: number): InkText | null {
     c: typeof c === 'string' && HEX.test(c) ? c : '#1f2933',
     t: typed,
     l: shown,
+    ...((value as { m?: unknown }).m === 1 ? { m: 1 as const } : {}),
+  };
+}
+
+const HEX8 = /^#[0-9a-f]{8}$/i;
+
+/** A line's shape (see InkShape), or null when it isn't one or can't be read. */
+function shapeFrom(value: unknown): InkShape | null {
+  if (!value || typeof value !== 'object') return null;
+  const { k, g, p, b, r, f } = value as Record<string, unknown>;
+  if (typeof k !== 'string' || !k || k.length > 40 || typeof g !== 'string' || g.length > 40) return null;
+  if (!Array.isArray(b) || b.length !== 4 || !b.every(isNumber)) return null;
+  return {
+    k,
+    g,
+    p: isNumber(p) ? Math.max(0, Math.round(p)) : 0,
+    b: b.map((n) => Math.round(n * 10) / 10) as [number, number, number, number],
+    r: isNumber(r) ? Math.min(1, Math.max(0, r)) : 0,
+    ...(typeof f === 'string' && HEX8.test(f) ? { f } : {}),
   };
 }
 
@@ -203,7 +240,7 @@ function inkFrom(value: unknown): Ink {
   const strokes: Stroke[] = [];
   for (const s of Array.isArray(raw.strokes) ? raw.strokes : []) {
     if (!s || typeof s !== 'object') continue;
-    const { c, w, h, p, f, k, o } = s as Record<string, unknown>;
+    const { c, w, h, p, f, k, o, t, sh } = s as Record<string, unknown>;
     if (!Array.isArray(p) || p.length < 2) continue;
     const points = p.filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
     if (points.length < 2 || points.length % 2 !== 0) continue;
@@ -211,6 +248,7 @@ function inkFrom(value: unknown): Ink {
       h !== 1 && Array.isArray(f) && f.length === points.length / 2 && f.every((n) => typeof n === 'number' && Number.isFinite(n))
         ? (f as number[]).map((n) => Math.min(100, Math.max(1, Math.round(n))))
         : null;
+    const shape = h === 1 ? null : shapeFrom(sh);
     strokes.push({
       c: typeof c === 'string' && HEX.test(c) ? c : '#1f2933',
       w: typeof w === 'number' && w > 0 && w <= 100 ? w : 5,
@@ -219,6 +257,8 @@ function inkFrom(value: unknown): Ink {
       ...(pressures ? { f: pressures } : {}),
       ...(h !== 1 && (k === 'ball' || k === 'pencil') ? { k } : {}),
       ...(typeof o === 'number' && Number.isFinite(o) && o < 1 ? opacityField(o) : {}),
+      ...(h !== 1 && Array.isArray(t) && t.length === points.length / 2 && t.every(isNumber) ? { t: t.map((n) => Math.max(0, Math.round(n))) } : {}),
+      ...(shape ? { sh: shape } : {}),
     });
   }
   const texts: InkText[] = [];
@@ -335,7 +375,9 @@ export function eraseFromStroke(stroke: Stroke, x: number, y: number, radius: nu
     }
   }
   end();
-  return pieces.map((left) => ({ ...stroke, p: left.p, ...(f ? { f: left.f } : {}) }));
+  // A piece of a line is no longer the shape it was part of, and its points' times are gone.
+  const { t: _times, sh: _shape, ...line } = stroke;
+  return pieces.map((left) => ({ ...line, p: left.p, ...(f ? { f: left.f } : {}) }));
 }
 
 /**
@@ -523,7 +565,18 @@ function textsSvg(texts: InkText[]): string {
   return `<g font-family="${TEXT_FONT}" xml:space="preserve">${boxes}</g>`;
 }
 
-/** The page as an SVG picture: paper, then highlighter, then ink, then typed text. */
+/** A filled shape's inside, under its line: the line's own points, closed. '' for anything else. */
+function fillSvg(stroke: Stroke): string {
+  const fill = stroke.sh?.f;
+  if (!fill || stroke.p.length < 6) return '';
+  const alpha = parseInt(fill.slice(1, 3), 16) / 255;
+  if (alpha <= 0) return '';
+  let d = `M${round(stroke.p[0])} ${round(stroke.p[1])}`;
+  for (let i = 2; i + 1 < stroke.p.length; i += 2) d += `L${round(stroke.p[i])} ${round(stroke.p[i + 1])}`;
+  return `<path d="${d}Z" fill="#${fill.slice(3)}"${alpha < 1 ? ` fill-opacity="${round3(alpha)}"` : ''}/>`;
+}
+
+/** The page as an SVG picture: paper, then highlighter, then ink (filled shapes' insides under their lines), then typed text. */
 export function inkToSvg(ink: Ink, { paper = true }: { paper?: boolean } = {}): string {
   const highlights = ink.strokes
     .filter((s) => s.h)
@@ -533,7 +586,7 @@ export function inkToSvg(ink: Ink, { paper = true }: { paper?: boolean } = {}): 
     .filter((s) => !s.h)
     .map((s) => {
       const opacity = strokeOpacity(s);
-      return `<path d="${penPath(s)}" fill="${s.c}"${opacity < 1 ? ` fill-opacity="${round3(opacity)}"` : ''}/>`;
+      return `${fillSvg(s)}<path d="${penPath(s)}" fill="${s.c}"${opacity < 1 ? ` fill-opacity="${round3(opacity)}"` : ''}/>`;
     })
     .join('');
   return (
@@ -679,7 +732,13 @@ export function moveStrokes(ink: Ink, indices: number[], dx: number, dy: number)
   return {
     ...ink,
     strokes: ink.strokes.map((s, i) =>
-      chosen.has(i) ? { ...s, p: s.p.map((n, k) => Math.round(n + (k % 2 === 0 ? dx : dy))) } : s,
+      chosen.has(i)
+        ? {
+            ...s,
+            p: s.p.map((n, k) => Math.round(n + (k % 2 === 0 ? dx : dy))),
+            ...(s.sh ? { sh: { ...s.sh, b: s.sh.b.map((n, k) => Math.round(n + (k % 2 === 0 ? dx : dy))) as InkShape['b'] } } : {}),
+          }
+        : s,
     ),
   };
 }

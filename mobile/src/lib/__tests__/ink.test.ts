@@ -455,3 +455,47 @@ describe('typed text', () => {
     expect(withTexts(emptyInk(), [typed()]).texts).toEqual([typed()]);
   });
 });
+
+describe('lines and shapes made on the native page (Android)', () => {
+  const shape = { k: 'rectangle', g: 'g1', p: 0, b: [10, 10, 90, 60], r: 0.25, f: '#4d2563eb' };
+  const body = (stroke: Record<string, unknown>) =>
+    JSON.stringify({ v: 1, strokes: [{ c: '#000000', w: 5, p: [10, 10, 90, 10, 90, 60, 10, 60], ...stroke }] });
+
+  it('keeps when each point was drawn, one time a point, and drops times that do not fit the line', () => {
+    expect(parseInk(body({ t: [0, 16.4, 33, 50] })).strokes[0].t).toEqual([0, 16, 33, 50]);
+    expect(parseInk(body({ t: [0, 16] })).strokes[0]).not.toHaveProperty('t');
+    expect(parseInk(body({ t: [0, 'a', 2, 3] })).strokes[0]).not.toHaveProperty('t');
+    expect(parseInk(body({ t: [0, 16, 33, 50], h: 1 })).strokes[0]).not.toHaveProperty('t');
+  });
+
+  it('keeps a shape, its fill and corners, and drops a shape it cannot read', () => {
+    expect(parseInk(body({ sh: shape })).strokes[0].sh).toEqual(shape);
+    expect(parseInk(body({ sh: { ...shape, f: 'blue', r: 4 } })).strokes[0].sh).toEqual({ k: 'rectangle', g: 'g1', p: 0, b: [10, 10, 90, 60], r: 1 });
+    expect(parseInk(body({ sh: { ...shape, b: [1, 2, 3] } })).strokes[0]).not.toHaveProperty('sh');
+    expect(parseInk(body({ sh: { ...shape, k: '' } })).strokes[0]).not.toHaveProperty('sh');
+    // The highlighter makes no shapes.
+    expect(parseInk(body({ sh: shape, h: 1 })).strokes[0]).not.toHaveProperty('sh');
+  });
+
+  it('keeps that a typed text is formatted', () => {
+    const text = { x: 10, y: 20, w: 0, s: 24, c: '#1f2933', t: '**Cells**', l: ['Cells'], m: 1 };
+    expect(parseInk(JSON.stringify({ v: 1, strokes: [], texts: [text] })).texts?.[0]).toMatchObject({ t: '**Cells**', m: 1 });
+  });
+
+  it('draws a filled shape’s inside under its line, as see-through as its fill', () => {
+    const svg = inkToSvg(page([{ c: '#000000', w: 5, p: [10, 10, 90, 10, 90, 60, 10, 60], sh: shape as never }]));
+    expect(svg).toContain('<path d="M10 10L90 10L90 60L10 60Z" fill="#2563eb" fill-opacity="0.302"/>');
+    expect(inkToSvg(page([{ c: '#000000', w: 5, p: [10, 10, 90, 10, 90, 60], sh: { ...shape, f: undefined } as never }]))).not.toContain(
+      'fill="#2563eb"',
+    );
+  });
+
+  it('moves a shape’s box with it, and erasing part of a shape leaves plain lines', () => {
+    const line = { c: '#000000', w: 4, p: [0, 0, 100, 0, 200, 0], t: [0, 10, 20], sh: { ...shape, b: [0, 0, 200, 0] as [number, number, number, number] } };
+    expect(moveStrokes(page([line]), [0], 5, 7).strokes[0].sh?.b).toEqual([5, 7, 205, 7]);
+    for (const piece of eraseFromStroke(line, 100, 0, 10)!) {
+      expect(piece).not.toHaveProperty('t');
+      expect(piece).not.toHaveProperty('sh');
+    }
+  });
+});

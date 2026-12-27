@@ -6,15 +6,19 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
- * Proof of concept: a handwriting page drawn natively with AndroidX Ink (see
- * docs/handwriting/NATIVE_INK_ASSESSMENT.md). Only a development screen uses it.
+ * A handwriting page drawn natively with AndroidX Ink (see docs/handwriting/NATIVE_INK_ASSESSMENT.md):
+ * handwritten notes' pages in builds that have it, and the development test screen.
  */
 class InkCanvasModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("InkCanvas")
 
+    // 1: the page opens and saves notes' pages (loadPage, pageEvents). Builds before it don't have
+    // it, so the app knows to leave notes on its own page there.
+    Constant("notePages") { 1 }
+
     View(InkCanvasView::class) {
-      Events("onStrokesChanged", "onHistory", "onStats", "onSelection", "onTextTap", "onCamera", "onColorPick")
+      Events("onStrokesChanged", "onHistory", "onStats", "onSelection", "onTextTap", "onCamera", "onColorPick", "onPageChanged")
 
       Prop("tool") { view: InkCanvasView, value: String? ->
         view.surface.tool = value ?: InkSurface.TOOL_DRAW
@@ -59,6 +63,9 @@ class InkCanvasModule : Module() {
       Prop("prediction") { view: InkCanvasView, value: Boolean? ->
         view.surface.prediction = value ?: true
       }
+      Prop("pageEvents") { view: InkCanvasView, value: Boolean? ->
+        view.surface.pageEvents = value ?: false
+      }
 
       // Results come back as onStats events, so these only start the work (on the main thread).
       AsyncFunction("undo") { view: InkCanvasView -> onMain(view) { undo() } }
@@ -82,6 +89,8 @@ class InkCanvasModule : Module() {
       AsyncFunction("scrollPage") { view: InkCanvasView, dy: Double, room: Double ->
         onMain(view) { scrollPage(dy.toFloat(), room.toFloat()) }
       }
+      // A note's page, in the app's format (see InkV1): it replaces what is on the page, and its undo.
+      AsyncFunction("loadPage") { view: InkCanvasView, json: String, seq: Int -> onMain(view) { loadPage(json, seq) } }
       AsyncFunction("requestStats") { view: InkCanvasView -> onMain(view) { requestStats() } }
       AsyncFunction("resetStats") { view: InkCanvasView -> onMain(view) { resetStats() } }
 

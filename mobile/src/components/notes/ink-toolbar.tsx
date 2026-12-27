@@ -13,7 +13,7 @@
 
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { ColorPanel, HueRing, PANEL, Slider, type NamedColor } from '@/components/notes/color-picker';
 import {
@@ -79,7 +79,12 @@ type ColorTarget = {
 function colorTarget(editor: InkEditor): ColorTarget {
   const { tool } = editor;
   const texts = textsOf(editor.ink);
-  if (tool === 'select') {
+  if (tool === 'select' && editor.native) {
+    // The native page's selection: its colour comes from the page.
+    if (editor.selection.length > 0) {
+      return { label: 'Colour of the selection', color: editor.native.selectionColor, presets: PEN_PRESETS, pick: editor.recolorSelection };
+    }
+  } else if (tool === 'select') {
     const picked = [
       ...editor.selection.map((i) => editor.ink.strokes[i]?.c),
       ...editor.textSelection.map((i) => texts[i]?.c),
@@ -363,7 +368,7 @@ export function InkToolbar({
   fullScreen,
   tags,
   attachments,
-  shapes,
+  shapes: shapesProp,
   onBack,
 }: {
   editor: InkEditor;
@@ -374,12 +379,13 @@ export function InkToolbar({
   tags?: InkTags;
   /** Offers the note's attachments in the + menu: adding one, and seeing those it has. */
   attachments?: InkAttachments;
-  /** Offers the shape tool, on a page that draws shapes. */
+  /** Offers the shape tool, on a page that draws shapes (the native page's, when not given). */
   shapes?: InkShapes;
   /** Shows a back arrow first, for where the screen shows none of its own (full screen). */
   onBack?: () => void;
 }) {
   const { tool, penOnly } = editor;
+  const shapes = shapesProp ?? editor.native?.shapes;
   const [menu, setMenu] = useState<'add' | 'more' | null>(null);
   const toggle = (which: 'add' | 'more') => setMenu((m) => (m === which ? null : which));
   const drawing = DRAWING.includes(tool) && !shapes?.on;
@@ -839,8 +845,8 @@ function PenSlot({
   );
 }
 
-/** A bubble over the tray, for sizes and for what to do with the selection. */
-function Bubble({ children }: { children: ReactNode }) {
+/** A dark rounded bubble over the tray (or where it would be), for sizes and for what to do with the selection or a text box. */
+export function Bubble({ children }: { children: ReactNode }) {
   return (
     <View
       className="mb-3 flex-row flex-wrap items-center justify-center self-center rounded-3xl px-2 py-1"
@@ -859,12 +865,13 @@ function Bubble({ children }: { children: ReactNode }) {
   );
 }
 
-function BubbleButton({
+export function BubbleButton({
   icon,
   label,
   onPress,
   selected = false,
   swatch,
+  busy = false,
 }: {
   icon: TablerName;
   label: string;
@@ -872,17 +879,20 @@ function BubbleButton({
   selected?: boolean;
   /** A bar of colour under the icon (a fill's colour; '' for none, drawn crossed out). */
   swatch?: string;
+  /** At work (e.g. the AI writing): a spinner in place of the icon, and pressing does nothing. */
+  busy?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
+      disabled={busy}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={selected ? { expanded: true } : undefined}
+      accessibilityState={selected ? { expanded: true } : busy ? { busy: true } : undefined}
       className="h-11 w-11 items-center justify-center rounded-full"
       style={selected ? { backgroundColor: PANEL.raised } : undefined}
     >
-      <Tabler name={icon} size={22} color={PANEL.text} />
+      {busy ? <ActivityIndicator size="small" color={PANEL.text} /> : <Tabler name={icon} size={22} color={PANEL.text} />}
       {swatch !== undefined ? (
         <View
           style={{
@@ -901,7 +911,7 @@ function BubbleButton({
 }
 
 /** The selection's colour in the bubble: a dot of it inside the hue ring. */
-function ColorBubbleButton({ color, onPress, selected }: { color: string; onPress: () => void; selected: boolean }) {
+export function ColorBubbleButton({ color, onPress, selected }: { color: string; onPress: () => void; selected: boolean }) {
   const size = 28;
   const inner = size - 10;
   return (
@@ -1118,13 +1128,16 @@ type Picking = 'tool' | 'line' | 'fill';
 export function InkTray({
   editor,
   bottom = 12,
-  pens = true,
-  shapeStyle,
-  pagePicker,
+  pens: pensProp,
+  shapeStyle: shapeStyleProp,
+  pagePicker: pagePickerProp,
 }: {
   editor: InkEditor;
   bottom?: number;
-  /** False while the page's shapes are out: then there is no tray, only the bubble for what is selected. */
+  /**
+   * False while the page's shapes are out: then there is no tray, only the bubble for what is
+   * selected. This and the two below come from the native page when not given (editor.native).
+   */
   pens?: boolean;
   /**
    * The selection's look (a page that keeps shapes): the bubble offers its colour, and its shapes'
@@ -1136,6 +1149,9 @@ export function InkTray({
   pagePicker?: PagePicker;
 }) {
   const { tool } = editor;
+  const pens = pensProp ?? !editor.native?.shapes.on;
+  const shapeStyle = shapeStyleProp !== undefined ? shapeStyleProp : editor.native?.shapeStyle;
+  const pagePicker = pagePickerProp ?? editor.native?.pagePicker;
   const [sizes, setSizes] = useState(false);
   // The colour panel, for the tool's colour, the selection's colour or its shapes' fill.
   const [picking, setPicking] = useState<Picking | null>(null);

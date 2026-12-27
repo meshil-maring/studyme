@@ -108,6 +108,23 @@ internal class InkBrushes {
     else -> size
   }
 
+  /** The toolbar size a line of [kind] [size] page units wide was drawn at: [lineSize] the other way. */
+  fun toolbarSize(kind: String, size: Float): Float = when (kind) {
+    FOUNTAIN -> size / FOUNTAIN_SCALE
+    BALLPOINT -> size / BALLPOINT_SCALE
+    else -> size
+  }
+
+  /** How solid a line of [kind] in [argb] was asked to be (0 to 1): [lineColor] the other way. */
+  fun opacityOf(kind: String, argb: Int): Float {
+    val base = when (kind) {
+      HIGHLIGHTER -> HIGHLIGHTER_ALPHA
+      PENCIL -> PENCIL_ALPHA
+      else -> 1f
+    }
+    return (Color.alpha(argb) / 255f / base).coerceIn(0f, 1f)
+  }
+
   /** The brush for a line of [kind] in [argb] exactly (see [lineColor]), [size] page units wide (see [lineSize]). */
   fun brush(kind: String, argb: Int, size: Float, stock: Boolean): Brush =
     Brush.createWithColorIntArgb(family(kind, stock), argb, size.coerceIn(0.5f, 200f), EPSILON)
