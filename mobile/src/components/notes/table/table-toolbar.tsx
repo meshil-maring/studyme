@@ -1,5 +1,5 @@
 // The bar over a selected table: a menu of what can be done with the selected cells, their rows and
-// columns, selecting every cell, where the selected cells' words are, and deleting the table.
+// columns, selecting every cell, where the selected cells' words are, deleting the table, and Done.
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -68,7 +68,7 @@ const STYLES: { key: TextStyleKey; label: string; icon: IconName }[] = [
   { key: 'underline', label: 'Underline', icon: 'format-underline' },
 ];
 
-function BarButton({ label, look, lit, expanded, onPress, wide = false, children }: { label: string; look: EditorLook; lit?: boolean; expanded?: boolean; onPress: () => void; wide?: boolean; children: ReactNode }) {
+function BarButton({ label, look, lit, expanded, onPress, wide = false, fill, children }: { label: string; look: EditorLook; lit?: boolean; expanded?: boolean; onPress: () => void; wide?: boolean; fill?: string; children: ReactNode }) {
   return (
     <Pressable
       onPress={onPress}
@@ -86,7 +86,8 @@ function BarButton({ label, look, lit, expanded, onPress, wide = false, children
         justifyContent: 'center',
         borderRadius: 10,
         // The accent, see-through.
-        backgroundColor: lit ? `${look.accent}40` : pressed || expanded ? look.border : 'transparent',
+        backgroundColor: fill ?? (lit ? `${look.accent}40` : pressed || expanded ? look.border : 'transparent'),
+        opacity: fill && pressed ? 0.7 : 1,
       })}
     >
       {children}
@@ -105,6 +106,7 @@ export function TableToolbar({
   onStyle,
   onAction,
   onMenu,
+  onDone,
 }: {
   look: EditorLook;
   /** How many rows and columns the selected cells are in, and whether they are all of the table's. */
@@ -121,6 +123,8 @@ export function TableToolbar({
   onAction: (action: TableAction) => void;
   /** The menu opened or closed. */
   onMenu: (open: boolean) => void;
+  /** Finished with the table. */
+  onDone: () => void;
 }) {
   const bar = useRef<ComponentRef<typeof View>>(null);
   const screen = useWindowDimensions();
@@ -189,6 +193,9 @@ export function TableToolbar({
       {divider}
       <BarButton label="Delete table" look={look} onPress={() => onAction('delete-table')}>
         <MaterialCommunityIcons name="trash-can-outline" size={22} color={look.text} />
+      </BarButton>
+      <BarButton label="Done" look={look} onPress={onDone} fill={look.activeKey}>
+        <MaterialCommunityIcons name="check-bold" size={22} color={look.activeInk} />
       </BarButton>
 
       <Modal visible={menuAt !== null} transparent animationType={WEB ? 'none' : 'fade'} onRequestClose={closeMenu} onDismiss={WEB ? () => onMenu(false) : undefined} statusBarTranslucent navigationBarTranslucent>

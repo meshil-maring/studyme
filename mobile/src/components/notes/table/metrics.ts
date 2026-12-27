@@ -6,7 +6,7 @@ import { CELL_PAD_X, CELL_PAD_Y } from '@/lib/table';
 /** The selected table's outline and its handles, as on the handwriting page's selections. */
 export const FRAME = '#4A8FF7';
 /** Room for the dashed "+" areas beside and under a selected table. */
-export const STRIP = 44;
+export const STRIP = 26;
 /** Clear space round a table, which its outline's handles use. */
 export const EDGE = 10;
 export const TOOLBAR_HEIGHT = 48;

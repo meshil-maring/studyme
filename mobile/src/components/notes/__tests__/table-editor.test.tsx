@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Platform, Pressable, StyleSheet } from 'react-native';
 
 import { LIGHT_LOOK } from '@/components/notes/editor/look';
+import { finishTable } from '@/components/notes/table/open-table';
 import { openDialog, toast } from '@/lib/dialogs';
 import { commandById } from '@/lib/editor-commands';
 import { liveInline } from '@/lib/live-markdown';
@@ -490,6 +491,76 @@ describe('several cells', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('done with a table', () => {
+  const done = () => {
+    expect(screen.queryByTestId('table-toolbar')).toBeNull();
+    expect(screen.queryAllByTestId('table-handle')).toHaveLength(0);
+    expect([...boxes.keys()]).toEqual(['Note']);
+    expect(note).toBe(NOTE);
+  };
+
+  it('is a button of its toolbar, which puts the keyboard down too', async () => {
+    await open();
+    await fireEvent.press(cell('Asha'));
+    await fireEvent.press(cell('Asha'));
+    expect(boxes.has('Row 1, column 1')).toBe(true);
+    calls.length = 0;
+    await press('Done');
+    done();
+    expect(calls).toContain('blur Note');
+    // One tap selects a cell again, and doesn't write in it.
+    await fireEvent.press(cell('Asha'));
+    expect(screen.getByTestId('table-toolbar')).toBeTruthy();
+    expect([...boxes.keys()]).toEqual(['Note']);
+  });
+
+  it('is a tap on the blank space beside it, or on the rest of the page', async () => {
+    await open();
+    expect(screen.queryByTestId('table-blank')).toBeNull();
+    await fireEvent.press(cell('Asha'));
+    // Text is written under it: only the space beside the table is blank.
+    expect(StyleSheet.flatten(screen.getByTestId('table-blank').props.style)).toMatchObject({ top: 100, height: expect.any(Number) });
+    await fireEvent.press(screen.getByTestId('table-blank'));
+    done();
+    await fireEvent.press(cell('Asha'));
+    await press('Select all cells');
+    await act(() => finishTable());
+    done();
+    // Nothing to finish.
+    calls.length = 0;
+    await act(() => finishTable());
+    expect(calls).toEqual([]);
+  });
+
+  it('is a tap anywhere under it when nothing is written there', async () => {
+    await open(`Top\n\n${TABLE}\n\n`);
+    await fireEvent.press(cell('Asha'));
+    expect(StyleSheet.flatten(screen.getByTestId('table-blank').props.style)).toMatchObject({ top: 100, bottom: 0 });
+  });
+
+  it('comes with working in another one', async () => {
+    await open(`${NOTE}\n\n| Other | b |\n|---|---|\n| c | d |`);
+    await fireEvent.press(cell('Asha'));
+    await fireEvent.press(cell('Other'));
+    expect(screen.getAllByTestId('table-toolbar')).toHaveLength(1);
+    expect(screen.getAllByTestId('table-selected')).toHaveLength(1);
+  });
+
+  it('doesn’t open the keyboard for an undo after it', async () => {
+    await open();
+    await fireEvent.press(cell('Asha'));
+    await press('Add a row');
+    await press('Done');
+    calls.length = 0;
+    await press('Undo');
+    expect(note).toBe(NOTE);
+    // It shows where, and nothing is written in.
+    expect(screen.getByTestId('table-toolbar')).toBeTruthy();
+    expect([...boxes.keys()]).toEqual(['Note']);
+    expect(calls).toEqual([]);
   });
 });
 

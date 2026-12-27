@@ -254,5 +254,7 @@ describe('a table in a note that is read', () => {
       [[{ text: '-' }], [{ text: '-' }]],
     ]);
     expect(toPlainText('| a |\n|---|\n| one<br>two |')).toBe('a\none two');
+    // Empty cells are nothing to read: a new table is no row of dots in the list of notes.
+    expect(toPlainText('| | b | c |\n|---|---|---|\n| | | |\n| x | | y |')).toBe('b · c\n\nx · y');
   });
 });

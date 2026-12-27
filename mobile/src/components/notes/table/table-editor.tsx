@@ -83,6 +83,8 @@ type Props = {
   /** The table was changed: its new state, and the cell selected in it (without one, the same as now). */
   onChange: (table: Table, at?: Spot) => void;
   onDelete: () => void;
+  /** Finished with the table: nothing of it is selected. */
+  onDone: () => void;
   /** Out of the table by the keyboard, to the text above or below it. */
   onLeave: (to: 'above' | 'below') => void;
   /** The table's menu is open: the cursor is out of the table, but not for good. */
@@ -94,7 +96,7 @@ type Props = {
   onHeight: (height: number) => void;
 };
 
-export function TableEditor({ table, selected, look, metrics, available, toolbarAbove, input, onCell, onSelect, onChange, onDelete, onLeave, onHold, onAway, onShortcut, onHeight }: Props) {
+export function TableEditor({ table, selected, look, metrics, available, toolbarAbove, input, onCell, onSelect, onChange, onDelete, onDone, onLeave, onHold, onAway, onShortcut, onHeight }: Props) {
   // Words follow the phone's font size setting, and the columns with them.
   const scale = WEB ? 1 : PixelRatio.getFontScale();
   const unit = unitOf(metrics.fontSize) * scale;
@@ -544,6 +546,7 @@ export function TableEditor({ table, selected, look, metrics, available, toolbar
             onStyle={onShortcut ? (key) => void onShortcut(key) : undefined}
             onAction={act}
             onMenu={onMenu}
+            onDone={onDone}
           />
         </View>
       ) : null}

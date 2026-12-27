@@ -28,6 +28,7 @@ import { KEEPS_FOCUS } from '@/components/notes/editor/keep-focus';
 import { useLiveMarkdown } from '@/components/notes/editor/live-markdown-text';
 import { useEditorLook } from '@/components/notes/editor/look';
 import { dismissKeyboard, RichEditor, richEditorAvailable } from '@/components/notes/editor/rich-editor';
+import { finishTable } from '@/components/notes/table/open-table';
 import { useBrowserKeyboard } from '@/components/notes/editor/use-browser-keyboard';
 import { useCommandBar } from '@/components/notes/editor/use-command-bar';
 import { NoteKeyboardBar, useKeyboardShown } from '@/components/notes/note-keyboard-bar';
@@ -823,6 +824,7 @@ export default function NoteEditorScreen() {
               className="flex-1"
               style={WEB ? ({ scrollbarWidth: 'thin', scrollbarGutter: 'stable', scrollbarColor: `${look.border} transparent` } as object) : undefined}
               contentContainerClassName={handwritten ? 'gap-3 px-5 pb-28' : 'gap-3 px-5 pb-10'}
+              contentContainerStyle={handwritten ? undefined : { flexGrow: 1 }}
               keyboardShouldPersistTaps="handled"
               scrollEnabled={!handwritten || inkEditor.fingersScroll}
               // The handwriting tools stay at the top while scrolling down a long page.
@@ -901,6 +903,9 @@ export default function NoteEditorScreen() {
                   {liveBody}
                 </TextInput>
               )}
+
+              {/* The rest of the page: a tap there finishes the table being worked in. */}
+              {handwritten || WEB ? null : <Pressable className="flex-1" onPress={finishTable} accessible={false} testID="blank-page" />}
             </ScrollView>
             )}
             {handwritten ? <InkTray editor={inkEditor} bottom={Math.max(insets.bottom, 8) + 8} /> : null}

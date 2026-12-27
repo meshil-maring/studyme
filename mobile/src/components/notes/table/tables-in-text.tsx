@@ -3,12 +3,14 @@
 // with one cursor and one undo history, and the text box stays as it is: a cell being written in is a
 // place in the note's text, which is how the note's commands, links and voice typing reach it.
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react';
-import { Keyboard, Platform, View } from 'react-native';
+import { Keyboard, Platform, Pressable, View, type ViewStyle } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { KEEPS_FOCUS } from '@/components/notes/editor/keep-focus';
 import type { GapPlace } from '@/components/notes/editor/markdown-view';
 import type { RichEditor } from '@/components/notes/editor/rich-editor';
 import { EDGE, TOOLBAR_GAP, TOOLBAR_HEIGHT, useCellMetrics, useSameNumbers } from '@/components/notes/table/metrics';
+import { tableClosed, tableOpened, type OpenTable } from '@/components/notes/table/open-table';
 import { TableEditor } from '@/components/notes/table/table-editor';
 import { cellName } from '@/components/notes/table/table-grid';
 import { readSelection, sameRange, selectRange, selectSpots, type SelectedCell, type Spot, type Whole } from '@/components/notes/table/table-selection';
@@ -45,6 +47,11 @@ const WEB = Platform.OS === 'web';
 const DOUBLE_TAP = 300;
 /** Going from one cell's text box to another's, there is none for this long (ms) at most. */
 const BETWEEN_BOXES = WEB ? 0 : 250;
+/** The page's margin beside the text box (px), whose blank space is the table's too. */
+const MARGIN = 20;
+
+/** Blank space doesn't look like a button. */
+const NO_HAND = (WEB ? { cursor: 'auto' } : {}) as ViewStyle;
 
 /** The place of a cell by number, while its table, row and column are there. */
 function placeOf(tables: readonly NoteTable[], active: Active | null): CellPlace | null {
@@ -118,8 +125,18 @@ export function TextWithTables({ Box, onEdit, ...props }: Omit<TextBoxProps, 'ce
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  const working = useRef<OpenTable>({ leave: () => {}, finish: () => {} });
+  useEffect(() => {
+    const mine = working.current;
+    return () => tableClosed(mine);
+  }, []);
+
   function activate(next: Active | null) {
-    if (!next) held.current.menu = false;
+    if (next) tableOpened(working.current);
+    else {
+      held.current.menu = false;
+      tableClosed(working.current);
+    }
     activeNow.current = next;
     setActive(next);
   }
@@ -171,7 +188,8 @@ export function TextWithTables({ Box, onEdit, ...props }: Omit<TextBoxProps, 'ce
       return;
     }
     const { id, rows, columns } = latest.current.tables[cell.place.table].table;
-    const editing = was ? was.editing : true;
+    // From the text, writing goes on in the cell. After Done, an undo only shows what it changed.
+    const editing = was ? was.editing : focused.current === 'text';
     activate({ table: id, row: rows[cell.place.row].id, column: columns[cell.place.column].id, editing, cursor: editing ? cell.words : undefined });
     cellSelection.current = editing ? cell.words : undefined;
     // The note's cursor is there now; from here on it goes where the student puts it.
@@ -220,6 +238,21 @@ export function TextWithTables({ Box, onEdit, ...props }: Omit<TextBoxProps, 'ce
       if (activeNow.current && !activeNow.current.editing) void box.current?.blur();
     }, DOUBLE_TAP);
   }
+
+  /** Done with the table: nothing of it is selected, and no text box has the cursor. */
+  function finish() {
+    if (!activeNow.current) return;
+    clearTimeout(timer.current);
+    activate(null);
+    if (WEB) (document.activeElement as HTMLElement | null)?.blur();
+    else void box.current?.blur();
+    onSelectionChange?.({ nativeEvent: { selection: boxSelection.current } });
+  }
+
+  useLayoutEffect(() => {
+    working.current.leave = () => activate(null);
+    working.current.finish = finish;
+  });
 
   /** Several cells of a table were selected, or only one again. */
   function onSelect(id: string, from: Spot, to: Spot, whole?: Whole) {
@@ -336,6 +369,9 @@ export function TextWithTables({ Box, onEdit, ...props }: Omit<TextBoxProps, 'ce
   const guess = (t: NoteTable) => EDGE * 2 + 1 + t.table.rows.length * (metrics.lineHeight + metrics.padY * 2 + 1);
   const gaps = useSameNumbers(tables.map((t) => heights.get(t.table.id) ?? guess(t)));
   const activePlace = placeOf(tables, active);
+  const activeGap = activePlace ? places[activePlace.table] : undefined;
+  /** Nothing is written under the table: all of the space there is blank. */
+  const last = activePlace !== null && !now.text.slice(tables[activePlace.table].end).trim();
 
   return (
     <View style={style} testID={testID} onLayout={(e) => setWidth(Math.floor(e.nativeEvent.layout.width))}>
@@ -360,6 +396,20 @@ export function TextWithTables({ Box, onEdit, ...props }: Omit<TextBoxProps, 'ce
         onFocus={onBoxFocus}
         onBlur={() => onBoxBlur('text')}
       />
+      {activePlace && activeGap ? (
+        // Blank space beside the table, and under it to the end of the text box: a tap there finishes it.
+        <Pressable
+          {...KEEPS_FOCUS}
+          onPress={finish}
+          accessible={false}
+          tabIndex={-1}
+          testID="table-blank"
+          style={[
+            { position: 'absolute', zIndex: 1, left: -MARGIN, right: -MARGIN, top: activeGap.top, ...(last ? { bottom: 0 } : { height: gaps[activePlace.table] }) },
+            NO_HAND,
+          ]}
+        />
+      ) : null}
       {tables.map(({ table }, k) => {
         const place = places[k];
         if (!place || width === 0) return null;
@@ -388,6 +438,7 @@ export function TextWithTables({ Box, onEdit, ...props }: Omit<TextBoxProps, 'ce
               onSelect={(from, to, whole) => onSelect(table.id, from, to, whole)}
               onChange={(next, cell) => change(table.id, next, cell)}
               onDelete={() => void deleteTable(table.id)}
+              onDone={finish}
               onLeave={(to) => leave(table.id, to)}
               onHold={(open) => {
                 held.current.menu = open;

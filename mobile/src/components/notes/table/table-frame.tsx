@@ -15,31 +15,36 @@ import { FRAME, STRIP } from '@/components/notes/table/metrics';
 
 const cursor = (name: string) => (Platform.OS === 'web' ? ({ cursor: name } as unknown as ViewStyle) : null);
 
-/** A dashed area with one "+" in its middle. */
-export function AddStrip({ label, look, onPress, style }: { label: string; look: EditorLook; onPress: () => void; style: ViewStyle }) {
+/** Between a dashed area and the lines round it; a tap there counts too. */
+const STRIP_GAP = 5;
+
+/** A slim dashed area with one "+" in its middle, at the place and size given. */
+function AddStrip({ label, look, onPress, style }: { label: string; look: EditorLook; onPress: () => void; style: ViewStyle }) {
   return (
     <Pressable
       {...KEEPS_FOCUS}
       onPress={onPress}
-      hitSlop={6}
       tabIndex={-1}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [
-        {
-          position: 'absolute',
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderWidth: 1.5,
-          borderStyle: 'dashed',
-          borderColor: look.secondary,
-          borderRadius: 8,
-          backgroundColor: pressed ? look.border : 'transparent',
-        },
-        style,
-      ]}
+      style={[{ position: 'absolute', padding: STRIP_GAP }, style]}
     >
-      <MaterialCommunityIcons name="plus" size={22} color={look.text} />
+      {({ pressed }) => (
+        <View
+          style={{
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderStyle: 'dashed',
+            borderColor: look.secondary,
+            borderRadius: 5,
+            backgroundColor: pressed ? look.border : 'transparent',
+          }}
+        >
+          <MaterialCommunityIcons name="plus" size={15} color={look.text} />
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -223,8 +228,6 @@ export function TableFrame({
       {/* The "+" areas are apart from the cells: past the table's own edges. */}
       <View pointerEvents="none" style={[line, { left: width - 1, top: height, width: 1, height: STRIP }]} />
       <View pointerEvents="none" style={[line, { left: width, top: height - 1, width: STRIP, height: 1 }]} />
-      <AddStrip label="Add a column" look={look} onPress={onAddColumn} style={{ left: width + 6, top: 6, width: STRIP - 12, height: Math.max(24, height - 12) }} />
-      <AddStrip label="Add a row" look={look} onPress={onAddRow} style={{ left: 6, top: height + 6, width: Math.max(24, width - 12), height: STRIP - 12 }} />
 
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: wide, height: tall, borderWidth: 2, borderColor: FRAME }} />
       {children}
@@ -245,6 +248,10 @@ export function TableFrame({
           ),
         ),
       )}
+
+      {/* Over the handles, which take hold round their dots: the areas are slim, and a tap on them is for a row or column. */}
+      <AddStrip label="Add a column" look={look} onPress={onAddColumn} style={{ left: width, top: 0, width: STRIP, height }} />
+      <AddStrip label="Add a row" look={look} onPress={onAddRow} style={{ left: 0, top: height, width, height: STRIP }} />
     </View>
   );
 }

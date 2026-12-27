@@ -815,7 +815,7 @@ function blocksToPlainText(blocks: Block[]): string {
       if (block.type === 'bullet') return `• ${line}`;
       if (block.type === 'number') return `${listMarker(block)}. ${line}`;
       if (block.type === 'table') {
-        const plain = (row: TableRow) => row.map((cell) => cell.map((s) => s.text).join('').replace(/\n/g, ' ')).join(' · ');
+        const plain = (row: TableRow) => row.map((cell) => cell.map((s) => s.text).join('').replace(/\n/g, ' ').trim()).filter(Boolean).join(' · ');
         return [...(block.header ? [block.header] : []), ...(block.rows ?? [])].map(plain).join('\n');
       }
       return line;
