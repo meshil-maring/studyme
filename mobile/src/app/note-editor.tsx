@@ -24,9 +24,11 @@ import { FolderPath } from '@/components/notes/folder-browser';
 import { CommandMenu } from '@/components/notes/editor/command-menu';
 import { CommandToolbar } from '@/components/notes/editor/command-toolbar';
 import { EditorHeader } from '@/components/notes/editor/editor-header';
+import { KEEPS_FOCUS } from '@/components/notes/editor/keep-focus';
 import { useLiveMarkdown } from '@/components/notes/editor/live-markdown-text';
 import { useEditorLook } from '@/components/notes/editor/look';
 import { dismissKeyboard, RichEditor, richEditorAvailable } from '@/components/notes/editor/rich-editor';
+import { useBrowserKeyboard } from '@/components/notes/editor/use-browser-keyboard';
 import { useCommandBar } from '@/components/notes/editor/use-command-bar';
 import { NoteKeyboardBar, useKeyboardShown } from '@/components/notes/note-keyboard-bar';
 import { InkCanvas, useFullScreen, useInkEditor, useInkSheets } from '@/components/notes/handwriting';
@@ -68,6 +70,7 @@ import { appendSpoken } from '@/lib/dictation';
 import { parseSheets, serializeSheets } from '@/lib/ink';
 import { convertNote, GOOD_TO_KNOW_TITLE } from '@/lib/notes';
 import { removeImageRefs } from '@/lib/rich-text';
+import { useOptionalAccount } from '@/providers/account-context';
 
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
@@ -80,9 +83,16 @@ let counter = 0;
 const newKey = () => `draft-${(counter += 1)}`;
 const emptyRow = (): RowDraft => ({ key: newKey(), cue: '', notes: '' });
 
-/** On Android the note is a plain page (see AndroidNotePage below), saved on the way out. */
 const ANDROID = Platform.OS === 'android';
+const WEB = Platform.OS === 'web';
+/** On Android and the web the note is a plain page, saved on the way out; elsewhere (iPhone) it is a form. */
+const PAGE = ANDROID || WEB;
+/** A computer's screen is wide: there the page, its top bar and its toolbar are one column in the middle. */
+const COLUMN = WEB ? 'w-full max-w-3xl flex-1 self-center' : 'flex-1';
 const UNTITLED = 'Untitled';
+
+/** On the web there may be no page behind this one (it was loaded again, or opened from a link). */
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/notes'));
 
 const STYLES: { style: NoteStyle; label: string; icon: IconName; hint: string }[] = [
   { style: 'plain', label: 'Plain', icon: 'document-text-outline', hint: 'One page of notes' },
@@ -123,19 +133,23 @@ export default function NoteEditorScreen() {
   const inkSheets = useInkSheets(inkEditor);
   const loadSheets = inkSheets.load;
   const fullScreen = useFullScreen();
-  // Android's page: the text's toolbar sits on the keyboard, so the editor is kept here.
+  // The plain page: the text's toolbar sits on the keyboard, so the editor is kept here.
   const bodyEditor = useRichTextEditor({ value: body, onChangeText: setBody, label: 'Note', voice: 'note', marks: true, noteId: noteId ?? null });
   const bodyRef = useRef<TextInputInstance>(null);
-  // Android's keyboard toolbar: it shows while the note's text has the cursor and the keyboard is up.
+  const setupTitleRef = useRef<TextInputInstance>(null);
+  // The keyboard toolbar: on Android it shows while the note's text has the cursor and the keyboard is
+  // up; on the web, where there may be no such keyboard, always.
   const look = useEditorLook();
   const keyboardShown = useKeyboardShown();
   const [bodyFocused, setBodyFocused] = useState(false);
   // The toolbar's menus, and the room above the toolbar.
   const commandBar = useCommandBar({ editor: bodyEditor, onAction: runAction });
-  const [pageHeight, setPageHeight] = useState(0);
+  const [pageArea, setPageArea] = useState({ width: 0, height: 0 });
+  const browserKeyboard = useBrowserKeyboard();
   // The native box shows the note formatted itself; React Native's is given it styled.
   const liveBody = useLiveMarkdown(richEditorAvailable ? '' : body, look);
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
+  const pageWidth = pageArea.width || windowWidth;
   const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
@@ -226,8 +240,8 @@ export default function NoteEditorScreen() {
     (s) => s.style !== 'handwritten' || style === 'handwritten' || title.trim().toLowerCase() !== GOOD_TO_KNOW_TITLE.toLowerCase(),
   );
 
-  // Android saves a note with no title as "Untitled"; elsewhere a title is needed to save.
-  const canStart = ANDROID || title.trim().length > 0;
+  // The page saves a note with no title as "Untitled"; the form needs a title to save.
+  const canStart = PAGE || title.trim().length > 0;
   /** The new-note sheet's Start: the page opens, full screen for a handwritten note. */
   function startWriting() {
     if (!canStart) return;
@@ -238,54 +252,65 @@ export default function NoteEditorScreen() {
   /** Closing the sheet before starting leaves without a note; afterwards it only closes the sheet. */
   function closeSetup() {
     if (setUp) setSetupOpen(false);
-    else router.back();
+    else goBack();
   }
 
-  /** Saves, then opens the new note (or goes back: always on Android's way out, and after an edit). */
+  // On the web: the note was saved or given up, so leaving the page has nothing more to keep.
+  const settled = useRef(false);
+
+  /** Saves, then opens the new note (or goes back: always on the page's way out, and after an edit). */
   async function save(then: 'open' | 'back' = editing ? 'back' : 'open') {
-    // On Android a note with no title is saved as "Untitled", as the page shows.
-    if (saving || (!ANDROID && !canSave)) return;
-    const noteTitle = title.trim() ? title : UNTITLED;
+    // The page saves a note with no title as "Untitled", as it shows.
+    if (saving || (!PAGE && !canSave)) return;
     setSaving(true);
+    settled.current = true;
     try {
-      // A removed image also leaves the text it was shown in (its ":::image" line, e.g. in a Cornell row).
-      const gone = removed.flatMap((d) => [d.savedId!, d.remoteKey?.split('/').pop() ?? '']).filter(Boolean);
-      const clean = (text: string) => removeImageRefs(text, gone);
-      const input = handwritten
-        ? { title: noteTitle, style, body: serializeSheets(inkSheets.all) }
-        : {
-            title: noteTitle,
-            style,
-            body: clean(body),
-            rows: rows.map(({ cue, notes }) => ({ cue, notes: clean(notes) })),
-            summary: clean(summary),
-          };
-      let id = noteId;
-      if (id) await updateNote(db, id, input);
-      else id = await createNote(db, folderId ?? null, input);
-
-      // Make any new tags, then put the chosen tags on the note.
-      const tagIds: string[] = [];
-      for (const tag of tags) {
-        if (tag.id) tagIds.push(tag.id);
-        else tagIds.push((await findTagByName(db, tag.name))?.id ?? (await createTag(db, { name: tag.name, color: tag.color })));
-      }
-      await setNoteTags(db, id, tagIds);
-
-      for (const draft of drafts.filter((d) => !d.savedId)) {
-        const uri = await keepFile(draft);
-        await addNoteAttachment(db, id, { kind: draft.kind, uri, name: draft.name, mimeType: draft.mimeType });
-      }
-      for (const draft of removed) {
-        await deleteNoteAttachment(db, draft.savedId!);
-        removeFile(draft.uri);
-      }
-      if (then === 'back') router.back();
+      const id = await store();
+      if (then === 'back') goBack();
       else router.replace({ pathname: '/note/[id]', params: { id } });
     } catch {
+      settled.current = false;
       setSaving(false);
       tell('Could not save the note', 'Please try again.');
     }
+  }
+
+  /** Puts the note, its tags and its attachments in the database; gives the note's id. */
+  async function store(): Promise<string> {
+    const noteTitle = title.trim() ? title : UNTITLED;
+    // A removed image also leaves the text it was shown in (its ":::image" line, e.g. in a Cornell row).
+    const gone = removed.flatMap((d) => [d.savedId!, d.remoteKey?.split('/').pop() ?? '']).filter(Boolean);
+    const clean = (text: string) => removeImageRefs(text, gone);
+    const input = handwritten
+      ? { title: noteTitle, style, body: serializeSheets(inkSheets.all) }
+      : {
+          title: noteTitle,
+          style,
+          body: clean(body),
+          rows: rows.map(({ cue, notes }) => ({ cue, notes: clean(notes) })),
+          summary: clean(summary),
+        };
+    let id = noteId;
+    if (id) await updateNote(db, id, input);
+    else id = await createNote(db, folderId ?? null, input);
+
+    // Make any new tags, then put the chosen tags on the note.
+    const tagIds: string[] = [];
+    for (const tag of tags) {
+      if (tag.id) tagIds.push(tag.id);
+      else tagIds.push((await findTagByName(db, tag.name))?.id ?? (await createTag(db, { name: tag.name, color: tag.color })));
+    }
+    await setNoteTags(db, id, tagIds);
+
+    for (const draft of drafts.filter((d) => !d.savedId)) {
+      const uri = await keepFile(draft);
+      await addNoteAttachment(db, id, { kind: draft.kind, uri, name: draft.name, mimeType: draft.mimeType });
+    }
+    for (const draft of removed) {
+      await deleteNoteAttachment(db, draft.savedId!);
+      removeFile(draft.uri);
+    }
+    return id;
   }
 
   /** All that saving would keep, to tell whether anything changed since the page opened. */
@@ -305,7 +330,7 @@ export default function NoteEditorScreen() {
   });
   const changed = () => initial.current !== null && snapshot() !== initial.current;
 
-  /** Android's back (the arrow, the back key or gesture): keeps what was written, like a paper notebook. */
+  /** The page's back (its arrow; Android's back key or gesture): keeps what was written, like a paper notebook. */
   function leave() {
     if (saving) return;
     // The back key closes an open toolbar menu first.
@@ -314,13 +339,13 @@ export default function NoteEditorScreen() {
       return;
     }
     if (changed()) save('back');
-    else router.back();
+    else goBack();
   }
-  /** Android's tick: saves and opens the new note; with nothing changed, just goes back. */
+  /** "Save and open": saves and opens the new note; with nothing changed, just goes back. */
   function done() {
     if (saving) return;
     if (changed()) save();
-    else router.back();
+    else goBack();
   }
   async function discard() {
     if (
@@ -335,12 +360,37 @@ export default function NoteEditorScreen() {
     ) {
       return;
     }
-    router.back();
+    settled.current = true;
+    goBack();
   }
   const leaveRef = useRef(leave);
+  const account = useOptionalAccount();
+  /** The web page is going (the browser's own back button): what was written is kept, as by the arrow. */
+  function keep() {
+    if (settled.current || !changed()) return;
+    settled.current = true;
+    store()
+      // The screen gone back to has already loaded, without this note.
+      .then(() => account?.reloadScreens())
+      .catch(() => tell('Could not save the note', 'Please try again.'));
+  }
+  const keepRef = useRef<{ keep: () => void; unsaved: () => boolean }>({ keep, unsaved: () => false });
   useEffect(() => {
     leaveRef.current = leave;
+    keepRef.current = { keep, unsaved: () => !settled.current && changed() };
   });
+  useEffect(() => {
+    if (!WEB) return;
+    // Closing the tab, or loading the page again, can't wait for a save: the browser asks first.
+    const ask = (e: BeforeUnloadEvent) => {
+      if (keepRef.current.unsaved()) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => {
+      window.removeEventListener('beforeunload', ask);
+      keepRef.current.keep();
+    };
+  }, []);
   useEffect(() => {
     if (!ANDROID) return;
     // Added once, before full screen's own: that one (added later) is asked first and leaves full screen.
@@ -400,7 +450,7 @@ export default function NoteEditorScreen() {
         break;
       case 'voice':
         if (bodyEditor.startVoice) bodyEditor.startVoice();
-        else toast('Voice typing isn’t available on this phone');
+        else toast('Voice typing isn’t available here');
         break;
     }
   }
@@ -531,12 +581,19 @@ export default function NoteEditorScreen() {
     </Modal>
   );
 
-  // A new note's first step: its title and kind. The editor's header reopens it (not on Android,
-  // whose page has the title at the top and the kind in its ⋮ menu).
+  // A new note's first step: its title and kind. The form's header reopens it (not on the plain page,
+  // which has the title at the top and the kind in its ⋮ menu).
   const setupSheet = (
     <Modal visible={setupOpen && !loading} transparent animationType="slide" onRequestClose={closeSetup}>
       <KeyboardAvoidingView behavior="padding" className="flex-1 justify-end">
-        <Pressable className="flex-1 bg-black/50" onPress={closeSetup} accessibilityLabel="Close the new note sheet" />
+        <Pressable
+          className="flex-1 bg-black/50"
+          onPress={closeSetup}
+          // On the web the menu this page was opened from takes the cursor out of the title as it
+          // closes, and the sheet hands it to its first button, this one: back to the title.
+          onFocus={() => setupTitleRef.current?.focus()}
+          accessibilityLabel="Close the new note sheet"
+        />
         <View className="rounded-t-3xl border-t border-line bg-page px-4 pt-5" style={{ paddingBottom: insets.bottom + 12 }}>
           <View className="w-full max-w-2xl gap-4 self-center">
             <View className="gap-1 px-1">
@@ -548,6 +605,7 @@ export default function NoteEditorScreen() {
 
             <View className="flex-row items-center gap-1">
               <TextInput
+                ref={setupTitleRef}
                 value={title}
                 onChangeText={(text) => setTitle(text.replace(/\n/g, ' '))}
                 placeholder="Title, e.g. Newton’s laws"
@@ -665,7 +723,7 @@ export default function NoteEditorScreen() {
     );
   }
 
-  if (ANDROID) {
+  if (PAGE) {
     const folderTrail = ['Notes', ...path.map((crumb) => crumb.name)].join(' › ');
     const plain = style === 'plain';
     const canHandwrite = styleChoices.some((s) => s.style === 'handwritten');
@@ -697,8 +755,7 @@ export default function NoteEditorScreen() {
       },
       { icon: 'trash-outline', label: editing ? 'Discard changes' : 'Discard note', tone: 'danger', onPress: discard },
     ];
-    // The keyboard toolbar: while the text of a plain note has the cursor and the keyboard is up.
-    const toolbarShown = plain && !loading && bodyFocused && keyboardShown;
+    const toolbarShown = plain && !loading && (WEB || (bodyFocused && keyboardShown));
     const openMenu = toolbarShown ? commandBar.open : null;
     // With live styling the text is drawn inside the box (in place of `value`), as the same characters.
     const { value: bodyValue, ...bodyProps } = bodyEditor.inputProps;
@@ -726,10 +783,11 @@ export default function NoteEditorScreen() {
       <KeyboardAvoidingView
         behavior="padding"
         className="flex-1"
-        style={{ paddingTop: insets.top, backgroundColor: look.page }}
+        style={{ paddingTop: insets.top, paddingBottom: browserKeyboard, backgroundColor: look.page }}
       >
         <Stack.Screen options={{ headerShown: false }} />
 
+        <View className={COLUMN}>
         <EditorHeader
           look={look}
           title={title}
@@ -747,7 +805,7 @@ export default function NoteEditorScreen() {
         {loading ? null : (
           // The page's area: while handwriting, the pens' tray sits over its bottom; while typing, the
           // toolbar's menus float over it, above the toolbar.
-          <View className="flex-1" onLayout={(e) => setPageHeight(e.nativeEvent.layout.height)}>
+          <View className="flex-1" onLayout={(e) => setPageArea(e.nativeEvent.layout)}>
             {handwritten && inkEditor.native ? (
               // Android's native page fills the space under the tools, and moves and zooms itself.
               <View className="flex-1">
@@ -763,6 +821,7 @@ export default function NoteEditorScreen() {
               onScroll={onScroll}
               scrollEventThrottle={16}
               className="flex-1"
+              style={WEB ? ({ scrollbarWidth: 'thin', scrollbarGutter: 'stable', scrollbarColor: `${look.border} transparent` } as object) : undefined}
               contentContainerClassName={handwritten ? 'gap-3 px-5 pb-28' : 'gap-3 px-5 pb-10'}
               keyboardShouldPersistTaps="handled"
               scrollEnabled={!handwritten || inkEditor.fingersScroll}
@@ -802,6 +861,12 @@ export default function NoteEditorScreen() {
                     setBodyFocused(false);
                     commandBar.close();
                   }}
+                  onShortcut={(key) => {
+                    if (key !== 'escape') return bodyEditor.shortcut(key);
+                    if (!commandBar.open) return false;
+                    commandBar.close();
+                    return true;
+                  }}
                   look={look}
                   placeholder="Start writing…"
                   placeholderColor={look.secondary}
@@ -840,7 +905,7 @@ export default function NoteEditorScreen() {
             {handwritten ? <InkTray editor={inkEditor} bottom={Math.max(insets.bottom, 8) + 8} /> : null}
 
             {openMenu ? (
-              <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 6 }} pointerEvents="box-none">
+              <View {...KEEPS_FOCUS} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 6 }} pointerEvents="box-none">
                 {/* Tapping away closes the menu, leaving the cursor where it was. */}
                 <Pressable
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
@@ -851,9 +916,9 @@ export default function NoteEditorScreen() {
                   menu={openMenu}
                   look={look}
                   recent={commandBar.recent}
-                  anchorX={commandBar.keyCenters[openMenu] ?? screenWidth / 2}
-                  screenWidth={screenWidth}
-                  maxHeight={pageHeight - 12}
+                  anchorX={commandBar.keyCenters[openMenu] ?? pageWidth / 2}
+                  screenWidth={pageWidth}
+                  maxHeight={pageArea.height - 12}
                   onRun={commandBar.run}
                 />
               </View>
@@ -888,6 +953,7 @@ export default function NoteEditorScreen() {
             onShowKeyboard={null}
           />
         ) : null}
+        </View>
 
         {bodyEditor.sheets}
         <ActionSheet visible={addOpen} title="Add to the note" actions={addActions} onClose={() => setAddOpen(false)} />
@@ -1057,7 +1123,7 @@ export default function NoteEditorScreen() {
               {!title.trim() ? <Text className="mb-2 text-center text-xs text-muted">Add a title to save this note</Text> : null}
               <View className="flex-row gap-3">
                 <Pressable
-                  onPress={() => router.back()}
+                  onPress={goBack}
                   accessibilityRole="button"
                   className="flex-1 items-center justify-center rounded-2xl border border-line bg-card py-4 active:bg-surface"
                 >

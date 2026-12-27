@@ -166,6 +166,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     [db, userId, syncNow, queryClient, resetSync],
   );
 
+  const reloadScreens = useCallback(() => setVersion((v) => v + 1), []);
+
   const value = useMemo(
     () => ({
       user,
@@ -174,10 +176,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       syncError,
       lastSyncedAt,
       syncNow,
+      reloadScreens,
       signOut,
       switchUser,
     }),
-    [user, isPending, syncStatus, syncError, lastSyncedAt, syncNow, signOut, switchUser],
+    [user, isPending, syncStatus, syncError, lastSyncedAt, syncNow, reloadScreens, signOut, switchUser],
   );
   return (
     <AccountContext.Provider value={value}>

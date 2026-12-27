@@ -1,8 +1,9 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from 'react-native';
 
+import { KEEPS_FOCUS } from '@/components/notes/editor/keep-focus';
 import { useEditorLook } from '@/components/notes/editor/look';
 import { dismissKeyboard, RichEditor, richEditorAvailable, type RichEditorHandle } from '@/components/notes/editor/rich-editor';
 
@@ -14,6 +15,7 @@ import { scaled, useColors } from '@/components/ui';
 import { DEVICE_SCALE } from '@/lib/device-scale';
 import { toast } from '@/lib/dialogs';
 import { insertSpoken, type VoiceField } from '@/lib/dictation';
+import type { EditorShortcut } from '@/lib/editor-commands';
 import { emptyHistory, recordChange, redoStep, undoStep, type History, type Snapshot } from '@/lib/editor-history';
 import { markAtCursor } from '@/lib/marks';
 import {
@@ -95,8 +97,8 @@ type Props = {
   /** The note the text is in, left out of the notes to link to. */
   noteId?: string | null;
   /**
-   * A note's text: shown formatted as it is typed, where the build has the native box (Android
-   * builds with it), and then without a preview. Elsewhere it has its preview as before.
+   * A note's text: shown formatted as it is typed, where there is a box for it (the web, and Android
+   * builds with the native one), and then without a preview. Elsewhere it has its preview as before.
    */
   rendered?: boolean;
 };
@@ -119,7 +121,7 @@ type EditorOptions = Pick<Props, 'value' | 'onChangeText' | 'label' | 'voice' | 
 
 /**
  * What a rich text box needs, apart from how it looks: the toolbar's tools, voice typing, links to
- * notes, and the props for its TextInput. RichTextInput uses it; so does the note page on Android,
+ * notes, and the props for its TextInput. RichTextInput uses it; so does the note page (Android, web),
  * whose toolbar sits on the keyboard instead of over the box.
  */
 export function useRichTextEditor({
@@ -199,6 +201,15 @@ export function useRichTextEditor({
     show(step.show);
   }
 
+  /** A computer's keyboard shortcut in the text (Ctrl+B, Ctrl+Z…). */
+  function shortcut(key: EditorShortcut): boolean {
+    if (key === 'escape') return false;
+    if (key === 'undo') undo();
+    else if (key === 'redo') redo();
+    else applyEdit(wrapSelection(value, selection.current, key === 'bold' ? '**' : key === 'italic' ? '*' : '__'));
+    return true;
+  }
+
   /** The note picked for a link: made of the selected words, or put at the cursor. */
   function linkTo(picked: PickedNote) {
     setLinking(null);
@@ -231,6 +242,7 @@ export function useRichTextEditor({
     selection: () => selection.current,
     undo,
     redo,
+    shortcut,
     canUndo: steps.undo,
     canRedo: steps.redo,
     /** Opens voice typing; null when it can't be offered here. */
@@ -283,6 +295,15 @@ export function useRichTextEditor({
 export type RichTextEditor = ReturnType<typeof useRichTextEditor>;
 export type { Tool as RichTextTool };
 
+function FormattedBox({ onPress, className, children }: { onPress: () => void; className: string; children: ReactNode }) {
+  if (Platform.OS === 'web') return <View className={className}>{children}</View>;
+  return (
+    <Pressable onPress={onPress} accessible={false} className={className}>
+      {children}
+    </Pressable>
+  );
+}
+
 /**
  * A text box with a formatting toolbar (headings, bold, underline, highlight, lists, tables), voice
  * typing and a preview.
@@ -319,7 +340,7 @@ export function RichTextInput({
       className="overflow-hidden rounded-xl"
       style={{ borderWidth: 1.5, borderColor: focused ? (accent ?? colors.primary) : colors.line }}
     >
-      <View className="flex-row items-center border-b border-line bg-surface">
+      <View {...KEEPS_FOCUS} className="flex-row items-center border-b border-line bg-surface">
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="px-1" keyboardShouldPersistTaps="always">
           {editor.tools.map((tool) => (
             <Pressable
@@ -359,12 +380,9 @@ export function RichTextInput({
       </View>
 
       {native ? (
-        // A tap anywhere in the box puts the cursor in it, also below the text.
-        <Pressable
-          onPress={() => void nativeInput.current?.focus()}
-          accessible={false}
-          className={`${minHeight} bg-card px-4 py-3`}
-        >
+        // A tap anywhere in the box puts the cursor in it, also below the text. (On the web the box
+        // itself is that tall, and Enter in it would press a button around it.)
+        <FormattedBox onPress={() => void nativeInput.current?.focus()} className={`${minHeight} bg-card px-4 py-3`}>
           <RichEditor
             ref={nativeInput}
             value={value}
@@ -376,13 +394,15 @@ export function RichTextInput({
               setFocused(true);
             }}
             onBlur={() => setFocused(false)}
+            onShortcut={editor.shortcut}
             look={look}
             fontSize={12 * DEVICE_SCALE}
+            minHeight={Platform.OS === 'web' ? (compact ? 40 : 64) : undefined}
             placeholder={placeholder}
             placeholderColor={colors.faint}
             accessibilityLabel={label}
           />
-        </Pressable>
+        </FormattedBox>
       ) : preview ? (
         <View className={`${minHeight} bg-card px-4 py-3`}>
           <RichTextPreview value={value} />

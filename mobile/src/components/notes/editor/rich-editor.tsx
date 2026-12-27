@@ -1,13 +1,15 @@
 // A note's text box that shows the note formatted as it is typed, on Android builds that have the
 // native box (modules/ink-canvas, editor/RichEditText.kt): the marks ("**", "# ", ":::") are hidden,
 // and bullets, checkboxes, boxes, dividing lines and tables are drawn. The text stays the note's
-// Markdown, so everything else (saving, commands, undo) works on it as before. Where the build
-// doesn't have the box (iOS, the web, production builds for now), the app keeps its own text boxes.
+// Markdown, so everything else (saving, commands, undo) works on it as before. The web has its own
+// (rich-editor.web.tsx). Where the build doesn't have the box (iOS, production builds for now), the
+// app keeps its own text boxes.
 
 import { useContext, useMemo, useState, type Ref } from 'react';
 import { Keyboard, processColor, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { EditorLook } from '@/components/notes/editor/look';
+import type { EditorShortcut } from '@/lib/editor-commands';
 import { AppFontContext } from '@/lib/react-native-app-font';
 import type { Selection } from '@/lib/rich-text';
 
@@ -65,6 +67,8 @@ type Props = {
   onSelectionChange?: (e: { nativeEvent: { selection: Selection } }) => void;
   onFocus?: () => void;
   onBlur?: () => void;
+  /** The web: a computer's keyboard shortcut. False when it does nothing here. */
+  onShortcut?: (key: EditorShortcut) => boolean;
   look: EditorLook;
   /** The words' colour, if not the look's. */
   textColor?: string;

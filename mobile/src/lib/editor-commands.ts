@@ -54,6 +54,9 @@ export type EditorCommand = {
   soon?: boolean;
 };
 
+/** Keys of a computer's keyboard that work in the web's text box: undo and redo, styles, and Escape. */
+export type EditorShortcut = 'undo' | 'redo' | 'bold' | 'italic' | 'underline' | 'escape';
+
 export type EditorMenu = { key: MenuKey; glyph: string; label: string };
 
 /** The menus in the toolbar's order, with the key each one's button shows. */
@@ -65,6 +68,13 @@ export const MENUS: EditorMenu[] = [
   { key: 'insert', glyph: '@', label: 'Insert' },
   { key: 'attach', glyph: '+', label: 'Attach' },
 ];
+
+/**
+ * The menu a character opens when it is typed at the start of a word: its key's own sign. Not "+",
+ * which notes use as it is ("a + b", "+ 5").
+ */
+export const menuForTyped = (typed: string): MenuKey | null =>
+  MENUS.find((menu) => menu.glyph === typed && menu.key !== 'attach')?.key ?? null;
 
 const heading = (level: 1 | 2 | 3 | 4): EditorCommand => ({
   id: `h${level}`,

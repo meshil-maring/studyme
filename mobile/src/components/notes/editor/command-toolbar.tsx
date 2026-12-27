@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { KEEPS_FOCUS } from '@/components/notes/editor/keep-focus';
 import type { EditorLook } from '@/components/notes/editor/look';
 import { MENUS, type MenuKey } from '@/lib/editor-commands';
 
@@ -61,8 +62,8 @@ function Key({
 }
 
 /**
- * The bar on top of the keyboard while the note's text is being written: a key for each of the
- * command menus ( /  \  <  >  @  + ), then undo and redo.
+ * The bar on top of the keyboard while the note's text is being written (on the web, always at
+ * the page's bottom): a key for each of the command menus ( /  \  <  >  @  + ), then undo and redo.
  */
 export function CommandToolbar({
   look,
@@ -88,6 +89,7 @@ export function CommandToolbar({
   return (
     <View
       testID="command-toolbar"
+      {...KEEPS_FOCUS}
       className="flex-row items-center rounded-2xl px-1"
       style={{
         height: TOOLBAR_HEIGHT,

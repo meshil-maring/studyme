@@ -55,6 +55,7 @@ function renderScreen(user: AccountContextValue['user'] = { id: 'u1', name: 'Ash
     syncError: null,
     lastSyncedAt: null,
     syncNow: async () => undefined,
+    reloadScreens: () => {},
     signOut: async () => null,
     switchUser,
   };

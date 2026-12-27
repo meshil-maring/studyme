@@ -122,6 +122,7 @@ function renderScreen(node: ReactNode, user: AccountContextValue['user'] = { id:
     syncError: null,
     lastSyncedAt: null,
     syncNow: async () => undefined,
+    reloadScreens: () => {},
     signOut,
     switchUser: jest.fn(async () => null),
   };

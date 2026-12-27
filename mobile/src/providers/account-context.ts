@@ -20,6 +20,8 @@ export type AccountContextValue = {
   syncError: string | null;
   lastSyncedAt: string | null;
   syncNow: () => Promise<void>;
+  /** Screens showing local data load it again, as after a sync: something was saved behind them. */
+  reloadScreens: () => void;
   /**
    * Syncs, removes the account's data from this device and signs out. If some changes
    * could not be sent, nothing happens and their count is returned, unless `force` is set.

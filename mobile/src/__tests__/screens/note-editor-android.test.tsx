@@ -174,6 +174,44 @@ describe('Note editor on Android', () => {
     expect(await savedBody()).toBe('# Forces');
   });
 
+  it.each([
+    ['\\', 'Bulleted list', '- Forces'],
+    ['<', 'Increase indent', '  Forces'],
+    ['>', 'Divider', null],
+    ['@', 'Mark this place', null],
+  ])('opens its menu when "%s" is typed too, and takes the sign away', async (sign, command, body) => {
+    const note = await startTyping('Forces');
+    await select(note, 0);
+    await fireEvent.changeText(note, `${sign}Forces`);
+    await select(note, 1);
+    await fireEvent.press(screen.getByLabelText(command));
+    const saved = await savedBody();
+    expect(saved).not.toContain(sign);
+    if (body !== null) expect(saved).toBe(body);
+  });
+
+  it('takes the "@" away before "Link to a note" opens its list', async () => {
+    const note = await startTyping('see ');
+    await select(note, 4);
+    await fireEvent.changeText(note, 'see @');
+    await select(note, 5);
+    await fireEvent.press(screen.getByLabelText('Link to a note'));
+    expect(screen.queryByTestId('command-menu')).toBeNull();
+    expect(await savedBody()).toBe('see ');
+  });
+
+  it('keeps a "<" or ">" that is part of the words', async () => {
+    const note = await startTyping('a ');
+    await fireEvent.changeText(note, 'a <');
+    expect(screen.getByTestId('command-menu')).toBeOnTheScreen();
+    await fireEvent.changeText(note, 'a < ');
+    expect(screen.queryByTestId('command-menu')).toBeNull();
+    // "+" opens nothing: sums are written with it.
+    await fireEvent.changeText(note, 'a < +');
+    expect(screen.queryByTestId('command-menu')).toBeNull();
+    expect(await savedBody()).toBe('a < +');
+  });
+
   it('closes the "/" menu when typing goes on, and leaves a "/" in a word alone', async () => {
     const note = await startTyping('1');
     await fireEvent.changeText(note, '1/');

@@ -2,8 +2,8 @@ import { useUniwind } from 'uniwind';
 
 import type { TileTone } from '@/lib/editor-commands';
 
-// Colours of the note editor on Android (its page, keyboard toolbar and command menus). The dark
-// look is the design's charcoal and amber; the light one follows it for the app's light theme.
+// Colours of the note editor on Android and the web (its page, keyboard toolbar and command menus).
+// The dark look is the design's charcoal and amber; the light one follows it for the app's light theme.
 
 export type EditorLook = {
   page: string;
