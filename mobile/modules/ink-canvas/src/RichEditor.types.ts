@@ -53,6 +53,18 @@ export type RichEditorProps = ViewProps & {
   editable?: boolean;
   maxLength?: number;
   autoFocus?: boolean;
+  /**
+   * The box is a table's cell: no line of it is a block ("- " is a dash), and its words are at the
+   * left (0), in the center (1) or at the right (2), bold with `cellBold` (the header's).
+   */
+  cellAlign?: 0 | 1 | 2;
+  cellBold?: boolean;
+  /** The text's tables are drawn over the box, which keeps this much room (dp) for each. Without it, it draws them. */
+  tableGaps?: readonly number[];
+  /** Where that room is (dp, from the box's top left): at first, and whenever it moves. */
+  onTableGaps?: (event: { nativeEvent: { places: { top: number; left: number }[] } }) => void;
+  /** A backspace right under that room: the cursor goes into the table (its number in the text). */
+  onTableEnter?: (event: { nativeEvent: { table: number } }) => void;
   onChangeText?: (event: { nativeEvent: RichEditorChangeEvent }) => void;
   onSelectionChange?: (event: { nativeEvent: RichEditorSelectionEvent }) => void;
   /** The cursor came into the box (focused) or left it. One event: React Native has onFocus and onBlur for every view. */

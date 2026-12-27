@@ -11,6 +11,7 @@ import { useNoteMarks } from '@/components/ui/note-marks';
 import { type Colors, Icon, type IconName, useColors } from '@/components/ui';
 import { typesetPlainMathCached } from '@/lib/plain-math';
 import { listMarker, parseRichText, tableColumnSizes, type Block, type BoxKind, type Span, type TableRow } from '@/lib/rich-text';
+import { unitOf } from '@/lib/table';
 import { ENV_LABELS } from '@/lib/textbook';
 
 type Props = {
@@ -530,17 +531,23 @@ function TableView({
   const [available, setAvailable] = useState(0);
   const rows = block.rows ?? [];
   const sizes = tableColumnSizes(block);
+  const { look } = block;
   const columns = sizes.length;
   if (columns === 0) return null;
   const charWidth = CHAR_WIDTH[size];
   // Tables scroll sideways when they have many columns, or when their longest words
   // can't fit side by side in the space there is (otherwise the right side is cut off).
   const narrowest = sizes.reduce((sum, { word }) => sum + word * charWidth + CELL_PADDING, 0);
-  const scrolls = columns > MAX_FITTED_COLUMNS || (available > 0 && narrowest > available);
+  // Columns made a width in the editor keep it, at this text size.
+  const sized = look?.widths.some((w) => w !== null) ?? false;
+  const scrolls = sized || columns > MAX_FITTED_COLUMNS || (available > 0 && narrowest > available);
   // Each column is at least as wide as its longest word. Fitted tables share the
   // rest of the width by how much each column has to say; scrolling tables give
   // each column its natural width, up to a limit, and wrap the rest.
-  const columnStyle = sizes.map(({ text, word }) => {
+  const unit = unitOf(fontSizeOf(body));
+  const columnStyle = sizes.map(({ text, word }, c) => {
+    const set = look?.widths[c] ?? null;
+    if (set !== null) return { width: set * unit };
     const minWidth = word * charWidth + CELL_PADDING;
     return scrolls
       ? { width: Math.max(minWidth, Math.min(text * charWidth + CELL_PADDING, SCROLL_COLUMN_MAX)) }
@@ -549,27 +556,29 @@ function TableView({
   const dark = tone === 'onDark';
   const border = dark ? 'border-white/40' : 'border-line';
 
-  const renderRow = (row: TableRow, kind: 'header' | 'body', key: number, last: boolean) => (
-    <View
-      key={key}
-      className={`flex-row ${last ? '' : `border-b ${border}`} ${kind === 'header' ? (dark ? 'bg-white/15' : 'bg-primary-soft') : ''}`}
-    >
-      {Array.from({ length: columns }, (_, c) => (
-        <View
-          key={c}
-          className={`px-2.5 py-2 ${c > 0 ? `border-l ${border}` : ''}`}
-          style={columnStyle[c]}
-        >
-          <Text
-            className={`${dark ? 'text-white' : 'text-ink'} ${fitLines(body, row[c] ?? [])} ${kind === 'header' ? 'font-bold' : ''}`}
-            style={font}
-          >
-            <Spans spans={row[c] ?? []} tone={tone} textClass={body} ink={inkColor(tone, colors)} />
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
+  const renderRow = (row: TableRow, kind: 'header' | 'body', key: number, last: boolean) => {
+    // Which row of the table it is, the header (key -1) the first.
+    const r = block.header ? key + 1 : key;
+    const height = look?.heights[r] ?? null;
+    return (
+      <View
+        key={key}
+        style={height === null ? undefined : { minHeight: height * unit }}
+        className={`flex-row ${last ? '' : `border-b ${border}`} ${kind === 'header' ? (dark ? 'bg-white/15' : 'bg-primary-soft') : ''}`}
+      >
+        {Array.from({ length: columns }, (_, c) => (
+          <View key={c} className={`px-2.5 py-2 ${c > 0 ? `border-l ${border}` : ''}`} style={columnStyle[c]}>
+            <Text
+              className={`${dark ? 'text-white' : 'text-ink'} ${fitLines(body, row[c] ?? [])} ${kind === 'header' ? 'font-bold' : ''}`}
+              style={look && look.aligns[r]?.[c] !== 'left' ? [font, { textAlign: look.aligns[r]?.[c] }] : font}
+            >
+              <Spans spans={row[c] ?? []} tone={tone} textClass={body} ink={inkColor(tone, colors)} />
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  };
 
   const table = (
     <View className={`overflow-hidden rounded-xl border ${border}`} style={scrolls ? undefined : { width: '100%' }}>

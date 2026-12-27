@@ -49,6 +49,22 @@ internal class MarkdownStyler(private val density: Float) {
    */
   var lineRatio: Float? = null
 
+  /** The text is a table's cell: the side its words are at (null: it isn't one), and whether they are bold. */
+  var cellAlign: Int? = null
+  var cellBold = false
+
+  /** The room (px) to keep for each of the text's tables, which are drawn over the box. Null: they are drawn here. */
+  var gaps: List<Int>? = null
+
+  private fun plan(text: String): List<Line> {
+    cellAlign?.let { return MarkdownPlan.planCell(text, it, cellBold) }
+    val lines = MarkdownPlan.plan(text)
+    return gaps?.let { MarkdownPlan.withTableGaps(lines, it, (GAP * density).toInt()) } ?: lines
+  }
+
+  /** How far from the box's left a table on `line` is: in a coloured box, inside its bar. */
+  fun gapLeft(line: Line): Int = if (line.box != MarkdownPlan.BOX_NONE) boxPad else 0
+
   /** How each line was shown last time. */
   var lines: List<Line> = emptyList()
     private set
@@ -71,7 +87,7 @@ internal class MarkdownStyler(private val density: Float) {
       starts = IntArray(0)
       return
     }
-    val planned = withTables(MarkdownPlan.plan(text.toString()), text, paint)
+    val planned = withTables(plan(text.toString()), text, paint)
     val lineStarts = IntArray(planned.size) { planned[it].start }
 
     // The spans there now, by the line they start in.
@@ -133,7 +149,7 @@ internal class MarkdownStyler(private val density: Float) {
     }
     Kind.CODE -> lineHeight(CODE_SIZE, 24f / 18f)
     Kind.FENCE -> if (line.tiny) 1 else max(1, (lineText * if (line.boxTop || line.boxBottom) 0.45f else 0.3f).toInt())
-    Kind.DIVIDER -> max(1, (lineText * 0.3f).toInt())
+    Kind.DIVIDER -> if (line.gap > 0) line.gap else max(1, (lineText * 0.3f).toInt())
     Kind.RULE -> max(1, (lineText * 0.8f).toInt())
     else -> lineText
   }
@@ -167,7 +183,7 @@ internal class MarkdownStyler(private val density: Float) {
     val end = if (last) len else len + 1
     val box = line.box
     if (end > 0) {
-      out.add(Look(Look.HEIGHT, 0, end, heightOf(line)))
+      out.add(Look(Look.HEIGHT, 0, end, heightOf(line), if (line.gap > 0) 1 else 0))
       if (line.align != MarkdownPlan.ALIGN_LEFT) out.add(Look(Look.ALIGN, 0, end, line.align))
       val inBox = box != MarkdownPlan.BOX_NONE
       val markerAt = markerAt(line)
@@ -287,7 +303,7 @@ internal class MarkdownStyler(private val density: Float) {
         header = look.b and 8 != 0,
       )
     }
-    Look.HEIGHT -> HeightSpan(look, look.a)
+    Look.HEIGHT -> if (look.b == 1) GapSpan(look, look.a) else HeightSpan(look, look.a)
     Look.LABEL -> LabelSpan(look, look.text ?: "", theme.chipFill, theme.chipInk)
     Look.FLAG -> FlagSpan(look, theme.accent)
     else -> PipeSpan(look, look.a, look.b, theme.line, ruleWidth)
@@ -443,6 +459,9 @@ internal class MarkdownStyler(private val density: Float) {
   companion object {
     /** Past this many characters the text is shown as written, so typing stays quick. */
     const val MAX_STYLED = 60000
+
+    /** Room (dp) for a table that hasn't said how tall it is. */
+    const val GAP = 120
 
     /** Headings' sizes, as the note page's (h1 28, h2 24, h3 21, h4 19 for text of 18). */
     val HEADING_SIZES = floatArrayOf(1f, 28f / 18f, 24f / 18f, 21f / 18f, 19f / 18f)

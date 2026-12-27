@@ -867,6 +867,7 @@ export default function NoteEditorScreen() {
                     commandBar.close();
                     return true;
                   }}
+                  onEdit={bodyEditor.applyEdit}
                   look={look}
                   placeholder="Start writing…"
                   placeholderColor={look.secondary}

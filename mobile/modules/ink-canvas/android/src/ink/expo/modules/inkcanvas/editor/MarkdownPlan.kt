@@ -150,6 +150,10 @@ internal object MarkdownPlan {
     val row: Row? = null,
     /** A FENCE line inside a diagram: its source, drawn as almost nothing. */
     val tiny: Boolean = false,
+    /** A line of a table that is drawn over the box: which table of the text (-1: not one). */
+    val table: Int = -1,
+    /** How tall such a line is (px): the table's first one is the room for all of it. */
+    val gap: Int = 0,
   ) {
     /** The same look, wherever the line is in the text. */
     fun sameLook(other: Line): Boolean = this == other.copy(start = start)
@@ -286,12 +290,15 @@ internal object MarkdownPlan {
         var end = i
         while (end + 1 < n && lines[end + 1].trim().startsWith("|")) end++
         if (end > i) {
-          val header = isTableDivider(lines[i + 1])
+          val divided = isTableDivider(lines[i])
+          val header = !divided && isTableDivider(lines[i + 1])
+          // Its first line is a row, or the |---| line of a table without a header.
+          val top = if (divided) i + 1 else i
           for (k in i..end) {
-            out[k] = if (k > i && isTableDivider(lines[k])) {
+            out[k] = if (isTableDivider(lines[k])) {
               Line(starts[k], lines[k].length, Kind.DIVIDER, box = box(), runs = hideAll(lines[k]))
             } else {
-              tableRow(starts[k], lines[k], header && k == i, tables, k == i, box())
+              tableRow(starts[k], lines[k], header && k == i, tables, k == top, box())
             }
           }
           tables++
@@ -306,6 +313,37 @@ internal object MarkdownPlan {
     }
     @Suppress("UNCHECKED_CAST")
     return (out as Array<Line>).toList()
+  }
+
+  /** A table's cell: its words have no blocks ("- " is a dash), sit at a side, and are bold in the header. */
+  fun planCell(text: String, align: Int, bold: Boolean): List<Line> {
+    var start = 0
+    return text.split('\n').map { line ->
+      val runs = ArrayList<Run>()
+      inline(line, 0, if (bold) BOLD else 0, runs)
+      val plan = Line(start, line.length, Kind.TEXT, align = align, runs = runs)
+      start += line.length + 1
+      plan
+    }
+  }
+
+  /** The lines with the tables' ones hidden, and room (px, `gaps`) in their place for the tables drawn over the box. */
+  fun withTableGaps(lines: List<Line>, gaps: List<Int>, other: Int): List<Line> {
+    fun ofTable(k: Int) = k in lines.indices && (lines[k].kind == Kind.ROW || lines[k].kind == Kind.DIVIDER)
+    var table = -1
+    return lines.mapIndexed { k, line ->
+      if (!ofTable(k)) return@mapIndexed line
+      var gap = 1
+      if (!ofTable(k - 1)) {
+        table++
+        var last = k
+        while (ofTable(last + 1)) last++
+        // The other lines are 1 px each.
+        gap = maxOf(1, (gaps.getOrNull(table) ?: other) - (last - k))
+      }
+      val hidden = if (line.length > 0) listOf(Run(0, line.length, hide = true)) else emptyList()
+      line.copy(kind = Kind.DIVIDER, prefix = 0, row = null, runs = hidden, table = table, gap = gap)
+    }
   }
 
   /** A line of the text that is no block's syntax: a heading, a list item, a rule or a paragraph. */
@@ -403,7 +441,8 @@ internal object MarkdownPlan {
           continue
         }
       }
-      if (line[k] == '|') pipes.add(k)
+      // "\|" is a "|" in a cell's words.
+      if (line[k] == '|' && (k == 0 || line[k - 1] != '\\')) pipes.add(k)
       k++
     }
     val runs = ArrayList<Run>()

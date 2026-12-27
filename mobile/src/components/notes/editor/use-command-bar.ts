@@ -5,7 +5,7 @@ import { useRecentCommands } from '@/components/notes/editor/use-recent-commands
 import type { RichTextEditor } from '@/components/ui/rich-text-input';
 import { toast } from '@/lib/dialogs';
 import { menuForTyped, type EditorCommand, type MenuKey } from '@/lib/editor-commands';
-import type { Selection } from '@/lib/rich-text';
+import { editNote } from '@/lib/note-tables';
 
 /**
  * The keyboard toolbar's menus ( /  \  <  >  @  + ) over a text being written: the note's page, and
@@ -51,11 +51,14 @@ export function useCommandBar({
   function type(text: string) {
     const before = editor.inputProps.value;
     editor.inputProps.onChangeText(text);
-    // Where one character was put in, if that is all that changed.
-    let at = 0;
-    while (at < before.length && before[at] === text[at]) at++;
-    const oneTyped = text.length === before.length + 1 && text.slice(at + 1) === before.slice(at);
-    const menu = oneTyped && (at === 0 || /\s/.test(text[at - 1])) ? menuForTyped(text[at]) : null;
+    // Where one character was put in, if that is all that changed. In a table's cell a space can
+    // come with it: a cell doesn't keep one at its end until the next word is typed.
+    let from = 0;
+    while (from < before.length && before[from] === text[from]) from++;
+    const added = text.length - before.length;
+    const typed = (added === 1 || added === 2) && text.slice(from + added) === before.slice(from) ? text.slice(from, from + added) : '';
+    const at = from + typed.search(/\S/);
+    const menu = typed.trim().length === 1 && (at === 0 || /\s/.test(text[at - 1])) ? menuForTyped(text[at]) : null;
     if (menu) {
       typedSign.current = { at, sign: text[at] };
       setOpen(menu);
@@ -77,10 +80,12 @@ export function useCommandBar({
     // The sign that opened the menu goes; the command then works where it was.
     if (edit || typed) {
       editor.run((text, selection) => {
-        const as = (words: string, at: Selection) => (edit ? edit(words, at) : { text: words, selection: at });
-        if (!typed || text[typed.at] !== typed.sign) return as(text, selection);
-        const shift = (n: number) => (n > typed.at ? n - 1 : n);
-        return as(text.slice(0, typed.at) + text.slice(typed.at + 1), { start: shift(selection.start), end: shift(selection.end) });
+        let now = { text, selection };
+        if (typed && text[typed.at] === typed.sign) {
+          const shift = (n: number) => (n > typed.at ? n - 1 : n);
+          now = { text: text.slice(0, typed.at) + text.slice(typed.at + 1), selection: { start: shift(selection.start), end: shift(selection.end) } };
+        }
+        return edit ? editNote(now.text, now.selection, edit, command.inTable) : now;
       });
     }
     if (!edit) onAction(command);

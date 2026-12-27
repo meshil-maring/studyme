@@ -7,9 +7,9 @@ import { Annotation, EditorSelection, EditorState, Facet, findClusterBreak, Prec
 import { Decoration, EditorView, keymap, placeholder, WidgetType, type Command, type DecorationSet } from '@codemirror/view';
 
 import type { EditorShortcut } from '@/lib/editor-commands';
-import { backspaceEdit, enterEdit, planIndex, snapCursor, tickEdit, type CursorMove, type KeyEdit } from '@/lib/markdown-keys';
-import { planMarkdown, type PlanLine, type RunStyle } from '@/lib/markdown-plan';
-import type { Selection } from '@/lib/rich-text';
+import { backspaceEdit, besideTables, enterEdit, planIndex, snapCursor, tickEdit, type CursorMove, type KeyEdit, type TextChange } from '@/lib/markdown-keys';
+import { isOfTable, planCell, planMarkdown, withTablesHidden, type PlanLine, type RunStyle } from '@/lib/markdown-plan';
+import type { Align, Selection } from '@/lib/rich-text';
 
 /** Past this many characters the text is shown as written, so typing stays quick (as on Android). */
 export const MAX_FORMATTED = 60000;
@@ -65,6 +65,36 @@ class CheckWidget extends WidgetType {
   }
   ignoreEvent() {
     return true;
+  }
+}
+
+/** The room kept where a table is: the table editor (components/notes/table) is drawn over it. */
+class GapWidget extends WidgetType {
+  constructor(
+    readonly height: number,
+    readonly box: string,
+  ) {
+    super();
+  }
+  eq(other: GapWidget) {
+    return other.height === this.height && other.box === this.box;
+  }
+  toDOM() {
+    const gap = element('div', this.box ? `re-gap re-box re-${this.box}` : 're-gap');
+    gap.style.height = `${this.height}px`;
+    return gap;
+  }
+  updateDOM(dom: HTMLElement, _view: EditorView, from: GapWidget) {
+    if (from.box !== this.box) return false;
+    dom.style.height = `${this.height}px`;
+    return true;
+  }
+  get estimatedHeight() {
+    return this.height;
+  }
+  // A click beside the table puts the cursor on the nearest line.
+  ignoreEvent() {
+    return false;
   }
 }
 
@@ -142,19 +172,54 @@ function columnWidths(text: string, lines: PlanLine[], measure: Measure): Map<nu
   return tables;
 }
 
-type Formatting = { lines: PlanLine[]; marks: DecorationSet; cells: DecorationSet };
-const PLAIN: Formatting = { lines: [], marks: Decoration.none, cells: Decoration.none };
+/** What the box is for, apart from a note's text. */
+export type Shown = {
+  /** A table's cell: its words have no blocks, sit at a side, and are bold in the header. */
+  cell: { align: Align; bold: boolean } | null;
+  /** The note's tables are drawn over the box, which keeps this much room for each (px). Null: it draws them itself. */
+  gaps: readonly number[] | null;
+};
+/** Room for a table that hasn't said how tall it is. */
+const GAP = 120;
 
-function format(text: string, measure: Measure): Formatting {
+const showAs = StateEffect.define<Shown>();
+const shown = StateField.define<Shown>({
+  create: () => ({ cell: null, gaps: null }),
+  update: (now, tr) => tr.effects.find((e) => e.is(showAs))?.value ?? now,
+});
+
+/** Each line of the text, as this box shows it. */
+function planText(text: string, { cell, gaps }: Shown): PlanLine[] {
+  if (cell) return planCell(text, cell.align, cell.bold);
+  return gaps ? withTablesHidden(planMarkdown(text)) : planMarkdown(text);
+}
+
+/** `gapsAt`: where the lines of each table kept room for start and end. */
+type Formatting = { lines: PlanLine[]; marks: DecorationSet; cells: DecorationSet; gapsAt: { from: number; to: number }[] };
+const PLAIN: Formatting = { lines: [], marks: Decoration.none, cells: Decoration.none, gapsAt: [] };
+
+function format(text: string, measure: Measure, as: Shown): Formatting {
   if (text.length > MAX_FORMATTED) return PLAIN;
-  const lines = planMarkdown(text);
+  const lines = planText(text, as);
   const marks: Range<Decoration>[] = [];
   const cells: Range<Decoration>[] = [];
+  const gapsAt: Formatting['gapsAt'] = [];
   const tables = columnWidths(text, lines, measure);
 
   lines.forEach((line, k) => {
     // A diagram's source is part of the label on its first line.
     if (line.inside) return;
+    if (as.gaps && isOfTable(line)) {
+      // All of a table's lines are one gap, at the first.
+      if (k > 0 && isOfTable(lines[k - 1])) return;
+      let last = k;
+      while (lines[last + 1] && isOfTable(lines[last + 1])) last++;
+      const widget = new GapWidget(as.gaps[gapsAt.length] ?? GAP, line.box ?? '');
+      const to = lines[last].start + lines[last].length;
+      marks.push(Decoration.replace({ widget, block: true }).range(line.start, to));
+      gapsAt.push({ from: line.start, to });
+      return;
+    }
     const { start } = line;
     const end = start + line.length;
     marks.push(lineLook(line).range(start));
@@ -197,7 +262,7 @@ function format(text: string, measure: Measure): Formatting {
       });
     }
   });
-  return { lines, marks: Decoration.set(marks, true), cells: Decoration.set(cells, true) };
+  return { lines, marks: Decoration.set(marks, true), cells: Decoration.set(cells, true), gapsAt };
 }
 
 /** The font or its size changed: the tables' columns are measured again. */
@@ -208,9 +273,11 @@ const measuring = Facet.define<Measure, Measure>({ combine: (given) => given[0] 
 
 /** How the text is shown now. */
 const formatting = StateField.define<Formatting>({
-  create: (state) => format(state.doc.toString(), state.facet(measuring)),
+  create: (state) => format(state.doc.toString(), state.facet(measuring), state.field(shown)),
   update: (now, tr) =>
-    tr.docChanged || tr.effects.some((e) => e.is(measureAgain)) ? format(tr.newDoc.toString(), tr.startState.facet(measuring)) : now,
+    tr.docChanged || tr.effects.some((e) => e.is(measureAgain) || e.is(showAs))
+      ? format(tr.newDoc.toString(), tr.startState.facet(measuring), tr.effects.find((e) => e.is(showAs))?.value ?? tr.startState.field(shown))
+      : now,
   provide: (field) => [
     // The cells go round the words' own styles, so they come later.
     Prec.high(EditorView.decorations.from(field, (f) => f.marks)),
@@ -233,7 +300,7 @@ const steppingOverMarks = EditorState.transactionFilter.of((tr) => {
   if ((!tr.selection && !tr.docChanged) || tr.isUserEvent('input.type.compose') || tr.annotation(wholeText)) return tr;
   const text = tr.newDoc.toString();
   if (text.length > MAX_FORMATTED) return tr;
-  const lines = tr.docChanged ? planMarkdown(text) : tr.startState.field(formatting).lines;
+  const lines = tr.docChanged ? planText(text, tr.startState.field(shown)) : tr.startState.field(formatting).lines;
   const now = tr.newSelection.main;
   const before = tr.startState.selection.main;
   const step = (to: number, from: number): CursorMove => {
@@ -246,6 +313,38 @@ const steppingOverMarks = EditorState.transactionFilter.of((tr) => {
   return [tr, { selection: EditorSelection.single(anchor, head), sequential: true }];
 });
 
+/** The cursor is about to go into the room kept for a table (its number), from the line above or below it. */
+type EnterGap = (table: number, from: 'above' | 'below') => void;
+const enteringGap = Facet.define<EnterGap, EnterGap | null>({ combine: (given) => given[0] ?? null });
+
+/** Goes into the table between the cursor and `to`, the one nearest the cursor; false when there is none. */
+function enterGap(view: EditorView, to: number): boolean {
+  const enter = view.state.facet(enteringGap);
+  const { head } = view.state.selection.main;
+  const { gapsAt } = view.state.field(formatting);
+  const down = to > head;
+  const table = down ? gapsAt.findIndex((gap) => gap.from > head && gap.from <= to) : gapsAt.findLastIndex((gap) => gap.to < head && gap.to >= to);
+  if (!enter || table < 0) return false;
+  enter(table, down ? 'above' : 'below');
+  return true;
+}
+
+/** What is typed or deleted next to a table leaves it whole. */
+const keepingTables = EditorState.transactionFilter.of((tr) => {
+  const { gapsAt } = tr.startState.field(formatting);
+  if (!tr.docChanged || gapsAt.length === 0 || tr.annotation(fromApp)) return tr;
+  const text = tr.startState.doc.toString();
+  const changes: TextChange[] = [];
+  let same = true;
+  tr.changes.iterChanges((from, to, _fromNew, _toNew, insert) => {
+    const typed = { from, to, insert: insert.toString() };
+    const kept = besideTables(text, gapsAt, typed);
+    if (kept !== typed) same = false;
+    changes.push(kept);
+  });
+  return same ? tr : { changes, userEvent: 'input' };
+});
+
 /** Moves the cursor, or with `extend` the end of the selection. */
 function moving(by: (view: EditorView, range: SelectionRange) => SelectionRange, move: CursorMove, extend: boolean): Command {
   return (view) => {
@@ -253,6 +352,7 @@ function moving(by: (view: EditorView, range: SelectionRange) => SelectionRange,
     // An arrow key with words selected goes to the selection's side.
     const collapses = !extend && !range.empty && (move === 'back' || move === 'on');
     const to = collapses ? EditorSelection.cursor(move === 'back' ? range.from : range.to) : by(view, range);
+    if (range.empty && !extend && move !== 'jump' && enterGap(view, to.head)) return true;
     const selection = extend ? EditorSelection.range(range.anchor, to.head, to.goalColumn) : EditorSelection.cursor(to.head, to.assoc, undefined, to.goalColumn);
     view.dispatch({ selection: EditorSelection.create([selection]), annotations: cursorMove.of(collapses ? 'jump' : move), scrollIntoView: true, userEvent: 'select' });
     return true;
@@ -283,6 +383,8 @@ function apply(view: EditorView, edit: KeyEdit, userEvent: string): boolean {
 
 const enter: Command = (view) => {
   const { from, to } = view.state.selection.main;
+  // In a table's cell, only a new line.
+  if (view.state.field(shown).cell) return apply(view, { changes: [{ from, to, insert: '\n' }], cursor: from + 1 }, 'input');
   return apply(view, enterEdit(view.state.doc.toString(), from, to), 'input');
 };
 
@@ -296,7 +398,7 @@ const backspace: Command = (view) => {
   if (removeSelected(view)) return true;
   const { state } = view;
   const pos = state.selection.main.head;
-  if (pos === 0) return true;
+  if (pos === 0 || (pos === state.doc.lineAt(pos).from && enterGap(view, pos - 1))) return true;
   const edit = backspaceEdit(state.doc.toString(), state.field(formatting).lines, pos);
   if (edit) return apply(view, edit, 'delete.backward');
   const line = state.doc.lineAt(pos);
@@ -320,7 +422,7 @@ const deleteForward: Command = (view) => {
     const edit = backspaceEdit(state.doc.toString(), lines, to) ?? { changes: [{ from: at, to, insert: '' }], cursor: pos };
     return apply(view, edit, 'delete.forward');
   }
-  if (line.to === state.doc.length) return true;
+  if (line.to === state.doc.length || enterGap(view, line.to + 1)) return true;
   // At a line's end: the next line joins it, without its list marker. A block's lines stay as they are.
   const next = lines[planIndex(lines, line.to + 1)];
   if (next && !['text', 'heading', 'bullet', 'number', 'check'].includes(next.kind)) return true;
@@ -347,6 +449,9 @@ const selectAll: Command = (view) => {
 };
 
 // --- The box ------------------------------------------------------------------------------------
+
+/** The room inside a coloured box, at the left of its words (em). */
+const BOX_INSET = 0.9;
 
 const theme = EditorView.theme({
   '&': { color: 'var(--re-text)', fontSize: 'var(--re-size)', fontFamily: 'var(--re-font)', backgroundColor: 'transparent' },
@@ -405,7 +510,7 @@ const theme = EditorView.theme({
     overflow: 'hidden',
     background: 'linear-gradient(var(--re-line), var(--re-line)) center / 100% 1px no-repeat',
   },
-  '.re-box': { '--re-inset': '0.9em', paddingRight: '0.75em', boxShadow: 'inset 3px 0 0 var(--re-box-ink)', backgroundColor: 'var(--re-box-fill)' },
+  '.re-box': { '--re-inset': `${BOX_INSET}em`, paddingRight: '0.75em', boxShadow: 'inset 3px 0 0 var(--re-box-ink)', backgroundColor: 'var(--re-box-fill)' },
   '.re-good': { '--re-box-ink': 'var(--re-good-ink)', '--re-box-fill': 'var(--re-good-fill)' },
   '.re-bad': { '--re-box-ink': 'var(--re-bad-ink)', '--re-box-fill': 'var(--re-bad-fill)' },
   '.re-note': { '--re-box-ink': 'var(--re-note-ink)', '--re-box-fill': 'var(--re-note-fill)' },
@@ -445,11 +550,39 @@ export type MarkdownViewOptions = {
   onBlur: () => void;
   /** A shortcut was pressed; false when nothing uses it here. */
   onShortcut: (key: EditorShortcut) => boolean;
+  shown?: Shown;
+  /** Where the room kept for each table is, from the box's top left (px): at first, and whenever it moves. */
+  onGaps?: (places: GapPlace[]) => void;
+  onEnterGap?: EnterGap;
 };
+export type GapPlace = { top: number; left: number };
+
+/** Where the room kept for each table is. */
+function gapPlaces(view: EditorView): GapPlace[] {
+  const { gapsAt, lines } = view.state.field(formatting);
+  const size = parseFloat(getComputedStyle(view.contentDOM).fontSize) || 0;
+  return gapsAt.map(({ from: at }) => ({
+    top: Math.round(view.lineBlockAt(at).top),
+    // In a coloured box, inside its bar.
+    left: lines[planIndex(lines, at)]?.box ? Math.round(size * BOX_INSET) : 0,
+  }));
+}
 
 export function createMarkdownView(options: MarkdownViewOptions): EditorView {
   const shortcut = (key: string, name: EditorShortcut) => ({ key, run: () => options.onShortcut(name) });
-  return new EditorView({
+  let told = '';
+  const tellGaps = (view: EditorView) =>
+    view.requestMeasure({
+      key: 'gaps',
+      read: gapPlaces,
+      write: (places) => {
+        const now = JSON.stringify(places);
+        if (now === told) return;
+        told = now;
+        options.onGaps?.(places);
+      },
+    });
+  const made = new EditorView({
     parent: options.parent,
     state: EditorState.create({
       doc: options.text,
@@ -468,8 +601,11 @@ export function createMarkdownView(options: MarkdownViewOptions): EditorView {
         }),
         options.placeholder ? placeholder(options.placeholder) : [],
         measuring.of(options.measure),
+        shown.init(() => options.shown ?? { cell: null, gaps: null }),
+        options.onEnterGap ? enteringGap.of(options.onEnterGap) : [],
         formatting,
         steppingOverMarks,
+        keepingTables,
         theme,
         keymap.of([
           motion('ArrowLeft', char(false), 'back'),
@@ -515,10 +651,27 @@ export function createMarkdownView(options: MarkdownViewOptions): EditorView {
             const { from, to } = update.state.selection.main;
             options.onSelect({ start: from, end: to });
           }
+          if (update.docChanged || update.geometryChanged || update.heightChanged || update.transactions.some((tr) => tr.effects.some((e) => e.is(showAs)))) {
+            tellGaps(update.view);
+          }
         }),
       ],
     }),
   });
+  if (options.shown?.gaps) tellGaps(made);
+  return made;
+}
+
+/** The cell's side changed, or the tables' heights did. */
+export function setShown(view: EditorView, as: Shown) {
+  const now = view.state.field(shown);
+  const same =
+    now.cell?.align === as.cell?.align &&
+    now.cell?.bold === as.cell?.bold &&
+    (now.gaps === null) === (as.gaps === null) &&
+    now.gaps?.length === as.gaps?.length &&
+    (now.gaps ?? []).every((height, k) => height === as.gaps?.[k]);
+  if (!same) view.dispatch({ effects: showAs.of(as) });
 }
 
 /** The app's text and cursor (after a command, undo, or a note opening): only what differs is replaced. */

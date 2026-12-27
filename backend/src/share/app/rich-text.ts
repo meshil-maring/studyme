@@ -11,8 +11,8 @@
 //   ---              a dividing line, on a line of its own ("***" and "___" too)
 //   **bold**   *italic*   __underline__   ~~struck through~~   ==highlight==   `code`
 //   | Name | Meaning |      a table: lines starting with "|";
-//   |---|---|               a |---| line under the first row makes it the header
-//   | cell | cell |
+//   |---|---|               a |---| line under the first row makes it the header (":-:" and "--:" put
+//   | cell | cell |         a column's words in the center or at the right). Sizes: see table.ts
 //
 //   :::good Advantages      a box: "good" (green ✓ list), "bad" (red ✗ list) or "note" (purple).
 //   - point                 Its bullets show as ✓ or ✗. Boxes next to each other sit side by side
@@ -50,6 +50,7 @@
 //                             solution, answer, summary and references.
 
 import { latexToText, mendLatex, nextInlineMath, splitInlineMath } from './math-text.ts';
+import { alignOf, isTableLine, readTable, rowLines, type CellAlign } from './table.ts';
 
 export type SpanStyle = { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; highlight?: boolean; code?: boolean };
 
@@ -198,6 +199,8 @@ export type Difficulty = 'easy' | 'medium' | 'hard';
 export type BoxKind = 'good' | 'bad' | 'note';
 /** One table row: each cell is a list of styled pieces, like a line of text. */
 export type TableRow = Span[][];
+/** How a table was set up in the editor: its columns' widths and rows' heights (characters; null: by their words), and each row's cells' sides. */
+export type TableLook = { widths: (number | null)[]; heights: (number | null)[]; aligns: CellAlign[][] };
 export type Block = {
   type: BlockType;
   spans: Span[];
@@ -205,6 +208,8 @@ export type Block = {
   /** Tables only: the header row (when there is a |---| line), then the other rows. */
   header?: TableRow;
   rows?: TableRow[];
+  /** Tables only, when anything was set: heights and sides are the header's first, then the other rows'. */
+  look?: TableLook;
   /** Boxes only: which kind, and what's inside. Its title is in `spans`. */
   box?: BoxKind;
   children?: Block[];
@@ -420,51 +425,27 @@ function parseMarks(text: string, style: SpanStyle, formulas: Formula[], line: n
 
 const BLOCK_PREFIX = /^(#{1,4} |[-•] \[[ xX]\] |- |• |\d+\. |[A-Za-z]\. )/;
 
-const isTableLine = (line: string) => line.trim().startsWith('|');
-
-/** The |---|:---:| line under a table's header. */
-function isTableDivider(line: string): boolean {
-  const t = line.trim();
-  return t.includes('|') && t.includes('-') && /^[\s|:-]+$/.test(t);
-}
-
-/**
- * "| a | b |" -> ["a", "b"]. A "|" inside a formula ("$|x|$") or a note link ("[[Title|words]]")
- * doesn't split cells.
- */
-function tableCells(line: string): string[] {
-  let inner = line.trim();
-  if (inner.startsWith('|')) inner = inner.slice(1);
-  if (inner.endsWith('|')) inner = inner.slice(0, -1);
-  const hasMath = inner.includes('$') || inner.includes('\\(');
-  if (!hasMath && !inner.includes('[[')) return inner.split('|').map((cell) => cell.trim());
-  // Hide the formulas and links while splitting, then put them back as written.
-  const raw: string[] = [];
-  const hide = (written: string) => {
-    raw.push(written);
-    return `\u0003${raw.length - 1}\u0004`;
-  };
-  const restore = (text: string): string => text.replace(/\u0003(\d+)\u0004/g, (_, n: string) => restore(raw[Number(n)] ?? ''));
-  const masked = (
-    hasMath
-      ? splitInlineMath(inner)
-          .map((piece) => ('math' in piece ? hide(piece.display ? `$$${piece.math}$$` : `$${piece.math}$`) : piece.text.replace(/\$/g, '\\$')))
-          .join('')
-      : inner
-  ).replace(NOTE_LINK, (link) => hide(link));
-  return masked.split('|').map((cell) => restore(cell.trim()));
-}
+/** A cell's words as styled pieces; a new line in it is a piece of its own ("\n"). */
+const parseCell = (text: string, line: number): Span[] =>
+  text.split('\n').flatMap((words, k) => [...(k > 0 ? [{ text: '\n' }] : []), ...parseInline(words, {}, line)]);
 
 /** A run of "|" lines (the first is line `base` of the text). A |---| line under the first one makes it the header row. */
 function parseTable(lines: string[], base: number): Block {
-  const hasHeader = lines.length > 1 && isTableDivider(lines[1]);
-  const rows: TableRow[] = lines
-    .map((line, k) => ({ line, at: base + k }))
-    .filter(({ line }) => !isTableDivider(line))
-    .map(({ line, at }) => tableCells(line).map((cell) => parseInline(cell, {}, at)));
-  return hasHeader
-    ? { type: 'table', spans: [], header: rows[0], rows: rows.slice(1) }
-    : { type: 'table', spans: [], rows };
+  const table = readTable(lines);
+  const at = rowLines(lines);
+  const rows = table.rows.map((row, r): TableRow => row.cells.map((cell) => parseCell(cell.text, base + at[r])));
+  const look: TableLook = {
+    widths: table.columns.map((column) => column.width),
+    heights: table.rows.map((row) => row.height),
+    aligns: table.rows.map((row, r) => row.cells.map((_, c) => alignOf(table, r, c))),
+  };
+  const set = look.widths.some((w) => w !== null) || look.heights.some((h) => h !== null) || look.aligns.flat().some((align) => align !== 'left');
+  return {
+    type: 'table',
+    spans: [],
+    ...(table.header ? { header: rows[0], rows: rows.slice(1) } : { rows }),
+    ...(set ? { look } : {}),
+  };
 }
 
 /**
@@ -836,7 +817,7 @@ function blocksToPlainText(blocks: Block[]): string {
       if (block.type === 'bullet') return `• ${line}`;
       if (block.type === 'number') return `${listMarker(block)}. ${line}`;
       if (block.type === 'table') {
-        const plain = (row: TableRow) => row.map((cell) => cell.map((s) => s.text).join('')).join(' · ');
+        const plain = (row: TableRow) => row.map((cell) => cell.map((s) => s.text).join('').replace(/\n/g, ' ')).join(' · ');
         return [...(block.header ? [block.header] : []), ...(block.rows ?? [])].map(plain).join('\n');
       }
       return line;
@@ -1148,7 +1129,7 @@ export function tableColumnSizes(block: Pick<Block, 'header' | 'rows'>): ColumnS
     let word = 1;
     for (const row of rows) {
       const cell = (row[c] ?? []).map((s) => s.text).join('').trim();
-      text = Math.max(text, Math.min(cell.length, MAX_COLUMN_CHARS));
+      for (const line of cell.split('\n')) text = Math.max(text, Math.min(line.length, MAX_COLUMN_CHARS));
       for (const w of cell.split(/\s+/)) word = Math.max(word, Math.min(w.length, MAX_COLUMN_CHARS));
     }
     return { text, word };

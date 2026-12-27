@@ -266,8 +266,8 @@ button.tb-ink:focus-visible{outline:2px solid var(--tb-link);outline-offset:2px}
 /* Tables: ruled like a printed book, sideways scrolling when wide. */
 .tb-table-wrap{margin:1.3em 0 1.5em;overflow-x:auto;-webkit-overflow-scrolling:touch;border-top:1.5px solid var(--tb-heading);border-bottom:1.5px solid var(--tb-heading);scrollbar-width:thin}
 .tb-table{border-collapse:collapse;width:100%;font-size:.9em;line-height:1.5;font-variant-numeric:tabular-nums lining-nums}
-.tb-table th,.tb-table td{padding:.5em .8em;text-align:left;vertical-align:top;min-width:4.5em}
-.tb-table th{font:600 .82em/1.5 ${FONTS.heading};color:var(--tb-heading);border-bottom:1px solid var(--tb-heading);white-space:nowrap}
+.tb-table th,.tb-table td{padding:.5em .8em;text-align:left;vertical-align:top;min-width:4.5em;white-space:pre-line}
+.tb-table th{font:600 .82em/1.5 ${FONTS.heading};color:var(--tb-heading);border-bottom:1px solid var(--tb-heading);white-space:pre}
 .tb-table tbody tr+tr td{border-top:1px solid var(--tb-border)}
 
 /* Code. */

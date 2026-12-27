@@ -4,12 +4,13 @@
 // markdown-view.ts; this puts it on the screen and keeps it in step with the app's text.
 
 import type { EditorView } from '@codemirror/view';
-import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, type ComponentProps, type CSSProperties } from 'react';
+import { useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type ComponentProps, type CSSProperties } from 'react';
 import { View } from 'react-native';
 
 import type { EditorLook } from '@/components/notes/editor/look';
-import { createMarkdownView, measureTablesAgain, setMarkdown, type Measure } from '@/components/notes/editor/markdown-view';
+import { createMarkdownView, measureTablesAgain, setMarkdown, setShown, type Measure } from '@/components/notes/editor/markdown-view';
 import type { RichEditor as NativeRichEditor } from '@/components/notes/editor/rich-editor';
+import { TextWithTables, type TextBoxProps } from '@/components/notes/table/tables-in-text';
 import { AppFontContext, PHONE_FONT } from '@/lib/react-native-app-font';
 
 import type { RichEditorHandle } from '../../../../modules/ink-canvas';
@@ -59,7 +60,11 @@ function measureIn(host: HTMLElement): Measure {
 }
 
 /** The same props as the Android box, whose ones for a handwritten page's text box it doesn't use. */
-export function RichEditor({
+export function RichEditor({ onEdit, ...props }: ComponentProps<typeof NativeRichEditor>) {
+  return onEdit ? <TextWithTables {...props} Box={TextBox} onEdit={onEdit} /> : <TextBox {...props} />;
+}
+
+function TextBox({
   value,
   onChangeText,
   selection,
@@ -79,8 +84,12 @@ export function RichEditor({
   accessibilityLabel,
   testID,
   style,
+  cell,
+  gaps,
+  onGaps,
+  onEnterGap,
   ref,
-}: ComponentProps<typeof NativeRichEditor>) {
+}: TextBoxProps) {
   const appFont = useContext(AppFontContext);
   const family = fontFamily ?? appFont ?? PHONE_FONT;
   const host = useRef<HTMLDivElement>(null);
@@ -88,9 +97,12 @@ export function RichEditor({
   // Texts typed here that the app hasn't passed back yet: one of them coming back is old news.
   const sent = useRef<string[]>([]);
   // What the view starts with, and the handlers it calls: always the last ones given.
-  const latest = useRef({ value, onChangeText, onSelectionChange, onFocus, onBlur, onShortcut });
+  const align = cell?.align;
+  const bold = cell?.bold ?? false;
+  const shown = useMemo(() => ({ cell: align ? { align, bold } : null, gaps: gaps ?? null }), [align, bold, gaps]);
+  const latest = useRef({ value, onChangeText, onSelectionChange, onFocus, onBlur, onShortcut, onGaps, onEnterGap, shown });
   useLayoutEffect(() => {
-    latest.current = { value, onChangeText, onSelectionChange, onFocus, onBlur, onShortcut };
+    latest.current = { value, onChangeText, onSelectionChange, onFocus, onBlur, onShortcut, onGaps, onEnterGap, shown };
   });
 
   useLayoutEffect(() => {
@@ -110,6 +122,9 @@ export function RichEditor({
       onFocus: () => latest.current.onFocus?.(),
       onBlur: () => latest.current.onBlur?.(),
       onShortcut: (key) => latest.current.onShortcut?.(key) ?? false,
+      shown: latest.current.shown,
+      onGaps: (places) => latest.current.onGaps?.(places),
+      onEnterGap: (table, from) => latest.current.onEnterGap?.(table, from),
     });
     view.current = made;
     sent.current = [];
@@ -119,6 +134,11 @@ export function RichEditor({
       made.destroy();
     };
   }, [accessibilityLabel, placeholder, autoFocus]);
+
+  // A cell's side, or how much room the tables need.
+  useLayoutEffect(() => {
+    if (view.current) setShown(view.current, shown);
+  }, [shown]);
 
   // The app's text, and where a command or undo puts the cursor.
   useLayoutEffect(() => {

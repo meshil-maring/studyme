@@ -9,6 +9,7 @@ import type MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIco
 import type { ComponentProps } from 'react';
 
 import { markAtCursor } from '@/lib/marks';
+import type { InTable } from '@/lib/note-tables';
 import {
   CHECK_PREFIX,
   indentLines,
@@ -49,6 +50,8 @@ export type EditorCommand = {
   icon?: CommandIcon;
   /** How it changes the text and the selection in it. */
   edit?: (text: string, selection: Selection) => Edit;
+  /** What it does with the cursor in a table's cell; without one, it can't be used there. */
+  inTable?: InTable;
   action?: CommandAction;
   /** Shown, but not available yet. */
   soon?: boolean;
@@ -92,12 +95,12 @@ export const COMMANDS: EditorCommand[] = [
   heading(2),
   heading(3),
   heading(4),
-  { id: 'bold', menu: 'format', section: 'Text styling', label: 'Bold', tone: 'neutral', glyph: { text: 'B', look: 'bold' }, edit: (t, s) => wrapSelection(t, s, '**') },
-  { id: 'italic', menu: 'format', section: 'Text styling', label: 'Italic', tone: 'neutral', glyph: { text: 'I', look: 'italic' }, edit: (t, s) => wrapSelection(t, s, '*') },
-  { id: 'underline', menu: 'format', section: 'Text styling', label: 'Underline', tone: 'neutral', glyph: { text: 'U', look: 'underline' }, edit: (t, s) => wrapSelection(t, s, '__') },
-  { id: 'strike', menu: 'format', section: 'Text styling', label: 'Strikethrough', tone: 'neutral', glyph: { text: 'S', look: 'strike' }, edit: (t, s) => wrapSelection(t, s, '~~') },
-  { id: 'highlight', menu: 'format', section: 'Text styling', label: 'Mark (Highlight)', tone: 'yellow', icon: 'marker', edit: (t, s) => wrapSelection(t, s, '==') },
-  { id: 'note-block', menu: 'format', section: 'Text styling', label: 'Note block', tone: 'purple', icon: 'card-text-outline', edit: (t, s) => insertBox(t, s, 'note') },
+  { id: 'bold', menu: 'format', section: 'Text styling', label: 'Bold', tone: 'neutral', glyph: { text: 'B', look: 'bold' }, inTable: 'style', edit: (t, s) => wrapSelection(t, s, '**') },
+  { id: 'italic', menu: 'format', section: 'Text styling', label: 'Italic', tone: 'neutral', glyph: { text: 'I', look: 'italic' }, inTable: 'style', edit: (t, s) => wrapSelection(t, s, '*') },
+  { id: 'underline', menu: 'format', section: 'Text styling', label: 'Underline', tone: 'neutral', glyph: { text: 'U', look: 'underline' }, inTable: 'style', edit: (t, s) => wrapSelection(t, s, '__') },
+  { id: 'strike', menu: 'format', section: 'Text styling', label: 'Strikethrough', tone: 'neutral', glyph: { text: 'S', look: 'strike' }, inTable: 'style', edit: (t, s) => wrapSelection(t, s, '~~') },
+  { id: 'highlight', menu: 'format', section: 'Text styling', label: 'Mark (Highlight)', tone: 'yellow', icon: 'marker', inTable: 'style', edit: (t, s) => wrapSelection(t, s, '==') },
+  { id: 'note-block', menu: 'format', section: 'Text styling', label: 'Note block', tone: 'purple', icon: 'card-text-outline', inTable: 'below', edit: (t, s) => insertBox(t, s, 'note') },
 
   // \  Lists
   { id: 'bullets', menu: 'list', section: 'Lists', label: 'Bulleted list', tone: 'green', icon: 'format-list-bulleted', edit: (t, s) => toggleLinePrefix(t, s, '- ') },
@@ -108,19 +111,19 @@ export const COMMANDS: EditorCommand[] = [
   // <  Indent and alignment
   { id: 'indent-more', menu: 'layout', section: 'Indent', label: 'Increase indent', tone: 'neutral', icon: 'format-indent-increase', edit: (t, s) => indentLines(t, s, 1) },
   { id: 'indent-less', menu: 'layout', section: 'Indent', label: 'Decrease indent', tone: 'neutral', icon: 'format-indent-decrease', edit: (t, s) => indentLines(t, s, -1) },
-  { id: 'align-left', menu: 'layout', section: 'Alignment', label: 'Align left', tone: 'neutral', icon: 'format-align-left', edit: (t, s) => setAlignment(t, s, 'left') },
-  { id: 'align-center', menu: 'layout', section: 'Alignment', label: 'Align center', tone: 'neutral', icon: 'format-align-center', edit: (t, s) => setAlignment(t, s, 'center') },
-  { id: 'align-right', menu: 'layout', section: 'Alignment', label: 'Align right', tone: 'neutral', icon: 'format-align-right', edit: (t, s) => setAlignment(t, s, 'right') },
+  { id: 'align-left', menu: 'layout', section: 'Alignment', label: 'Align left', tone: 'neutral', icon: 'format-align-left', inTable: 'left', edit: (t, s) => setAlignment(t, s, 'left') },
+  { id: 'align-center', menu: 'layout', section: 'Alignment', label: 'Align center', tone: 'neutral', icon: 'format-align-center', inTable: 'center', edit: (t, s) => setAlignment(t, s, 'center') },
+  { id: 'align-right', menu: 'layout', section: 'Alignment', label: 'Align right', tone: 'neutral', icon: 'format-align-right', inTable: 'right', edit: (t, s) => setAlignment(t, s, 'right') },
 
   // >  Blocks
-  { id: 'divider', menu: 'blocks', section: 'Lines and tables', label: 'Divider', tone: 'neutral', icon: 'minus', edit: insertDivider },
-  { id: 'table', menu: 'blocks', section: 'Lines and tables', label: 'Table', tone: 'blue', icon: 'table', edit: insertTable },
-  { id: 'good-box', menu: 'blocks', section: 'Boxes', label: 'Advantages box', tone: 'green', icon: 'check-circle-outline', edit: (t, s) => insertBox(t, s, 'good') },
-  { id: 'bad-box', menu: 'blocks', section: 'Boxes', label: 'Limitations box', tone: 'red', icon: 'close-circle-outline', edit: (t, s) => insertBox(t, s, 'bad') },
+  { id: 'divider', menu: 'blocks', section: 'Lines and tables', label: 'Divider', tone: 'neutral', icon: 'minus', inTable: 'below', edit: insertDivider },
+  { id: 'table', menu: 'blocks', section: 'Lines and tables', label: 'Table', tone: 'blue', icon: 'table', inTable: 'below', edit: insertTable },
+  { id: 'good-box', menu: 'blocks', section: 'Boxes', label: 'Advantages box', tone: 'green', icon: 'check-circle-outline', inTable: 'below', edit: (t, s) => insertBox(t, s, 'good') },
+  { id: 'bad-box', menu: 'blocks', section: 'Boxes', label: 'Limitations box', tone: 'red', icon: 'close-circle-outline', inTable: 'below', edit: (t, s) => insertBox(t, s, 'bad') },
 
   // @  Insert
   { id: 'link', menu: 'insert', section: 'Links', label: 'Link to a note', tone: 'blue', icon: 'link-variant', action: 'link' },
-  { id: 'mark', menu: 'insert', section: 'Links', label: 'Mark this place', tone: 'amber', icon: 'bookmark-outline', edit: markAtCursor },
+  { id: 'mark', menu: 'insert', section: 'Links', label: 'Mark this place', tone: 'amber', icon: 'bookmark-outline', inTable: 'words', edit: markAtCursor },
   { id: 'plugins', menu: 'insert', section: 'More', label: 'Plugins', tone: 'neutral', icon: 'puzzle-outline', action: 'plugins', soon: true },
 
   // +  Attach

@@ -2,6 +2,7 @@
 // they are in the text, so a picked section can be wrapped in "==" marks (see rich-text.ts).
 import { latexToText, nextInlineMath } from '@/lib/math-text';
 import { lineMarkTokens, NOTE_LINK, readNoteLink, toPlainText } from '@/lib/rich-text';
+import { cellRanges, isTableDivider } from '@/lib/table';
 
 export type HighlightWord = {
   /** Where the word is in the note's text. */
@@ -87,7 +88,7 @@ function lineWords(line: string, offset: number, nextRun: () => number): Highlig
       out += visible(at, f.start) + f.text;
       at = f.end;
     }
-    return (out + visible(at, end)).replace(/\\\$/g, '$');
+    return (out + visible(at, end)).replace(/\\([$|])/g, '$1');
   };
 
   const words: HighlightWord[] = [];
@@ -177,11 +178,15 @@ export function highlightLines(text: string): HighlightLine[] {
       // The first and last lines of a box or textbook block, and image lines.
       continue;
     } else if (trimmed.startsWith('|')) {
-      if (/^[\s|:-]+$/.test(trimmed)) continue;
-      // Each cell on its own, so a highlight never runs across a "|" (formulas may hold one).
+      if (isTableDivider(trimmed) || trimmed === '|') continue;
+      // Each cell on its own, and each line in it ("<br>"), so a highlight never runs across a "|".
       const words: HighlightWord[] = [];
-      for (const cell of hideLinks(hideFormulas(line).masked).matchAll(/[^|]+/g)) {
-        words.push(...lineWords(line.slice(cell.index, cell.index + cell[0].length), start + cell.index, nextRun));
+      for (const [from, to] of cellRanges(line)) {
+        let at = from;
+        for (const part of line.slice(from, to).split(/(<br\s*\/?>)/i)) {
+          if (!part.startsWith('<br')) words.push(...lineWords(part, start + at, nextRun));
+          at += part.length;
+        }
       }
       out.push({ kind: 'row', words, marks: marksAt(line, start) });
     } else {

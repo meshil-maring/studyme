@@ -19,6 +19,7 @@ import {
   type Block,
   type EnvKind,
   type Span,
+  type TableLook,
   type TableRow,
 } from './rich-text.ts';
 import { svgDataUri } from './svg.ts';
@@ -117,7 +118,7 @@ function spansHtml(spans: Span[]): string {
           ? mathToHtml(span.display ? `\\displaystyle ${span.math}` : span.math, false)
           : span.code
             ? `<code>${escapeHtml(span.text)}</code>`
-            : escapeHtml(span.text);
+            : escapeHtml(span.text).replace(/\n/g, '<br>');
       if (span.highlight) html = `<mark>${html}</mark>`;
       if (span.strike) html = `<s>${html}</s>`;
       if (span.underline) html = `<u>${html}</u>`;
@@ -150,8 +151,20 @@ const ENV_NAMES: Record<EnvKind, string> = {
 /** Blocks that hold an answer: folded until tapped on the web, written out in print. */
 const FOLDED: EnvKind[] = ['hint', 'solution', 'answer'];
 
-function tableRowHtml(row: TableRow, cell: 'th' | 'td'): string {
-  return `<tr>${row.map((c) => `<${cell}>${spansHtml(c)}</${cell}>`).join('')}</tr>`;
+/** Row `r` of a table (the header is 0). A character of a width or height is half the text's size. */
+function tableRowHtml(row: TableRow, cell: 'th' | 'td', look?: TableLook, r = 0): string {
+  const height = look?.heights[r] ?? null;
+  const cells = row.map((spans, c) => {
+    const align = look?.aligns[r]?.[c] ?? 'left';
+    const width = r === 0 ? (look?.widths[c] ?? null) : null;
+    const rules = [
+      ...(align === 'left' ? [] : [`text-align:${align}`]),
+      // A cell's width in a table is only wished for: the words in it can't make it narrower or wider.
+      ...(width === null ? [] : [`width:${width / 2}em;min-width:${width / 2}em;max-width:${width / 2}em;box-sizing:border-box`]),
+    ];
+    return `<${cell}${rules.length > 0 ? ` style="${rules.join(';')}"` : ''}>${spansHtml(spans)}</${cell}>`;
+  });
+  return `<tr${height === null ? '' : ` style="height:${height / 2}em"`}>${cells.join('')}</tr>`;
 }
 
 function figureHtml(src: string, alt: string, caption: string): string {
@@ -187,12 +200,15 @@ function blockHtml(block: Block, ctx: Context, boxKind?: string): string {
       return '';
     case 'rule':
       return '<hr class="sm-rule">';
-    case 'table':
+    case 'table': {
+      const { header, look, rows = [] } = block;
+      const sized = look?.widths.some((w) => w !== null);
       return (
-        `<div class="sm-table"><table>` +
-        (block.header ? `<thead>${tableRowHtml(block.header, 'th')}</thead>` : '') +
-        `<tbody>${(block.rows ?? []).map((row) => tableRowHtml(row, 'td')).join('')}</tbody></table></div>`
+        `<div class="sm-table"><table${sized ? ' style="width:auto"' : ''}>` +
+        (header ? `<thead>${tableRowHtml(header, 'th', look)}</thead>` : '') +
+        `<tbody>${rows.map((row, r) => tableRowHtml(row, 'td', look, header ? r + 1 : r)).join('')}</tbody></table></div>`
       );
+    }
     case 'box': {
       const title = block.spans.length ? `<p class="sm-box-title">${spansHtml(block.spans)}</p>` : '';
       return `<aside class="sm-box sm-box-${block.box}">${title}${blocksHtml(block.children ?? [], ctx, block.box)}</aside>`;

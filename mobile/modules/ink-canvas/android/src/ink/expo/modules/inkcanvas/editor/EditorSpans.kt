@@ -19,6 +19,7 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.text.style.UnderlineSpan
+import android.text.style.UpdateLayout
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -90,7 +91,7 @@ internal class FaceSpan(override val look: Look, family: String) : TypefaceSpan(
 internal class AlignSpan(override val look: Look, align: Layout.Alignment) : AlignmentSpan.Standard(align), EditorSpan
 
 /** Each line of a paragraph is `height` px tall, its words in the middle. */
-internal class HeightSpan(override val look: Look, private val height: Int) : LineHeightSpan, EditorSpan {
+internal open class HeightSpan(override val look: Look, private val height: Int) : LineHeightSpan, EditorSpan {
   override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
     val now = fm.descent - fm.ascent
     if (now <= 0) return
@@ -102,6 +103,9 @@ internal class HeightSpan(override val look: Look, private val height: Int) : Li
     fm.bottom = fm.descent
   }
 }
+
+/** The room kept for a table drawn over the box. Its height changes with no word typed, so the text is laid out again for it. */
+internal class GapSpan(look: Look, height: Int) : HeightSpan(look, height), UpdateLayout
 
 /**
  * Room in front of a paragraph: a box's padding, the indent, and a list's marker, which is drawn

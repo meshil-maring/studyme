@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Bundle
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -48,6 +49,12 @@ internal class RichEditText(context: Context) : EditText(context) {
 
     /** How tall the text is now, and how wide it is when no line wraps (px). */
     fun sizeChanged(height: Int, width: Int)
+
+    /** Where the room kept for each table is: its top and left (px). */
+    fun gapsMoved(places: List<Pair<Int, Int>>) = Unit
+
+    /** A backspace right under a table drawn over the box: the cursor goes into the table. */
+    fun tableEntered(table: Int) = Unit
   }
 
   var listener: Listener? = null
@@ -72,6 +79,14 @@ internal class RichEditText(context: Context) : EditText(context) {
   private var lastEnd = -1
   private var lastHeight = -1
   private var lastWidth = -1
+  private var lastGaps: List<Pair<Int, Int>> = emptyList()
+
+  /**
+   * Android gives the cursor to another text box when the one that had it goes away (a table's
+   * cell, once written). With this, the box only takes it from a tap, the app or a keyboard's keys.
+   */
+  var keepsFocusToItself = false
+  private var mayFocus = false
 
   /** The box grows with its text (the app sets its height): it never scrolls itself. */
   var grows = true
@@ -115,7 +130,8 @@ internal class RichEditText(context: Context) : EditText(context) {
           enterAt = -1
           adjusting = true
           try {
-            goOnWithList(s, at)
+            // In a table's cell, only a new line.
+            if (styler.cellAlign == null) goOnWithList(s, at)
           } finally {
             adjusting = false
           }
@@ -127,7 +143,42 @@ internal class RichEditText(context: Context) : EditText(context) {
         reportHeight()
       }
     })
+    filters = arrayOf(keepingTables())
     ready = true
+  }
+
+  /**
+   * What is typed or deleted next to a table drawn over the box leaves the table on lines of its
+   * own (besideTables in mobile/src/lib/markdown-keys.ts): a keyboard can delete a whole word, or
+   * the "\n" next to the table. Taking all of a table out is fine; part of one stays as it is.
+   */
+  private fun keepingTables() = InputFilter { source, start, end, dest, from, to ->
+    if (!ready || fromApp || adjusting || styler.gaps == null) return@InputFilter null
+    val typed = source.subSequence(start, end).toString()
+    var insert = typed
+    val lines = styler.lines
+    var k = 0
+    while (k < lines.size) {
+      if (lines[k].table < 0) {
+        k++
+        continue
+      }
+      val first = lines[k]
+      while (k + 1 < lines.size && lines[k + 1].table == first.table) k++
+      val a = first.start
+      val b = lines[k].start + lines[k].length
+      k++
+      if (from <= a && to >= b) continue
+      if (to > a && from < b) return@InputFilter dest.subSequence(from, to)
+      if (to == a) {
+        val before = insert.lastOrNull() ?: dest.getOrNull(from - 1)
+        if (before != null && before != '\n') insert += "\n"
+      } else if (from == b) {
+        val after = insert.firstOrNull() ?: dest.getOrNull(to)
+        if (after != null && after != '\n') insert = "\n" + insert
+      }
+    }
+    if (insert == typed) null else insert
   }
 
   // --- Looks ------------------------------------------------------------------------------
@@ -149,7 +200,7 @@ internal class RichEditText(context: Context) : EditText(context) {
   }
 
   fun setMaxLength(max: Int?) {
-    filters = if (max != null && max > 0) arrayOf(InputFilter.LengthFilter(max)) else arrayOf()
+    filters = if (max != null && max > 0) arrayOf(keepingTables(), InputFilter.LengthFilter(max)) else arrayOf(keepingTables())
   }
 
   // --- Text from the app -------------------------------------------------------------------
@@ -386,6 +437,10 @@ internal class RichEditText(context: Context) : EditText(context) {
         return true
       }
     }
+    if (above.table >= 0) {
+      listener?.tableEntered(above.table)
+      return true
+    }
     // Up to the end of the nearest line that shows.
     return moveUp(line)
   }
@@ -511,7 +566,7 @@ internal class RichEditText(context: Context) : EditText(context) {
         return true
       }
     }
-    return super.onTouchEvent(event)
+    return focusing { super.onTouchEvent(event) }
   }
 
   /** The start of the checklist item whose box is at (x, y), or -1. */
@@ -558,6 +613,17 @@ internal class RichEditText(context: Context) : EditText(context) {
       lastWidth = width
       listener?.sizeChanged(height, width)
     }
+    if (styler.gaps == null) return
+    val places = ArrayList<Pair<Int, Int>>()
+    for ((k, line) in styler.lines.withIndex()) {
+      if (line.table < 0 || (k > 0 && styler.lines[k - 1].table == line.table)) continue
+      val at = min(line.start, text.length)
+      places.add((layout.getLineTop(layout.getLineForOffset(at)) + totalPaddingTop) to (styler.gapLeft(line) + totalPaddingLeft))
+    }
+    if (places != lastGaps) {
+      lastGaps = places
+      listener?.gapsMoved(places)
+    }
   }
 
   /**
@@ -584,8 +650,27 @@ internal class RichEditText(context: Context) : EditText(context) {
 
   private val keyboard get() = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
 
+  override fun requestFocus(direction: Int, previouslyFocusedRect: Rect?): Boolean {
+    if (keepsFocusToItself && !mayFocus && isInTouchMode && !isFocused) return false
+    return super.requestFocus(direction, previouslyFocusedRect)
+  }
+
+  /** Runs `act`, in which the box may take the cursor. */
+  private inline fun <T> focusing(act: () -> T): T {
+    val before = mayFocus
+    mayFocus = true
+    try {
+      return act()
+    } finally {
+      mayFocus = before
+    }
+  }
+
+  override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean =
+    focusing { super.performAccessibilityAction(action, arguments) }
+
   fun focusFromApp() {
-    if (!isFocused) requestFocus()
+    if (!isFocused) focusing { requestFocus() }
     post { keyboard.showSoftInput(this, 0) }
   }
 

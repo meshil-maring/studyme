@@ -13,13 +13,16 @@ class RichEditorModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RichEditor")
 
+    // The box can keep room for tables drawn over it, and be a table's cell (older builds can't).
+    Constant("tableGaps") { 1 }
+
     // Keyboard.dismiss() only knows React Native's own text boxes.
     AsyncFunction("blurFocused") { RichEditorView.blurFocused() }.runOnQueue(Queues.MAIN)
 
     View(RichEditorView::class) {
       // Not "onFocus"/"onBlur": React Native has those for every Android view already, as events
       // that bubble, and a view's own event can't have the name of one (the screen stops).
-      Events("onChangeText", "onSelectionChange", "onFocusChange", "onContentSize")
+      Events("onChangeText", "onSelectionChange", "onFocusChange", "onContentSize", "onTableGaps", "onTableEnter")
 
       Prop("value") { view: RichEditorView, value: String? ->
         view.value = value ?: ""
@@ -67,6 +70,15 @@ class RichEditorModule : Module() {
       }
       Prop("autoFocus") { view: RichEditorView, on: Boolean? ->
         view.autoFocus = on ?: false
+      }
+      Prop("cellAlign") { view: RichEditorView, align: Int? ->
+        view.setCell(align, view.editor.styler.cellBold)
+      }
+      Prop("cellBold") { view: RichEditorView, bold: Boolean? ->
+        view.setCell(view.editor.styler.cellAlign, bold ?: false)
+      }
+      Prop("tableGaps") { view: RichEditorView, heights: List<Float>? ->
+        view.setTableGaps(heights)
       }
 
       OnViewDidUpdateProps { view: RichEditorView ->

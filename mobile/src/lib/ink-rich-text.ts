@@ -138,7 +138,7 @@ export function inkRichLines(text: string): InkRichLine[] {
             const line: InkRichPiece[] = [];
             row.forEach((cell, c) => {
               if (c > 0) line.push([' │ ', 0]);
-              line.push(...pieces(cell, header ? RICH_BOLD : 0));
+              line.push(...pieces(cell.map((s) => (s.text === '\n' ? { ...s, text: ' ' } : s)), header ? RICH_BOLD : 0));
             });
             out.push({ ...place, s: line });
           }

@@ -1,4 +1,4 @@
-import { backspaceEdit, enterEdit, planIndex, snapCursor, tickEdit, type CursorMove, type KeyEdit } from '@/lib/markdown-keys';
+import { backspaceEdit, besideTables, enterEdit, planIndex, snapCursor, tickEdit, type CursorMove, type KeyEdit } from '@/lib/markdown-keys';
 import { planMarkdown } from '@/lib/markdown-plan';
 
 /** The text with "‸" where the cursor is. */
@@ -97,6 +97,36 @@ describe('the cursor', () => {
     expect(snap('a\n--‸-\nb', 'down')).toBe('a\n---\n‸b');
     expect(snap('a\n--‸-\nb', 'up')).toBe('a‸\n---\nb');
     expect(snap('a\n‸:::center\nb', 'jump')).toBe('a\n:::center\n‸b');
+  });
+});
+
+describe('typing next to a table drawn over the text', () => {
+  const text = 'up\n| a |\n| b |\ndown';
+  const tables = [{ from: 3, to: 14 }];
+  const typed = (from: number, to: number, insert = '') => after(text, { changes: [besideTables(text, tables, { from, to, insert })], cursor: 0 }).slice(1);
+
+  it('never joins words to it', () => {
+    // Its "\n"s, one at a time; then with the word next to them.
+    expect(typed(2, 3)).toBe(text);
+    expect(typed(14, 15)).toBe(text);
+    expect(typed(1, 3)).toBe('u\n| a |\n| b |\ndown');
+    expect(typed(0, 3)).toBe('| a |\n| b |\ndown');
+    expect(typed(14, 19)).toBe('up\n| a |\n| b |');
+    expect(typed(14, 17)).toBe('up\n| a |\n| b |\nwn');
+    expect(typed(3, 3, 'x')).toBe('up\nx\n| a |\n| b |\ndown');
+    expect(typed(14, 14, 'x')).toBe('up\n| a |\n| b |\nx\ndown');
+  });
+
+  it('doesn’t take a part of it out, but takes out all of it', () => {
+    expect(typed(0, 8)).toBe(text);
+    expect(typed(10, 17)).toBe(text);
+    expect(typed(1, 16)).toBe('uown');
+    expect(typed(3, 14)).toBe('up\n\ndown');
+  });
+
+  it('is as it was anywhere else', () => {
+    const change = { from: 1, to: 2, insert: 'x' };
+    expect(besideTables(text, tables, change)).toBe(change);
   });
 });
 

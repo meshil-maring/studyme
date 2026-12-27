@@ -9,14 +9,16 @@ import { useContext, useMemo, useState, type Ref } from 'react';
 import { Keyboard, processColor, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { EditorLook } from '@/components/notes/editor/look';
+import { TextWithTables, type TextBoxProps } from '@/components/notes/table/tables-in-text';
 import type { EditorShortcut } from '@/lib/editor-commands';
 import { AppFontContext } from '@/lib/react-native-app-font';
-import type { Selection } from '@/lib/rich-text';
+import type { Edit, Selection } from '@/lib/rich-text';
 
 import {
   blurRichEditor,
   RichEditorNativeView,
   richEditorAvailable,
+  tablesAvailable,
   type RichEditorColors,
   type RichEditorHandle,
 } from '../../../../modules/ink-canvas';
@@ -69,6 +71,12 @@ type Props = {
   onBlur?: () => void;
   /** The web: a computer's keyboard shortcut. False when it does nothing here. */
   onShortcut?: (key: EditorShortcut) => boolean;
+  /**
+   * Takes a change made to a table of the text (a row added, a column's width…), as a command's. With
+   * it the tables can be worked in: cells to tap and write in, with their own toolbar; without it
+   * they are only drawn.
+   */
+  onEdit?: (edit: Edit) => void;
   look: EditorLook;
   /** The words' colour, if not the look's. */
   textColor?: string;
@@ -97,7 +105,13 @@ type Props = {
  * The formatted text box. Only for builds that have it: check `richEditorAvailable` first. It is
  * as tall as its text (at least `minHeight`); it doesn't scroll itself.
  */
-export function RichEditor({
+export function RichEditor({ onEdit, ...props }: Props) {
+  return onEdit && tablesAvailable ? <TextWithTables {...props} Box={TextBox} onEdit={onEdit} /> : <TextBox {...props} />;
+}
+
+const ALIGN = { left: 0, center: 1, right: 2 } as const;
+
+function TextBox({
   value,
   onChangeText,
   selection,
@@ -119,8 +133,12 @@ export function RichEditor({
   accessibilityLabel,
   testID,
   style,
+  cell,
+  gaps,
+  onGaps,
+  onEnterGap,
   ref,
-}: Props) {
+}: TextBoxProps) {
   const Native = RichEditorNativeView;
   const appFont = useContext(AppFontContext);
   // How many of the box's changes the text passed back to it takes in.
@@ -145,6 +163,11 @@ export function RichEditor({
       placeholderColor={placeholderColor ? color(placeholderColor) : color(look.secondary)}
       maxLength={maxLength}
       autoFocus={autoFocus}
+      cellAlign={cell ? ALIGN[cell.align] : undefined}
+      cellBold={cell?.bold}
+      tableGaps={gaps}
+      onTableGaps={onGaps ? (e) => onGaps(e.nativeEvent.places) : undefined}
+      onTableEnter={onEnterGap ? (e) => onEnterGap(e.nativeEvent.table, 'below') : undefined}
       accessibilityLabel={accessibilityLabel}
       testID={testID}
       onChangeText={(e) => {

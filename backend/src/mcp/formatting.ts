@@ -68,6 +68,9 @@ export const NOTE_EXTRAS =
   '(for points under a point); "---" on its own line is a dividing line; lines between ":::center" (or ":::right") ' +
   'and a line with only ":::" sit in the middle (or at the right) of the page. Keep the student\'s indents, ' +
   'dividers and centred lines when you change a note. ' +
+  'TABLES: in the "|---|---|" line, "|:-:|" centers a column and "|--:|" puts it at the right; in a cell, "<br>" is ' +
+  'a new line and "\\|" a "|". Dashes with a space after them ("|-------- |") are a width the student set, and a ' +
+  '"|---|" line under a row is that row\'s height and sides: keep both when you change a table. ' +
   'LINKS TO NOTES: "[[Note title]]" in the text links to the student\'s note with that exact title (any case), ' +
   '"[[Note title#Section]]" to a section in it (a heading\'s words), "[[Note title|words]]" shows other words, ' +
   'and "[[#Section]]" goes to a section of the same note. Tapped, the app opens that note there, e.g. "In ' +

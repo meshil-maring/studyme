@@ -18,6 +18,7 @@ import { insertSpoken, type VoiceField } from '@/lib/dictation';
 import type { EditorShortcut } from '@/lib/editor-commands';
 import { emptyHistory, recordChange, redoStep, undoStep, type History, type Snapshot } from '@/lib/editor-history';
 import { markAtCursor } from '@/lib/marks';
+import { editNote, type InTable } from '@/lib/note-tables';
 import {
   CHECK_PREFIX,
   insertBox,
@@ -34,23 +35,24 @@ import {
 const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
 type ToolIcon = ComponentProps<typeof MaterialCommunityIcons>['name'];
-type Tool = { icon: ToolIcon; label: string; apply: (text: string, sel: Selection) => Edit };
+/** `inTable`: what it does with the cursor in a table's cell (see lib/note-tables.ts); without one, it can't be used there. */
+type Tool = { icon: ToolIcon; label: string; apply: (text: string, sel: Selection) => Edit; inTable?: InTable };
 
 const TOOLS: Tool[] = [
   { icon: 'format-header-1', label: 'Heading', apply: (t, s) => toggleLinePrefix(t, s, '# ') },
   { icon: 'format-header-2', label: 'Subheading', apply: (t, s) => toggleLinePrefix(t, s, '## ') },
   { icon: 'format-header-3', label: 'Heading 3', apply: (t, s) => toggleLinePrefix(t, s, '### ') },
   { icon: 'format-header-4', label: 'Heading 4', apply: (t, s) => toggleLinePrefix(t, s, '#### ') },
-  { icon: 'format-bold', label: 'Bold', apply: (t, s) => wrapSelection(t, s, '**') },
-  { icon: 'format-italic', label: 'Italic', apply: (t, s) => wrapSelection(t, s, '*') },
-  { icon: 'format-underline', label: 'Underline', apply: (t, s) => wrapSelection(t, s, '__') },
-  { icon: 'marker', label: 'Highlight', apply: (t, s) => wrapSelection(t, s, '==') },
+  { icon: 'format-bold', label: 'Bold', inTable: 'style', apply: (t, s) => wrapSelection(t, s, '**') },
+  { icon: 'format-italic', label: 'Italic', inTable: 'style', apply: (t, s) => wrapSelection(t, s, '*') },
+  { icon: 'format-underline', label: 'Underline', inTable: 'style', apply: (t, s) => wrapSelection(t, s, '__') },
+  { icon: 'marker', label: 'Highlight', inTable: 'style', apply: (t, s) => wrapSelection(t, s, '==') },
   { icon: 'format-list-bulleted', label: 'Bullet list', apply: (t, s) => toggleLinePrefix(t, s, '- ') },
   { icon: 'format-list-numbered', label: 'Numbered list', apply: (t, s) => toggleLinePrefix(t, s, '1. ') },
-  { icon: 'table', label: 'Table', apply: insertTable },
-  { icon: 'check-circle-outline', label: 'Advantages box', apply: (t, s) => insertBox(t, s, 'good') },
-  { icon: 'close-circle-outline', label: 'Limitations box', apply: (t, s) => insertBox(t, s, 'bad') },
-  { icon: 'card-text-outline', label: 'Key points box', apply: (t, s) => insertBox(t, s, 'note') },
+  { icon: 'table', label: 'Table', inTable: 'below', apply: insertTable },
+  { icon: 'check-circle-outline', label: 'Advantages box', inTable: 'below', apply: (t, s) => insertBox(t, s, 'good') },
+  { icon: 'close-circle-outline', label: 'Limitations box', inTable: 'below', apply: (t, s) => insertBox(t, s, 'bad') },
+  { icon: 'card-text-outline', label: 'Key points box', inTable: 'below', apply: (t, s) => insertBox(t, s, 'note') },
 ];
 
 /** Opens a list of the student's notes; the one picked is linked to (see linkTo below). */
@@ -65,7 +67,7 @@ const CHECKLIST_TOOL: Tool = { icon: 'checkbox-marked-outline', label: 'Checklis
  */
 const NOTE_TOOLS: Tool[] = TOOLS.flatMap((tool) =>
   tool.label === 'Highlight'
-    ? [tool, { icon: 'bookmark-outline', label: 'Mark this place', apply: markAtCursor }, LINK_TOOL]
+    ? [tool, { icon: 'bookmark-outline', label: 'Mark this place', inTable: 'words', apply: markAtCursor }, LINK_TOOL]
     : tool.label === 'Numbered list'
       ? [tool, CHECKLIST_TOOL]
       : [tool],
@@ -171,6 +173,17 @@ export function useRichTextEditor({
     setForcedSelection(edit.selection);
   }
 
+  /** A command's change of the text; null: it can't be used where the cursor is. */
+  function runEdit(edit: Edit | null) {
+    if (edit) {
+      applyEdit(edit);
+      return;
+    }
+    toast('That can’t be used inside a table');
+    // The menu had the cursor: back to where it was.
+    setForcedSelection({ ...selection.current });
+  }
+
   /** "Link to a note": opens the note picker, for the words selected now (if any). */
   function startLink() {
     const { start, end } = selection.current;
@@ -184,7 +197,7 @@ export function useRichTextEditor({
       startLink();
       return;
     }
-    applyEdit(tool.apply(value, selection.current));
+    runEdit(editNote(value, selection.current, tool.apply, tool.inTable));
   }
 
   function undo() {
@@ -206,21 +219,22 @@ export function useRichTextEditor({
     if (key === 'escape') return false;
     if (key === 'undo') undo();
     else if (key === 'redo') redo();
-    else applyEdit(wrapSelection(value, selection.current, key === 'bold' ? '**' : key === 'italic' ? '*' : '__'));
+    else runEdit(editNote(value, selection.current, (t, s) => wrapSelection(t, s, key === 'bold' ? '**' : key === 'italic' ? '*' : '__'), 'style'));
     return true;
   }
 
   /** The note picked for a link: made of the selected words, or put at the cursor. */
   function linkTo(picked: PickedNote) {
     setLinking(null);
-    applyEdit(insertNoteLink(value, selection.current, picked.title, picked.section));
+    runEdit(editNote(value, selection.current, (t, s) => insertNoteLink(t, s, picked.title, picked.section), 'words'));
     onSheetClosed?.();
   }
 
   /** Spoken words go where the cursor was (or at the end, if the box was never touched). */
   function addSpoken(spoken: string) {
     setSpeaking(false);
-    applyEdit(insertSpoken(value, placed.current ? selection.current : null, spoken, voice || 'text'));
+    if (placed.current) runEdit(editNote(value, selection.current, (t, s) => insertSpoken(t, s, spoken, voice || 'text'), 'words'));
+    else applyEdit(insertSpoken(value, null, spoken, voice || 'text'));
     onSheetClosed?.();
   }
 
@@ -235,8 +249,10 @@ export function useRichTextEditor({
   return {
     tools: marks ? NOTE_TOOLS : TOOLS,
     applyTool,
-    /** Changes the text and the cursor as a command does (one step to undo). */
-    run: (edit: (text: string, selection: Selection) => Edit) => applyEdit(edit(value, selection.current)),
+    /** Changes the text and the cursor as a command does (one step to undo); null: the command can't be used there. */
+    run: (edit: (text: string, selection: Selection) => Edit | null) => runEdit(edit(value, selection.current)),
+    /** Puts in a change already made to the text, as a command does: the table editor's rows, columns and sizes. */
+    applyEdit,
     startLink,
     /** Where the cursor (or selection) is now. */
     selection: () => selection.current,
@@ -395,6 +411,7 @@ export function RichTextInput({
             }}
             onBlur={() => setFocused(false)}
             onShortcut={editor.shortcut}
+            onEdit={editor.applyEdit}
             look={look}
             fontSize={12 * DEVICE_SCALE}
             minHeight={Platform.OS === 'web' ? (compact ? 40 : 64) : undefined}

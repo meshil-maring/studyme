@@ -8,7 +8,7 @@ import { PageInk, PageMarker, PagesContext } from '@/components/textbook/pages';
 import { Spans } from '@/components/textbook/spans';
 import type { TextbookImage } from '@/components/textbook/types';
 import { blockText, sliceSpans, type PlacedAnchor } from '@/lib/ink-anchors';
-import type { Span, TableRow } from '@/lib/rich-text';
+import type { Span, TableLook, TableRow } from '@/lib/rich-text';
 import { imageSourceSite } from '@/lib/note-html';
 import { svgDataUri } from '@/lib/svg';
 import type { TextbookNode } from '@/lib/textbook';
@@ -101,7 +101,7 @@ export const Node = memo(function Node({ node, lead = false }: { node: TextbookN
     case 'code':
       return <CodeBlock code={node.code} lang={node.lang} />;
     case 'table':
-      return <TableBlock header={node.header} rows={node.rows} />;
+      return <TableBlock header={node.header} rows={node.rows} look={node.look} />;
     case 'figure':
       return <FigureBlock node={node} />;
     case 'env':
@@ -356,26 +356,42 @@ function SectionHeading({ node }: { node: Extract<TextbookNode, { kind: 'heading
 }
 
 /** A table ruled like a printed book. Wide tables scroll sideways inside their own box. */
-export function TableBlock({ header, rows }: { header: TableRow | null; rows: TableRow[] }) {
+export function TableBlock({ header, rows, look }: { header: TableRow | null; rows: TableRow[]; look?: TableLook }) {
   const columns = Math.max(header?.length ?? 0, ...rows.map((r) => r.length));
   if (columns === 0) return null;
-  const cells = (row: TableRow, Cell: 'th' | 'td') =>
-    Array.from({ length: columns }, (_, c) => (
-      <Cell key={c} scope={Cell === 'th' ? 'col' : undefined}>
-        <Spans spans={row[c] ?? []} />
-      </Cell>
-    ));
+  const sized = look?.widths.some((w) => w !== null);
+  // Row `r` of the table (the header is 0). A character of a width or height is half the text's size.
+  const cells = (row: TableRow, Cell: 'th' | 'td', r: number) =>
+    Array.from({ length: columns }, (_, c) => {
+      const align = look?.aligns[r]?.[c] ?? 'left';
+      const width = look?.widths[c] ?? null;
+      const style = {
+        ...(align === 'left' ? {} : { textAlign: align }),
+        ...(width === null ? {} : { width: `${width / 2}em`, minWidth: `${width / 2}em`, maxWidth: `${width / 2}em`, whiteSpace: 'pre-line' as const }),
+      };
+      return (
+        <Cell key={c} scope={Cell === 'th' ? 'col' : undefined} style={Object.keys(style).length > 0 ? style : undefined}>
+          <Spans spans={row[c] ?? []} />
+        </Cell>
+      );
+    });
+  const rowStyle = (r: number) => {
+    const height = look?.heights[r] ?? null;
+    return height === null ? undefined : { height: `${height / 2}em` };
+  };
   return (
     <div className="tb-table-wrap" tabIndex={0} role="region" aria-label={`Table with ${columns} columns`}>
-      <table className="tb-table">
+      <table className="tb-table" style={sized ? { width: 'auto' } : undefined}>
         {header ? (
           <thead>
-            <tr>{cells(header, 'th')}</tr>
+            <tr style={rowStyle(0)}>{cells(header, 'th', 0)}</tr>
           </thead>
         ) : null}
         <tbody>
           {rows.map((row, i) => (
-            <tr key={i}>{cells(row, 'td')}</tr>
+            <tr key={i} style={rowStyle(header ? i + 1 : i)}>
+              {cells(row, 'td', header ? i + 1 : i)}
+            </tr>
           ))}
         </tbody>
       </table>

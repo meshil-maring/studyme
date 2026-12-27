@@ -2,7 +2,7 @@ import '@/test-utils/browser-page';
 
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
 
-import { createMarkdownView, setMarkdown } from '@/components/notes/editor/markdown-view';
+import { createMarkdownView, setMarkdown, setShown, type Shown } from '@/components/notes/editor/markdown-view';
 
 let view: EditorView;
 const onChange = jest.fn();
@@ -33,6 +33,8 @@ const now = () => {
 };
 const press = (key: string, more: KeyboardEventInit = {}) => runScopeHandlers(view, new KeyboardEvent('keydown', { key, ...more }), 'editor');
 const seen = () => [...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent);
+
+afterAll(() => view.destroy());
 
 describe('the web’s formatted text box', () => {
   it('shows the note without its marks, and keeps them in the text', () => {
@@ -113,5 +115,70 @@ describe('the web’s formatted text box', () => {
     press('Escape');
     expect(onShortcut.mock.calls.flat()).toEqual(['undo', 'redo', 'bold', 'italic', 'underline', 'escape']);
     expect(now()).toBe('word‸');
+  });
+});
+
+describe('with tables drawn over it', () => {
+  const onEnterGap = jest.fn();
+  function openWith(marked: string, shown: Shown) {
+    open(marked);
+    view.destroy();
+    view = createMarkdownView({
+      parent: document.getElementById('box')!,
+      text: marked.replace('‸', ''),
+      label: 'Note',
+      measure: (words) => words.length * 10,
+      onChange,
+      onSelect,
+      onFocus: () => {},
+      onBlur: () => {},
+      onShortcut,
+      shown,
+      onEnterGap,
+    });
+    view.dispatch({ selection: { anchor: marked.indexOf('‸') } });
+    jest.clearAllMocks();
+  }
+  const gaps = () => [...view.contentDOM.querySelectorAll<HTMLElement>('.re-gap')].map((gap) => gap.style.height);
+  const NOTE = 'up\n| a | b |\n|---|---|\n| c | d |\n';
+
+  it('keeps room for each table in place of its lines, as tall as it is told', () => {
+    openWith(`${NOTE}‸mid\n:::note\n| x |\n| y |\n:::`, { cell: null, gaps: [90] });
+    expect(seen()).toEqual(['up', 'mid', '', '']);
+    // One that hasn't said how tall it is yet gets some room too.
+    expect(gaps()).toEqual(['90px', '120px']);
+    expect(view.contentDOM.querySelectorAll('.re-gap.re-note')).toHaveLength(1);
+    setShown(view, { cell: null, gaps: [140, 60] });
+    expect(gaps()).toEqual(['140px', '60px']);
+  });
+
+  it('goes into the table with a Backspace under it or a Delete over it, and changes nothing', () => {
+    openWith(`${NOTE}‸end`, { cell: null, gaps: [90] });
+    press('Backspace');
+    expect(onEnterGap).toHaveBeenLastCalledWith(0, 'below');
+    openWith(`${NOTE}end`.replace('up', 'up‸'), { cell: null, gaps: [90] });
+    press('Delete');
+    expect(onEnterGap).toHaveBeenLastCalledWith(0, 'above');
+    expect(view.state.doc.toString()).toBe(`${NOTE}end`);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('leaves a table whole when a phone’s keyboard deletes past its edge', () => {
+    openWith(`${NOTE}end‸`, { cell: null, gaps: [90] });
+    const start = NOTE.length;
+    view.dispatch({ changes: { from: start - 1, to: start + 3 }, userEvent: 'delete' });
+    expect(view.state.doc.toString()).toBe(NOTE.trimEnd());
+    // Selected with the lines round it, it goes.
+    openWith(`${NOTE}end‸`, { cell: null, gaps: [90] });
+    view.dispatch({ selection: { anchor: 1, head: start + 1 } });
+    press('Backspace');
+    expect(now()).toBe('u‸nd');
+  });
+
+  it('as a table’s cell has no blocks: "- " is a dash, Enter a new line', () => {
+    openWith('- **one**‸', { cell: { align: 'center', bold: false }, gaps: null });
+    expect(seen()).toEqual(['- one']);
+    press('Enter');
+    expect(now()).toBe('- **one**\n‸');
   });
 });

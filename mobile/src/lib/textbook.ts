@@ -13,7 +13,7 @@
 // - displayed equations are numbered, except in examples, exercises, proofs and answers, or
 //   when they say \notag, \nonumber or \tag{…} (which KaTeX shows itself).
 import { latexToText } from '@/lib/math-text';
-import { parseRichText, type Block, type BoxKind, type Difficulty, type EnvKind, type Span, type TableRow } from '@/lib/rich-text';
+import { parseRichText, type Block, type BoxKind, type Difficulty, type EnvKind, type Span, type TableLook, type TableRow } from '@/lib/rich-text';
 
 export type HeadingLevel = 1 | 2 | 3 | 4;
 
@@ -54,7 +54,7 @@ export type TextbookNode =
     }
   | { kind: 'math'; latex: string; number: string | null }
   | { kind: 'code'; code: string; lang: string | null }
-  | { kind: 'table'; header: TableRow | null; rows: TableRow[] }
+  | { kind: 'table'; header: TableRow | null; rows: TableRow[]; look?: TableLook }
   | { kind: 'figure'; number: string | null; svg: string | null; imageRef: string | null; caption: Span[] }
   | {
       kind: 'env';
@@ -255,7 +255,7 @@ export function buildTextbook(body: string, options: { chapter?: number | null }
           nodes.push({ kind: 'code', code: block.code ?? '', lang: block.lang ?? null });
           break;
         case 'table':
-          nodes.push({ kind: 'table', header: block.header ?? null, rows: block.rows ?? [] });
+          nodes.push({ kind: 'table', header: block.header ?? null, rows: block.rows ?? [], ...(block.look ? { look: block.look } : {}) });
           break;
         case 'diagram':
           nodes.push({ kind: 'figure', number: next('figure'), svg: block.svg ?? '', imageRef: null, caption: block.spans });

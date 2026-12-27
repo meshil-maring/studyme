@@ -8,6 +8,7 @@ import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import java.lang.ref.WeakReference
+import kotlin.math.roundToInt
 
 /**
  * The React Native view of the rich text box (RichEditText). Its text is the app's: the app sends
@@ -23,6 +24,8 @@ class RichEditorView(context: Context, appContext: AppContext) : ExpoView(contex
   private val onSelectionChange by EventDispatcher()
   private val onFocusChange by EventDispatcher()
   private val onContentSize by EventDispatcher()
+  private val onTableGaps by EventDispatcher()
+  private val onTableEnter by EventDispatcher()
 
   /** How many changes the student made here. */
   private var changes = 0
@@ -32,6 +35,7 @@ class RichEditorView(context: Context, appContext: AppContext) : ExpoView(contex
   internal var valueCount = 0
   internal var selection: IntArray? = null
   private var lookChanged = false
+  private var tablesChanged = false
   internal var fontSize = 18f
   internal var fontScaling = true
   internal var lineRatio: Float? = null
@@ -64,7 +68,16 @@ class RichEditorView(context: Context, appContext: AppContext) : ExpoView(contex
       override fun sizeChanged(height: Int, width: Int) {
         onContentSize(mapOf("height" to height / density, "width" to width / density))
       }
+
+      override fun gapsMoved(places: List<Pair<Int, Int>>) {
+        onTableGaps(mapOf("places" to places.map { (top, left) -> mapOf("top" to top / density, "left" to left / density) }))
+      }
+
+      override fun tableEntered(table: Int) {
+        onTableEnter(mapOf("table" to table))
+      }
     }
+    editor.keepsFocusToItself = true
     addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
   }
 
@@ -101,8 +114,30 @@ class RichEditorView(context: Context, appContext: AppContext) : ExpoView(contex
     lookChanged = true
   }
 
+  /** The box is a table's cell (`align` null: it isn't). */
+  internal fun setCell(align: Int?, bold: Boolean) {
+    val styler = editor.styler
+    if (styler.cellAlign == align && styler.cellBold == bold) return
+    styler.cellAlign = align
+    styler.cellBold = bold
+    tablesChanged = true
+  }
+
+  /** The room to keep for each table of the text (dp); null: the box draws them itself. */
+  internal fun setTableGaps(heights: List<Float>?) {
+    val gaps = heights?.map { (it * density).roundToInt() }
+    if (editor.styler.gaps == gaps) return
+    editor.styler.gaps = gaps
+    tablesChanged = true
+  }
+
   /** All the props have come: the look first, then the text, then the cursor. */
   internal fun applyProps() {
+    if (tablesChanged && !lookChanged) {
+      editor.restyle(false)
+      editor.reportHeight()
+    }
+    tablesChanged = false
     if (lookChanged) {
       lookChanged = false
       val unit = if (fontScaling) TypedValue.COMPLEX_UNIT_SP else TypedValue.COMPLEX_UNIT_DIP

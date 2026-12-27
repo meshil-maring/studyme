@@ -207,6 +207,29 @@ function atLineStart(text: string, lines: readonly PlanLine[], k: number, pos: n
   return stay(visibleNear(lines, k, true) ?? pos);
 }
 
+/**
+ * A change typed next to a table that is drawn over its room in the text (`tables`: where the lines
+ * of each start and end), so that the table stays on lines of its own: a phone's keyboard can
+ * delete a whole word, or the "\n" next to the table. Taking all of a table out is fine; part of
+ * one, which isn't seen as text, stays as it is.
+ */
+export function besideTables(text: string, tables: readonly { from: number; to: number }[], change: TextChange): TextChange {
+  const { from, to } = change;
+  let { insert } = change;
+  for (const table of tables) {
+    if (from <= table.from && to >= table.to) continue;
+    if (to > table.from && from < table.to) return { from, to: from, insert: '' };
+    if (to === table.from) {
+      const before = insert.at(-1) ?? text[from - 1];
+      if (before !== undefined && before !== '\n') insert += '\n';
+    } else if (from === table.to) {
+      const after = insert[0] ?? text[to];
+      if (after !== undefined && after !== '\n') insert = `\n${insert}`;
+    }
+  }
+  return insert === change.insert ? change : { from, to, insert };
+}
+
 /** "  - ", "- [ ] ", "3. ", "C. " in front of a line: its indent, marker, number or letter, and words. */
 const LIST = /^([ \t]*)([-•] \[[ xX]\] |[-•] |(\d+)\. |([A-Za-z])\. )(.*)$/;
 

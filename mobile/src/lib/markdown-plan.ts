@@ -4,6 +4,7 @@
 // in Kotlin (modules/ink-canvas, editor/MarkdownPlan.kt): a change here belongs there too.
 
 import { INDENT_MAX, type Align, type BoxKind } from '@/lib/rich-text';
+import { isTableDivider } from '@/lib/table';
 
 /** How a run of characters looks. */
 export type RunStyle = {
@@ -287,12 +288,15 @@ export function planMarkdown(text: string): PlanLine[] {
       let end = i;
       while (end + 1 < n && lines[end + 1].trim().startsWith('|')) end++;
       if (end > i) {
-        const header = isTableDivider(lines[i + 1]);
+        const divided = isTableDivider(lines[i]);
+        const header = !divided && isTableDivider(lines[i + 1]);
+        // Its first line is a row, or the |---| line of a table without a header.
+        const top = divided ? i + 1 : i;
         for (let k = i; k <= end; k++) {
           out[k] =
-            k > i && isTableDivider(lines[k])
+            isTableDivider(lines[k])
               ? plain(k, 'divider', { align: 'left', runs: hideAll(lines[k]) })
-              : { ...tableRow(starts[k], lines[k], header && k === i, tables, k === i), box: box() };
+              : { ...tableRow(starts[k], lines[k], header && k === i, tables, k === top), box: box() };
         }
         tables++;
         i = end + 1;
@@ -305,6 +309,27 @@ export function planMarkdown(text: string): PlanLine[] {
   }
   return out;
 }
+
+/** A table cell's words, as they are typed in: only marks count, and no line is a block ("- " is a dash). */
+export function planCell(text: string, align: Align, bold: boolean): PlanLine[] {
+  let start = 0;
+  return text.split('\n').map((line) => {
+    const runs: Run[] = [];
+    inline(line, 0, bold ? { bold: true } : {}, runs);
+    const plan: PlanLine = { start, length: line.length, kind: 'text', level: 0, indent: 0, prefix: 0, align, runs };
+    start += line.length + 1;
+    return plan;
+  });
+}
+
+/** A line that is part of a table: a row of it, or a |---| line. */
+export const isOfTable = (line: PlanLine) => line.kind === 'row' || line.kind === 'divider';
+
+/** The lines with the tables' ones hidden, for a text box where the table editor is drawn in their place. */
+export const withTablesHidden = (lines: PlanLine[]): PlanLine[] =>
+  lines.map((line) =>
+    isOfTable(line) ? { ...line, kind: 'divider', prefix: 0, row: undefined, runs: line.length > 0 ? [{ start: 0, end: line.length, hide: true }] : [] } : line,
+  );
 
 /** A line of the text that is no block's syntax: a heading, a list item, a rule or a paragraph. */
 function bareLine(start: number, line: string, from: number): PlanLine {
@@ -380,7 +405,8 @@ function tableRow(start: number, line: string, header: boolean, table: number, f
         continue;
       }
     }
-    if (line[k] === '|') pipes.push(k);
+    // "\|" is a "|" in a cell's words.
+    if (line[k] === '|' && line[k - 1] !== '\\') pipes.push(k);
   }
   const lead = line.length - line.trimStart().length;
   const runs: Run[] = lead > 0 ? [{ start: 0, end: lead, hide: true }] : [];
@@ -471,8 +497,6 @@ function fenceEnd(lines: string[], start: number): number {
   }
   return lines.length - 1;
 }
-
-const isTableDivider = (line: string) => line.includes('|') && line.includes('-') && /^[|:\-\s]+$/.test(line);
 
 /** The last line of a displayed equation starting on line `i`, or -1 (an unclosed one isn't one). */
 function displayMathEnd(lines: string[], i: number): number {
