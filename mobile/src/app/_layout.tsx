@@ -159,6 +159,7 @@ function RootStack() {
         <Stack.Screen name="handwriting-ai" options={{ title: 'Type with AI', presentation: 'modal' }} />
         <Stack.Screen name="handwriting-import" options={{ title: 'Import handwritten notes', presentation: 'modal' }} />
         <Stack.Screen name="card-coach" options={{ title: 'Flashcard coach' }} />
+        <Stack.Screen name="anki-import" options={{ title: 'Import from AnkiDroid' }} />
         <Stack.Screen name="ai-cards" options={{ title: 'Cards with AI', presentation: 'modal' }} />
         <Stack.Screen name="quizzes" options={{ title: 'Quizzes' }} />
         <Stack.Screen name="quiz-new" options={{ title: 'New quiz', presentation: 'modal' }} />

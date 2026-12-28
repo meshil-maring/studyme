@@ -1,4 +1,4 @@
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, scaled, type IconName, useColors } from '@/components/ui';
@@ -43,6 +43,7 @@ export function ActionSheet({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
 
   // Split into groups: at a divider, and before the first danger action.
   const groups: SheetAction[][] = [];
@@ -72,7 +73,8 @@ export function ActionSheet({
             </Text>
           ) : null}
         </View>
-        <View className="gap-3">
+        {/* A long list (every deck, to move cards to) scrolls; a short one is as tall as it needs. */}
+        <ScrollView style={{ flexGrow: 0, maxHeight: height * 0.7 }} contentContainerClassName="gap-3" alwaysBounceVertical={false}>
           {groups.map((group, g) => (
             <View key={g} className="gap-1.5">
             {group[0].heading ? (
@@ -84,7 +86,7 @@ export function ActionSheet({
                 const isSwitch = action.checked !== undefined;
                 const accent = danger ? colors.alert : action.color ? action.color : action.tint ? colors[action.tint] : colors.muted;
                 return (
-                  <View key={action.label}>
+                  <View key={`${i} ${action.label}`}>
                     {i > 0 ? <View className="h-px bg-line" style={{ marginLeft: scaled(56) }} /> : null}
                     <Pressable
                       onPress={() => {
@@ -125,7 +127,7 @@ export function ActionSheet({
             </View>
             </View>
           ))}
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );

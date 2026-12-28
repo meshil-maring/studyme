@@ -16,7 +16,7 @@ import { ScreenTip } from '@/components/ui/screen-tip';
 import { SearchBox } from '@/components/ui/search-box';
 import { SortButton } from '@/components/ui/sort-button';
 import { ViewSwitch } from '@/components/ui/view-switch';
-import { DeckBadge, EmptyState, Icon, IconButton, plural, RatingBadge, useColors, type IconName } from '@/components/ui';
+import { Button, DeckBadge, EmptyState, Icon, IconButton, plural, RatingBadge, useColors, type IconName } from '@/components/ui';
 import { listRecallCards, searchCards } from '@/data/cards';
 import { duplicateDeck } from '@/data/copy';
 import { createDeck, deleteDeck, listDecks, updateDeck } from '@/data/decks';
@@ -208,9 +208,24 @@ export default function FlashcardsScreen() {
               <EmptyState
                 icon="layers-outline"
                 title="No decks yet"
-                text="Create your first deck to start adding flashcards."
+                text="Create your first deck to start adding flashcards, or bring yours from AnkiDroid."
+                action={
+                  <Button label="Import from AnkiDroid" icon="download-outline" variant="secondary" onPress={() => router.push('/anki-import')} />
+                }
               />
             )
+          }
+          ListFooterComponent={
+            list.length > 0 ? (
+              <Pressable
+                onPress={() => router.push('/anki-import')}
+                accessibilityRole="button"
+                className="mt-2 flex-row items-center justify-center gap-2 rounded-2xl border border-dashed border-line p-4 active:bg-surface"
+              >
+                <Icon name="download-outline" size={18} color={colors.primary} />
+                <Text className="text-sm font-semibold text-primary">Import from AnkiDroid</Text>
+              </Pressable>
+            ) : undefined
           }
           renderItem={({ item: deck }) =>
             view === 'grid' ? (

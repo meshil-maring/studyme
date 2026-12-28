@@ -78,6 +78,12 @@ function CreateMenu({ visible, onClose }: { visible: boolean; onClose: () => voi
       onPress: () => router.navigate({ pathname: '/flashcards', params: { new: 'deck' } }),
     },
     {
+      icon: 'download-outline',
+      title: 'Import from AnkiDroid',
+      subtitle: 'Bring decks and cards you already have',
+      onPress: () => router.push('/anki-import'),
+    },
+    {
       icon: 'git-merge-outline',
       title: 'Create revision',
       subtitle: 'Mix several decks into one session',

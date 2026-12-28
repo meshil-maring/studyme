@@ -53,6 +53,13 @@ export const GUIDE_TOPICS: GuideTopic[] = [
 
 StudyMeAI picks an icon from the name, so a deck called "Chemistry" gets a flask and "Maths" gets a sigma.
 
+## Bring decks from AnkiDroid
+1. In AnkiDroid, press and hold a deck and tap **Export**. Keep **Include media** on, and save the file.
+2. Here, tap the **+** button and choose **Import from AnkiDroid**, then **Choose file**.
+3. Tick the decks or single cards you want, pick where they go, and tap **Import**.
+
+Pictures and sounds come with the cards. Decks inside a deck become its **groups**. Your AnkiDroid review history stays in AnkiDroid, so the cards start as new.
+
 ## Change or delete a deck
 - Tap the **pencil** on a deck to rename it or change its description.
 - Tap the **bin** to delete it. You will be asked first, because ==deleting a deck also deletes all its cards==. Deleted decks and cards go to the **Recycle bin**: tap the **bin** at the top of the Flashcards tab to get them back within 30 days.

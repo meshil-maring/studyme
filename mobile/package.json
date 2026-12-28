@@ -43,6 +43,8 @@
     "expo-system-ui": "~58.0.7",
     "expo-updates": "~58.0.22",
     "expo-web-browser": "~58.1.0",
+    "fflate": "^0.8.4",
+    "fzstd": "^0.1.1",
     "katex": "^0.19.1",
     "perfect-freehand": "^1.2.3",
     "react": "19.3.0",

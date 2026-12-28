@@ -901,6 +901,13 @@ export default function DeckScreen() {
             tint: 'calm',
             onPress: () => router.push({ pathname: '/ai-cards', params: { mode: 'topic', deckId: id, via: 'external' } }),
           },
+          {
+            icon: 'download-outline',
+            label: 'Import from AnkiDroid',
+            tint: 'warning',
+            heading: 'From another app',
+            onPress: () => router.push({ pathname: '/anki-import', params: { deckId: id } }),
+          },
         ]}
       />
       <FormModal

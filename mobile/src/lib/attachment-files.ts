@@ -235,6 +235,17 @@ export async function keepBase64File(file: { id: string; name: string; mimeType:
   return target.uri;
 }
 
+/** Keeps a file whose contents are in memory (a picture from an AnkiDroid file); returns its uri. */
+export async function keepBytes(file: { name: string; mimeType: string; bytes: Uint8Array }): Promise<string> {
+  if (Platform.OS === 'web') return blobToDataUrl(new Blob([file.bytes as Uint8Array<ArrayBuffer>], { type: file.mimeType }));
+  const folder = new Directory(Paths.document, 'attachments');
+  folder.create({ idempotent: true, intermediates: true });
+  const target = new File(folder, `${randomUUID()}.${extensionFor({ name: file.name, uri: '', mimeType: file.mimeType })}`);
+  target.create({ overwrite: true });
+  await target.write(file.bytes);
+  return target.uri;
+}
+
 /** A kept image as a data: URL, for a page made from its note (a PDF); '' when it is too big. */
 export async function imageDataUrl(uri: string, mimeType: string | null, maxBytes = 8 * 1024 * 1024): Promise<string> {
   if (!uri) return '';
