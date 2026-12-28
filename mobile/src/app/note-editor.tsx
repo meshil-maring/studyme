@@ -604,7 +604,11 @@ export default function NoteEditorScreen() {
               <FolderPath path={path} prefix={editing ? 'In Notes' : 'Adding to Notes'} />
             </View>
 
-            <View className="flex-row items-center gap-1">
+            {/* One box: the title, with the microphone inside it on the right. */}
+            <View
+              style={{ borderWidth: 1.5, borderColor: titleFocused ? colors.primary : colors.line }}
+              className="flex-row items-center rounded-2xl bg-card pr-1.5"
+            >
               <TextInput
                 ref={setupTitleRef}
                 value={title}
@@ -617,13 +621,14 @@ export default function NoteEditorScreen() {
                 onSubmitEditing={startWriting}
                 onFocus={() => setTitleFocused(true)}
                 onBlur={() => setTitleFocused(false)}
-                style={{ ...NO_WEB_FOCUS_RING, borderWidth: 1.5, borderColor: titleFocused ? colors.primary : colors.line }}
-                className="flex-1 rounded-xl bg-card px-4 py-3 text-xl font-bold text-ink"
+                style={NO_WEB_FOCUS_RING}
+                className="min-w-0 flex-1 py-3.5 pl-4 pr-2 text-xl font-bold text-ink"
               />
               <VoiceButton label="Title" field="line" onText={(spoken) => setTitle((t) => appendSpoken(t, spoken, 'line'))} />
             </View>
 
-            <View className="gap-2" accessibilityRole="radiogroup">
+            {/* The kinds side by side, all as tall as the tallest. */}
+            <View className="flex-row gap-2.5" accessibilityRole="radiogroup">
               {styleChoices.map((option) => {
                 const selected = style === option.style;
                 return (
@@ -633,20 +638,27 @@ export default function NoteEditorScreen() {
                     accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
                     accessibilityLabel={`${option.label} notes: ${option.hint}`}
-                    className={`flex-row items-center gap-3 rounded-2xl border px-3.5 py-3 ${
+                    style={{ borderWidth: 1.5 }}
+                    className={`min-w-0 flex-1 items-center rounded-2xl px-2 pb-3.5 pt-4 ${
                       selected ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'
                     }`}
                   >
-                    <Icon name={option.icon} size={24} color={selected ? colors.primary : colors.muted} />
-                    <View className="flex-1">
-                      <Text className={`text-base font-bold ${selected ? 'text-primary' : 'text-ink'}`}>{option.label}</Text>
-                      <Text className="text-xs text-muted">{option.hint}</Text>
+                    <View className={`h-12 w-12 items-center justify-center rounded-full ${selected ? 'bg-primary' : 'bg-surface'}`}>
+                      <Icon name={option.icon} size={24} color={selected ? colors.white : colors.muted} />
                     </View>
-                    <Icon
-                      name={selected ? 'radio-button-on' : 'radio-button-off'}
-                      size={22}
-                      color={selected ? colors.primary : colors.faint}
-                    />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      className={`mt-2.5 text-center text-base font-bold ${selected ? 'text-primary' : 'text-ink'}`}
+                    >
+                      {option.label}
+                    </Text>
+                    <Text className="mt-0.5 text-center text-xs text-muted">{option.hint}</Text>
+                    {selected ? (
+                      <View className="absolute right-2 top-2">
+                        <Icon name="checkmark-circle" size={20} color={colors.primary} />
+                      </View>
+                    ) : null}
                   </Pressable>
                 );
               })}
