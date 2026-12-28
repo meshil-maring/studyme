@@ -122,10 +122,10 @@ describe('planning the calendar with StudyMe AI', () => {
       ],
     });
     expect(screen.getByText('Study: Biology')).toBeOnTheScreen();
-    expect(screen.getByText('Tomorrow 17:00')).toBeOnTheScreen();
+    expect(screen.getByText('Tomorrow 5:00 pm')).toBeOnTheScreen();
     expect(screen.getByText('Exam')).toBeOnTheScreen();
     expect(screen.getByText('Open note: Acids and bases')).toBeOnTheScreen();
-    expect(screen.getByText(/^Revise on .+ at 18:00$/)).toBeOnTheScreen();
+    expect(screen.getByText(/^Revise on .+ at 6:00 pm$/)).toBeOnTheScreen();
     expect(screen.getByText('Reminds 1 day before')).toBeOnTheScreen();
     expect(screen.getByText('Chapters 3 to 5')).toBeOnTheScreen();
     expect(screen.getByText(/1 reminder on days that have passed was left out/)).toBeOnTheScreen();

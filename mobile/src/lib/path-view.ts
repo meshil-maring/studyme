@@ -6,9 +6,14 @@ import { addDays, dayKey, fromDayKey, shortDate, WEEKDAY_NAMES, WEEKDAYS } from 
 import type { MasteryLevel, PathMastery } from './path-mastery';
 import { buildTree, completion, studyItems, type ExerciseAttempt, type ExerciseKind, type NodeState, type NodeTree, type PathNode, type PathSession, type SessionKind } from './paths';
 
+import { uses24Hour } from './time-format';
+
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** "18:30" for 1110 minutes after midnight; the end of the day (1440) is "24:00". */
+/**
+ * "18:30" for 1110 minutes after midnight, whatever the time format: for what an AI reads, and for
+ * working with times. What the student sees is showTime. The end of the day (1440) is "24:00".
+ */
 export const clock = (minute: number) => (minute === 24 * 60 ? '24:00' : `${two(Math.floor(minute / 60) % 24)}:${two(minute % 60)}`);
 
 /** "9:30 am", "12:00 pm", "6:30 pm" for minutes after midnight; the end of the day (1440) is "12:00 am". */
@@ -16,6 +21,9 @@ export function clock12(minute: number): string {
   const hour = Math.floor(minute / 60) % 24;
   return `${hour % 12 || 12}:${two(minute % 60)} ${hour < 12 ? 'am' : 'pm'}`;
 }
+
+/** A time as the student wants it, "5:30 pm" or "17:30" (Settings → Time format, lib/time-format.ts). */
+export const showTime = (minute: number) => (uses24Hour() ? clock(minute) : clock12(minute));
 
 /**
  * A time the student typed, as minutes after midnight; null if it isn't one. Takes "17:30", "1730",
@@ -36,8 +44,8 @@ export function parseClock(text: string): number | null {
   return total <= 24 * 60 ? total : null;
 }
 
-/** "18:30–19:10". */
-export const timeRange = (s: Pick<PathSession, 'startMinute' | 'minutes'>) => `${clock(s.startMinute)}–${clock(s.startMinute + s.minutes)}`;
+/** "18:30–19:10", or "6:30 pm–7:10 pm". */
+export const timeRange = (s: Pick<PathSession, 'startMinute' | 'minutes'>) => `${showTime(s.startMinute)}–${showTime(s.startMinute + s.minutes)}`;
 
 /** "Today", "Tomorrow", or "Wed 9 Dec". */
 export function dayLabel(day: string, today: string): string {
@@ -97,7 +105,7 @@ export function clashWhen(clash: { days: number[]; windows: { from: number; to: 
       : WEEKDAY_OPTIONS.filter((o) => clash.days.includes(o.day))
           .map((o) => o.label)
           .join(', ');
-  return `${days} · ${clash.windows.map((w) => `${clock(w.from)}–${clock(w.to)}`).join(', ')}`;
+  return `${days} · ${clash.windows.map((w) => `${showTime(w.from)}–${showTime(w.to)}`).join(', ')}`;
 }
 
 /** The stage the student is in: the first with a topic or project not completed or skipped. */

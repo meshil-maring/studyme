@@ -155,7 +155,7 @@ describe('notifications', () => {
     expect(mockScheduled.get('calendar-reminder-r1-2026-12-10')!.content).toMatchObject({
       title: 'Study Biology',
       // Worded for when it shows: on the day itself.
-      body: 'Today 17:00 · Biology',
+      body: 'Today 5:00 pm · Biology',
       data: { url: '/study/d1' },
     });
 

@@ -1,4 +1,5 @@
 import type { FavoriteCard } from '@/data/types';
+import { showTime } from '@/lib/path-view';
 import { toPlainText } from '@/lib/rich-text';
 
 /**
@@ -145,9 +146,9 @@ export function isRecallDue(recallAt: string | null | undefined, now: Date = new
   return !!recallAt && new Date(recallAt).getTime() <= now.getTime();
 }
 
-/** "3:05 PM" in the phone's own style. */
+/** "3:05 pm" or "15:05". */
 export function clockTime(date: Date): string {
-  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return showTime(date.getHours() * 60 + date.getMinutes());
 }
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

@@ -96,7 +96,7 @@ describe('reminderAlerts', () => {
       'calendar-reminder-r1-2026-12-09',
       'calendar-reminder-r1-2026-12-10',
     ]);
-    expect(alerts[0]).toMatchObject({ title: 'Study Biology', body: 'Today 17:00 · Biology', url: '/study/deck-1' });
+    expect(alerts[0]).toMatchObject({ title: 'Study Biology', body: 'Today 5:00 pm · Biology', url: '/study/deck-1' });
   });
 
   it('leaves out times that have passed, those too far ahead and reminders that don’t remind', () => {
@@ -131,14 +131,14 @@ describe('reminderAlerts', () => {
 describe('reminderWords', () => {
   it('says when an exam is, and wishes luck on the day', () => {
     const exam = reminder({ kind: 'exam', title: 'Physics', day: '2026-12-08', minute: 9 * 60 });
-    expect(reminderWords(exam, '2026-12-08', NOW)).toEqual({ title: 'Exam tomorrow: Physics', body: '09:00 · Plan some revision before it.' });
-    expect(reminderWords(exam, '2026-12-08', new Date(2026, 11, 8, 8, 0)).body).toBe('09:00 · Good luck!');
+    expect(reminderWords(exam, '2026-12-08', NOW)).toEqual({ title: 'Exam tomorrow: Physics', body: '9:00 am · Plan some revision before it.' });
+    expect(reminderWords(exam, '2026-12-08', new Date(2026, 11, 8, 8, 0)).body).toBe('9:00 am · Good luck!');
     const linked = { ...exam, link: { kind: 'folder' as const, id: 'f1', title: 'Physics notes' } };
-    expect(reminderWords(linked, '2026-12-08', NOW).body).toBe('09:00 · Revise: Physics notes');
+    expect(reminderWords(linked, '2026-12-08', NOW).body).toBe('9:00 am · Revise: Physics notes');
   });
 
   it('describes a day from now', () => {
-    expect(whenWords(reminder(), '2026-12-08', NOW)).toBe('Tomorrow 17:00');
+    expect(whenWords(reminder(), '2026-12-08', NOW)).toBe('Tomorrow 5:00 pm');
     expect(whenWords(reminder({ minute: null }), '2026-12-07', NOW)).toBe('Today');
   });
 });
@@ -188,7 +188,7 @@ describe('words', () => {
 
   it('says when it reminds', () => {
     expect(alertWords(reminder({ alertMinutes: 30 }))).toBe('30 min before');
-    expect(alertWords(reminder({ minute: null, alertMinutes: 0 }))).toBe('On the day, 09:00');
+    expect(alertWords(reminder({ minute: null, alertMinutes: 0 }))).toBe('On the day, 9:00 am');
     expect(alertWords(reminder({ alertMinutes: 45 }))).toBe('45 min before');
     expect(alertWords(reminder({ alertMinutes: null }))).toBe('No reminder');
   });

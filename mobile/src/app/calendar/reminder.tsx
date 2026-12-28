@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ClockField } from '@/components/calendar/clock-picker';
 import { DayField } from '@/components/calendar/day-field';
-import { ChipRow, Field, LAST_MINUTE, NO_WEB_FOCUS_RING, REPEAT_OPTIONS, SwitchRow } from '@/components/calendar/form-parts';
+import { ChipRow, Field, NO_WEB_FOCUS_RING, REPEAT_OPTIONS, SwitchRow } from '@/components/calendar/form-parts';
 import { LinkPicker } from '@/components/calendar/link-picker';
-import { ChoiceCards, TimeField, WeekdayPicker } from '@/components/paths/parts';
+import { ChoiceCards, WeekdayPicker } from '@/components/paths/parts';
 import { Button, EmptyState, Icon, IconButton, useColors } from '@/components/ui';
 import {
   addCalendarReminder,
@@ -42,7 +43,7 @@ import {
 } from '@/lib/calendar-reminders';
 import { confirm } from '@/lib/confirm';
 import { addDays, dayKey, fromDayKey } from '@/lib/dates';
-import { clock, dayLabel } from '@/lib/path-view';
+import { dayLabel, showTime } from '@/lib/path-view';
 import { refreshReminderAlerts } from '@/services/notifications';
 
 const OFFSET_LABELS: Record<(typeof REVISION_OFFSETS)[number], string> = {
@@ -355,11 +356,11 @@ function ReminderForm({ existing, planned, params }: { existing: CalendarReminde
         <View className="gap-3 rounded-2xl border border-line bg-card p-3">
           <SwitchRow
             label="All day"
-            hint={allDay ? `Reminds at ${clock(ALL_DAY_ALERT_MINUTE)}` : 'Or pick a time below'}
+            hint={allDay ? `Reminds at ${showTime(ALL_DAY_ALERT_MINUTE)}` : 'Or pick a time below'}
             value={allDay}
             onChange={changeAllDay}
           />
-          {allDay ? null : <TimeField label="Time" value={minute} min={0} max={LAST_MINUTE} onChange={setMinute} />}
+          {allDay ? null : <ClockField label="Time" title={exam ? 'Exam time' : 'Reminder time'} value={minute} onChange={setMinute} />}
         </View>
 
         {exam ? null : (
@@ -424,7 +425,7 @@ function ReminderForm({ existing, planned, params }: { existing: CalendarReminde
                     />
                     <Text className="flex-1 text-sm text-ink">
                       {dayLabel(r.day, today)}
-                      {r.minute !== null ? ` · ${clock(r.minute)}` : ''}
+                      {r.minute !== null ? ` · ${showTime(r.minute)}` : ''}
                     </Text>
                   </View>
                 ))}
@@ -456,12 +457,12 @@ function ReminderForm({ existing, planned, params }: { existing: CalendarReminde
                     );
                   })}
                 </View>
-                <TimeField label="Revise at" value={revisionMinute} min={0} max={LAST_MINUTE} onChange={setRevisionMinute} />
+                <ClockField label="Revise at" value={revisionMinute} onChange={setRevisionMinute} />
                 <Text accessibilityLiveRegion="polite" className="text-xs text-muted">
                   {revisionToAdd.length > 0
                     ? `Adds ${revisionToAdd.length} revision ${revisionToAdd.length === 1 ? 'day' : 'days'}: ${revisionToAdd
                         .map((d) => dayLabel(d, today))
-                        .join(', ')}, at ${clock(revisionMinute)}. Each opens ${link ? link.title : 'the calendar'}.`
+                        .join(', ')}, at ${showTime(revisionMinute)}. Each opens ${link ? link.title : 'the calendar'}.`
                     : 'No revision days to add: pick days still to come before the exam.'}
                 </Text>
               </>

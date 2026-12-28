@@ -10,9 +10,6 @@ import type { Repeat } from '@/lib/calendar-reminders';
 /** Keeps the browser's focus ring off the form's text boxes (they have their own border). */
 export const NO_WEB_FOCUS_RING = { outlineStyle: 'none' } as unknown as TextStyle;
 
-/** The last minute of the day, for time pickers. */
-export const LAST_MINUTE = 24 * 60 - 1;
-
 /** How a reminder or study session can repeat. */
 export const REPEAT_OPTIONS: { value: Repeat; label: string }[] = [
   { value: 'none', label: 'Once' },

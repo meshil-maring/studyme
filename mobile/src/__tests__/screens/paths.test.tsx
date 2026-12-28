@@ -140,15 +140,15 @@ describe('typing study times', () => {
     await fireEvent(starts, 'focus');
     await fireEvent.changeText(starts, '5:30 pm');
     await fireEvent(starts, 'blur');
-    expect(await screen.findByText(/^17:30 – 19:00/)).toBeTruthy();
+    expect(await screen.findByText(/^5:30 pm – 7:00 pm/)).toBeTruthy();
 
     // Ending before it starts doesn't fit.
     const ends = screen.getByLabelText('Ends time');
     await fireEvent(ends, 'focus');
     await fireEvent.changeText(ends, '17:00');
     await fireEvent(ends, 'blur');
-    expect(await screen.findByText('Between 17:45 and 24:00.')).toBeTruthy();
-    expect(screen.getByText(/^17:30 – 19:00/)).toBeTruthy();
+    expect(await screen.findByText('Between 5:45 pm and 12:00 am.')).toBeTruthy();
+    expect(screen.getByText(/^5:30 pm – 7:00 pm/)).toBeTruthy();
 
     await fireEvent(ends, 'focus');
     await fireEvent.changeText(ends, 'soon');
@@ -157,8 +157,14 @@ describe('typing study times', () => {
 
     // And the buttons still step by 15 minutes.
     await fireEvent.press(screen.getByLabelText('Later: Ends'));
-    expect(await screen.findByText(/^17:30 – 19:15/)).toBeTruthy();
+    expect(await screen.findByText(/^5:30 pm – 7:15 pm/)).toBeTruthy();
     expect(screen.queryByText('Type a time like 17:30 or 5:30 pm.')).toBeNull();
+
+    // Midnight as an end is the end of the day.
+    await fireEvent(ends, 'focus');
+    await fireEvent.changeText(ends, '12:00 am');
+    await fireEvent(ends, 'blur');
+    expect(await screen.findByText(/^5:30 pm – 12:00 am/)).toBeTruthy();
   });
 });
 

@@ -116,6 +116,31 @@ describe('Calendar reminder form', () => {
     expect(options).toEqual({ minute: 17 * 60, alertMinutes: 0 });
   });
 
+  it('sets the exam time and the revision time on the clock', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ kind: 'exam', day: inDays(10) });
+    await render(<ReminderScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Exam name'), 'Physics exam');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Time 9:00 am. Change' }));
+    expect(screen.getByText('Exam time')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Type the time' }));
+    await fireEvent.changeText(screen.getByLabelText('Hour'), '2');
+    await fireEvent.changeText(screen.getByLabelText('Minutes'), '15');
+    await fireEvent.press(screen.getByRole('radio', { name: 'pm' }));
+    await fireEvent.press(screen.getByText('Set time'));
+    expect(screen.getByRole('button', { name: 'Time 2:15 pm. Change' })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Revise at 5:00 pm. Change' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'am' }));
+    await fireEvent.press(screen.getByText('Set time'));
+    expect(screen.getByText(/^Adds 3 revision days: .* at 5:00 am\./)).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('Add exam'));
+    await waitFor(() => expect(mockedReminders.planRevisionDays).toHaveBeenCalled());
+    expect(mockedReminders.addCalendarReminder.mock.calls[0][1]).toMatchObject({ minute: 14 * 60 + 15 });
+    expect(mockedReminders.planRevisionDays.mock.calls[0][3]).toEqual({ minute: 5 * 60, alertMinutes: 0 });
+  });
+
   it('edits a saved reminder', async () => {
     const saved = calendarReminder({ id: 'r1', day: inDays(1), title: 'Study Biology' });
     mockedReminders.getCalendarReminder.mockResolvedValue(saved);

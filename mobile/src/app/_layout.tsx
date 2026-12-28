@@ -23,6 +23,7 @@ import { PomodoroProvider } from '@/providers/pomodoro';
 import { AppTextProvider, useAppText } from '@/providers/app-text';
 import { ReadingSizeProvider } from '@/providers/reading-size';
 import { ThemeProvider } from '@/providers/theme';
+import { TimeFormatProvider } from '@/providers/time-format';
 import { AccountProvider } from '@/providers/account';
 import { QueryProvider } from '@/providers/query';
 import { headerOptions } from '@/lib/header-options';
@@ -60,6 +61,8 @@ export default function RootLayout() {
         <AccountProvider>
           {/* Light or dark colours, from Settings → Appearance (providers/theme.tsx). */}
           <ThemeProvider>
+            {/* Times as 5:30 pm or 17:30, from Settings (providers/time-format.tsx). */}
+            <TimeFormatProvider>
             {/* Text size and font for the whole app, from Settings (providers/app-text.tsx). */}
             <AppTextProvider>
             {/* Text size for notes and flashcards, from Settings (providers/reading-size.tsx). */}
@@ -73,6 +76,7 @@ export default function RootLayout() {
               </FocusSoundProvider>
             </ReadingSizeProvider>
             </AppTextProvider>
+            </TimeFormatProvider>
           </ThemeProvider>
         </AccountProvider>
       </QueryProvider>

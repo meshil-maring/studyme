@@ -4,7 +4,7 @@
 // add them through the StudyMeAI connector (backend/src/mcp/reminders.ts): this builds that prompt.
 import { DEFAULT_REVISION_MINUTE, revisionDays, type LinkKind, type ReminderDraft } from './calendar-reminders';
 import { fromDayKey, shortDate } from './dates';
-import { clock } from './path-view';
+import { showTime } from './path-view';
 
 /** A reminder StudyMe AI planned, as the app adds it, with an exam's revision days. */
 export type PlannedReminder = Omit<ReminderDraft, 'endMinute'> & {
@@ -91,5 +91,5 @@ export function revisionWords(days: string[], minute: number): string {
   if (days.length === 0) return '';
   const dates = days.map((d) => shortDate(fromDayKey(d)));
   const list = dates.length === 1 ? dates[0] : `${dates.slice(0, -1).join(', ')} and ${dates.at(-1)}`;
-  return `Revise on ${list} at ${clock(minute)}`;
+  return `Revise on ${list} at ${showTime(minute)}`;
 }

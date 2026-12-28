@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TimeField } from '@/components/paths/parts';
 import { Button, scaled } from '@/components/ui';
 import { addDays, dayKey, fromDayKey } from '@/lib/dates';
-import { clock, dayLabel } from '@/lib/path-view';
+import { dayLabel, showTime } from '@/lib/path-view';
 
 import { DayField } from './day-field';
 
@@ -116,7 +116,7 @@ function WhenForm({
           />
         </View>
         <Text accessibilityLiveRegion="polite" className="px-1 text-sm text-muted">
-          {dayLabel(day, today)} at {clock(minute)}
+          {dayLabel(day, today)} at {showTime(minute)}
         </Text>
         {problem ? <Text className="px-1 text-sm text-alert">{problem}</Text> : null}
         <View className="flex-row gap-2">

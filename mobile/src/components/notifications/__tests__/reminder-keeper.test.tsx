@@ -67,7 +67,7 @@ describe('ReminderKeeper', () => {
     });
     await settle();
     expect(screen.getByText('Study Biology')).toBeOnTheScreen();
-    expect(screen.getByText('Today 17:00 · Chapters 3 to 5')).toBeOnTheScreen();
+    expect(screen.getByText('Today 5:00 pm · Chapters 3 to 5')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
     expect(mockedReminders.setReminderDone).toHaveBeenCalledWith(expect.anything(), 'r1', '2026-12-07', true);

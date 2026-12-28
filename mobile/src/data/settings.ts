@@ -12,6 +12,8 @@ export const SETTINGS = {
   noteHandwriting: 'note_handwriting',
   showNotePages: 'show_note_pages',
   theme: 'theme',
+  /** Times as 5:30 pm or 17:30 (lib/time-format.ts). */
+  timeFormat: 'time_format',
   readingSize: 'reading_size',
   readingFont: 'reading_font',
   /** Text size for the whole app: menus, lists, buttons, headers (lib/app-text.ts). */
@@ -229,6 +231,20 @@ export async function getThemePreference(db: SQLiteDatabase): Promise<ThemePrefe
 
 export async function setThemePreference(db: SQLiteDatabase, theme: ThemePreference): Promise<void> {
   await setSetting(db, SETTINGS.theme, theme);
+}
+
+/** Times as 5:30 pm ('12') or 17:30 ('24'), or as the phone shows them. */
+export const TIME_FORMATS = ['system', '12', '24'] as const;
+export type TimeFormat = (typeof TIME_FORMATS)[number];
+
+/** The chosen time format (follows the phone by default). */
+export async function getTimeFormat(db: SQLiteDatabase): Promise<TimeFormat> {
+  const value = await getSetting(db, SETTINGS.timeFormat);
+  return TIME_FORMATS.find((format) => format === value) ?? 'system';
+}
+
+export async function setTimeFormat(db: SQLiteDatabase, format: TimeFormat): Promise<void> {
+  await setSetting(db, SETTINGS.timeFormat, format);
 }
 
 /** Text sizes for notes and flashcards, smallest first ('base' = Medium, the default). */

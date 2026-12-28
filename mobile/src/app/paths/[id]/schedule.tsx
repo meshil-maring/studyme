@@ -14,7 +14,7 @@ import { recordPathStudy } from '@/data/path-integration';
 import { markSession } from '@/data/paths';
 import { usePath } from '@/hooks/use-path';
 import { addDays, dayKey } from '@/lib/dates';
-import { clock, dayLabel, dayOptions, timeRange } from '@/lib/path-view';
+import { dayLabel, dayOptions, showTime, timeRange } from '@/lib/path-view';
 import type { PathSession } from '@/lib/paths';
 import { refreshSessionAlerts } from '@/services/path-alerts';
 
@@ -203,9 +203,9 @@ function MoveSheet({
       <View className="gap-4 rounded-t-3xl bg-card p-5" style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
         <Text className="text-lg font-bold text-ink">Move session</Text>
         <Chips label="Day" options={options} value={day} onChange={setDay} />
-        <Stepper label="Starts at" value={start} text={clock(start)} step={15} min={0} max={24 * 60 - session.minutes} onChange={setStart} />
+        <Stepper label="Starts at" value={start} text={showTime(start)} step={15} min={0} max={24 * 60 - session.minutes} onChange={setStart} />
         <Text className="text-sm text-muted">
-          {clock(start)}–{clock(start + session.minutes)} · {session.minutes} min
+          {showTime(start)}–{showTime(start + session.minutes)} · {session.minutes} min
         </Text>
         {problem ? <Text className="text-sm text-alert">{problem}</Text> : null}
         <Button label="Move here" icon="checkmark" onPress={() => void onMove({ day, startMinute: start }).then(setProblem)} />

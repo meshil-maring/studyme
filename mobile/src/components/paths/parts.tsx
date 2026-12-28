@@ -7,7 +7,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, Vi
 import { Icon, useColors, type IconName } from '@/components/ui';
 import type { Recommendation } from '@/lib/path-adapt';
 import type { MasteryLevel } from '@/lib/path-mastery';
-import { clock, dayLabel, duration, MASTERY_LEVELS, NODE_STATES, parseClock, SESSION_KINDS, timeRange, WEEKDAY_OPTIONS } from '@/lib/path-view';
+import { dayLabel, duration, MASTERY_LEVELS, NODE_STATES, parseClock, SESSION_KINDS, showTime, timeRange, WEEKDAY_OPTIONS } from '@/lib/path-view';
 import { MAX_WINDOWS, MIN_WINDOW, type NodeState, type PathExercise, type PathNode, type PathSession, type TimeWindow } from '@/lib/paths';
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -335,13 +335,13 @@ export function TimeWindowsEditor({ windows, onChange }: { windows: TimeWindow[]
           <View key={i} className="gap-2 rounded-xl bg-surface p-3">
             <View className="flex-row items-center justify-between">
               <Text className="text-sm font-bold text-ink">
-                {clock(w.from)} – {clock(w.to)} <Text className="font-normal text-muted">· {duration(w.to - w.from)}</Text>
+                {showTime(w.from)} – {showTime(w.to)} <Text className="font-normal text-muted">· {duration(w.to - w.from)}</Text>
               </Text>
               {sorted.length > 1 ? (
                 <Pressable
                   onPress={() => onChange(sorted.filter((_, k) => k !== i))}
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove ${clock(w.from)} to ${clock(w.to)}`}
+                  accessibilityLabel={`Remove ${showTime(w.from)} to ${showTime(w.to)}`}
                   hitSlop={10}
                 >
                   <Icon name="close" size={18} color={colors.muted} />
@@ -370,12 +370,12 @@ export function TimeWindowsEditor({ windows, onChange }: { windows: TimeWindow[]
                 onPress={() => add(window)}
                 disabled={taken}
                 accessibilityRole="button"
-                accessibilityLabel={`Add ${label}, ${clock(window.from)} to ${clock(window.to)}`}
+                accessibilityLabel={`Add ${label}, ${showTime(window.from)} to ${showTime(window.to)}`}
                 accessibilityState={{ disabled: taken }}
                 className={`rounded-full px-3 py-1 ${taken ? 'bg-surface opacity-50' : 'bg-surface active:bg-line'}`}
               >
                 <Text className="text-xs font-semibold text-ink">
-                  {label} {clock(window.from)}
+                  {label} {showTime(window.from)}
                 </Text>
               </Pressable>
             );
@@ -400,12 +400,14 @@ export function TimeField({ label, value, min, max, onChange }: { label: string;
 
   const commit = () => {
     if (draft === null) return;
-    const typed = parseClock(draft);
+    const read = parseClock(draft);
+    // Midnight as an end (12:00 am, 0:00) is the end of the day.
+    const typed = read === 0 && min > 0 && max === 24 * 60 ? max : read;
     setDraft(null);
     if (typed === null) {
       setProblem('Type a time like 17:30 or 5:30 pm.');
     } else if (typed < min || typed > max) {
-      setProblem(`Between ${clock(min)} and ${clock(max)}.`);
+      setProblem(`Between ${showTime(min)} and ${showTime(max)}.`);
     } else {
       setProblem(null);
       if (typed !== value) onChange(typed);
@@ -424,9 +426,9 @@ export function TimeField({ label, value, min, max, onChange }: { label: string;
         <Text className="flex-1 text-sm font-semibold text-ink">{label}</Text>
         <StepButton sign="−" label={`Earlier: ${label}`} disabled={value <= min} onPress={() => step(-1)} />
         <TextInput
-          value={draft ?? clock(value)}
+          value={draft ?? showTime(value)}
           onChangeText={setDraft}
-          onFocus={() => setDraft(clock(value))}
+          onFocus={() => setDraft(showTime(value))}
           onBlur={commit}
           onSubmitEditing={commit}
           selectTextOnFocus
@@ -437,7 +439,7 @@ export function TimeField({ label, value, min, max, onChange }: { label: string;
           maxLength={8}
           accessibilityLabel={`${label} time`}
           accessibilityHint="Type a time like 17:30"
-          className={`w-20 rounded-xl border px-1 py-2 text-center text-sm text-ink ${problem ? 'border-alert' : draft !== null ? 'border-primary' : 'border-line'} bg-card`}
+          className={`w-24 rounded-xl border px-1 py-2 text-center text-sm text-ink ${problem ? 'border-alert' : draft !== null ? 'border-primary' : 'border-line'} bg-card`}
           placeholderTextColor={colors.faint}
         />
         <StepButton sign="+" label={`Later: ${label}`} disabled={value >= max} onPress={() => step(1)} />

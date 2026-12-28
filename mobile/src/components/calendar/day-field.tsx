@@ -25,12 +25,15 @@ function chipLabel(day: string, today: string): string {
  */
 export function DayField({
   label,
+  hideLabel = false,
   value,
   onChange,
   today,
   min,
 }: {
   label: string;
+  /** For screen readers only, under a heading that says it already. */
+  hideLabel?: boolean;
   value: string;
   onChange: (day: string) => void;
   today: string;
@@ -45,7 +48,7 @@ export function DayField({
 
   return (
     <View className="gap-2">
-      <Text className="px-1 text-sm font-bold text-ink">{label}</Text>
+      {hideLabel ? null : <Text className="px-1 text-sm font-bold text-ink">{label}</Text>}
       <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup" accessibilityLabel={label}>
         {quick.map((day) => {
           const on = day === value;

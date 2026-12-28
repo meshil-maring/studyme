@@ -37,8 +37,8 @@ describe('a planned exam', () => {
     expect(draft).toMatchObject({ kind: 'exam', day: '2026-12-20', alertMinutes: 1440 });
     expect(plannedRevision(exam, '2026-12-15')).toEqual({ days: ['2026-12-17', '2026-12-19'], minute: 17 * 60 });
     expect(plannedRevision({ ...exam, kind: 'reminder' }, '2026-12-01').days).toEqual([]);
-    expect(revisionWords(['2026-12-17', '2026-12-19'], 18 * 60)).toBe('Revise on Dec 17 and Dec 19 at 18:00');
-    expect(revisionWords(['2026-12-13', '2026-12-17', '2026-12-19'], 17 * 60)).toBe('Revise on Dec 13, Dec 17 and Dec 19 at 17:00');
+    expect(revisionWords(['2026-12-17', '2026-12-19'], 18 * 60)).toBe('Revise on Dec 17 and Dec 19 at 6:00 pm');
+    expect(revisionWords(['2026-12-13', '2026-12-17', '2026-12-19'], 17 * 60)).toBe('Revise on Dec 13, Dec 17 and Dec 19 at 5:00 pm');
     expect(revisionWords([], 17 * 60)).toBe('');
   });
 });

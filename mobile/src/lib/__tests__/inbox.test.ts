@@ -74,12 +74,12 @@ describe('Notifications list', () => {
       ['questions:7', 'Writing more questions didn’t work', '/note-ai?noteId=note1&tabId=t1&only=questions'],
       ['streak:2026-12-09', 'Your 3-day streak ends tonight', '/'],
       ['session:now', 'Now: Practise: Loops', '/paths/p1/topic/n1?sessionId=now'],
-      ['session:later', '18:00 Learn', '/paths/p1/schedule'],
+      ['session:later', '6:00 pm Learn', '/paths/p1/schedule'],
       ['due:2026-12-09', '2 flashcards due today', '/revise?due=1'],
       ['memories:2026-12-09', '5 Memories questions to answer', '/memories'],
       ['paused:p2:2026-12-08', 'Spanish is paused', '/paths/p2'],
     ]);
-    expect(todays.find((item) => item.id === 'session:now')!.detail).toBe('Python · until 12:30');
+    expect(todays.find((item) => item.id === 'session:now')!.detail).toBe('Python · until 12:30 pm');
     expect(todays.find((item) => item.id === 'memories:2026-12-09')!.detail).toBe('2 coming back · 3 new');
   });
 
@@ -100,10 +100,10 @@ describe('Notifications list', () => {
       NOW,
     );
     expect(items.map((i) => [i.id, i.title, i.detail, i.href])).toEqual([
-      ['exam:e1:2026-12-14', 'Exam in 5 days: Physics', '09:00 · Plan some revision before it.', '/calendar?day=2026-12-14'],
+      ['exam:e1:2026-12-14', 'Exam in 5 days: Physics', '9:00 am · Plan some revision before it.', '/calendar?day=2026-12-14'],
       ['reminder:r2:2026-12-09', 'Read chapter 4', 'Today', '/calendar?day=2026-12-09'],
-      ['reminder:r1:2026-12-09', 'Study Biology', 'Today 17:00 · Biology', '/study/d1'],
-      ['reminder:weekly:2026-12-09', 'Spanish', 'Today 17:00', '/calendar?day=2026-12-09'],
+      ['reminder:r1:2026-12-09', 'Study Biology', 'Today 5:00 pm · Biology', '/study/d1'],
+      ['reminder:weekly:2026-12-09', 'Spanish', 'Today 5:00 pm', '/calendar?day=2026-12-09'],
       ['recall:2026-12-09:2', '2 cards to recall', 'You asked to see them again: they’re ready now.', '/recall'],
     ]);
   });

@@ -12,7 +12,7 @@ import { addDays, dayKey, daysBetween, fromDayKey, WEEKDAY_NAMES } from './dates
 import { planResult, questionsResult, questionsUrl } from './notifications';
 import { sessionUrl } from './path-alerts';
 import { AUTO_PAUSE_DAYS } from './path-schedule';
-import { clock, SESSION_KINDS, timeRange } from './path-view';
+import { SESSION_KINDS, showTime, timeRange } from './path-view';
 import type { PathSession, PathStatus } from './paths';
 import { goalStreaks } from './streaks';
 
@@ -115,8 +115,8 @@ export function inboxItems(input: InboxInput, now: Date): InboxItem[] {
     const path = paths.get(s.pathId)?.title ?? 'Learning path';
     add(
       s.startMinute <= nowMinute
-        ? { id: `session:${s.id}`, icon: SESSION_KINDS[s.kind].icon, tone: 'cta', title: `Now: ${what}`, detail: `${path} · until ${clock(s.startMinute + s.minutes)}`, href: sessionUrl(s) }
-        : { id: `session:${s.id}`, icon: SESSION_KINDS[s.kind].icon, tone: 'primary', title: `${clock(s.startMinute)} ${what}`, detail: `${path} · ${timeRange(s)}`, href: sessionUrl(s) },
+        ? { id: `session:${s.id}`, icon: SESSION_KINDS[s.kind].icon, tone: 'cta', title: `Now: ${what}`, detail: `${path} · until ${showTime(s.startMinute + s.minutes)}`, href: sessionUrl(s) }
+        : { id: `session:${s.id}`, icon: SESSION_KINDS[s.kind].icon, tone: 'primary', title: `${showTime(s.startMinute)} ${what}`, detail: `${path} · ${timeRange(s)}`, href: sessionUrl(s) },
     );
   }
 

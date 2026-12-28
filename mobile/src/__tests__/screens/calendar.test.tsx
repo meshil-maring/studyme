@@ -117,7 +117,7 @@ describe('Calendar', () => {
     mockedCalendar.loadCalendar.mockResolvedValue(source({ reminders: [{ ...biology, createdBy: 'Claude', alertMinutes: null }] }));
     await render(<CalendarScreen />);
     await fireEvent.press(await screen.findByText('Study Biology'));
-    expect(screen.getByText('Today 23:30 · No reminder · Added by Claude')).toBeOnTheScreen();
+    expect(screen.getByText('Today 11:30 pm · No reminder · Added by Claude')).toBeOnTheScreen();
   });
 
   it('ticks a reminder off with its circle', async () => {

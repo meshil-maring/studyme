@@ -2,7 +2,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { Icon, useColors } from '@/components/ui';
 import type { AgendaItem, AgendaTone } from '@/lib/calendar';
-import { clock } from '@/lib/path-view';
+import { showTime } from '@/lib/path-view';
 
 /** The soft tile behind each kind's icon. */
 export const TONE_SOFT: Record<AgendaTone, string> = {
@@ -16,8 +16,8 @@ export const TONE_SOFT: Record<AgendaTone, string> = {
 /** What a row's time column says, also read out. */
 function timeText(item: AgendaItem): { top: string; bottom?: string; spoken: string } {
   if (item.minute === null) return { top: 'All day', spoken: 'All day' };
-  if (item.until !== undefined) return { top: clock(item.minute), bottom: clock(item.until), spoken: `${clock(item.minute)} to ${clock(item.until)}` };
-  return { top: clock(item.minute), spoken: clock(item.minute) };
+  if (item.until !== undefined) return { top: showTime(item.minute), bottom: showTime(item.until), spoken: `${showTime(item.minute)} to ${showTime(item.until)}` };
+  return { top: showTime(item.minute), spoken: showTime(item.minute) };
 }
 
 /**
@@ -49,7 +49,7 @@ export function AgendaRow({
         accessibilityLabel={`${time.spoken}. ${item.title}. ${item.detail}${item.done ? '. Done' : ''}`}
         className="flex-1 flex-row items-center gap-3 py-3 pl-4 pr-2 active:bg-surface"
       >
-        <View className="w-12">
+        <View className="w-18">
           <Text className={`text-xs font-bold ${quiet ? 'text-muted' : 'text-ink'}`}>{time.top}</Text>
           {time.bottom ? <Text className="text-xs text-muted">{time.bottom}</Text> : null}
         </View>

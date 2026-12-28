@@ -2,7 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addExercises, addNodes, createPath, getExercise, listExerciseAttempts, recordReveal, saveExerciseAttempt, setAttemptFeedback } from '@/data/paths';
 import { pathMastery } from '@/lib/path-mastery';
-import { clashWhen, clock, dayLabel, dayOptions, duration, missedRecap, nextItem, parseClock, pastDayLabel, pathStats, timeRange } from '@/lib/path-view';
+import { clashWhen, clock, dayLabel, dayOptions, duration, missedRecap, nextItem, parseClock, pastDayLabel, pathStats, showTime, timeRange } from '@/lib/path-view';
+import { setUses24Hour } from '@/lib/time-format';
 import { missedDaysInARow } from '@/lib/path-schedule';
 import { tidyCriteria, type ExerciseAttempt, type PathNode, type PathSession } from '@/lib/paths';
 import { createTestDb } from '@/test-utils/test-db';
@@ -39,7 +40,12 @@ describe('typed times', () => {
 describe('labels', () => {
   it('writes times, days and durations', () => {
     expect(clock(18 * 60 + 5)).toBe('18:05');
+    expect(timeRange({ startMinute: 1080, minutes: 45 })).toBe('6:00 pm–6:45 pm');
+    setUses24Hour(true);
     expect(timeRange({ startMinute: 1080, minutes: 45 })).toBe('18:00–18:45');
+    expect(showTime(24 * 60)).toBe('24:00');
+    setUses24Hour(false);
+    expect(showTime(24 * 60)).toBe('12:00 am');
     expect(dayLabel('2026-12-07', '2026-12-07')).toBe('Today');
     expect(dayLabel('2026-12-08', '2026-12-07')).toBe('Tomorrow');
     expect(dayLabel('2026-12-06', '2026-12-07')).toBe('Yesterday');
@@ -275,7 +281,7 @@ describe('missed sessions on Today', () => {
 
 describe('clashWhen', () => {
   it('says the shared days (Monday first) and times', () => {
-    expect(clashWhen({ days: [0, 3, 1], windows: [{ from: 19 * 60, to: 20 * 60 }] })).toBe('Mon, Wed, Sun · 19:00–20:00');
-    expect(clashWhen({ days: [0, 1, 2, 3, 4, 5, 6], windows: [{ from: 7 * 60, to: 8 * 60 }, { from: 19 * 60, to: 20 * 60 }] })).toBe('Every day · 07:00–08:00, 19:00–20:00');
+    expect(clashWhen({ days: [0, 3, 1], windows: [{ from: 19 * 60, to: 20 * 60 }] })).toBe('Mon, Wed, Sun · 7:00 pm–8:00 pm');
+    expect(clashWhen({ days: [0, 1, 2, 3, 4, 5, 6], windows: [{ from: 7 * 60, to: 8 * 60 }, { from: 19 * 60, to: 20 * 60 }] })).toBe('Every day · 7:00 am–8:00 am, 7:00 pm–8:00 pm');
   });
 });

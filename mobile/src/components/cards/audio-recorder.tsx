@@ -10,6 +10,7 @@ import { Modal, Pressable, Text, View } from 'react-native';
 
 import { Icon, useColors } from '@/components/ui';
 import type { PickedFile } from '@/lib/attachment-files';
+import { clockTime } from '@/lib/recall';
 
 type Props = {
   visible: boolean;
@@ -53,7 +54,7 @@ function Recorder({ onCancel, onDone }: Omit<Props, 'visible'>) {
     await recorder.stop();
     await setAudioModeAsync({ allowsRecording: false });
     if (recorder.uri) {
-      const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const stamp = clockTime(new Date());
       onDone({ kind: 'audio', uri: recorder.uri, name: `Voice note ${stamp}`, mimeType: null });
     }
   }

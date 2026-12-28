@@ -19,7 +19,7 @@ import type { IconName } from '@/components/ui';
 
 import { addDays, dayKey, daysBetween, fromDayKey, shortDate, WEEKDAYS } from './dates';
 import { KINDS, type PhoneAlert } from './notifications';
-import { clock, clock12, dayLabel, duration } from './path-view';
+import { dayLabel, duration, showTime } from './path-view';
 
 export type ReminderKind = 'reminder' | 'exam' | 'study';
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly';
@@ -151,8 +151,8 @@ export function sessionSpan(r: Session & Pick<CalendarReminder, 'kind'>): { from
   return r.kind === 'study' && r.minute !== null && r.endMinute !== null ? { from: r.minute, to: r.endMinute } : null;
 }
 
-/** "9:30 am – 11:00 am". */
-export const sessionRange = (from: number, to: number) => `${clock12(from)} – ${clock12(to)}`;
+/** "9:30 am – 11:00 am", or "09:30 – 11:00". */
+export const sessionRange = (from: number, to: number) => `${showTime(from)} – ${showTime(to)}`;
 
 /** "1 h 30 min": how long a session is. */
 export const sessionLength = (from: number, to: number) => duration(to - from);
@@ -243,7 +243,7 @@ export function whenWords(r: Pick<CalendarReminder, 'minute'> & Partial<Pick<Cal
   const label = dayLabel(day, dayKey(now));
   const span = r.kind && r.endMinute !== undefined ? sessionSpan({ kind: r.kind, minute: r.minute, endMinute: r.endMinute }) : null;
   if (span) return `${label} ${sessionRange(span.from, span.to)}`;
-  return r.minute === null ? label : `${label} ${clock(r.minute)}`;
+  return r.minute === null ? label : `${label} ${showTime(r.minute)}`;
 }
 
 /** "today", "tomorrow" or "in 5 days", from `now` to `day`. */
@@ -270,7 +270,7 @@ function studyWords(r: CalendarReminder, day: string, at: Date): { title: string
           ? `Study session in ${duration(minutes)}`
           : 'Study session today'
         : `Study session ${daysAway(day, at)}`;
-  const what = [r.title, span ? sessionRange(span.from, span.to) : clock12(from)].filter(Boolean).join(' ');
+  const what = [r.title, span ? sessionRange(span.from, span.to) : showTime(from)].filter(Boolean).join(' ');
   // What it opens, when it isn't just the session's own name ("Maths" opening the Maths deck).
   const about = r.link && r.link.title.trim().toLowerCase() !== r.title.trim().toLowerCase() ? r.link.title : '';
   return { title, body: [what, about, r.details.trim()].filter(Boolean).join(' · ') };
@@ -281,7 +281,7 @@ export function reminderWords(r: CalendarReminder, day: string, at: Date): { tit
   const about = r.link?.title ?? '';
   if (r.kind === 'study') return studyWords(r, day, at);
   if (r.kind === 'exam') {
-    const time = r.minute === null ? '' : clock(r.minute);
+    const time = r.minute === null ? '' : showTime(r.minute);
     return {
       title: `Exam ${daysAway(day, at)}: ${r.title}`,
       body: [time, about ? `Revise: ${about}` : daysBetween(at, fromDayKey(day)) <= 0 ? 'Good luck!' : 'Plan some revision before it.'].filter(Boolean).join(' · '),
@@ -437,7 +437,13 @@ export const TIMED_ALERTS: AlertOption[] = [
 
 /** Reminder times offered for an all-day reminder or exam. */
 export const ALL_DAY_ALERTS: AlertOption[] = [
-  { minutes: 0, label: `On the day, ${clock(ALL_DAY_ALERT_MINUTE)}` },
+  {
+    minutes: 0,
+    // Read each time: the time format can change.
+    get label() {
+      return `On the day, ${showTime(ALL_DAY_ALERT_MINUTE)}`;
+    },
+  },
   { minutes: DAY_MINUTES, label: '1 day before' },
   { minutes: 2 * DAY_MINUTES, label: '2 days before' },
   { minutes: 7 * DAY_MINUTES, label: '1 week before' },

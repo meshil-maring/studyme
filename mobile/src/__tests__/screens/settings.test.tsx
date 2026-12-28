@@ -3,9 +3,12 @@ import { Uniwind } from 'uniwind';
 
 import SettingsScreen from '@/app/settings';
 import * as settings from '@/data/settings';
+import { showTime } from '@/lib/path-view';
+import { setUses24Hour } from '@/lib/time-format';
 import { AppTextProvider } from '@/providers/app-text';
 import { ReadingSizeProvider } from '@/providers/reading-size';
 import { ThemeProvider } from '@/providers/theme';
+import { TimeFormatProvider } from '@/providers/time-format';
 
 jest.mock('expo-router', () => jest.requireActual('@/test-utils/mock-router').mockRouter);
 jest.mock('expo-sqlite', () => {
@@ -13,9 +16,14 @@ jest.mock('expo-sqlite', () => {
   return { useSQLiteContext: () => db };
 });
 jest.mock('@/data/settings');
+jest.mock('@/services/notifications', () => ({ refreshStudyAlerts: jest.fn(() => Promise.resolve('ok')) }));
+const mockPhone = { is24: false };
+jest.mock('@/services/phone-clock', () => ({ phoneUses24Hour: () => mockPhone.is24 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPhone.is24 = false;
+  jest.mocked(settings.getTimeFormat).mockResolvedValue('system');
   jest.mocked(settings.getThemePreference).mockResolvedValue('system');
   jest.mocked(settings.getReadingSize).mockResolvedValue('base');
   jest.mocked(settings.getReadingFont).mockResolvedValue('default');
@@ -27,16 +35,38 @@ beforeEach(() => {
 async function renderSettings() {
   await render(
     <ThemeProvider>
-      <AppTextProvider>
-        <ReadingSizeProvider>
-          <SettingsScreen />
-        </ReadingSizeProvider>
-      </AppTextProvider>
+      <TimeFormatProvider>
+        <AppTextProvider>
+          <ReadingSizeProvider>
+            <SettingsScreen />
+          </ReadingSizeProvider>
+        </AppTextProvider>
+      </TimeFormatProvider>
     </ThemeProvider>,
   );
 }
 
 describe('Settings', () => {
+  it("shows times as the phone does until another format is picked", async () => {
+    mockPhone.is24 = true;
+    await renderSettings();
+    expect(screen.getByRole('radio', { name: "Same as phone's clock" })).toBeChecked();
+    expect(screen.getByText("Follows your phone's setting, like 17:30")).toBeOnTheScreen();
+    expect(showTime(17 * 60 + 30)).toBe('17:30');
+
+    await fireEvent.press(screen.getByRole('radio', { name: '12-hour' }));
+    expect(settings.setTimeFormat).toHaveBeenCalledWith(expect.anything(), '12');
+    expect(showTime(17 * 60 + 30)).toBe('5:30 pm');
+  });
+
+  it('applies the saved time format on start, whatever the phone does', async () => {
+    jest.mocked(settings.getTimeFormat).mockResolvedValue('24');
+    await renderSettings();
+    await waitFor(() => expect(screen.getByRole('radio', { name: '24-hour' })).toBeChecked());
+    expect(showTime(17 * 60 + 30)).toBe('17:30');
+    setUses24Hour(false);
+  });
+
   it('applies the saved theme on start and shows it picked', async () => {
     jest.mocked(settings.getThemePreference).mockResolvedValue('dark');
     await renderSettings();

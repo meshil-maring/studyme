@@ -13,12 +13,14 @@ import {
   type ReadingFont,
   type ReadingSize,
   type ThemePreference,
+  type TimeFormat,
 } from '@/data/settings';
 import { PHONE_FONT } from '@/lib/react-native-app-font';
 import { useOptionalAccount } from '@/providers/account-context';
 import { useAppTextSetting } from '@/providers/app-text';
 import { FONT_FAMILIES, useReadingSizeSetting } from '@/providers/reading-size';
 import { useThemePreference } from '@/providers/theme';
+import { useTimeFormat } from '@/providers/time-format';
 
 import { inkCanvasAvailable } from '../../modules/ink-canvas';
 
@@ -66,6 +68,7 @@ export default function SettingsScreen() {
     <ScrollView className="flex-1 bg-page" contentContainerClassName="w-full max-w-xl self-center p-5 gap-6">
       <AccountSection />
       <ThemeSection />
+      <TimeFormatSection />
       <AppTextSection />
       <TextSizeSection />
       <FontSection />
@@ -142,6 +145,22 @@ function ThemeSection() {
     <View className="gap-2">
       <SectionTitle>Appearance</SectionTitle>
       <Choices label="Theme" options={THEMES} value={preference} onChange={(v) => void setPreference(v)} />
+    </View>
+  );
+}
+
+/** Every time the app shows, and the clock that sets one. */
+function TimeFormatSection() {
+  const { preference, setPreference, phone24 } = useTimeFormat();
+  const options: { value: TimeFormat; icon: IconName; title: string; subtitle: string }[] = [
+    { value: 'system', icon: 'phone-portrait-outline', title: "Same as phone's clock", subtitle: `Follows your phone's setting, like ${phone24 ? '17:30' : '5:30 pm'}` },
+    { value: '12', icon: 'time-outline', title: '12-hour', subtitle: '5:30 pm' },
+    { value: '24', icon: 'time-outline', title: '24-hour', subtitle: '17:30' },
+  ];
+  return (
+    <View className="gap-2">
+      <SectionTitle>Time format</SectionTitle>
+      <Choices label="Time format" options={options} value={preference} onChange={(v) => void setPreference(v)} />
     </View>
   );
 }

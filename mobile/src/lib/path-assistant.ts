@@ -4,7 +4,7 @@
 // - pathSnapshot: the numbers behind the progress explanation (path_insights), which may only talk
 //   about these numbers.
 import type { PathMastery } from './path-mastery';
-import { currentStage, dayLabel, SESSION_KINDS, timeRange, type PathStats } from './path-view';
+import { clock, currentStage, dayLabel, SESSION_KINDS, type PathStats } from './path-view';
 import { buildTree, studyItems, type LearningPath, type PathNode, type PathSession } from './paths';
 
 /** Longest journey text sent (the server allows 6,000). */
@@ -69,7 +69,7 @@ export function journeyContext(input: {
   const upcoming = sessions
     .filter((s) => s.status === 'planned' && s.day >= today && !settled(s))
     .slice(0, 4)
-    .map((s) => `${dayLabel(s.day, today)} ${timeRange(s)} ${SESSION_KINDS[s.kind].label}${s.nodeId && byId.get(s.nodeId) ? ` ${byId.get(s.nodeId)!.title}` : ''}`);
+    .map((s) => `${dayLabel(s.day, today)} ${clock(s.startMinute)}–${clock(s.startMinute + s.minutes)} ${SESSION_KINDS[s.kind].label}${s.nodeId && byId.get(s.nodeId) ? ` ${byId.get(s.nodeId)!.title}` : ''}`);
   if (upcoming.length) lines.push(`Coming sessions: ${upcoming.join('; ')}.`);
 
   const next = focus ? items[items.findIndex((n) => n.id === focus.id) + 1] : undefined;
