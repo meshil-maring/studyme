@@ -153,6 +153,15 @@ describe('Deck screen', () => {
     });
   });
 
+  it('leaves only the middle button to add cards in an empty deck', async () => {
+    jest.mocked(cards.listCards).mockResolvedValue([]);
+    await render(<DeckScreen />);
+
+    await fireEvent.press(await screen.findByText('Add cards'));
+    expect(screen.getByLabelText('Write a card yourself')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Add card')).toBeNull();
+  });
+
   it('shows cards under their groups, folds a group, and studies one group', async () => {
     const group = (id: string, name: string, position: number) => ({
       id,

@@ -877,9 +877,10 @@ export default function DeckScreen() {
             onPress={() => setPickedSheet('more')}
           />
         </View>
-      ) : (
+      ) : cards.length > 0 || grouped ? (
+        // An empty deck has its own "Add cards" button in the middle; empty groups hide that one.
         <Fab label="Add card" onPress={() => setAdding(true)} />
-      )}
+      ) : null}
 
       <ActionSheet
         visible={adding}
