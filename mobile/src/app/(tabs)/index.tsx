@@ -1,4 +1,3 @@
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
@@ -89,11 +88,7 @@ export default function HomeScreen() {
         className="z-10 flex-row items-center border-b border-line bg-page px-5 pb-3"
         style={{ paddingTop: insets.top + scaled(12) }}
       >
-        <MaterialCommunityIcons name="book-open-variant" size={scaled(48)} color={colors.primary} />
-        <View className="ml-2 flex-1">
-          <Text className="text-2xl font-extrabold leading-7 text-ink">StudyMeAI</Text>
-          <Text className="text-base text-ink">with FlashCard</Text>
-        </View>
+        <Text className="flex-1 text-2xl font-extrabold text-ink">StudyMeAI</Text>
         <Pressable
           onPress={() => router.push('/calendar')}
           hitSlop={8}
