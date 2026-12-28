@@ -11,6 +11,7 @@ const note = (title: string, body: string, createdAt: string, extra: Partial<Not
   summary: '',
   createdBy: null,
   favoritedAt: null,
+  studyMarks: [],
   createdAt,
   updatedAt: createdAt,
   deletedAt: null,

@@ -122,6 +122,7 @@ async function copyNote(db: SQLiteDatabase, note: Row, folderId: string | null, 
     cornell_rows: repoint(String(note.cornell_rows ?? '[]')),
     summary: repoint(String(note.summary ?? '')),
     favorited_at: null,
+    study_marks: null,
     created_at: now,
     updated_at: now,
   });

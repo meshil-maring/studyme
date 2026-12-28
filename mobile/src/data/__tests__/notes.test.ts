@@ -31,6 +31,7 @@ import {
   moveNotes,
   searchNotes,
   setNoteFavorite,
+  setStudyMark,
   updateNote,
 } from '@/data/notes';
 import { createTag, setNoteTags } from '@/data/tags';
@@ -315,7 +316,7 @@ describe('filtering inside a folder', () => {
     const { classId, subject, topic } = await makeTree();
     await createNote(db, topic, { title: 'Inside', style: 'plain' });
     await createNote(db, classId, { title: 'Above', style: 'plain' });
-    const filters = { favoritesOnly: false, aiOnly: false, styles: [], tagIds: [] };
+    const filters = { favoritesOnly: false, aiOnly: false, styles: [], marks: [], tagIds: [] };
 
     const found = await filterNotes(db, '', filters, subject);
     expect(found.notes.map((n) => n.title)).toEqual(['Inside']);
@@ -417,7 +418,7 @@ describe('deleting a note with Good to know', () => {
 });
 
 describe('filterNotes', () => {
-  const none = { favoritesOnly: false, aiOnly: false, styles: [], tagIds: [] };
+  const none = { favoritesOnly: false, aiOnly: false, styles: [], marks: [], tagIds: [] };
   const titles = async (query: string, filters: Partial<Parameters<typeof filterNotes>[2]>) =>
     (await filterNotes(db, query, { ...none, ...filters })).notes.map((n) => n.title).sort();
 
@@ -538,5 +539,55 @@ describe('note links (findLinkedNote)', () => {
     const gone = await createNote(db, null, { title: 'Gone', style: 'plain' });
     await deleteNote(db, gone);
     expect(await listNoteTitles(db)).toEqual([{ id: kept, title: 'Kept', folderId: topic }]);
+  });
+});
+
+describe('setStudyMark', () => {
+  const marksOf = async (id: string) => (await getNote(db, id))?.studyMarks;
+
+  it('adds and takes off marks, on several notes at once, without changing when they were edited', async () => {
+    const a = await createNote(db, null, { title: 'A', style: 'plain' });
+    const b = await createNote(db, null, { title: 'B', style: 'plain' });
+    const edited = (await getNote(db, a))?.updatedAt;
+    expect(await marksOf(a)).toEqual([]);
+
+    await setStudyMark(db, [a, b], 'read', true);
+    await setStudyMark(db, [a], 'read', true); // again: still once
+    await setStudyMark(db, [a], 'important', true);
+    expect(await marksOf(a)).toEqual(['important', 'read']);
+    expect(await marksOf(b)).toEqual(['read']);
+
+    await setStudyMark(db, [a, b], 'read', false);
+    expect(await marksOf(a)).toEqual(['important']);
+    expect(await marksOf(b)).toEqual([]);
+    expect((await getNote(db, a))?.updatedAt).toBe(edited);
+  });
+
+  it('tells "read" from "reading", and keeps both when switched at the same time', async () => {
+    const a = await createNote(db, null, { title: 'A', style: 'plain' });
+    await Promise.all([setStudyMark(db, [a], 'reading', true), setStudyMark(db, [a], 'read', true)]);
+    expect(await marksOf(a)).toEqual(['reading', 'read']);
+    await setStudyMark(db, [a], 'read', false);
+    expect(await marksOf(a)).toEqual(['reading']);
+  });
+
+  it('keeps marks a newer version of the app made', async () => {
+    const a = await createNote(db, null, { title: 'A', style: 'plain' });
+    await db.runAsync("UPDATE notes SET study_marks = 'someday' WHERE id = ?", a);
+    await setStudyMark(db, [a], 'recall', true);
+    await setStudyMark(db, [a], 'recall', false);
+    expect(await db.getFirstAsync('SELECT study_marks FROM notes WHERE id = ?', a)).toEqual({ study_marks: 'someday' });
+  });
+
+  it('filters notes by any of the marks', async () => {
+    const a = await createNote(db, null, { title: 'A', style: 'plain' });
+    const b = await createNote(db, null, { title: 'B', style: 'plain' });
+    await createNote(db, null, { title: 'C', style: 'plain' });
+    await setStudyMark(db, [a], 'recall', true);
+    await setStudyMark(db, [b], 'doubt', true);
+    const filters = { favoritesOnly: false, aiOnly: false, styles: [], tagIds: [] };
+    const found = await filterNotes(db, '', { ...filters, marks: ['recall', 'doubt'] });
+    expect(found.notes.map((n) => n.title).sort()).toEqual(['A', 'B']);
+    expect((await filterNotes(db, '', { ...filters, marks: ['doubt'] })).notes.map((n) => n.title)).toEqual(['B']);
   });
 });

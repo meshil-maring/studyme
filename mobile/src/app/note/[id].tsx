@@ -20,6 +20,7 @@ import { NoteAiBar } from '@/components/notes/note-ai-bar';
 import { NoteImages, NoteImagesProvider, placedImageIds, type ImageSyncState } from '@/components/notes/note-images';
 import { askToDeleteTab, NoteTabActions, NoteTabBar, NoteTabView } from '@/components/notes/note-tabs';
 import { ShareSheet } from '@/components/notes/share-sheet';
+import { StudyMarkChips, StudyMarkEdge, StudyMarkSheet } from '@/components/notes/study-marks';
 import { readerNote, TextbookNote } from '@/components/notes/textbook-note';
 import { ReadAloudButton, ReadAloudPlayer, useReadAloud } from '@/components/notes/read-aloud';
 import { FocusSoundButton } from '@/components/study/focus-sound';
@@ -49,6 +50,7 @@ import {
   listNotes,
   markNoteRead,
   setNoteFavorite,
+  setStudyMark,
   updateNote,
 } from '@/data/notes';
 import {
@@ -66,7 +68,7 @@ import {
 import { listNotePages } from '@/data/note-pages';
 import { listNoteTabs, updateNoteTab } from '@/data/note-tabs';
 import { listTagsForNotes } from '@/data/tags';
-import type { FolderCrumb, Note, NoteAttachment, Tag } from '@/data/types';
+import type { FolderCrumb, Note, NoteAttachment, StudyMark, Tag } from '@/data/types';
 import { useReadingTime } from '@/hooks/use-reading-time';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { removeFile } from '@/lib/attachment-files';
@@ -132,6 +134,8 @@ export default function NoteScreen() {
   const [cardCount, setCardCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
+  // "Mark as": Read, Need to recall, Important… (components/notes/study-marks.tsx).
+  const [marking, setMarking] = useState(false);
   // Share: a link, a PDF, a StudyMe file or text (components/notes/share-sheet.tsx).
   const [shareOpen, setShareOpen] = useState(false);
   const { width: windowWidth } = useWindowDimensions();
@@ -301,6 +305,11 @@ export default function NoteScreen() {
 
   async function toggleFavorite() {
     await setNoteFavorite(db, current.id, current.favoritedAt === null);
+    await load();
+  }
+
+  async function toggleStudyMark(mark: StudyMark, on: boolean) {
+    await setStudyMark(db, [current.id], mark, on);
     await load();
   }
 
@@ -634,6 +643,14 @@ export default function NoteScreen() {
               ? { icon: 'star', label: 'Remove from favourites', tint: 'warning', onPress: toggleFavorite }
               : { icon: 'star-outline', label: 'Add to favourites', tint: 'warning', onPress: toggleFavorite },
             {
+              icon: 'color-palette-outline' as const,
+              label: 'Mark as…',
+              tint: 'cta' as const,
+              badge: current.studyMarks.length > 0 ? current.studyMarks.length : undefined,
+              // After this sheet has closed: two sheets opening at once can fail on iOS.
+              onPress: () => setTimeout(() => setMarking(true), Platform.OS === 'ios' ? 350 : 0),
+            },
+            {
               icon: 'alarm-outline' as const,
               label: 'Remind me to revise it',
               tint: 'cta' as const,
@@ -679,6 +696,13 @@ export default function NoteScreen() {
             : []),
           { icon: 'trash-outline', label: shownTab ? 'Delete the whole note' : 'Delete note', tone: 'danger', onPress: handleDelete },
         ])}
+    />
+    <StudyMarkSheet
+      visible={marking}
+      subtitle={current.title}
+      marks={current.studyMarks}
+      onToggle={(mark, on) => void toggleStudyMark(mark, on)}
+      onClose={() => setMarking(false)}
     />
     <DetailsSheet
       visible={detailsOpen}
@@ -741,6 +765,9 @@ export default function NoteScreen() {
     />
   );
 
+  // What the note is marked as, down the left edge of the page like on its card in the list.
+  const edge = <StudyMarkEdge marks={current.studyMarks} named />;
+
   if (highlighting) {
     return (
       <>
@@ -771,6 +798,7 @@ export default function NoteScreen() {
           />
         </NoteChecksProvider>
         </NoteLinksProvider>
+        {edge}
         {menu}
       </View>
     );
@@ -834,6 +862,7 @@ export default function NoteScreen() {
             ) : null}
           </View>
         ) : null}
+        {focus ? null : edge}
         {menu}
       </View>
     );
@@ -904,6 +933,7 @@ export default function NoteScreen() {
               {current.createdBy ? <AiBadge by={current.createdBy} /> : null}
             </View>
           ) : null}
+          <StudyMarkChips marks={current.studyMarks} onPress={() => setMarking(true)} />
           {tags.length > 0 ? (
             <View className="mt-2 flex-row flex-wrap gap-2">
               {tags.map((tag) => (
@@ -1006,6 +1036,7 @@ export default function NoteScreen() {
         </View>
       </View>
 
+      {edge}
       {menu}
     </View>
   );

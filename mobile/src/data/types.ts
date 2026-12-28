@@ -92,6 +92,9 @@ export type NoteStyle = 'plain' | 'cornell' | 'handwritten';
 /** One row of a Cornell note: a cue (keyword or question) and the notes next to it. */
 export type CornellRow = { cue: string; notes: string };
 
+/** What the student marked a note as; the names and colours are in src/lib/study-marks.ts. */
+export type StudyMark = 'important' | 'recall' | 'doubt' | 'reading' | 'read';
+
 export type Note = {
   id: string;
   folderId: string | null; // null = top level
@@ -102,6 +105,7 @@ export type Note = {
   summary: string; // Cornell notes
   createdBy: string | null; // null = the user; else the AI app that wrote it, e.g. 'Claude'
   favoritedAt: string | null; // null = not a favourite
+  studyMarks: StudyMark[]; // [] = not marked
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

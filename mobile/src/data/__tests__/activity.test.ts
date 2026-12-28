@@ -57,6 +57,7 @@ describe('study activity', () => {
       ALTER TABLE cards DROP COLUMN purged_at;
       ALTER TABLE decks DROP COLUMN purged_at;
       ALTER TABLE note_tabs DROP COLUMN purged_at;
+      ALTER TABLE notes DROP COLUMN study_marks;
       PRAGMA user_version = 16;
     `);
 

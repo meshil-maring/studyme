@@ -633,6 +633,13 @@ const MIGRATIONS: string[] = [
   ALTER TABLE note_tabs ADD COLUMN purged_at TEXT;
   UPDATE sync_state SET value = '0' WHERE key = 'cursor';
   `,
+  // v32: what the student marked a note as, comma-separated: "important,read" (lib/study-marks.ts);
+  // null = nothing. The notes sync trigger counts any column, so it syncs. The account is read again
+  // from the start, for marks another device sent before this one had the column.
+  `
+  ALTER TABLE notes ADD COLUMN study_marks TEXT;
+  UPDATE sync_state SET value = '0' WHERE key = 'cursor';
+  `,
 ];
 
 // An upsert, not INSERT OR REPLACE: inside a trigger, OR REPLACE is overridden by the

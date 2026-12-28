@@ -237,6 +237,16 @@ Star the notes and folders you use most, like the chapter you are studying this 
 - **Note**: open it, tap **⋮** at the top and choose **Add to favourites**.
 - **Folder or note in a list**: tap its **star**.
 
+## Mark a note as Read, Important…
+Mark each note by how it stands with you. Its colour shows down the left edge of the note:
+- **Important**: red
+- **Need to recall**: orange
+- **Have a doubt**: purple
+- **Still reading**: blue
+- **Read**: green
+
+Open a note, tap **⋮** at the top and choose **Mark as…**, then turn on the marks you want. A note can have more than one. To mark many at once, select them in the list, tap **More** and choose **Mark as…**. To see only the notes with a mark, tap the **filter** button on the Notes tab and pick it under **Marked as**.
+
 ## Tags
 A **tag** is a coloured label, like "Exam 1", "Important" or "Revise again". A note can have several tags, and notes from any folder can share a tag.
 1. Open a note, tap **⋮** at the top and choose **Edit note**.

@@ -492,6 +492,7 @@ describe('attachment sync', () => {
         ALTER TABLE cards DROP COLUMN purged_at;
         ALTER TABLE decks DROP COLUMN purged_at;
         ALTER TABLE note_tabs DROP COLUMN purged_at;
+        ALTER TABLE notes DROP COLUMN study_marks;
         CREATE TRIGGER cards_delete_attachments AFTER UPDATE OF deleted_at ON cards
         WHEN NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL
         BEGIN

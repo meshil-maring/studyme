@@ -18,6 +18,7 @@ import {
 import { ImportsInProgress } from '@/components/handwriting-import/imports-banner';
 import { FolderPicker } from '@/components/notes/folder-picker';
 import { ShareSheet, type ShareTarget } from '@/components/notes/share-sheet';
+import { StudyMarkEdge, StudyMarkNames, StudyMarkSheet } from '@/components/notes/study-marks';
 import { ActionSheet } from '@/components/ui/action-sheet';
 import { SelectBarButton, Tick } from '@/components/ui/select-mode';
 import { DetailsSheet, historyDetails } from '@/components/ui/details-sheet';
@@ -36,11 +37,11 @@ import {
   renameFolder,
   setFolderFavorite,
 } from '@/data/folders';
-import { createNote, deleteNote, listFavorites, listNotes, moveNotes, renameNote, setNoteFavorite } from '@/data/notes';
+import { createNote, deleteNote, listFavorites, listNotes, moveNotes, renameNote, setNoteFavorite, setStudyMark } from '@/data/notes';
 import { copyItems } from '@/data/copy';
 import { TRASH_DAYS } from '@/data/trash';
 import { VIEW_LAYOUTS, type ViewLayout } from '@/data/settings';
-import type { FolderWithCounts, Note } from '@/data/types';
+import type { FolderWithCounts, Note, StudyMark } from '@/data/types';
 import { useReloadAfterSync } from '@/hooks/use-reload-after-sync';
 import { useGrid } from '@/hooks/use-grid';
 import { useNoteSections } from '@/hooks/use-note-sections';
@@ -51,6 +52,7 @@ import { tell } from '@/lib/dialogs';
 import { setClip, useClip, type ClipMode } from '@/lib/clipboard';
 import { GOOD_TO_KNOW_TITLE, isGoodToKnow, notePreview } from '@/lib/notes';
 import { SORT_OPTIONS, sortFolders, sortLabel, sortNotes, type SortOrder } from '@/lib/sort';
+import { STUDY_MARKS } from '@/lib/study-marks';
 import { readImportFile, type NotesFile } from '@/lib/studyme-file';
 import { importedMessage, importIntoFolder } from '@/services/note-import';
 import { pickImportFile } from '@/services/note-share';
@@ -186,6 +188,8 @@ export function FolderBrowser({
   const [pickedFolders, setPickedFolders] = useState<Set<string>>(new Set());
   const [pickedNotes, setPickedNotes] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
+  // "Mark as" for the picked notes.
+  const [marking, setMarking] = useState(false);
   // Sharing or exporting what is picked (components/notes/share-sheet.tsx).
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
   // Notes from a file are being brought in.
@@ -282,6 +286,12 @@ export function FolderBrowser({
     for (const id of pickedFolders) await setFolderFavorite(db, id, favorite);
     for (const id of pickedNotes) await setNoteFavorite(db, id, favorite);
     stopSelecting();
+    await refresh();
+  }
+
+  /** The sheet stays open to set several marks; closing it leaves select mode. */
+  async function markPicked(mark: StudyMark, on: boolean) {
+    await setStudyMark(db, [...pickedNotes], mark, on);
     await refresh();
   }
 
@@ -489,6 +499,10 @@ export function FolderBrowser({
     pickedCount > 0 &&
     shownFolders.every((f) => !pickedFolders.has(f.id) || f.favoritedAt !== null) &&
     shownNotes.every((n) => !pickedNotes.has(n.id) || n.favoritedAt !== null);
+
+  const pickedMarks = STUDY_MARKS.map((m) => m.key).filter(
+    (key) => pickedNotes.size > 0 && shownNotes.every((n) => !pickedNotes.has(n.id) || n.studyMarks.includes(key)),
+  );
 
   // Everything shows while selecting, so "Select all" never ticks something out of sight.
   const foldersShown = selecting || !collapsed.has('folders');
@@ -900,6 +914,17 @@ export function FolderBrowser({
             tint: 'warning',
             onPress: () => favoritePicked(!pickedAreFavorites),
           },
+          // Only notes are marked, not folders.
+          ...(pickedNotes.size > 0 && pickedFolders.size === 0
+            ? [
+                {
+                  icon: 'color-palette-outline' as const,
+                  label: 'Mark as…',
+                  tint: 'cta' as const,
+                  onPress: () => afterSheet(() => setMarking(true)),
+                },
+              ]
+            : []),
           // Rename and Details are about one thing.
           ...(pickedCount === 1
             ? [
@@ -921,6 +946,17 @@ export function FolderBrowser({
             ? [{ icon: 'help-circle-outline' as const, label: 'Make a quiz from these', tint: 'warning' as const, divider: true, onPress: quizOnPicked }]
             : []),
         ]}
+      />
+
+      <StudyMarkSheet
+        visible={marking}
+        subtitle={plural(pickedNotes.size, 'note')}
+        marks={pickedMarks}
+        onToggle={(mark, on) => void markPicked(mark, on)}
+        onClose={() => {
+          setMarking(false);
+          stopSelecting();
+        }}
       />
 
       <FolderPicker
@@ -1068,7 +1104,10 @@ function GoodToKnowTile({
   );
 }
 
-/** A note in a list or grid: its picture and title (in list view, its first words too). */
+/**
+ * A note in a list or grid: its picture and title (in list view, its first words too), with the colours of
+ * what it is marked as (Read, Important…) down its left edge.
+ */
 export function NoteRow({
   note,
   subtitle,
@@ -1103,10 +1142,11 @@ export function NoteRow({
       onLongPress={onLongPress}
       accessibilityRole={selecting ? 'checkbox' : 'button'}
       accessibilityState={selecting ? { checked: picked } : undefined}
-      className={`rounded-2xl border ${
+      className={`overflow-hidden rounded-2xl border ${
         grid ? 'items-center gap-1 px-1 py-3' : `flex-row items-center gap-3 pl-4 ${compact ? 'py-1.5' : 'py-3'} ${starButton ? 'pr-14' : 'pr-3'}`
       } ${picked ? 'border-primary bg-primary-soft' : 'border-line bg-card active:bg-surface'}`}
     >
+      <StudyMarkEdge marks={note.studyMarks} named={view !== 'list'} />
       {/* The folder's key-points page has a bulb, so it is easy to tell apart. */}
       <View>
         <FileIcon kind={isGoodToKnow(note) ? 'tips' : 'note'} size={size} />
@@ -1124,6 +1164,7 @@ export function NoteRow({
             {preview}
           </Text>
         ) : null}
+        {view === 'list' ? <StudyMarkNames marks={note.studyMarks} /> : null}
       </View>
       {picked !== undefined ? (
         <View className={grid ? 'absolute right-0 top-0' : ''}>

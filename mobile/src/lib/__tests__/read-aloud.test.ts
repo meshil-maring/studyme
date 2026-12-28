@@ -14,6 +14,7 @@ function note(overrides: Partial<Note>): Note {
     summary: '',
     createdBy: null,
     favoritedAt: null,
+    studyMarks: [],
     createdAt: NOW,
     updatedAt: NOW,
     deletedAt: null,

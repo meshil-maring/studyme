@@ -4,6 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { mendLatex } from '@/lib/math-text';
 import { isGoodToKnow, withoutGoodToKnowSection } from '@/lib/notes';
 import { removeImageRefs } from '@/lib/rich-text';
+import { parseStudyMarks } from '@/lib/study-marks';
 
 import { compareNames, getFolderPath, listAllFolders, pathFromFolders, toFolder } from './folders';
 import { getSetting, setSetting, SETTINGS } from './settings';
@@ -19,6 +20,7 @@ import type {
   NoteSearchResult,
   NoteSource,
   NoteWithPath,
+  StudyMark,
 } from './types';
 
 type NoteRow = {
@@ -31,6 +33,7 @@ type NoteRow = {
   summary: string;
   created_by: string | null;
   favorited_at: string | null;
+  study_marks: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -63,6 +66,7 @@ function toNote(row: NoteRow): Note {
     summary: mendLatex(row.summary),
     createdBy: row.created_by ?? null,
     favoritedAt: row.favorited_at ?? null,
+    studyMarks: parseStudyMarks(row.study_marks),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
@@ -153,6 +157,18 @@ export async function setNoteFavorite(db: SQLiteDatabase, id: string, favorite: 
     favorite ? new Date().toISOString() : null,
     id,
   );
+}
+
+/** Marks notes as Read, Important… (or takes that mark off). Doesn't change updated_at, like favourites. */
+export async function setStudyMark(db: SQLiteDatabase, ids: string[], mark: StudyMark, on: boolean): Promise<void> {
+  // One statement a note, not a read then a write, so switching two marks quickly keeps both. Marks from a
+  // newer app version stay as they are.
+  const has = `instr(',' || COALESCE(study_marks, '') || ',', ',' || ? || ',') > 0`;
+  const sql = on
+    ? `UPDATE notes SET study_marks = COALESCE(NULLIF(study_marks, '') || ',', '') || ? WHERE id = ? AND NOT ${has}`
+    : `UPDATE notes SET study_marks = NULLIF(trim(replace(',' || study_marks || ',', ',' || ? || ',', ','), ','), '')
+        WHERE id = ? AND ${has}`;
+  for (const id of ids) await db.runAsync(sql, mark, id, mark);
 }
 
 /** Favourite folders and notes, newest favourite first, with where each one is. */
@@ -329,6 +345,7 @@ export type NoteFilters = {
   favoritesOnly: boolean;
   aiOnly: boolean;
   styles: Note['style'][];
+  marks: StudyMark[];
   tagIds: string[];
 };
 
@@ -368,6 +385,7 @@ export async function filterNotes(
         (!filters.favoritesOnly || n.favoritedAt !== null) &&
         (!filters.aiOnly || n.createdBy !== null) &&
         (filters.styles.length === 0 || filters.styles.includes(n.style)) &&
+        (filters.marks.length === 0 || filters.marks.some((mark) => n.studyMarks.includes(mark))) &&
         (filters.tagIds.length === 0 || withTag.has(n.id)) &&
         (!q || noteText(n).toLowerCase().includes(q)),
     )

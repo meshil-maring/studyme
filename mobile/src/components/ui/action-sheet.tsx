@@ -10,6 +10,8 @@ export type SheetAction = {
   tone?: 'default' | 'danger';
   /** Colours the icon tile, to tell the kinds of action apart at a glance. */
   tint?: 'primary' | 'calm' | 'cta' | 'warning';
+  /** Any other colour for the icon tile, e.g. a mark's own; used instead of `tint`. */
+  color?: string;
   /** A small count or word at the end of the row, e.g. 6. */
   badge?: string | number;
   /** Makes it an on / off switch, showing this state. The sheet stays open, so the change is seen. */
@@ -80,7 +82,7 @@ export function ActionSheet({
               {group.map((action, i) => {
                 const danger = action.tone === 'danger';
                 const isSwitch = action.checked !== undefined;
-                const accent = danger ? colors.alert : action.tint ? colors[action.tint] : colors.muted;
+                const accent = danger ? colors.alert : action.color ? action.color : action.tint ? colors[action.tint] : colors.muted;
                 return (
                   <View key={action.label}>
                     {i > 0 ? <View className="h-px bg-line" style={{ marginLeft: scaled(56) }} /> : null}

@@ -17,6 +17,7 @@ const NOTE: Note = {
   summary: '',
   createdBy: null,
   favoritedAt: null,
+  studyMarks: [],
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
   deletedAt: null,

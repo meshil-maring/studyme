@@ -78,6 +78,7 @@ jest.mock('@/data/notes', () => ({
   filterNotes: jest.fn(),
   listFavorites: jest.fn(),
   setNoteFavorite: jest.fn(),
+  setStudyMark: jest.fn(),
   moveNotes: jest.fn(),
   deleteNote: jest.fn(),
   renameNote: jest.fn(),
@@ -205,6 +206,7 @@ function note(overrides: Partial<Note>): Note {
     summary: '',
     createdBy: null,
     favoritedAt: null,
+    studyMarks: [],
     createdAt: NOW,
     updatedAt: NOW,
     deletedAt: null,
@@ -372,6 +374,32 @@ describe('Notes tab', () => {
 
     await waitFor(() => expect(notes.setNoteFavorite).toHaveBeenCalledWith(expect.anything(), 'n-1', true));
     expect(mockRouter.router.push).not.toHaveBeenCalled();
+  });
+
+  it('shows what a note is marked as, by name and down its left edge', async () => {
+    jest.mocked(notes.listNotes).mockResolvedValue([
+      note({ studyMarks: ['important', 'read'] }),
+      note({ id: 'n-2', title: 'Force' }),
+    ]);
+    await render(<NotesScreen />);
+
+    expect(await screen.findByText('Important')).toBeOnTheScreen();
+    expect(screen.getByText('Read')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('study-mark-edge')).toHaveLength(1);
+  });
+
+  it('marks the picked notes from More', async () => {
+    jest.mocked(notes.listNotes).mockResolvedValue([note({}), note({ id: 'n-2', title: 'Force' })]);
+    await render(<NotesScreen />);
+    await fireEvent(await screen.findByText('Speed'), 'longPress');
+    await fireEvent.press(screen.getByText('Force'));
+    await fireEvent.press(screen.getByText('More'));
+    await fireEvent.press(screen.getByText('Mark as…'));
+
+    await fireEvent.press(await screen.findByLabelText('Need to recall'));
+    await waitFor(() =>
+      expect(notes.setStudyMark).toHaveBeenCalledWith(expect.anything(), ['n-1', 'n-2'], 'recall', true),
+    );
   });
 
   it('drops the Folders and Notes headings when their switch is turned off', async () => {
@@ -633,6 +661,7 @@ describe('Notes tab', () => {
         favoritesOnly: false,
         aiOnly: false,
         styles: ['cornell'],
+        marks: [],
         tagIds: ['t-1'],
       }, undefined),
     );
@@ -1249,6 +1278,21 @@ describe('Note header: read aloud and the ⋮ menu', () => {
     expect(mockRouter.router.push).toHaveBeenCalledWith({ pathname: '/note-cards', params: { noteId: 'n-1' } });
     // Only Cornell notes have the handwritten font, so a plain note doesn't offer the switch.
     expect(screen.queryByText('Use normal font')).toBeNull();
+  });
+
+  it('marks the note from the ⋮ menu, and takes a mark off', async () => {
+    mockRouter.useLocalSearchParams.mockReturnValue({ id: 'n-1' });
+    jest.mocked(notes.getNote).mockResolvedValue(note({ body: 'Distance', studyMarks: ['read'] }));
+
+    await render(<NoteScreen />);
+    expect(await screen.findByLabelText('Marked Read')).toBeOnTheScreen();
+    await fireEvent.press(await screen.findByLabelText('More options'));
+    await fireEvent.press(screen.getByText('Mark as…'));
+
+    await fireEvent.press(await screen.findByLabelText('Important'));
+    await waitFor(() => expect(notes.setStudyMark).toHaveBeenCalledWith(expect.anything(), ['n-1'], 'important', true));
+    await fireEvent.press(screen.getByLabelText('Read'));
+    await waitFor(() => expect(notes.setStudyMark).toHaveBeenCalledWith(expect.anything(), ['n-1'], 'read', false));
   });
 
   it('gathers the AI tools for the note under one menu item', async () => {
